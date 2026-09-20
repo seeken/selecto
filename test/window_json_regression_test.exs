@@ -1377,6 +1377,24 @@ defmodule Selecto.WindowJsonRegressionTest do
     refute sql =~ "selecto_root.order_states_id = order_states.id"
   end
 
+  test "star dimension display falls back to its owner key" do
+    domain =
+      order_domain_with_status_dimension_join()
+      |> put_in([:joins, :order_states, :display_fallback], :dimension_key)
+      |> put_in([:source, :columns, :status, :text_case], :uppercase)
+
+    query =
+      Selecto.configure(domain, :mock_connection, validate: false)
+      |> Selecto.select(["order_states.name", "order_states_display"])
+
+    {sql, []} = Selecto.to_sql(query)
+    sql = normalize_sql(sql)
+
+    assert length(
+             Regex.scan(~r/COALESCE\(order_states\.name, UPPER\(selecto_root\.status\)\)/, sql)
+           ) == 2
+  end
+
   test "snowflake_dimension join honors owner_key and my_key" do
     snowflake_domain =
       order_domain_with_status_dimension_join()
