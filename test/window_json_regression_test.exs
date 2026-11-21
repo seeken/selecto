@@ -1064,7 +1064,7 @@ defmodule Selecto.WindowJsonRegressionTest do
     sql = normalize_sql(sql)
 
     assert params == []
-    assert sql =~ "LEFT JOIN customers customer ON selecto_root.customer_id = customer.id"
+    assert sql =~ "left join customers customer on customer.id = selecto_root.customer_id"
     refute sql =~ "ON orders.customer_id = customer.id"
   end
 
@@ -1116,7 +1116,7 @@ defmodule Selecto.WindowJsonRegressionTest do
     assert params == []
 
     assert sql =~
-             "LEFT JOIN order_states order_states ON selecto_root.status = order_states.id"
+             "left join order_states order_states on order_states.id = selecto_root.status"
 
     refute sql =~ "selecto_root.order_states_id = order_states.id"
   end
@@ -1157,12 +1157,12 @@ defmodule Selecto.WindowJsonRegressionTest do
     assert params == []
 
     assert sql =~
-             "LEFT JOIN order_states order_states ON selecto_root.status = order_states.id"
+             "left join order_states order_states on order_states.id = selecto_root.status"
 
     refute sql =~ "selecto_root.order_states_id = order_states.id"
   end
 
-  test "snowflake_dimension with normalization chain keeps custom root keys" do
+  test "snowflake_dimension normalization lists are refused" do
     snowflake_domain =
       order_domain_with_status_dimension_join()
       |> put_in([:joins, :order_states, :type], :snowflake_dimension)
@@ -1170,24 +1170,9 @@ defmodule Selecto.WindowJsonRegressionTest do
         %{table: "status_groups", key: "id", foreign_key: "status_group_id"}
       ])
 
-    query =
+    assert_raise ArgumentError, ~r/invalid_domain: .*normalization_joins were removed/, fn ->
       Selecto.configure(snowflake_domain, :mock_connection, validate: false)
-      |> Selecto.select(["order_states.name", {:count, "*"}])
-      |> Selecto.group_by(["order_states.name"])
-      |> Selecto.limit(5)
-
-    {sql, params} = Selecto.to_sql(query)
-    sql = normalize_sql(sql)
-
-    assert params == []
-
-    assert sql =~
-             "LEFT JOIN order_states order_states ON selecto_root.status = order_states.id"
-
-    assert sql =~
-             "LEFT JOIN status_groups order_states_status_groups ON order_states.status_group_id = order_states_status_groups.id"
-
-    refute sql =~ "selecto_root.order_states_id = order_states.id"
+    end
   end
 
   test "lateral subquery join includes subquery params and keeps global placeholder order" do
