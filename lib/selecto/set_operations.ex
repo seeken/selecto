@@ -9,11 +9,11 @@ defmodule Selecto.SetOperations do
   ## Examples
 
       # Basic UNION - combine results from two queries
-      query1 = Selecto.configure(users_domain, connection)
+      query1 = Selecto.configure!(users_domain, connection)
         |> Selecto.select(["name", "email"])
         |> Selecto.filter([{"active", true}])
 
-      query2 = Selecto.configure(contacts_domain, connection)
+      query2 = Selecto.configure!(contacts_domain, connection)
         |> Selecto.select(["full_name", "email_address"])
         |> Selecto.filter([{"status", "active"}])
 

@@ -106,7 +106,7 @@ defmodule Selecto.Integration.PostgreSQLExecuteTimeoutTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, conn, adapter: adapter)
+    Selecto.configure!(domain, conn, adapter: adapter)
     |> Selecto.select(["id", "name", "price", "added_at"])
     |> Selecto.filter({"id", {:gt, 0}})
     |> Selecto.order_by(["id"])

@@ -1,3 +1,22 @@
+## 0.6.0 alpha — unified engine errors and configuration (unreleased)
+
+- Breaking: `Selecto.configure/3` returns tagged results; use `configure!/3`
+  where construction should raise. Registered configuration has the same pair.
+- Add `Selecto.Domain.load_json/1` using the closed canonical JSON parser.
+- Reads, bundled write/action execution, configuration and transactions expose
+  `%Selecto.Error{code, type, details}`. Bang construction and lazy stream
+  refusals raise this same exception. Unknown external codes remain strings;
+  error normalization never interns external input.
+- Add `Selecto.rollback/2`. Callback values alone do not imply rollback; an
+  observed failed engine operation does. Host callback exception/throw/exit
+  identity propagates after adapter rollback; commit outcomes are never replayed.
+- Transaction engines are confined to their callback process and lifetime.
+- Canonical wire codes, details and export encodings retain their prior mapping.
+  The native `:missing_tenant_scope` code also identifies the legacy read wire
+  spelling `:tenant_scope_missing`, which remains in `details.code`.
+- See [migration guide](docs/error_configuration_migration.md). Coordinate the
+  unreleased core/bundled writes, PostgreSQL adapter and API host release.
+
 ## Unreleased join families and association conditions
 
 - Fixed: `Selecto.Executor` failed to compile on Elixir 1.18 with OTP 28

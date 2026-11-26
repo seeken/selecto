@@ -22,7 +22,7 @@ defmodule Selecto.CannedPageTest do
       required_filters: [{"active", true}]
     }
 
-    Selecto.configure(domain, :mock_connection)
+    Selecto.configure!(domain, :mock_connection)
   end
 
   defp page(base) do
@@ -155,7 +155,7 @@ defmodule Selecto.CannedPageTest do
     domain = put_in(domain, [:source, :fields], domain.source.fields ++ [:tenant_id])
     domain = put_in(domain, [:source, :columns, :tenant_id], %{type: :string})
     domain = put_in(domain, [:source, :tenant_field], :tenant_id)
-    query = Selecto.configure(domain, :mock_connection)
+    query = Selecto.configure!(domain, :mock_connection)
     page = page(query)
 
     # The domain's required `active = true` and the page's `price >= 1` are
@@ -204,7 +204,7 @@ defmodule Selecto.CannedPageTest do
     domain = put_in(domain, [:source, :fields], domain.source.fields ++ [:tenant_id])
     domain = put_in(domain, [:source, :columns, :tenant_id], %{type: :string})
     domain = put_in(domain, [:source, :tenant_field], :tenant_id)
-    query = Selecto.configure(domain, :mock_connection)
+    query = Selecto.configure!(domain, :mock_connection)
     page = page(query)
 
     authorized =

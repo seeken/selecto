@@ -69,7 +69,7 @@ defmodule Selecto.AssociationCatchupTest do
     assert {:ok, _, _} = Selecto.Domain.validate(domain)
 
     query =
-      Selecto.configure(domain, Selecto.Runtime.Context.new(SelectoDBSQLite.Adapter, conn),
+      Selecto.configure!(domain, Selecto.Runtime.Context.new(SelectoDBSQLite.Adapter, conn),
         adapter: SelectoDBSQLite.Adapter
       )
       |> Selecto.select(["id", "total"])

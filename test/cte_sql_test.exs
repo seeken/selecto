@@ -52,7 +52,7 @@ defmodule Selecto.CteSqlTest do
   test "build_with_clause/1 supports validated structured CTE specs" do
     spec =
       CTE.create_cte("active_users", fn ->
-        Selecto.configure(domain(), nil, validate: false)
+        Selecto.configure!(domain(), nil, validate: false)
         |> Selecto.select(["id", "name"])
         |> Selecto.filter({"active", true})
       end)
@@ -71,7 +71,7 @@ defmodule Selecto.CteSqlTest do
 
   test "dependency validation emits dependencies before dependents" do
     query_builder = fn ->
-      Selecto.configure(domain(), nil, validate: false)
+      Selecto.configure!(domain(), nil, validate: false)
       |> Selecto.select(["id"])
     end
 
@@ -87,7 +87,7 @@ defmodule Selecto.CteSqlTest do
   end
 
   test "dependency validation preserves authored order among independent CTEs" do
-    query_builder = fn -> Selecto.configure(domain(), nil, validate: false) end
+    query_builder = fn -> Selecto.configure!(domain(), nil, validate: false) end
     first = CTE.create_cte("first", query_builder)
     second = CTE.create_cte("second", query_builder)
     third = CTE.create_cte("third", query_builder)
@@ -143,7 +143,7 @@ defmodule Selecto.CteSqlTest do
   end
 
   test "with_ctes/3 rejects an invalid dependency graph before query mutation" do
-    selecto = Selecto.configure(domain(), nil, validate: false)
+    selecto = Selecto.configure!(domain(), nil, validate: false)
     child = CTE.create_cte("child", fn -> selecto end, dependencies: ["missing"])
 
     assert_raise CTE.ValidationError, ~r/same query/, fn ->
@@ -205,7 +205,7 @@ defmodule Selecto.CteSqlTest do
 
     defp base_query do
       fn ->
-        Selecto.configure(employees(), nil, validate: false)
+        Selecto.configure!(employees(), nil, validate: false)
         |> Selecto.select(["id", "manager_id"])
         |> Selecto.filter({"manager_id", nil})
       end
@@ -213,7 +213,7 @@ defmodule Selecto.CteSqlTest do
 
     defp step_query do
       fn _cte_ref ->
-        Selecto.configure(employees(), nil, validate: false)
+        Selecto.configure!(employees(), nil, validate: false)
         |> Selecto.join(:reports,
           source: "reports",
           type: :inner,
@@ -227,7 +227,7 @@ defmodule Selecto.CteSqlTest do
 
     defp recursive_sql(opts) do
       employees()
-      |> Selecto.configure(nil, validate: false)
+      |> Selecto.configure!(nil, validate: false)
       |> Selecto.with_recursive_cte(
         "reports",
         [base_query: base_query(), recursive_query: step_query(), columns: ["id", "manager_id"]] ++
@@ -254,7 +254,7 @@ defmodule Selecto.CteSqlTest do
 
       inline =
         employees()
-        |> Selecto.configure(nil, validate: false)
+        |> Selecto.configure!(nil, validate: false)
         |> Selecto.with_recursive_cte("reports", base_query(), step_query(),
           columns: ["id", "manager_id"],
           max_depth: 4
@@ -278,13 +278,13 @@ defmodule Selecto.CteSqlTest do
 
     test "an explicit bound the recursive query cannot carry fails closed" do
       unjoined = fn _cte_ref ->
-        Selecto.configure(employees(), nil, validate: false)
+        Selecto.configure!(employees(), nil, validate: false)
         |> Selecto.select(["id", "manager_id"])
       end
 
       build = fn opts ->
         employees()
-        |> Selecto.configure(nil, validate: false)
+        |> Selecto.configure!(nil, validate: false)
         |> Selecto.with_recursive_cte(
           "reports",
           [base_query: base_query(), recursive_query: unjoined, columns: ["id", "manager_id"]] ++

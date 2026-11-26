@@ -143,7 +143,7 @@ defmodule SelectoTest do
 
     Postgrex.query!(pid, "INSERT INTO post_tags (name, post_id) VALUES ('elixir', 1)", [])
 
-    selecto = Selecto.configure(Schema.domain(), pid)
+    selecto = Selecto.configure!(Schema.domain(), pid)
 
     on_exit(fn ->
       Postgrex.query!(pid, "DROP TABLE users", [])

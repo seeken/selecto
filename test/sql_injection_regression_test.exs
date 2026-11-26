@@ -99,7 +99,7 @@ defmodule Selecto.SqlInjectionRegressionTest do
       }
     }
 
-    assert_raise RuntimeError, ~r/Invalid window frame interval/, fn ->
+    assert_raise Selecto.Error, ~r/Invalid window frame interval/, fn ->
       Window.build_window_functions(selecto)
     end
   end

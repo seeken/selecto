@@ -52,7 +52,7 @@ defmodule Selecto.JoinFamiliesTest do
 
   defp compile(domain, adapter \\ SelectoDBPostgreSQL.Adapter, fields \\ ["id", "customer.name"]) do
     domain
-    |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+    |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
     |> Selecto.with_tenant(7)
     |> Selecto.select(fields)
     |> Selecto.to_sql()
@@ -182,7 +182,7 @@ defmodule Selecto.JoinFamiliesTest do
           target_scope_key: :tenant_id,
           through_where: %{kind: "topic"}
         })
-        |> Selecto.configure(
+        |> Selecto.configure!(
           Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
           validate: false
         )
@@ -206,7 +206,7 @@ defmodule Selecto.JoinFamiliesTest do
         update_in(tag_domain(%{}), [:source, :associations, :tags], &Map.delete(&1, :join_keys))
 
       assert_raise ArgumentError, ~r/needs a join table and join_keys/, fn ->
-        Selecto.configure(
+        Selecto.configure!(
           domain,
           Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
           validate: false

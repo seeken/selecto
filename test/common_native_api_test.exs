@@ -28,7 +28,7 @@ defmodule SelectoUpdato.CommonNativeApiTest do
   end
 
   defp engine do
-    Selecto.configure(domain(), :recording,
+    Selecto.configure!(domain(), :recording,
       adapter: Adapter,
       validate: false,
       rollup_sort_fix: false
@@ -106,7 +106,7 @@ defmodule SelectoUpdato.CommonNativeApiTest do
     domain = Map.put(domain(), :required_filters, [required])
 
     engine =
-      Selecto.configure(domain, :recording,
+      Selecto.configure!(domain, :recording,
         adapter: Adapter,
         validate: false,
         rollup_sort_fix: false
@@ -144,7 +144,7 @@ defmodule SelectoUpdato.CommonNativeApiTest do
     assert_receive {:write, _}
     assert {:error, _} = SelectoUpdato.execute(action)
 
-    assert {:error, %SelectoUpdato.Error{type: :tenant_mismatch}} =
+    assert {:error, %Selecto.Error{type: :tenant_mismatch}} =
              SelectoUpdato.execute(action, context: %{tenant_id: 9}, capability_resolver: policy)
 
     refute_receive {:write, _}

@@ -157,7 +157,7 @@ Functions can be nested and combined:
 
 ```elixir
 # Running totals
-selecto = Selecto.configure(domain, connection)
+selecto = Selecto.configure!(domain, connection)
 |> Selecto.select([
   "date",
   "amount", 
@@ -168,7 +168,7 @@ selecto = Selecto.configure(domain, connection)
 ])
 
 # Ranking within groups
-selecto = Selecto.configure(domain, connection)
+selecto = Selecto.configure!(domain, connection)
 |> Selecto.select([
   "product_name",
   "category",
@@ -257,7 +257,7 @@ Functions include built-in error handling:
 
 ```elixir
 # Product performance analysis
-selecto = Selecto.configure(ecommerce_domain, connection)
+selecto = Selecto.configure!(ecommerce_domain, connection)
 |> Selecto.select([
   "product_name",
   {:upper, "category"},
@@ -277,7 +277,7 @@ selecto = Selecto.configure(ecommerce_domain, connection)
 
 ```elixir
 # Monthly revenue trends with calculations
-selecto = Selecto.configure(finance_domain, connection)
+selecto = Selecto.configure!(finance_domain, connection)
 |> Selecto.select([
   {:date_trunc, "month", "transaction_date", alias: "month"},
   {:sum, "amount", alias: "total_revenue"},

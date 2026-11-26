@@ -253,10 +253,10 @@ defmodule Selecto.ComputedShorthandTest do
       bad = %{type: :string, computed: bucket([%{label: "a"}])}
 
       for validate <- [true, false] do
-        assert_raise Selecto.DomainValidator.ValidationError,
+        assert_raise Selecto.Error,
                      ~r/needs a min, a max, or both/,
                      fn ->
-                       Selecto.configure(domain(%{bad: bad}), :compile_only, validate: validate)
+                       Selecto.configure!(domain(%{bad: bad}), :compile_only, validate: validate)
                      end
       end
     end
@@ -300,7 +300,7 @@ defmodule Selecto.ComputedShorthandTest do
     test "shorthand columns run as their expressions with bound labels" do
       {sql, params} =
         domain()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.select(["id", "lead_days", "refund_days", "lead_bucket"])
         |> sql()
 
@@ -315,7 +315,7 @@ defmodule Selecto.ComputedShorthandTest do
     test "shorthand columns filter, group and order like computed columns" do
       {sql, _params} =
         domain()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.select(["lead_bucket", {:count}])
         |> Selecto.filter({"lead_days", {:>=, 7}})
         |> Selecto.group_by(["lead_bucket"])

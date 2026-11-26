@@ -21,12 +21,12 @@ defmodule SetOperationsTest do
     }
 
     q1 =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title", "rental_rate"])
       |> Selecto.filter([{"rating", "PG"}])
 
     q2 =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title", "rental_rate"])
       |> Selecto.filter([{"rating", "G"}])
 
@@ -41,7 +41,7 @@ defmodule SetOperationsTest do
 
   test "supports chained set operations", %{q1: q1, q2: q2, domain: domain} do
     q3 =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title", "rental_rate"])
       |> Selecto.filter([{"rating", "R"}])
 
@@ -69,7 +69,7 @@ defmodule SetOperationsTest do
 
   test "renumbers parameters across chained operands", %{q1: q1, q2: q2, domain: domain} do
     q3 =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title", "rental_rate"])
       |> Selecto.filter([{"rating", "R"}])
 
@@ -83,12 +83,12 @@ defmodule SetOperationsTest do
 
   test "preserves parameter order for question-mark adapters", %{domain: domain} do
     left =
-      Selecto.configure(domain, [], adapter: SelectoDBSQLite.Adapter, validate: false)
+      Selecto.configure!(domain, [], adapter: SelectoDBSQLite.Adapter, validate: false)
       |> Selecto.select(["title"])
       |> Selecto.filter({"rating", "PG"})
 
     right =
-      Selecto.configure(domain, [], adapter: SelectoDBSQLite.Adapter, validate: false)
+      Selecto.configure!(domain, [], adapter: SelectoDBSQLite.Adapter, validate: false)
       |> Selecto.select(["title"])
       |> Selecto.filter({"rating", "G"})
 
@@ -239,14 +239,14 @@ defmodule SetOperationsTest do
     domain: domain
   } do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title", {:literal, "$1"}])
 
     left = Selecto.filter(query, {"rating", "PG"})
     right = Selecto.filter(query, {"rating", "G"})
 
     third =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title", {:literal, "$1"}])
       |> Selecto.filter({"rating", "R"})
 

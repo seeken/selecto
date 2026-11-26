@@ -28,7 +28,7 @@ defmodule Selecto.LateralProjectionAliasTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, :mock_connection, adapter: adapter, validate: false)
+    Selecto.configure!(domain, :mock_connection, adapter: adapter, validate: false)
   end
 
   defp lateral(selectors, adapter \\ AliasingAdapter) do

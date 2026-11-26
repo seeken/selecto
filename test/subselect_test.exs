@@ -78,7 +78,7 @@ defmodule Selecto.SubselectTest do
   def create_test_selecto do
     domain = test_domain()
     connection = [hostname: "localhost", username: "test"]
-    Selecto.configure(domain, connection, validate: false)
+    Selecto.configure!(domain, connection, validate: false)
   end
 
   def repeated_target_selecto do
@@ -124,7 +124,7 @@ defmodule Selecto.SubselectTest do
       joins: %{members: %{type: :left, name: "members"}}
     }
 
-    base = Selecto.configure(domain, [hostname: "localhost"], validate: false)
+    base = Selecto.configure!(domain, [hostname: "localhost"], validate: false)
 
     joins = %{
       members: %{

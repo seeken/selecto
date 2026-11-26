@@ -412,7 +412,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
 
       selecto = %Selecto{adapter: BatchAdapter, connection: self()}
 
-      assert {:error, %Error{type: :query_enforcement}} =
+      assert {:error, %Selecto.Error{type: :query_enforcement}} =
                SelectoUpdato.execute(operation, selecto)
 
       refute_receive {:adversarial_command, _command}
@@ -426,7 +426,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
 
       selecto = %Selecto{adapter: BatchAdapter, connection: self()}
 
-      assert {:error, %Error{details: %{code: :query_enforcement_unsupported_operation}}} =
+      assert {:error, %Selecto.Error{details: %{code: :query_enforcement_unsupported_operation}}} =
                SelectoUpdato.execute(extra, selecto, context: %{tenant_id: 7})
 
       plain =
@@ -506,7 +506,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
         )
 
       assert {:error,
-              %Error{
+              %Selecto.Error{
                 type: :unsupported_operation,
                 details: %{code: :batch_rule_strategy_unsupported, name: :clear_code}
               }} = SelectoUpdato.run(multi, selecto)
@@ -519,7 +519,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
         |> SelectoUpdato.filter({:id, 1})
         |> SelectoUpdato.update(%{discount_code: nil})
 
-      assert {:error, %Error{type: :unsupported_operation}} =
+      assert {:error, %Selecto.Error{type: :unsupported_operation}} =
                SelectoUpdato.execute(single, selecto)
     end
 
@@ -532,7 +532,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
         |> SelectoUpdato.filter({:id, 42})
         |> SelectoUpdato.update(%{reference: "R-1", lines: [%{id: 11, discount_code: nil}]})
 
-      assert {:error, %Error{details: %{code: :data_rule_failed}}} =
+      assert {:error, %Selecto.Error{details: %{code: :data_rule_failed}}} =
                SelectoUpdato.execute(operation, selecto)
 
       assert_receive {:record_request, %RecordRequest{relation: "coupon_lines"}}

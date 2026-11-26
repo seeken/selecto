@@ -20,7 +20,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
   end
 
   defp configure(table, fields),
-    do: Selecto.configure(domain(table, fields), nil, validate: false)
+    do: Selecto.configure!(domain(table, fields), nil, validate: false)
 
   test "an ad-hoc join's source is a relation of the read" do
     query =
@@ -109,7 +109,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       |> Map.put(:joins, %{prod: %{type: :left, name: "prod"}})
 
     query =
-      Selecto.configure(domain, nil, validate: false)
+      Selecto.configure!(domain, nil, validate: false)
       |> Selecto.retarget(:prod)
       |> Selecto.with_values([[1, 2]], columns: ["id", "product_id"], as: "reviews")
 
@@ -219,7 +219,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     table = fn rows ->
       {sql, _aliases, _params} =
         values_domain.(rows)
-        |> Selecto.configure(:mock_connection)
+        |> Selecto.configure!(:mock_connection)
         |> Selecto.select(["id", "status.name"])
         |> Selecto.gen_sql([])
 
@@ -307,7 +307,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     }
 
     assert_raise ArgumentError, ~r/closure_table hierarchies were removed/, fn ->
-      Selecto.configure(domain, nil, validate: false)
+      Selecto.configure!(domain, nil, validate: false)
     end
   end
 
@@ -459,7 +459,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
         }
       })
 
-    query = Selecto.configure(domain, nil, validate: false)
+    query = Selecto.configure!(domain, nil, validate: false)
     assert "lk" in Selecto.Executor.domain_relations(query)
 
     # Unused, the join's table is not read: a list named like it reads.
@@ -484,7 +484,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       })
       |> Map.put(:joins, %{al: %{type: :left, name: "al"}})
 
-    query = Selecto.configure(domain, nil, validate: false)
+    query = Selecto.configure!(domain, nil, validate: false)
     named = Selecto.with_values(query, [[1, 1]], columns: ["id", "pid"], as: "alloc")
 
     assert refusal(Selecto.select(named, ["id"])) == :ok
@@ -572,7 +572,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     declared =
       configure("p", [:id]).domain
       |> put_in([:source, :source_schema], "public")
-      |> Selecto.configure(nil, validate: false)
+      |> Selecto.configure!(nil, validate: false)
       |> fake.()
       |> Selecto.select(["id"])
 
@@ -587,7 +587,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       })
       |> Map.put(:schemas, %{prod: configure("p", [:id]).domain.source})
       |> Map.put(:joins, %{prod: %{type: :left, name: "prod"}})
-      |> Selecto.configure(nil, validate: false)
+      |> Selecto.configure!(nil, validate: false)
       |> fake.()
 
     assert refusal(Selecto.select(joined, ["id", "prod.id"])) == {:cte_name_collision, ["p"]}
@@ -638,7 +638,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       configure("r", [:id, :tenant_id]).domain
       |> put_in([:source, :tenant_field], :tenant_id)
       |> Map.put(:tenant_required, true)
-      |> Selecto.configure(nil, validate: false)
+      |> Selecto.configure!(nil, validate: false)
       |> Selecto.select(["id"])
 
     query = configure("p", [:id]) |> Selecto.filter({"id", {:subquery, :in, inner}})
@@ -759,11 +759,11 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       configure("r", [:id, :tenant_id]).domain
       |> put_in([:source, :tenant_field], :tenant_id)
       |> Map.put(:tenant_required, true)
-      |> Selecto.configure(nil, validate: false)
+      |> Selecto.configure!(nil, validate: false)
       |> Selecto.select(["id"])
 
     domain = Map.put(configure("p", [:id]).domain, :query_members, %{unused: %{query: member}})
-    query = Selecto.configure(domain, nil, validate: false) |> Selecto.select(["id"])
+    query = Selecto.configure!(domain, nil, validate: false) |> Selecto.select(["id"])
 
     assert refusal(query) == :ok
     refute member in Selecto.Executor.read_queries(query)
@@ -774,7 +774,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     domain = configure("Rank", [:id]).domain
 
     rooted =
-      Selecto.configure(domain, nil, validate: false)
+      Selecto.configure!(domain, nil, validate: false)
       |> Selecto.with_values([[1]], columns: ["id"], as: "Rank")
       |> Selecto.select(["id"])
 
@@ -804,7 +804,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     domain = configure("MixedList", [:id]).domain
 
     query =
-      Selecto.configure(domain, nil, validate: false)
+      Selecto.configure!(domain, nil, validate: false)
       |> Selecto.with_values([[1]], columns: ["id"], as: "MixedList")
       |> Selecto.select(["id"])
 
@@ -819,7 +819,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       |> Selecto.with_values([[1]], columns: ["id"], as: "MixedList")
       |> Selecto.join(:mj, source: "MixedList", owner_key: :id, related_key: :id)
       |> Selecto.with_cte("cb", fn ->
-        Selecto.configure(domain, nil, validate: false) |> Selecto.select(["id"])
+        Selecto.configure!(domain, nil, validate: false) |> Selecto.select(["id"])
       end)
       |> Selecto.select(["id"])
 
@@ -838,7 +838,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     # A raw CTE's unquoted name reads like a Selecto list's; a quoted one keeps
     # its quotes in every reference.
     unquoted =
-      Selecto.configure(domain, nil, validate: false)
+      Selecto.configure!(domain, nil, validate: false)
       |> Selecto.with_ctes([{:raw_cte, "MixedList AS (SELECT 1 AS id)", []}])
       |> Selecto.select(["id"])
 
@@ -846,7 +846,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     assert Selecto.to_sql(unquoted) |> elem(0) =~ ~r/from MixedList selecto_root/i
 
     quoted_raw =
-      Selecto.configure(domain, nil, validate: false)
+      Selecto.configure!(domain, nil, validate: false)
       |> Selecto.with_ctes([{:raw_cte, "`MixedList` AS (SELECT 1 AS id)", []}])
       |> Selecto.select(["id"])
 
@@ -856,7 +856,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     bad = put_in(domain, [:source, :source_table], ~S[bad"name])
 
     quoted =
-      Selecto.configure(bad, nil, validate: false)
+      Selecto.configure!(bad, nil, validate: false)
       |> Selecto.with_values([[1]], columns: ["id"], as: ~S[bad"name])
       |> Selecto.select(["id"])
 

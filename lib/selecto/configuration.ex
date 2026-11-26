@@ -6,8 +6,6 @@ defmodule Selecto.Configuration do
   including domain validation, connection pooling, and adapter initialization.
   """
 
-  require Logger
-
   @doc """
   Generate a Selecto structure from a domain configuration and connection input.
 
@@ -91,6 +89,15 @@ defmodule Selecto.Configuration do
       end
     end
 
+    # Validate and build metadata before acquiring a connection. Invalid
+    # declarations must not open an adapter-owned resource on their way out.
+    config =
+      configure_domain(domain, extension_specs)
+      |> Map.put(:domain_relations, Selecto.Domain.Relations.index(domain))
+      |> Map.put(:domain_text, Selecto.Builder.Provenance.domain_text(domain))
+
+    policy = Selecto.Policy.new!(domain, config, opts)
+
     # Handle connection pooling
     final_connection_input =
       if use_pool? and not match?({:pool, _}, connection_input) and
@@ -100,11 +107,12 @@ defmodule Selecto.Configuration do
             {:pool, pool_ref}
 
           {:error, reason} ->
-            Logger.warning(
-              "Failed to start connection pool: #{inspect(reason)}. Falling back to direct connection."
-            )
-
-            connection_input
+            raise Selecto.Error.normalize(
+                    Selecto.Error.from_driver(
+                      reason,
+                      Selecto.AdapterSupport.normalize_error(adapter, reason)
+                    )
+                  )
         end
       else
         connection_input
@@ -115,13 +123,7 @@ defmodule Selecto.Configuration do
 
     rollup_sort_fix = resolve_rollup_sort_fix(adapter, connection, opts)
 
-    config =
-      configure_domain(domain, extension_specs)
-      |> Map.put(:rollup_sort_fix, rollup_sort_fix)
-      |> Map.put(:domain_relations, Selecto.Domain.Relations.index(domain))
-      |> Map.put(:domain_text, Selecto.Builder.Provenance.domain_text(domain))
-
-    policy = Selecto.Policy.new!(domain, config, opts)
+    config = Map.put(config, :rollup_sort_fix, rollup_sort_fix)
 
     %Selecto{
       runtime: runtime,
@@ -265,8 +267,19 @@ defmodule Selecto.Configuration do
       {:ok, connection} ->
         connection
 
+      {:error, %Selecto.Error{} = error} ->
+        raise Selecto.Error.normalize(error)
+
+      {:error, %{code: _code} = error} ->
+        raise Selecto.Error.normalize(error)
+
       {:error, reason} ->
-        raise "Failed to connect with adapter #{inspect(adapter)}: #{inspect(reason)}"
+        raise Selecto.Error.normalize(
+                Selecto.Error.from_driver(
+                  reason,
+                  Selecto.AdapterSupport.normalize_error(adapter, reason)
+                )
+              )
     end
   end
 

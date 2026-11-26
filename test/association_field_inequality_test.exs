@@ -14,7 +14,7 @@ defmodule Selecto.AssociationFieldInequalityTest do
 
     base =
       domain()
-      |> Selecto.configure(db, adapter: Adapter)
+      |> Selecto.configure!(db, adapter: Adapter)
       |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
       |> Selecto.filter({"id", 4})
 
@@ -35,7 +35,7 @@ defmodule Selecto.AssociationFieldInequalityTest do
 
     other =
       domain()
-      |> Selecto.configure(db, adapter: Adapter)
+      |> Selecto.configure!(db, adapter: Adapter)
       |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
       |> Selecto.filter({"id", 1})
       |> Selecto.select(["id", "legs.id"])

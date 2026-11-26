@@ -120,7 +120,7 @@ defmodule Selecto.Integration.PostgreSQLRetargetScopeKeysTest do
               do: Postgrex.query!(scoped, statement, [])
 
           base =
-            Selecto.configure(retarget_domain(unquote(variant)), scoped,
+            Selecto.configure!(retarget_domain(unquote(variant)), scoped,
               adapter: SelectoDBPostgreSQL.Adapter,
               validate: false
             )

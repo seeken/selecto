@@ -30,7 +30,7 @@ end
 Then configure Selecto with that adapter module:
 
 ```elixir
-Selecto.configure(domain, db_opts, adapter: SelectoDBPostgreSQL.Adapter)
+Selecto.configure!(domain, db_opts, adapter: SelectoDBPostgreSQL.Adapter)
 ```
 
 ## Current Direction

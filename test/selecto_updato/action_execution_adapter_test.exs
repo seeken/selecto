@@ -262,7 +262,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
     assert %PlannedOperation{} = plan.operation_builder
 
     assert {:error,
-            %SelectoUpdato.Error{
+            %Selecto.Error{
               type: :authorization,
               details: %{code: :opaque_planned_operation}
             }} = SelectoUpdato.execute(plan.operation_builder, selecto)
@@ -308,7 +308,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
     selecto = %Selecto{adapter: WriteAdapter, connection: :recording}
 
     assert {:error,
-            %SelectoUpdato.Error{
+            %Selecto.Error{
               type: :authorization,
               details: %{code: :action_authorization_phase_mismatch}
             }} = SelectoUpdato.execute(authorized_builder, selecto, context: preview_context)
@@ -375,7 +375,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
       assert {:ok, plan} =
                SelectoUpdato.plan_domain_action(domain, %{action: :archive, target: 7})
 
-      assert {:error, %SelectoUpdato.Error{details: %{code: :action_authorization_mismatch}}} =
+      assert {:error, %Selecto.Error{details: %{code: :action_authorization_mismatch}}} =
                ActionExecutionAdapter.execute(ContextSwapAdapter, plan, context,
                  capability_resolver: fn _request, _context, _opts -> :enabled end,
                  swap_context: swap,
@@ -900,7 +900,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
       context = %{actor: %{id: "actor-a"}, tenant: %{tenant_id: 9}}
       test_pid = self()
 
-      assert {:error, %SelectoUpdato.Error{} = error} =
+      assert {:error, %Selecto.Error{} = error} =
                ActionExecutionAdapter.execute(ContextSwapAdapter, plan, context,
                  capability_resolver: Resolver,
                  choice_source_membership_resolver: fn _request ->

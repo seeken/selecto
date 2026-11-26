@@ -27,7 +27,7 @@ defmodule Selecto.Builder.Sql.WhereTest do
   }
 
   defp selecto do
-    Selecto.configure(@domain, :mock_connection)
+    Selecto.configure!(@domain, :mock_connection)
   end
 
   defp epoch_selecto do
@@ -52,7 +52,7 @@ defmodule Selecto.Builder.Sql.WhereTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, :mock_connection)
+    Selecto.configure!(domain, :mock_connection)
   end
 
   defp utc_datetime_selecto do
@@ -73,7 +73,7 @@ defmodule Selecto.Builder.Sql.WhereTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, :mock_connection)
+    Selecto.configure!(domain, :mock_connection)
   end
 
   defp datetime_selecto do
@@ -94,7 +94,7 @@ defmodule Selecto.Builder.Sql.WhereTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, :mock_connection)
+    Selecto.configure!(domain, :mock_connection)
   end
 
   defp sqlite_fts_selecto do
@@ -445,7 +445,7 @@ defmodule Selecto.Builder.Sql.WhereTest do
       assert psq_params == ["Jane"]
 
       structured_subquery =
-        Selecto.configure(@domain, :mock_connection)
+        Selecto.configure!(@domain, :mock_connection)
         |> Selecto.select(["id"])
         |> Selecto.filter({"name", "Jane"})
 
@@ -484,7 +484,7 @@ defmodule Selecto.Builder.Sql.WhereTest do
       assert param_exists_params == ["x"]
 
       structured_exists_subquery =
-        Selecto.configure(@domain, :mock_connection)
+        Selecto.configure!(@domain, :mock_connection)
         |> Selecto.select(["id"])
         |> Selecto.filter({"active", true})
 

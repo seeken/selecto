@@ -60,7 +60,7 @@ defmodule Selecto.QueryMembersTest do
       ctes: %{
         order_totals: %{
           query: fn _selecto ->
-            Selecto.configure(order_domain(), :mock_connection, validate: false)
+            Selecto.configure!(order_domain(), :mock_connection, validate: false)
             |> Selecto.select(["id", "total"])
             |> Selecto.filter({"status", "delivered"})
           end,
@@ -155,7 +155,7 @@ defmodule Selecto.QueryMembersTest do
       subqueries: %{
         high_value_delivered: %{
           query: fn _selecto ->
-            Selecto.configure(order_domain(), :mock_connection, validate: false)
+            Selecto.configure!(order_domain(), :mock_connection, validate: false)
             |> Selecto.select(["customer_id", "order_number", "total"])
             |> Selecto.filter(
               {:and,
@@ -176,7 +176,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_cte/2 resolves named CTE member and applies configured join" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_cte(:order_totals)
       |> Selecto.select(["order_number", "order_totals.total"])
 
@@ -194,7 +194,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_cte/2 is idempotent by CTE name" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_cte(:order_totals)
       |> Selecto.with_cte(:order_totals)
       |> Selecto.select(["order_number", "order_totals.total"])
@@ -206,7 +206,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "stacked named CTEs do not nest prior user CTE WITH clauses inside later CTE bodies" do
     query =
-      Selecto.configure(order_domain_with_stacked_ctes(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_stacked_ctes(), :mock_connection, validate: false)
       |> Selecto.with_cte(:active_orders)
       |> Selecto.with_cte(:customer_order_rollups)
       |> Selecto.select(["order_number", "customer_order_rollups.order_count"])
@@ -221,7 +221,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_values/2 resolves named VALUES member and applies configured join" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_values(:status_labels)
       |> Selecto.select(["order_number", "status_labels.status_label"])
 
@@ -239,7 +239,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_subquery/2 resolves named subquery member and preserves bind params" do
     query =
-      Selecto.configure(customer_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(customer_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_subquery(:high_value_delivered)
       |> Selecto.select([
         "name",
@@ -275,7 +275,7 @@ defmodule Selecto.QueryMembersTest do
           scoped_orders: %{
             query: fn _selecto ->
               nested_domain
-              |> Selecto.configure(:mock_connection, validate: false)
+              |> Selecto.configure!(:mock_connection, validate: false)
               |> Selecto.select(["customer_id"])
             end,
             type: :inner,
@@ -288,7 +288,7 @@ defmodule Selecto.QueryMembersTest do
 
     query =
       domain
-      |> Selecto.configure(:mock_connection, validate: false)
+      |> Selecto.configure!(:mock_connection, validate: false)
       |> Selecto.select(["name"])
       |> Selecto.with_subquery(:scoped_orders)
 
@@ -305,7 +305,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_lateral/2 resolves named lateral member" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_lateral(:tag_expansion)
       |> Selecto.select(["order_number"])
 
@@ -318,7 +318,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_lateral/3 allows overriding alias and join type" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_lateral(:tag_expansion, as: "series_override", join_type: :left)
       |> Selecto.select(["order_number"])
 
@@ -331,12 +331,12 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_lateral/3 normalizes a configured query through the governed source path" do
     source =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.select(["order_number"])
       |> Selecto.filter({"order_number", "ORD-42"})
 
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_lateral(source, as: "direct_orders", join_type: :left)
       |> Selecto.select(["order_number"])
 
@@ -350,7 +350,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_lateral/2 registers columns for named sqlite json_each laterals" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.with_lateral(:line_item_rows)
       |> Selecto.select(["order_number", "item_rows.key", "item_rows.value"])
@@ -368,7 +368,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_lateral/3 supports alias override for named sqlite json_tree laterals" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.with_lateral(:line_item_tree, as: "tree_override", join_type: :inner)
       |> Selecto.select(["order_number", "tree_override.fullkey", "tree_override.parent"])
@@ -386,7 +386,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_unnest/2 resolves named unnest member" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_unnest(:product_tags)
       |> Selecto.select(["order_number"])
 
@@ -399,7 +399,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_unnest/2 is idempotent by alias" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_unnest(:product_tags)
       |> Selecto.with_unnest(:product_tags)
       |> Selecto.select(["order_number"])
@@ -411,7 +411,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "with_unnest/3 allows overriding alias and ordinality" do
     query =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
       |> Selecto.with_unnest(:product_tags, as: "tag_override", ordinality: "tag_idx")
       |> Selecto.select(["order_number", "tag_override"])
 
@@ -424,7 +424,7 @@ defmodule Selecto.QueryMembersTest do
 
   test "named helpers raise useful errors for unknown members" do
     selecto =
-      Selecto.configure(order_domain_with_query_members(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_query_members(), :mock_connection, validate: false)
 
     assert_raise ArgumentError,
                  ~r/Named CTE 'missing_member' was not found in domain query_members/,

@@ -27,7 +27,7 @@ defmodule Selecto.NativeBuilderCompositionTest do
 
   defp base,
     do:
-      Selecto.configure(domain(), Selecto.Runtime.Context.new(Adapter, :not_connected),
+      Selecto.configure!(domain(), Selecto.Runtime.Context.new(Adapter, :not_connected),
         adapter: Adapter,
         validate: false
       )
@@ -84,7 +84,7 @@ defmodule Selecto.NativeBuilderCompositionTest do
 
     original =
       domain()
-      |> Selecto.configure(db, adapter: Adapter, validate: false)
+      |> Selecto.configure!(db, adapter: Adapter, validate: false)
       |> Selecto.with_tenant(7)
 
     for filter_mode <- [:compose, :replace, :clear, :empty_replace],
@@ -138,7 +138,7 @@ defmodule Selecto.NativeBuilderCompositionTest do
     required =
       domain()
       |> Map.put(:tenant_required, true)
-      |> Selecto.configure(db, adapter: Adapter, validate: false)
+      |> Selecto.configure!(db, adapter: Adapter, validate: false)
 
     assert {:error, _} =
              required
@@ -165,7 +165,7 @@ defmodule Selecto.NativeBuilderCompositionTest do
     configured =
       domain()
       |> Map.put(:required_selected, ["name"])
-      |> Selecto.configure(Selecto.Runtime.Context.new(Adapter, :not_connected),
+      |> Selecto.configure!(Selecto.Runtime.Context.new(Adapter, :not_connected),
         adapter: Adapter,
         validate: false
       )

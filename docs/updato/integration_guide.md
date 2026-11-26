@@ -173,10 +173,10 @@ other type decides only byte-identical operands.
 
 The column type comes from one of these trust levels:
 
-- **verified**: the adapter's optional `Selecto.DB.WriteAdapter.column_catalog/2`
+- **verified**: the adapter's optional `c:Selecto.DB.WriteAdapter.column_catalog/2`
   (PostgreSQL, MySQL, MariaDB and DuckDB implement it), read when an insert's
   candidate is evaluated, at most once per table per write transaction (an
-  execute or a `SelectoUpdato.Multi` batch) and never cached across
+  execute or a `SelectoUpdato.multi/0` batch) and never cached across
   transactions. PostgreSQL resolves the relation exactly as the write quotes
   it and resolves domains to their base type and typmod; a domain it cannot
   resolve is reported `base_verified`.

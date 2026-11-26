@@ -92,7 +92,7 @@ defmodule Selecto.QueryMemberDataTest do
 
   test "runtime member identifiers obey the bounded interner's byte limit" do
     identifier = "member_#{System.unique_integer([:positive])}" <> String.duplicate("ø", 128)
-    base = Selecto.configure(domain(), :compile_only)
+    base = Selecto.configure!(domain(), :compile_only)
     ordinary = put_in(domain().query_members.ctes.order_totals, [:join, :owner_key], identifier)
 
     assert_raise ArgumentError, ~r/255-byte runtime limit/, fn ->
@@ -117,7 +117,7 @@ defmodule Selecto.QueryMemberDataTest do
   test "a CTE member compiles from data" do
     {sql, params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.with_cte(:order_totals)
       |> Selecto.select(["name", "order_totals.orders", "order_totals.spent"])
       |> sql()
@@ -130,7 +130,7 @@ defmodule Selecto.QueryMemberDataTest do
   test "a recursive member reads the previous level" do
     {sql, _params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.with_cte(:team_tree)
       |> Selecto.select(["name", "team_tree.depth"])
       |> sql()
@@ -142,7 +142,7 @@ defmodule Selecto.QueryMemberDataTest do
   test "a lateral member compiles from data" do
     {sql, _params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.with_lateral(:latest_order)
       |> Selecto.select(["name", "latest_order.total"])
       |> sql()
@@ -152,7 +152,7 @@ defmodule Selecto.QueryMemberDataTest do
   end
 
   test "strict data member children inherit the host policy" do
-    parent = Selecto.configure(domain(), :compile_only, mode: :strict)
+    parent = Selecto.configure!(domain(), :compile_only, mode: :strict)
 
     spec =
       Selecto.QueryMembers.Data.to_runtime(
@@ -180,7 +180,7 @@ defmodule Selecto.QueryMemberDataTest do
     assert parent.domain == domain()
 
     restricted_parent =
-      Selecto.configure(Map.delete(domain(), :query_members), :compile_only,
+      Selecto.configure!(Map.delete(domain(), :query_members), :compile_only,
         mode: :strict,
         domain_sql: :forbid
       )
@@ -197,7 +197,7 @@ defmodule Selecto.QueryMemberDataTest do
   end
 
   test "strict data children validate their actual relation before compilation" do
-    parent = Selecto.configure(domain(), :compile_only, mode: :strict)
+    parent = Selecto.configure!(domain(), :compile_only, mode: :strict)
 
     invalid_schema = %{domain().schemas.order | source_table: 123}
     invalid_parent = %{parent | domain: put_in(parent.domain, [:schemas, :order], invalid_schema)}
@@ -210,7 +210,7 @@ defmodule Selecto.QueryMemberDataTest do
         domain().query_members.laterals.latest_order
       )
 
-    assert_raise Selecto.DomainValidator.ValidationError, fn -> spec.source.(invalid_parent) end
+    assert_raise Selecto.Error, fn -> spec.source.(invalid_parent) end
   end
 
   test "an aliased plain field selection is a typed refusal, not a CondClauseError" do
@@ -232,7 +232,7 @@ defmodule Selecto.QueryMemberDataTest do
                  ~r/selection needs :value or a supported :aggregate/,
                  fn ->
                    domain(bad)
-                   |> Selecto.configure(:compile_only, validate: false)
+                   |> Selecto.configure!(:compile_only, validate: false)
                    |> Selecto.with_lateral(:aliased)
                    |> Selecto.select(["name", "aliased.k"])
                    |> sql()
@@ -260,7 +260,7 @@ defmodule Selecto.QueryMemberDataTest do
       }
 
       domain(members)
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.with_cte(:team_tree)
       |> Selecto.select(["name", "team_tree.depth"])
       |> sql()
@@ -308,7 +308,7 @@ defmodule Selecto.QueryMemberDataTest do
 
     defp tenant_query do
       tenant_domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
       |> Selecto.apply_tenant_scope()
     end
@@ -329,7 +329,7 @@ defmodule Selecto.QueryMemberDataTest do
     test "the tenant applied after the member is added still scopes the member" do
       {sql, params} =
         tenant_domain()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.with_cte(:order_totals)
         |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
         |> Selecto.apply_tenant_scope()
@@ -370,7 +370,7 @@ defmodule Selecto.QueryMemberDataTest do
     test "a scoped root whose scope has no tenant condition fails closed" do
       scoped =
         tenant_domain()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.require_tenant_filter({"name", "Ann"})
 
       assert_raise Selecto.PolicyViolation, ~r/tenant/, fn ->
@@ -389,7 +389,7 @@ defmodule Selecto.QueryMemberDataTest do
     test "an unscoped root leaves members unscoped" do
       {sql, _params} =
         tenant_domain()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.with_cte(:order_totals)
         |> Selecto.select(["name", "order_totals.spent"])
         |> sql()

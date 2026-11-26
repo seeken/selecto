@@ -25,7 +25,7 @@ defmodule Selecto.Integration.PostgreSQLTextSearchRankTest do
 
   test "postgresql text_search_rank compiles ts_rank with websearch query", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["name"])
       |> Selecto.text_search_rank(["search_document"],
         as: "relevance",
@@ -43,7 +43,7 @@ defmodule Selecto.Integration.PostgreSQLTextSearchRankTest do
 
   test "postgresql text_search_rank compiles plain query mode", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["name"])
       |> Selecto.text_search_rank(["search_document"],
         as: "relevance",
@@ -59,7 +59,7 @@ defmodule Selecto.Integration.PostgreSQLTextSearchRankTest do
 
   test "postgresql text_search_rank requires a query option", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["name"])
 
     assert_raise ArgumentError, ~r/requires a :query option/i, fn ->

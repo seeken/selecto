@@ -186,7 +186,7 @@ defmodule SelectoUpdato.MultiTest do
     refute_received {:catalog_read, _}
 
     # The verified catalog decides: 'T1' never satisfies name = 't1'.
-    assert {:error, %SelectoUpdato.Error{details: %{code: :query_rule_violation}}} =
+    assert {:error, %Selecto.Error{details: %{code: :query_rule_violation}}} =
              SelectoUpdato.run(
                SelectoUpdato.multi() |> SelectoUpdato.multi_insert(:x, guarded, %{name: "T1"}),
                selecto
@@ -235,8 +235,7 @@ defmodule SelectoUpdato.MultiTest do
     multi = SelectoUpdato.multi_insert(SelectoUpdato.multi(), :created, domain(), %{name: "new"})
     selecto = %Selecto{adapter: FailingAdapter, connection: :recording}
 
-    assert {:error,
-            %SelectoUpdato.Error{type: :adapter_failure, message: "transaction rolled back"}} =
+    assert {:error, %Selecto.Error{type: :adapter_failure, message: "transaction rolled back"}} =
              SelectoUpdato.run(multi, selecto)
   end
 
@@ -249,7 +248,7 @@ defmodule SelectoUpdato.MultiTest do
     selecto = %Selecto{adapter: BatchAdapter, connection: :recording}
 
     assert {:error,
-            %SelectoUpdato.Error{
+            %Selecto.Error{
               type: :invalid_operation,
               details: %{code: :duplicate_batch_operation_name, names: [:item]}
             }} = SelectoUpdato.run(multi, selecto)
@@ -270,7 +269,7 @@ defmodule SelectoUpdato.MultiTest do
       selecto = %Selecto{adapter: ShortResultAdapter, connection: connection}
 
       assert {:error,
-              %SelectoUpdato.Error{
+              %Selecto.Error{
                 type: :adapter_failure,
                 details: %{
                   code: :batch_result_count_mismatch,
@@ -295,7 +294,7 @@ defmodule SelectoUpdato.MultiTest do
     selecto = %Selecto{adapter: NonListResultAdapter, connection: :recording}
 
     assert {:error,
-            %SelectoUpdato.Error{
+            %Selecto.Error{
               type: :adapter_failure,
               details: %{
                 code: :batch_result_count_mismatch,

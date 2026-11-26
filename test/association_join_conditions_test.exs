@@ -97,7 +97,7 @@ defmodule Selecto.AssociationJoinConditionsTest do
 
   defp sql(domain, adapter \\ SelectoDBPostgreSQL.Adapter, fields \\ ["id", "price.amount"]) do
     domain
-    |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+    |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
     |> Selecto.with_tenant(7)
     |> Selecto.select(fields)
     |> Selecto.to_sql()
@@ -210,7 +210,7 @@ defmodule Selecto.AssociationJoinConditionsTest do
 
       {_sql, params} =
         domain(type: :right)
-        |> Selecto.configure(
+        |> Selecto.configure!(
           Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
           validate: false
         )
@@ -235,7 +235,7 @@ defmodule Selecto.AssociationJoinConditionsTest do
         domain()
         |> put_in([:source, :associations, :price, :cardinality], :many)
         |> Map.put(:joins, %{})
-        |> Selecto.configure(
+        |> Selecto.configure!(
           Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
           validate: false
         )

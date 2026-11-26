@@ -39,7 +39,7 @@ defmodule Selecto.FieldResolverParameterizedTest do
       joins: %{products: %{}}
     }
 
-    {:ok, selecto: Selecto.configure(domain, :mock_connection, validate: false)}
+    {:ok, selecto: Selecto.configure!(domain, :mock_connection, validate: false)}
   end
 
   test "resolve_field supports regular joined fields", %{selecto: selecto} do

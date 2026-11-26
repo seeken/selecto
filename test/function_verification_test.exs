@@ -240,6 +240,6 @@ defmodule Selecto.FunctionVerificationTest do
         }
       }
     }
-    |> Selecto.configure(self(), adapter: adapter)
+    |> Selecto.configure!(self(), adapter: adapter)
   end
 end

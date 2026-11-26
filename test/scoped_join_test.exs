@@ -4,7 +4,7 @@ defmodule Selecto.ScopedJoinTest do
   test "adds the association tenant scope to a direct join" do
     query =
       scoped_domain()
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.select(["id", "customer.company_name"])
 
     {sql, []} = Selecto.to_sql(query)
@@ -16,7 +16,7 @@ defmodule Selecto.ScopedJoinTest do
   test "adds the association tenant scope to a correlated collection subselect" do
     query =
       scoped_domain()
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.select(["id"])
       |> Selecto.subselect([
         %{
@@ -43,7 +43,7 @@ defmodule Selecto.ScopedJoinTest do
       )
 
     assert_raise ArgumentError, ~r/requires both :source_scope_key and :target_scope_key/, fn ->
-      Selecto.configure(domain, :mock_connection, validate: false)
+      Selecto.configure!(domain, :mock_connection, validate: false)
     end
 
     assert {:error, errors} = Selecto.DomainValidator.validate_domain(domain)
@@ -59,7 +59,7 @@ defmodule Selecto.ScopedJoinTest do
       )
 
     assert_raise ArgumentError, ~r/target scope field :missing_tenant is not declared/, fn ->
-      Selecto.configure(domain, :mock_connection, validate: false)
+      Selecto.configure!(domain, :mock_connection, validate: false)
     end
 
     assert {:error, errors} = Selecto.DomainValidator.validate_domain(domain)
@@ -70,7 +70,7 @@ defmodule Selecto.ScopedJoinTest do
   test "declared tenant fields guard a join with differently named tenant columns" do
     query =
       inferred_domain()
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.select(["id", "customer.company_name"])
 
     {sql, []} = Selecto.to_sql(query)
@@ -86,7 +86,7 @@ defmodule Selecto.ScopedJoinTest do
       |> put_in([:source, :associations, :customer, :target_scope_key], :id)
 
     query =
-      Selecto.configure(domain, :mock_connection) |> Selecto.select(["customer.company_name"])
+      Selecto.configure!(domain, :mock_connection) |> Selecto.select(["customer.company_name"])
 
     {sql, []} = Selecto.to_sql(query)
     assert sql =~ "selecto_root.id = customer.id"
@@ -97,7 +97,7 @@ defmodule Selecto.ScopedJoinTest do
     domain = update_in(inferred_domain(), [:schemas, :customers], &Map.delete(&1, :tenant_field))
 
     query =
-      Selecto.configure(domain, :mock_connection) |> Selecto.select(["customer.company_name"])
+      Selecto.configure!(domain, :mock_connection) |> Selecto.select(["customer.company_name"])
 
     {sql, []} = Selecto.to_sql(query)
     assert sql =~ "customer.id = selecto_root.customer_id"
@@ -109,14 +109,14 @@ defmodule Selecto.ScopedJoinTest do
       domain = put_in(inferred_domain(), [:source, :associations, :customer, key], :id)
 
       assert_raise ArgumentError, ~r/requires both :source_scope_key and :target_scope_key/, fn ->
-        Selecto.configure(domain, :mock_connection, validate: false)
+        Selecto.configure!(domain, :mock_connection, validate: false)
       end
     end
 
     domain = put_in(inferred_domain(), [:schemas, :customers, :tenant_field], :not_declared)
 
     assert_raise ArgumentError, ~r/target scope field :not_declared is not declared/, fn ->
-      Selecto.configure(domain, :mock_connection, validate: false)
+      Selecto.configure!(domain, :mock_connection, validate: false)
     end
   end
 
@@ -572,7 +572,7 @@ defmodule Selecto.ScopedJoinTest do
       refute sql =~ "INNER JOIN leaf_items"
     end
 
-    configured = Selecto.configure(domain, :mock_connection)
+    configured = Selecto.configure!(domain, :mock_connection)
 
     for outer_alias <- ["j_link", "j_link_2"] do
       {:ok, correlation} =
@@ -665,7 +665,7 @@ defmodule Selecto.ScopedJoinTest do
 
   defp flattened_query(domain, format, subselect_opts \\ [], configure_opts \\ []) do
     domain
-    |> Selecto.configure(:mock_connection, configure_opts)
+    |> Selecto.configure!(:mock_connection, configure_opts)
     |> Selecto.select(["id"])
     |> Selecto.subselect([
       Map.merge(
@@ -741,7 +741,7 @@ defmodule Selecto.ScopedJoinTest do
 
   defp correlated_query(domain, format, subselect_opts \\ [], configure_opts \\ []) do
     domain
-    |> Selecto.configure(:mock_connection, configure_opts)
+    |> Selecto.configure!(:mock_connection, configure_opts)
     |> Selecto.select(["id"])
     |> Selecto.subselect([
       Map.merge(
@@ -765,7 +765,7 @@ defmodule Selecto.ScopedJoinTest do
 
     {join_sql, join_params} =
       domain
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.select(["id", "customer.company_name"])
       |> Selecto.to_sql()
 
@@ -776,7 +776,7 @@ defmodule Selecto.ScopedJoinTest do
 
     {subselect_sql, subselect_params} =
       domain
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.select(["id"])
       |> Selecto.subselect([
         %{

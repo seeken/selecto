@@ -75,7 +75,7 @@ configure(domain, connection) :: %Selecto{}
 
 **Example:**
 ```elixir
-selecto = Selecto.configure(domain_config, db_connection)
+selecto = Selecto.configure!(domain_config, db_connection)
 ```
 
 ### `Selecto.select/2`
@@ -389,7 +389,7 @@ alias Selecto.Builder.CteSql
 
 active_users_spec =
   CTE.create_cte("active_users", fn ->
-    Selecto.configure(user_domain, conn)
+    Selecto.configure!(user_domain, conn)
     |> Selecto.select(["id", "name"])
     |> Selecto.filter({"active", true})
   end)
@@ -538,7 +538,7 @@ Supported column types for type validation and casting:
 ### Error Examples
 ```elixir
 # Configuration validation
-case Selecto.configure(domain, conn) do
+case Selecto.configure!(domain, conn) do
   {:ok, selecto} -> selecto
   {:error, "Missing required domain keys: [:joins]"} -> handle_config_error()
 end

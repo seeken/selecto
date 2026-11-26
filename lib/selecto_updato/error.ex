@@ -1,6 +1,9 @@
 defmodule SelectoUpdato.Error do
   @moduledoc """
-  Structured, adapter-neutral errors for SelectoUpdato operations.
+  Internal write-compiler diagnostic used by compiler and adapter ports.
+
+  Engine callers use `SelectoUpdato.execute/3`, `preview/3` or `run/3`, which
+  return the shared `Selecto.Error` identity.
   """
 
   defstruct [:type, :message, :field, details: %{}]

@@ -54,7 +54,7 @@ defmodule Selecto.CoDomainComputedEligibilityTest do
   test "computed predicates compile into the primary query with bound literals" do
     query =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select(["id", "ready_for_dispatch"])
 
     {sql, _aliases, params} = Selecto.gen_sql(query, [])
@@ -114,7 +114,7 @@ defmodule Selecto.CoDomainComputedEligibilityTest do
         ] do
       query =
         nested
-        |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only))
+        |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only))
         |> Selecto.select(["id", "nested_eligibility"])
         |> Selecto.filter({"nested_eligibility", true})
 

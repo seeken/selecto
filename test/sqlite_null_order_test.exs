@@ -120,7 +120,7 @@ defmodule Selecto.SQLiteNullOrderTest do
       for connection <- [nil, :mock_connection] do
         {sql, _params} =
           domain()
-          |> Selecto.configure(connection, adapter: SelectoDBPostgreSQL.Adapter, validate: false)
+          |> Selecto.configure!(connection, adapter: SelectoDBPostgreSQL.Adapter, validate: false)
           |> Map.put(:adapter, UnversionedSQLiteAdapter)
           |> set_query()
           |> Selecto.order_by([{"bucket", :asc}])
@@ -208,7 +208,7 @@ defmodule Selecto.SQLiteNullOrderTest do
   end
 
   defp configure(connection, adapter),
-    do: Selecto.configure(domain(), connection, adapter: adapter, validate: false)
+    do: Selecto.configure!(domain(), connection, adapter: adapter, validate: false)
 
   defp set_query(base) do
     left = base |> Selecto.select(["id", "bucket"]) |> Selecto.filter({"id", {:in, [1]}})

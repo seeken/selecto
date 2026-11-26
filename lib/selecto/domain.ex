@@ -344,6 +344,35 @@ defmodule Selecto.Domain do
   end
 
   @doc """
+  Decode and validate a JSON domain document without I/O or connection setup.
+
+  Uses the closed canonical key tables. Invalid JSON or domain declarations
+  return a `Selecto.Error`; arbitrary JSON strings never create atoms.
+  """
+  @spec load_json(binary()) :: {:ok, map()} | {:error, Selecto.Error.t()}
+  def load_json(json) when is_binary(json) do
+    with {:ok, document} <- Jason.decode(json),
+         {:ok, domain, _diagnostics} <- validate_json(document) do
+      {:ok, domain}
+    else
+      {:error, %Jason.DecodeError{}} ->
+        {:error,
+         Selecto.Error.new(:configuration_error, "Invalid JSON domain document",
+           code: :invalid_json
+         )}
+
+      {:error, %Diagnostics{} = diagnostics} ->
+        {:error,
+         Selecto.Error.new(:configuration_error, "Invalid domain document",
+           code: :invalid_domain,
+           details: %{errors: Enum.map(diagnostics.errors, &Map.take(&1, [:code, :path]))}
+         )}
+    end
+  end
+
+  def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
+
+  @doc """
   Validates a schema-v1 JSON domain document: the canonical JSON v1 parser.
 
   `document` is the domain as decoded from JSON (string keys). It is

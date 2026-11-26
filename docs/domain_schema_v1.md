@@ -2135,7 +2135,7 @@ The runtime entry point is:
 
 ```elixir
 selecto =
-  Selecto.configure(domain, connection_input,
+  Selecto.configure!(domain, connection_input,
     adapter: MyApp.SelectoAdapter,
     validate: true,
     mode: :strict,
@@ -2192,7 +2192,7 @@ it can become query authority.
 
 ```elixir
 selecto =
-  Selecto.configure_registered("orders", connection_input,
+  Selecto.configure_registered!("orders", connection_input,
     registry: MyApp.SelectoDomains.Registry,
     domain_context: %{actor: current_actor, tenant: current_tenant},
     adapter: MyApp.SelectoAdapter,

@@ -31,7 +31,7 @@ defmodule SelectoUpdato.EngineTenantNestedContextTest do
 
   defp engine(tenant_id) do
     domain()
-    |> Selecto.configure(Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
+    |> Selecto.configure!(Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
       validate: false
     )
     |> Selecto.with_tenant(%{tenant_id: tenant_id, tenant_field: :site_id})

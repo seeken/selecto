@@ -23,7 +23,7 @@ defmodule SelectoUpdato.TelemetryTest do
       filters: []
     }
 
-    assert {:error, %SelectoUpdato.Error{}} = SelectoUpdato.execute(operation, %Selecto{})
+    assert {:error, %Selecto.Error{}} = SelectoUpdato.execute(operation, %Selecto{})
 
     assert_receive {:updato_telemetry, [_prefix1, _prefix2, _prefix3, :start], _, start}
     assert_receive {:updato_telemetry, [_prefix1, _prefix2, _prefix3, :stop], measures, stop}

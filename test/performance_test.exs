@@ -19,7 +19,7 @@ defmodule Selecto.PerformanceTest do
     {micros, {sql, _params}} =
       :timer.tc(fn ->
         selecto =
-          Selecto.configure(domain, :mock_connection)
+          Selecto.configure!(domain, :mock_connection)
           |> Selecto.select(["name", "email"])
           |> Selecto.filter([{"name", {:like, "%a%"}}])
 

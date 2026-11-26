@@ -171,7 +171,7 @@ end
 
 ```elixir
 # Configure analytics domain
-selecto = Selecto.configure(ECommerceAnalytics.domain(), conn)
+selecto = Selecto.configure!(ECommerceAnalytics.domain(), conn)
 
 # 1. Sales by Customer Region (Star Schema)
 regional_sales = selecto
@@ -280,7 +280,7 @@ defmodule CMSContent do
 end
 
 # Usage: Find all articles in category and subcategories
-cms_selecto = Selecto.configure(CMSContent.domain(), conn)
+cms_selecto = Selecto.configure!(CMSContent.domain(), conn)
 
 articles_with_hierarchy = cms_selecto
   |> Selecto.select([
@@ -373,7 +373,7 @@ defmodule OrganizationStructure do
 end
 
 # Usage: Complex organizational queries
-org_selecto = Selecto.configure(OrganizationStructure.domain(), conn)
+org_selecto = Selecto.configure!(OrganizationStructure.domain(), conn)
 
 # 1. Management chain analysis
 management_chain = org_selecto
@@ -502,7 +502,7 @@ defmodule SalesDashboard do
 end
 
 # Usage: Complex OLAP dashboard queries
-dashboard_selecto = Selecto.configure(SalesDashboard.sales_cube_domain(), conn)
+dashboard_selecto = Selecto.configure!(SalesDashboard.sales_cube_domain(), conn)
 
 # 1. Multi-dimensional sales cube
 sales_cube = dashboard_selecto

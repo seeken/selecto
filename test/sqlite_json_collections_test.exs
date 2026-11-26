@@ -43,7 +43,7 @@ defmodule Selecto.SQLiteJsonCollectionsTest do
                "INSERT INTO notes VALUES (1,1,'one'),(2,1,'two'),(3,2,'three')"
              )
 
-    base = Selecto.configure(domain(), connection, adapter: Adapter, validate: false)
+    base = Selecto.configure!(domain(), connection, adapter: Adapter, validate: false)
     %{base: base}
   end
 
@@ -210,7 +210,7 @@ defmodule Selecto.SQLiteJsonCollectionsTest do
     }
 
     query =
-      Selecto.configure(domain, connection, adapter: Adapter, validate: false)
+      Selecto.configure!(domain, connection, adapter: Adapter, validate: false)
       |> Selecto.filter({"tenant_id", 7})
 
     collection =

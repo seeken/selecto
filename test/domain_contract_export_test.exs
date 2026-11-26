@@ -260,7 +260,7 @@ defmodule Selecto.DomainContractExportTest do
     }
 
     selecto =
-      Selecto.configure(domain, :mock_connection,
+      Selecto.configure!(domain, :mock_connection,
         validate: false,
         adapter: Selecto.Verification.QuerySafety.Adapter
       )

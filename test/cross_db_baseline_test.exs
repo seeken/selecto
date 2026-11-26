@@ -128,7 +128,7 @@ defmodule Selecto.CrossDBBaselineTest do
       query =
         products
         |> duplicate_name_domain(categories)
-        |> Selecto.configure(conn, adapter: adapter, validate: false)
+        |> Selecto.configure!(conn, adapter: adapter, validate: false)
         |> Selecto.select(["name", "category.name", {:field, "price", "total"}])
         |> Selecto.filter({"price", {:gt, 3}})
 
@@ -231,7 +231,7 @@ defmodule Selecto.CrossDBBaselineTest do
   defp assert_stream_capability_error(adapter, conn) do
     stream_probe =
       stream_probe_domain()
-      |> Selecto.configure(conn, adapter: adapter, validate: false)
+      |> Selecto.configure!(conn, adapter: adapter, validate: false)
       |> Selecto.select(["id"])
 
     assert {:error, %Selecto.Error{type: :validation_error, details: details}} =

@@ -59,7 +59,7 @@ defmodule Selecto.SQLiteNullableCollectionOrderTest do
 
     base =
       domain()
-      |> Selecto.configure(db, adapter: Adapter)
+      |> Selecto.configure!(db, adapter: Adapter)
       |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: :organization_id})
       |> Selecto.apply_tenant_scope()
 

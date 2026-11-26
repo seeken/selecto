@@ -21,7 +21,7 @@ defmodule Selecto.SQLiteDiagnosticsTest do
     }
 
     query =
-      Selecto.configure(domain, connection, adapter: SelectoDBSQLite.Adapter, validate: false)
+      Selecto.configure!(domain, connection, adapter: SelectoDBSQLite.Adapter, validate: false)
       |> Selecto.select(["id"])
       |> Selecto.filter({"id", 1})
 

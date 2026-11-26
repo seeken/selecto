@@ -79,7 +79,7 @@ domain = %{
   }
 }
 
-selecto = Selecto.configure(domain, connection, adapter: Adapter) |> Selecto.with_tenant(42)
+selecto = Selecto.configure!(domain, connection, adapter: Adapter) |> Selecto.with_tenant(42)
 
 {:ok, result} =
   selecto

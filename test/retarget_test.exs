@@ -62,7 +62,7 @@ defmodule Selecto.RetargetTest do
   end
 
   defp configure(domain \\ domain()) do
-    Selecto.configure(
+    Selecto.configure!(
       domain,
       Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only)
     )

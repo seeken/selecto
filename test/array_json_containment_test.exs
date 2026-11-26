@@ -29,7 +29,7 @@ defmodule Selecto.ArrayJsonContainmentTest do
   test "json containment accepts jsonb columns" do
     {sql, _params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select(["id"])
       |> Selecto.filter({"metadata", {:json_contains, %{"power" => "three_phase"}}})
       |> sql()
@@ -42,7 +42,7 @@ defmodule Selecto.ArrayJsonContainmentTest do
     for document <- ["bar", 1, 1.0, true, false, nil, ["bar"], []] do
       {sql, _params} =
         domain()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.select(["id"])
         |> Selecto.filter({"metadata", {:json_contains, document}})
         |> sql()
@@ -55,7 +55,7 @@ defmodule Selecto.ArrayJsonContainmentTest do
   test "unnest columns address the table function's value and ordinality columns" do
     {sql, _params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.unnest("tags", as: "tag_rows", ordinality: "position")
       |> Selecto.select(["id", "tag_rows", "tag_rows_ordinality"])
       |> sql()

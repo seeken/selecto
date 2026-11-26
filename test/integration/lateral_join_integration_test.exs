@@ -27,7 +27,7 @@ defmodule Selecto.Integration.LateralJoinTest do
 
   test "adds lateral join spec to selecto set", %{domain: domain} do
     selecto =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title"])
       |> Selecto.lateral_join(:inner, {:unnest, "film.special_features"}, "features")
 
@@ -37,7 +37,7 @@ defmodule Selecto.Integration.LateralJoinTest do
 
   test "to_sql includes lateral SQL fragment", %{domain: domain} do
     selecto =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.select(["title"])
       |> Selecto.lateral_join(:left, {:function, :generate_series, [1, 10]}, "numbers")
 
@@ -51,7 +51,7 @@ defmodule Selecto.Integration.LateralJoinTest do
     domain: domain
   } do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.json_table("line_items",
         as: "item_rows",
@@ -77,7 +77,7 @@ defmodule Selecto.Integration.LateralJoinTest do
     domain: domain
   } do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.json_rowset("line_items", as: "item_rows", path: "$[*]")
       |> Selecto.select(["title", "item_rows.key", "item_rows.value", "item_rows.path"])
@@ -94,7 +94,7 @@ defmodule Selecto.Integration.LateralJoinTest do
 
   test "sqlite json_rowset helper supports filtering on generated value column", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.json_rowset("line_items", as: "item_rows", path: "$[*]")
       |> Selecto.select(["title", "item_rows.value"])
@@ -109,7 +109,7 @@ defmodule Selecto.Integration.LateralJoinTest do
 
   test "sqlite json_rowset supports json_tree", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.json_rowset("line_items", as: "item_tree", function: :json_tree)
       |> Selecto.select(["title", "item_tree.fullkey", "item_tree.parent"])
@@ -125,7 +125,7 @@ defmodule Selecto.Integration.LateralJoinTest do
 
   test "sqlite json_rowset supports filtering on generated fullkey column", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.json_rowset("line_items", as: "item_tree", function: :json_tree)
       |> Selecto.select(["title", "item_tree.fullkey"])
@@ -140,7 +140,7 @@ defmodule Selecto.Integration.LateralJoinTest do
 
   test "invalid reference raises correlation error", %{domain: domain} do
     assert_raise Selecto.Advanced.LateralJoin.CorrelationError, fn ->
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Selecto.lateral_join(:inner, {:unnest, "film.nonexistent"}, "bad")
     end
   end

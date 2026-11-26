@@ -23,7 +23,7 @@ defmodule Selecto.SQLiteSetOperationsTest do
                []
              )
 
-    base = Selecto.configure(domain(), connection, adapter: Adapter, validate: false)
+    base = Selecto.configure!(domain(), connection, adapter: Adapter, validate: false)
     query = Selecto.select(base, ["id"])
 
     {:ok, connection: connection, query: query, base: base}

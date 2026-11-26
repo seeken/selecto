@@ -81,7 +81,7 @@ defmodule Mix.Tasks.Selecto.Functions.Verify do
               do: apply(provider, :configure_options, []),
               else: []
 
-          Selecto.configure(
+          Selecto.configure!(
             apply(provider, :domain, []),
             apply(provider, :connection, []),
             options

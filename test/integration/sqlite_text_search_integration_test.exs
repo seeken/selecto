@@ -38,7 +38,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite to_sql compiles FTS5 single-field text search", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.filter({"name", {:text_search, "wireless charger"}})
@@ -51,7 +51,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite to_sql compiles multi-field FTS5 predicate", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.filter({["name", "description"], {:text_search, "wireless charger"}})
@@ -66,7 +66,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite to_sql accepts boolean mode as fts query syntax passthrough", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.filter({"name", {:text_search, "wireless charger", [mode: :boolean]}})
@@ -79,7 +79,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite to_sql supports phrase mode by quoting the fts query", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.filter({"description", {:text_search, "charging pad", [mode: :phrase]}})
@@ -92,7 +92,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite_fts_rank adds bm25 selector for configured FTS fields", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.text_search_rank(["name", "description"], as: "relevance", weights: [5.0, 1.0])
@@ -105,7 +105,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite_fts_rank rejects non-numeric weights", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
 
@@ -116,7 +116,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite runtime gating raises when FTS5 is unavailable", %{domain: domain} do
     query =
-      Selecto.configure(domain, :runtime_probe, validate: false)
+      Selecto.configure!(domain, :runtime_probe, validate: false)
       |> Map.put(:adapter, SQLiteUnavailableAdapter)
       |> Selecto.select(["name"])
       |> Selecto.filter({"name", {:text_search, "wireless charger"}})
@@ -130,7 +130,7 @@ defmodule Selecto.Integration.SQLiteTextSearchTest do
 
   test "sqlite to_sql still rejects unsupported query expansion mode", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.filter({"name", {:text_search, "wireless charger", [mode: :query_expansion]}})

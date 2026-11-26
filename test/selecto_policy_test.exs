@@ -65,7 +65,7 @@ defmodule Selecto.PolicyTest do
   end
 
   defp strict_query do
-    Selecto.configure(domain(), :mock_connection, mode: :strict)
+    Selecto.configure!(domain(), :mock_connection, mode: :strict)
   end
 
   test "strict mode composes ordinary domain-backed queries" do
@@ -86,7 +86,7 @@ defmodule Selecto.PolicyTest do
 
   test "strict mode requires validation" do
     assert_raise PolicyViolation, ~r/requires domain validation/, fn ->
-      Selecto.configure(domain(), :mock_connection, mode: :strict, validate: false)
+      Selecto.configure!(domain(), :mock_connection, mode: :strict, validate: false)
     end
   end
 
@@ -157,20 +157,20 @@ defmodule Selecto.PolicyTest do
     assert_raise PolicyViolation, ~r/prohibits direct cte sources/, fn ->
       strict_query()
       |> Selecto.with_cte("manual_orders", fn ->
-        Selecto.configure(domain(), :mock_connection) |> Selecto.select(["id"])
+        Selecto.configure!(domain(), :mock_connection) |> Selecto.select(["id"])
       end)
     end
   end
 
   test "domain_sql can prohibit even trusted SQL declared by the domain" do
     assert_raise PolicyViolation, ~r/domain_sql: :forbid/, fn ->
-      Selecto.configure(domain(), :mock_connection, mode: :strict, domain_sql: :forbid)
+      Selecto.configure!(domain(), :mock_connection, mode: :strict, domain_sql: :forbid)
     end
 
     domain_without_sql = Map.delete(domain(), :custom_columns)
 
     assert %Selecto{policy: %Selecto.Policy{mode: :strict, domain_sql: :forbid}} =
-             Selecto.configure(domain_without_sql, :mock_connection,
+             Selecto.configure!(domain_without_sql, :mock_connection,
                mode: :strict,
                domain_sql: :forbid
              )
@@ -206,7 +206,7 @@ defmodule Selecto.PolicyTest do
   test "set operations cannot mix strict and permissive queries" do
     left = strict_query() |> Selecto.select(["status"])
     strict_right = strict_query() |> Selecto.select(["status"])
-    right = Selecto.configure(domain(), :mock_connection) |> Selecto.select(["status"])
+    right = Selecto.configure!(domain(), :mock_connection) |> Selecto.select(["status"])
 
     assert :ok = left |> Selecto.union(strict_right) |> Selecto.Policy.validate_query!()
 

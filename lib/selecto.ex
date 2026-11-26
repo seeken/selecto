@@ -126,7 +126,7 @@ defmodule Selecto do
   Configure the domain with a host-owned connection and the installed adapter
   package. Pass the adapter module explicitly:
 
-      selecto = Selecto.configure(domain, connection, adapter: MyApp.SelectoAdapter)
+      selecto = Selecto.configure!(domain, connection, adapter: MyApp.SelectoAdapter)
 
   The core does not install a driver or set an application default adapter.
   See the README Quick Start for a complete runnable PostgreSQL example.
@@ -179,102 +179,68 @@ defmodule Selecto do
   """
 
   @doc """
-    Generate a Selecto structure from a domain configuration and connection input.
+  Configure a domain with a host-owned connection and an explicit adapter.
 
-    ## Parameters
+  Returns `{:ok, engine}` or `{:error, %Selecto.Error{}}` for domain validation
+  and connection refusals. Use `configure!/3` when construction should raise.
+  Invalid programmer options raise `NimbleOptions.ValidationError` or
+  `ArgumentError` in both variants, as the options validator specifies. Unknown
+  extension options are left to the adapter/provider. Host callbacks keep their
+  exception identity.
 
-    - `domain` - Domain configuration map (see domain configuration docs), or a
-      domain schema 2 document (see below)
-    - `connection_input` - Adapter-specific connection options, an Ecto repo,
-      a live connection pid/name, or a pooled connection reference.
-    - `opts` - Configuration options
+  Options include `:adapter`, `:validate` (default true), `:pool` (default false),
+  `:pool_options`, `:rollup_sort_fix` (`:auto`, true, false), `:mode`
+  (`:permissive`, `:strict`), `:domain_sql` (`:declared`, `:forbid`), and a trusted
+  `:provider` module. Borrowed connections and supervised pools remain owned by
+  the host. Disabling validation does not bypass governance requirements.
 
-    ## Domain schema 2 documents
-
-    A schema 2 document is the JSON form of a domain: string keys and
-    `"schema_version" => 2` (certification specification 3.0). It is checked
-    against the schema 2 rules (`Selecto.Domain.SchemaV2.validate/1`) even with
-    `validate: false`, raising `Selecto.DomainValidator.ValidationError` with
-    the rule code and path, and configured as its runtime form
-    (`Selecto.Domain.SchemaV2.to_runtime/1`): its top-level `tenant` becomes
-    `source.tenant_field` and `writes.scope.tenant`, its tenant pins lead
-    `required_filters`, and the computed fingerprint is its
-    `domain_fingerprint`. A registry passed to `configure_registered/3` may
-    return one too. An Elixir-authored map with the atom key
-    `schema_version: 2` is not a schema 2 document and is read as authored.
-
-    ## Options
-
-    - `:provider` - Optional configuration/execution provider, such as `SelectoAsh`.
-      Provider-specific options are validated by the provider.
-    - `:validate` - (boolean, default: true) Whether to validate the domain configuration
-      before processing. When `true`, will raise `Selecto.DomainValidator.ValidationError`
-      if the domain has structural issues like missing schemas, circular join dependencies,
-      or invalid advanced join configurations.
-    - `:pool` - (boolean, default: false) Whether to enable connection pooling
-    - `:pool_options` - Connection pool configuration options
-    - `:adapter` - Database adapter module. Pass it explicitly unless the host
-      application configures a default adapter.
-    - `:mode` - (`:permissive | :strict`, default: `:permissive`) governance mode.
-      Strict mode requires validation, rejects
-      query-authored SQL, and limits runtime joins and row sources to declared
-      domain capabilities.
-    - `:domain_sql` - (`:declared | :forbid`, default: `:declared`) whether strict
-      mode may use trusted SQL declared by the domain.
-
-    ## Validation
-
-    Domain validation checks for:
-
-    - Required top-level keys (source, schemas)
-    - Schema structural integrity (required keys, column definitions)
-    - Association references to valid schemas
-    - Join references to existing associations
-    - Join dependency cycles that would cause infinite recursion
-    - Advanced join type requirements (dimension keys, hierarchy parameters, etc.)
-    - Field reference validity in filters and selectors
-
-    ## Examples
-
-        adapter = MyApp.SelectoAdapter
-
-        # Basic usage (validation enabled by default)
-        selecto = Selecto.configure(domain, connection_input, adapter: adapter)
-
-        # With connection pooling
-        selecto = Selecto.configure(domain, connection_input, adapter: adapter, pool: true)
-
-        # Custom pool configuration
-        pool_opts = [pool_size: 20, max_overflow: 10]
-        selecto = Selecto.configure(domain, connection_input, adapter: adapter, pool: true, pool_options: pool_opts)
-
-        # Using existing pooled connection
-        {:ok, pool} = Selecto.ConnectionPool.start_pool(connection_input, adapter: adapter)
-        selecto = Selecto.configure(domain, {:pool, pool}, adapter: adapter)
-
-        # Disable validation for performance-critical scenarios
-        selecto = Selecto.configure(domain, connection_input, adapter: adapter, validate: false)
-
-        # With Ecto repository and schema
-        selecto =
-          Selecto.from_ecto(MyApp.Repo, MyApp.User,
-            adapter: MyApp.SelectoAdapter
-          )
-
-        # Validation can also be called explicitly
-        :ok = Selecto.DomainValidator.validate_domain!(domain)
-        selecto = Selecto.configure(domain, connection_input, adapter: adapter)
+      {:ok, engine} = Selecto.configure(domain, MyApp.SelectoPool,
+        adapter: MyApp.SelectoAdapter)
   """
-  @spec configure(term(), term(), keyword()) :: t()
+  @spec configure(term(), term(), keyword()) :: {:ok, t()} | {:error, Selecto.Error.t()}
   def configure(domain, connection_input, opts \\ []) do
-    case Keyword.pop(opts, :provider) do
-      {nil, opts} ->
-        Selecto.OptionsValidator.validate_configure_opts!(opts)
-        Selecto.Configuration.configure(domain, connection_input, opts)
+    engine =
+      case Keyword.pop(opts, :provider) do
+        {nil, opts} ->
+          Selecto.OptionsValidator.validate_configure_opts!(opts)
+          Selecto.Configuration.configure(domain, connection_input, opts)
 
-      {provider, opts} ->
-        Selecto.Configuration.Provider.configure(provider, domain, connection_input, opts)
+        {provider, opts} ->
+          Selecto.Configuration.Provider.configure(provider, domain, connection_input, opts)
+      end
+
+    {:ok, engine}
+  rescue
+    error in Selecto.DomainValidator.ValidationError ->
+      Selecto.Error.public_result(
+        {:error,
+         Selecto.Error.new(
+           :configuration_error,
+           error.message,
+           code: :invalid_domain,
+           details: %{errors: configuration_diagnostics(error.errors || [])}
+         )}
+      )
+
+    error in Selecto.Error ->
+      Selecto.Error.public_result({:error, error})
+  end
+
+  @doc "Configure a domain, raising `Selecto.Error` for a recoverable refusal."
+  @spec configure!(term(), term(), keyword()) :: t()
+  def configure!(domain, connection_input, opts \\ []) do
+    case configure(domain, connection_input, opts) do
+      {:ok, engine} -> engine
+      {:error, error} -> raise error
     end
+  end
+
+  defp configuration_diagnostics(errors) do
+    Enum.map(errors, fn
+      %{} = error -> Map.take(error, [:code, :path, :field])
+      {kind, _context} when is_atom(kind) -> %{code: kind}
+      _error -> %{code: :invalid_domain}
+    end)
   end
 
   @doc """
@@ -311,7 +277,7 @@ defmodule Selecto do
   The registry may be supplied explicitly or configured with
   `config :selecto, :domain_registry, MyApp.SelectoDomains.Registry`.
 
-      Selecto.configure_registered("orders", MyApp.Repo,
+      Selecto.configure_registered!("orders", MyApp.Repo,
         registry: MyApp.SelectoDomains.Registry,
         mode: :strict
       )
@@ -323,8 +289,51 @@ defmodule Selecto do
           Selecto.Domain.Registry.id() | Selecto.Domain.Ref.t(),
           term(),
           keyword()
-        ) :: t()
+        ) ::
+          {:ok, t()} | {:error, Selecto.Error.t()}
   def configure_registered(domain_id_or_ref, connection_input, opts \\ []) do
+    {:ok, do_configure_registered(domain_id_or_ref, connection_input, opts)}
+  rescue
+    error in Selecto.Error ->
+      Selecto.Error.public_result({:error, error})
+
+    error in Selecto.Domain.RegistryError ->
+      Selecto.Error.public_result(
+        {:error,
+         Selecto.Error.new(
+           :configuration_error,
+           error.message,
+           code: error.reason,
+           details: error.details
+         )}
+      )
+
+    error in Selecto.DomainValidator.ValidationError ->
+      Selecto.Error.public_result(
+        {:error,
+         Selecto.Error.new(
+           :configuration_error,
+           error.message,
+           code: :invalid_domain,
+           details: %{errors: configuration_diagnostics(error.errors || [])}
+         )}
+      )
+  end
+
+  @doc "Configure a registered domain, raising on domain or connection refusals."
+  @spec configure_registered!(
+          Selecto.Domain.Registry.id() | Selecto.Domain.Ref.t(),
+          term(),
+          keyword()
+        ) :: t()
+  def configure_registered!(domain_id_or_ref, connection_input, opts \\ []) do
+    case configure_registered(domain_id_or_ref, connection_input, opts) do
+      {:ok, engine} -> engine
+      {:error, error} -> raise error
+    end
+  end
+
+  defp do_configure_registered(domain_id_or_ref, connection_input, opts) do
     if Keyword.get(opts, :validate, true) == false do
       raise ArgumentError, "registered Selecto domains require validation; remove validate: false"
     end
@@ -692,7 +701,7 @@ defmodule Selecto do
   ## Examples
 
       # Create a subquery for aggregated data
-      order_totals = Selecto.configure(order_domain, connection)
+      order_totals = Selecto.configure!(order_domain, connection)
       |> Selecto.select(["customer_id", {:sum, "total", as: "total_spent"}])
       |> Selecto.group_by(["customer_id"])
 
@@ -848,7 +857,13 @@ defmodule Selecto do
   """
   @spec execute_shape(t(), Selecto.Types.execute_options()) ::
           {:ok, list()} | {:error, Selecto.Error.t()}
-  defdelegate execute_shape(selecto, opts \\ []), to: Selecto.SelectionShape
+  def execute_shape(selecto, opts \\ []) do
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           do: Selecto.SelectionShape.execute_shape(selecto, opts)
+
+    Selecto.Error.public_result(result)
+  end
 
   @doc """
   AND caller filters in call order. Empty input is a no-op; OR remains explicit.
@@ -922,28 +937,22 @@ defmodule Selecto do
   end
 
   @doc """
-  Run a callback with an engine bound to the adapter's transaction connection.
-  Domain, tenant and required predicates are retained. Return values and
-  rollback follow the adapter transaction contract: raise (including a failed
-  `{:ok, result} = ...` match) to abort the callback.
-  """
-  def transaction(%Selecto{} = selecto, callback, opts \\ []) when is_function(callback, 1) do
-    adapter = Selecto.Runtime.Context.adapter(selecto)
-    connection = Selecto.Runtime.Context.connection(selecto)
+  Run a callback on an adapter-owned transaction connection.
 
-    if Code.ensure_loaded?(adapter) and function_exported?(adapter, :transaction, 3) do
-      adapter.transaction(
-        connection,
-        fn tx -> callback.(with_runtime_connection(selecto, tx)) end,
-        opts
-      )
-    else
-      {:error,
-       Selecto.Error.validation_error("Adapter does not support transactions", %{
-         code: :unsupported_transaction
-       })}
-    end
-  end
+  A returned callback value is opaque, including an error tuple. Use
+  `rollback/2` to abort explicitly. A failed public engine operation marks the
+  transaction failed even when ignored, and is rolled back before return.
+  Host exceptions, throws and exits propagate after rollback. The scoped engine
+  belongs to this callback process and cannot be reused outside its lifetime.
+  A failed or uncertain COMMIT is never retried.
+  """
+  @spec transaction(t(), (t() -> term()), keyword()) ::
+          {:ok, term()} | {:error, Selecto.Error.t()}
+  defdelegate transaction(selecto, callback, opts \\ []), to: Selecto.Transaction, as: :run
+
+  @doc "Abort the active transaction and return its typed reason after rollback."
+  @spec rollback(t(), term()) :: no_return()
+  defdelegate rollback(selecto, reason), to: Selecto.Transaction
 
   @doc """
   Read tenant context from query state.
@@ -1228,8 +1237,12 @@ defmodule Selecto do
   def execute(selecto, opts \\ []) do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
-    # Delegate to the extracted Executor module
-    Selecto.Executor.execute(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+        Selecto.Executor.execute(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
+      end
+
+    Selecto.Error.public_result(result)
   end
 
   @doc """
@@ -1266,11 +1279,15 @@ defmodule Selecto do
   def execute_with_metadata(selecto, opts \\ []) do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
-    # Delegate to the extracted Executor module
-    Selecto.Executor.execute_with_metadata(
-      selecto,
-      Selecto.Tenant.merge_execution_opts(selecto, opts)
-    )
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+        Selecto.Executor.execute_with_metadata(
+          selecto,
+          Selecto.Tenant.merge_execution_opts(selecto, opts)
+        )
+      end
+
+    Selecto.Error.public_result(result)
   end
 
   @doc """
@@ -1284,10 +1301,15 @@ defmodule Selecto do
   def execute_count_with_metadata(selecto, opts \\ []) do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
-    Selecto.Executor.execute_count_with_metadata(
-      selecto,
-      Selecto.Tenant.merge_execution_opts(selecto, opts)
-    )
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+        Selecto.Executor.execute_count_with_metadata(
+          selecto,
+          Selecto.Tenant.merge_execution_opts(selecto, opts)
+        )
+      end
+
+    Selecto.Error.public_result(result)
   end
 
   @doc "Execute a database-side sum over one named projection of a governed query."
@@ -1296,11 +1318,16 @@ defmodule Selecto do
   def execute_projection_sum_with_metadata(selecto, column, opts \\ []) do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
-    Selecto.Executor.execute_projection_sum_with_metadata(
-      selecto,
-      column,
-      Selecto.Tenant.merge_execution_opts(selecto, opts)
-    )
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+        Selecto.Executor.execute_projection_sum_with_metadata(
+          selecto,
+          column,
+          Selecto.Tenant.merge_execution_opts(selecto, opts)
+        )
+      end
+
+    Selecto.Error.public_result(result)
   end
 
   @doc """
@@ -1324,13 +1351,22 @@ defmodule Selecto do
   - A failure before the stream is returned comes back as `{:error, error}`.
     Once `{:ok, stream}` is returned, a failure while the stream is enumerated
     (a parameter the driver cannot encode, a server error, a timeout) raises
-    `Selecto.Error.Refused`, whose `type`, `message` and `details` are those of
+    `Selecto.Error`, whose `type`, `message` and `details` are those of
     the `Selecto.Error` the non-stream entry points return for the same failure.
   """
   @spec execute_stream(Selecto.Types.t(), keyword()) :: Selecto.Types.safe_execute_stream_result()
   def execute_stream(selecto, opts \\ []) do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
-    Selecto.Executor.execute_stream(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
+
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+        Selecto.Executor.execute_stream(
+          selecto,
+          Selecto.Tenant.merge_execution_opts(selecto, opts)
+        )
+      end
+
+    Selecto.Error.public_result(result)
   end
 
   @doc """
@@ -1359,8 +1395,12 @@ defmodule Selecto do
   def execute_one(selecto, opts \\ []) do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
-    # Delegate to the extracted Executor module
-    Selecto.Executor.execute_one(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+        Selecto.Executor.execute_one(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
+      end
+
+    Selecto.Error.public_result(result)
   end
 
   @doc """
@@ -1814,7 +1854,7 @@ defmodule Selecto do
       |> Selecto.lateral_join(
         :left,
         fn base_query ->
-          Selecto.configure(rental_domain, connection)
+          Selecto.configure!(rental_domain, connection)
           |> Selecto.select([{:func, "COUNT", ["*"], as: "rental_count"}])
           |> Selecto.filter([{"customer_id", {:ref, "customer.customer_id"}}])
           |> Selecto.limit(5)
@@ -2608,7 +2648,7 @@ defmodule Selecto do
       # Simple CTE for filtering
       selecto
       |> Selecto.with_cte("active_customers", fn ->
-          Selecto.configure(customer_domain, connection)
+          Selecto.configure!(customer_domain, connection)
           |> Selecto.filter([{"active", true}])
         end,
         join: [owner_key: :customer_id, related_key: :customer_id]
@@ -2619,7 +2659,7 @@ defmodule Selecto do
       selecto
       |> Selecto.with_cte("customer_stats",
           fn ->
-            Selecto.configure(customer_domain, connection)
+            Selecto.configure!(customer_domain, connection)
             |> Selecto.select(["customer_id", {:func, "COUNT", ["rental_id"], as: "rental_count"}])
             |> Selecto.join(:left, "rental", on: "customer.customer_id = rental.customer_id")
             |> Selecto.group_by(["customer_id"])
@@ -2671,13 +2711,13 @@ defmodule Selecto do
       |> Selecto.with_recursive_cte("employee_hierarchy",
           base_query: fn ->
             # Anchor: top-level managers
-            Selecto.configure(employee_domain, connection)
+            Selecto.configure!(employee_domain, connection)
             |> Selecto.select(["employee_id", "name", "manager_id", {:literal, 0, as: "level"}])
             |> Selecto.filter([{"manager_id", nil}])
           end,
           recursive_query: fn cte_ref ->
             # Recursive: subordinates
-            Selecto.configure(employee_domain, connection)
+            Selecto.configure!(employee_domain, connection)
             |> Selecto.select(["employee.employee_id", "employee.name", "employee.manager_id",
                               {:func, "employee_hierarchy.level + 1", as: "level"}])
             |> Selecto.join(:inner, cte_ref, on: "employee.manager_id = employee_hierarchy.employee_id")
@@ -2732,12 +2772,12 @@ defmodule Selecto do
 
       # Multiple related CTEs
       active_customers_cte = Selecto.Advanced.CTE.create_cte("active_customers", fn ->
-        Selecto.configure(customer_domain, connection)
+        Selecto.configure!(customer_domain, connection)
         |> Selecto.filter([{"active", true}])
       end)
 
       high_value_cte = Selecto.Advanced.CTE.create_cte("high_value_customers", fn ->
-        Selecto.configure(customer_domain, connection)
+        Selecto.configure!(customer_domain, connection)
         |> Selecto.aggregate([{"payment.amount", :sum, as: "total_spent"}])
         |> Selecto.join(:inner, "payment", on: "customer.customer_id = payment.customer_id")
         |> Selecto.group_by(["customer.customer_id"])
@@ -2960,9 +3000,11 @@ defmodule Selecto do
 
   @doc "Execute a validated source plan through an explicitly injected query adapter."
   def execute_plan(plan, adapter, connection, opts \\ []),
-    do: Selecto.Query.Runtime.execute(plan, adapter, connection, opts)
+    do:
+      Selecto.Error.public_result(Selecto.Query.Runtime.execute(plan, adapter, connection, opts))
 
   @doc "Preview source operations and enforced bounds without exposing values."
   def preview_plan(plan, adapter, connection, opts \\ []),
-    do: Selecto.Query.Runtime.preview(plan, adapter, connection, opts)
+    do:
+      Selecto.Error.public_result(Selecto.Query.Runtime.preview(plan, adapter, connection, opts))
 end

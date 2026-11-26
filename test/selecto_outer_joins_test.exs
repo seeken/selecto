@@ -79,7 +79,7 @@ defmodule Selecto.OuterJoinsTest do
   defp sql(domain, adapter \\ OuterAdapter) do
     {sql, params} =
       domain
-      |> Selecto.configure(:mock_connection, adapter: adapter, validate: false)
+      |> Selecto.configure!(:mock_connection, adapter: adapter, validate: false)
       |> Selecto.select(["id", "customer.name"])
       |> Selecto.to_sql()
 
@@ -130,7 +130,7 @@ defmodule Selecto.OuterJoinsTest do
       {sql, params} =
         %{type: :left, alias: "buyer_row"}
         |> domain()
-        |> Selecto.configure(:mock_connection, adapter: OuterAdapter, validate: false)
+        |> Selecto.configure!(:mock_connection, adapter: OuterAdapter, validate: false)
         |> Selecto.select(["customer.name", {:count, "*"}])
         |> Selecto.filter({"customer.name", "ann"})
         |> Selecto.group_by(["customer.name"])
@@ -158,7 +158,7 @@ defmodule Selecto.OuterJoinsTest do
       selecto =
         %{type: :full}
         |> domain()
-        |> Selecto.configure(:mock_connection, adapter: RightOnlyAdapter, validate: false)
+        |> Selecto.configure!(:mock_connection, adapter: RightOnlyAdapter, validate: false)
         |> Selecto.select(["id", "customer.name"])
 
       assert {:error, %Selecto.Error{details: %{unsupported_feature: :full_join}}} =
@@ -174,7 +174,7 @@ defmodule Selecto.OuterJoinsTest do
       right =
         %{type: :right}
         |> domain()
-        |> Selecto.configure(:mock_connection, adapter: RightOnlyAdapter, validate: false)
+        |> Selecto.configure!(:mock_connection, adapter: RightOnlyAdapter, validate: false)
         |> Selecto.select(["id", "customer.name"])
 
       assert {:ok, _} = Selecto.execute(right)
@@ -184,7 +184,7 @@ defmodule Selecto.OuterJoinsTest do
       assert {:ok, _} =
                %{type: :full}
                |> domain()
-               |> Selecto.configure(:mock_connection, adapter: RightOnlyAdapter, validate: false)
+               |> Selecto.configure!(:mock_connection, adapter: RightOnlyAdapter, validate: false)
                |> Selecto.select(["id", "region"])
                |> Selecto.execute()
     end
@@ -207,7 +207,7 @@ defmodule Selecto.OuterJoinsTest do
                )
 
         assert_raise ArgumentError, ~r/^invalid_domain: .*direct association/, fn ->
-          Selecto.configure(domain, :mock_connection, adapter: OuterAdapter, validate: false)
+          Selecto.configure!(domain, :mock_connection, adapter: OuterAdapter, validate: false)
         end
       end
     end
@@ -242,7 +242,7 @@ defmodule Selecto.OuterJoinsTest do
         assert Enum.any?(diagnostics.errors, &(&1.code == code)), inspect(diagnostics.errors)
 
         assert_raise ArgumentError, ~r/^invalid_domain: join /, fn ->
-          Selecto.configure(domain, :mock_connection, adapter: OuterAdapter, validate: false)
+          Selecto.configure!(domain, :mock_connection, adapter: OuterAdapter, validate: false)
         end
       end
 

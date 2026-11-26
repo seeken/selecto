@@ -79,7 +79,7 @@ defmodule Selecto.ConfigurationAdapterTest do
 
   test "provider configuration preserves context and dispatches execution" do
     query =
-      Selecto.configure(domain(), Selecto.Runtime.Context.new(FakeAdapter, nil),
+      Selecto.configure!(domain(), Selecto.Runtime.Context.new(FakeAdapter, nil),
         provider: FakeProvider,
         context: %{actor: "actor-secret"}
       )
@@ -94,7 +94,7 @@ defmodule Selecto.ConfigurationAdapterTest do
 
   test "unsupported optional provider callbacks return structured errors" do
     query =
-      Selecto.configure(domain(), Selecto.Runtime.Context.new(FakeAdapter, nil),
+      Selecto.configure!(domain(), Selecto.Runtime.Context.new(FakeAdapter, nil),
         provider: FakeProvider
       )
 
@@ -108,11 +108,11 @@ defmodule Selecto.ConfigurationAdapterTest do
     runtime = Selecto.Runtime.Context.new(FakeAdapter, nil)
 
     assert_raise NimbleOptions.ValidationError, fn ->
-      Selecto.configure(domain(), runtime, provider: FakeProvider, validate: :invalid)
+      Selecto.configure!(domain(), runtime, provider: FakeProvider, validate: :invalid)
     end
 
     assert_raise ArgumentError, fn ->
-      Selecto.configure(domain(), runtime, provider: String)
+      Selecto.configure!(domain(), runtime, provider: String)
     end
   end
 
@@ -146,7 +146,7 @@ defmodule Selecto.ConfigurationAdapterTest do
   test "configure uses adapter direct connection when pooling is disabled" do
     selecto =
       domain()
-      |> Selecto.configure([], adapter: FakeAdapter, validate: false)
+      |> Selecto.configure!([], adapter: FakeAdapter, validate: false)
       |> Selecto.select(["id"])
 
     assert is_pid(selecto.connection)
@@ -181,7 +181,7 @@ defmodule Selecto.ConfigurationAdapterTest do
   end
 
   test "disconnect delegates connection lifecycle to the configured adapter" do
-    selecto = Selecto.configure(domain(), [], adapter: FakeAdapter, validate: false)
+    selecto = Selecto.configure!(domain(), [], adapter: FakeAdapter, validate: false)
     connection = selecto.connection
     monitor = Process.monitor(connection)
 
@@ -192,7 +192,7 @@ defmodule Selecto.ConfigurationAdapterTest do
   test "a tagged runtime context supplies its adapter without reconnecting" do
     runtime = Selecto.Runtime.Context.new(FakeAdapter, :compile_only, %{purpose: :compile})
 
-    selecto = Selecto.configure(domain(), runtime, validate: false)
+    selecto = Selecto.configure!(domain(), runtime, validate: false)
 
     assert selecto.adapter == FakeAdapter
     assert selecto.connection == :compile_only
@@ -203,14 +203,14 @@ defmodule Selecto.ConfigurationAdapterTest do
     runtime = Selecto.Runtime.Context.new(FakeAdapter, :compile_only)
 
     assert_raise ArgumentError, ~r/does not match runtime context adapter/, fn ->
-      Selecto.configure(domain(), runtime, adapter: String, validate: false)
+      Selecto.configure!(domain(), runtime, adapter: String, validate: false)
     end
   end
 
   test "configure reuses pooled adapter reference for non-postgresql adapters" do
     selecto =
       domain()
-      |> Selecto.configure([], adapter: FakeAdapter, pool: true, validate: false)
+      |> Selecto.configure!([], adapter: FakeAdapter, pool: true, validate: false)
       |> Selecto.select(["id"])
 
     assert %{adapter: FakeAdapter, connection: connection, manager: _manager} = selecto.connection
@@ -227,7 +227,7 @@ defmodule Selecto.ConfigurationAdapterTest do
 
     selecto =
       domain()
-      |> Selecto.configure(pool, adapter: ManagedPoolAdapter, validate: false)
+      |> Selecto.configure!(pool, adapter: ManagedPoolAdapter, validate: false)
       |> Selecto.select(["id"])
 
     assert selecto.connection == pool

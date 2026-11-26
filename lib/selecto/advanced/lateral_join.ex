@@ -13,7 +13,7 @@ defmodule Selecto.Advanced.LateralJoin do
       |> Selecto.lateral_join(
         :left,
         fn base_query ->
-          Selecto.configure(rental_domain, connection)
+          Selecto.configure!(rental_domain, connection)
           |> Selecto.select([{:func, "COUNT", ["*"], as: "rental_count"}])
           |> Selecto.filter([{"customer_id", {:ref, "customer.customer_id"}}])
           |> Selecto.filter([{"rental_date", {:>, {:udf, :recent_cutoff, [30, :day]}}}])

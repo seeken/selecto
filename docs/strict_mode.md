@@ -5,7 +5,7 @@ allows a trusted application to assemble a domain dynamically and then limits
 what a query built on it may do.
 
 ```elixir
-selecto = Selecto.configure(domain, connection, mode: :strict)
+selecto = Selecto.configure!(domain, connection, mode: :strict)
 ```
 
 The domain does not have to come from a module or DSL. Literal maps, generated
@@ -49,7 +49,7 @@ cannot provide SQL.
 For environments where even trusted domain SQL is prohibited:
 
 ```elixir
-Selecto.configure(domain, connection,
+Selecto.configure!(domain, connection,
   mode: :strict,
   domain_sql: :forbid
 )

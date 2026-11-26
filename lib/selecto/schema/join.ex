@@ -13,7 +13,7 @@ defmodule Selecto.Schema.Join do
 
   The shared types are `:left` (the default), `:inner`, `:right`, `:full`
   and `:star_dimension`. Selecto's native spellings are the shared forms
-  under another name (`Selecto.Domain.JoinRules.normalize/1`):
+  under another name, normalized by the domain join rules:
 
     * `:dimension` - a star dimension whose `dimension` key is its display
       field;

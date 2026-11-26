@@ -69,7 +69,7 @@ defmodule Selecto.Builder.OwnerKey do
           end
 
           local =
-            Selecto.configure(domain, query.runtime, adapter: query.adapter, validate: false)
+            Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
 
           {sql, _joins, _params} =
             Selecto.Builder.Sql.Select.prep_selector(

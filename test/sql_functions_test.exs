@@ -31,7 +31,7 @@ defmodule Selecto.SQLFunctionsTest do
   setup do
     {:ok,
      selecto:
-       Selecto.configure(@test_domain, :mock_connection, adapter: SelectoDBPostgreSQL.Adapter)}
+       Selecto.configure!(@test_domain, :mock_connection, adapter: SelectoDBPostgreSQL.Adapter)}
   end
 
   defp render({iodata, _joins, params}) do

@@ -221,7 +221,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "window SQL uses selecto_root alias for unqualified fields" do
     query =
-      Selecto.configure(employee_domain(), :mock_connection, validate: false)
+      Selecto.configure!(employee_domain(), :mock_connection, validate: false)
       |> Selecto.select(["first_name", "department", "salary"])
       |> Selecto.window_function(:row_number, [],
         over: [partition_by: ["department"], order_by: [{"salary", :desc}]],
@@ -249,7 +249,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "json_select + json_filter build valid SQL in SELECT and WHERE" do
     query =
-      Selecto.configure(product_domain(), :mock_connection, validate: false)
+      Selecto.configure!(product_domain(), :mock_connection, validate: false)
       |> Selecto.select(["name", "sku", "price"])
       |> Selecto.json_select([
         {:json_extract_text, "metadata", "$.price_band", as: "price_band"},
@@ -277,7 +277,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "mysql json_select + json_filter + json_order_by use json_extract" do
     query =
-      Selecto.configure(product_domain(), [], validate: false)
+      Selecto.configure!(product_domain(), [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name", "sku", "price"])
       |> Selecto.json_select([
@@ -310,7 +310,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "mysql dot-path json selectors and filters use json_extract casts" do
     query =
-      Selecto.configure(product_domain(), [], validate: false)
+      Selecto.configure!(product_domain(), [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name", "metadata.price_band"])
       |> Selecto.filter({"metadata.price_band", "premium"})
@@ -327,7 +327,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "mysql json path exists and array filters use mysql json functions" do
     query =
-      Selecto.configure(product_domain(), [], validate: false)
+      Selecto.configure!(product_domain(), [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.json_filter({:json_path_exists, "metadata", "$.warehouse.zone"})
@@ -345,7 +345,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "sqlite json_select + json_filter + json_order_by use json_extract" do
     query =
-      Selecto.configure(product_domain(), [], validate: false)
+      Selecto.configure!(product_domain(), [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name", "sku", "price"])
       |> Selecto.json_select([
@@ -379,7 +379,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "sqlite json_filter supports containment helper" do
     query =
-      Selecto.configure(product_domain(), [], validate: false)
+      Selecto.configure!(product_domain(), [], validate: false)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.json_filter({:json_contains, "metadata", %{"price_band" => "premium"}})
@@ -396,7 +396,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "unnest emits CROSS JOIN LATERAL clause in FROM" do
     query =
-      Selecto.configure(product_domain(), :mock_connection, validate: false)
+      Selecto.configure!(product_domain(), :mock_connection, validate: false)
       |> Selecto.select([
         "name",
         {:field, {:raw_sql, "product_tag"}, "product_tag"}
@@ -417,7 +417,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "with_values integrates as WITH clause and can be joined" do
     query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Selecto.with_values(
         [
           ["processing", "In Progress"],
@@ -454,7 +454,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "with_values can auto-join via join options" do
     query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Selecto.with_values(
         [
           ["processing", "In Progress"],
@@ -482,7 +482,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "with_values join: true infers join keys from first VALUES column" do
     query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Selecto.with_values(
         [
           ["processing", "In Progress"],
@@ -503,7 +503,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "with_values uses SELECT UNION ALL CTEs for mysql-like adapters" do
     query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.with_values(
         [
@@ -529,11 +529,11 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "with_cte can auto-join with inferred CTE fields" do
     query =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.with_cte(
         "order_totals",
         fn ->
-          Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
           |> Selecto.select(["id", "total"])
           |> Selecto.filter({"status", "delivered"})
         end,
@@ -555,15 +555,15 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "with_recursive_cte can auto-join recursive CTE" do
     query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Selecto.with_recursive_cte("order_chain",
         base_query: fn ->
-          Selecto.configure(order_domain(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain(), :mock_connection, validate: false)
           |> Selecto.select(["id", "status"])
           |> Selecto.filter({"status", "processing"})
         end,
         recursive_query: fn _cte_ref ->
-          Selecto.configure(order_domain(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain(), :mock_connection, validate: false)
           |> Selecto.select(["id", "status"])
         end,
         columns: ["id", "status"],
@@ -582,7 +582,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "list filters expand placeholders for non-array-any adapters" do
     query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Selecto.select(["order_number", "status"])
       |> Selecto.filter({"status", {:in, ["processing", "shipped", "delivered"]}})
       |> Selecto.filter({"status", {:not_in, ["cancelled", "returned"]}})
@@ -605,7 +605,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       Selecto.Advanced.CTE.create_cte(
         "order_totals",
         fn ->
-          Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
           |> Selecto.select(["id", "total"])
         end,
         columns: ["id", "total"]
@@ -615,14 +615,14 @@ defmodule Selecto.WindowJsonRegressionTest do
       Selecto.Advanced.CTE.create_cte(
         "customer_spend",
         fn ->
-          Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
           |> Selecto.select(["customer_id", "total"])
         end,
         columns: ["customer_id", "total"]
       )
 
     query =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.with_ctes([order_totals_cte, customer_spend_cte],
         joins: [
           [name: "order_totals", owner_key: :id, related_key: :id, fields: :infer],
@@ -653,11 +653,11 @@ defmodule Selecto.WindowJsonRegressionTest do
     assert_raise ArgumentError,
                  "Cannot infer fields for CTE 'order_totals' because it has no declared columns. Provide fields explicitly or declare CTE columns.",
                  fn ->
-                   Selecto.configure(order_domain(), :mock_connection, validate: false)
+                   Selecto.configure!(order_domain(), :mock_connection, validate: false)
                    |> Selecto.with_cte(
                      "order_totals",
                      fn ->
-                       Selecto.configure(order_domain(), :mock_connection, validate: false)
+                       Selecto.configure!(order_domain(), :mock_connection, validate: false)
                        |> Selecto.select(["id", "total"])
                      end,
                      join: [owner_key: :id, related_key: :id, fields: :infer]
@@ -667,7 +667,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "join_subquery injects parameterized subquery and preserves params" do
     high_value_delivered_orders =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.select(["customer_id", "order_number", "total"])
       |> Selecto.filter(
         {:and,
@@ -678,7 +678,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       )
 
     query =
-      Selecto.configure(customer_domain(), :mock_connection, validate: false)
+      Selecto.configure!(customer_domain(), :mock_connection, validate: false)
       |> Selecto.join_subquery(:high_value_delivered, high_value_delivered_orders,
         type: :inner,
         on: [%{left: "id", right: "customer_id"}]
@@ -708,7 +708,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "join_subquery exposes fields selected with expression field tuples" do
     high_value_delivered_orders =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.select([
         Selecto.Expr.field("customer_id"),
         Selecto.Expr.field("order_number"),
@@ -723,7 +723,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       )
 
     query =
-      Selecto.configure(customer_domain(), :mock_connection, validate: false)
+      Selecto.configure!(customer_domain(), :mock_connection, validate: false)
       |> Selecto.join_subquery(:high_value_delivered, high_value_delivered_orders,
         type: :inner,
         on: [%{left: "id", right: "customer_id"}]
@@ -749,7 +749,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "join_subquery uses unique root aliases across multiple subqueries" do
     delivered_orders =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.select(["customer_id", "order_number", "total"])
       |> Selecto.filter(
         {:and,
@@ -760,7 +760,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       )
 
     shipped_orders =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.select(["customer_id", "order_number", "total"])
       |> Selecto.filter(
         {:and,
@@ -771,7 +771,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       )
 
     query =
-      Selecto.configure(customer_domain(), :mock_connection, validate: false)
+      Selecto.configure!(customer_domain(), :mock_connection, validate: false)
       |> Selecto.join_subquery(:high_value_delivered, delivered_orders,
         type: :left,
         on: [%{left: "id", right: "customer_id"}]
@@ -802,7 +802,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "join_parameterize exposes dot notation fields for generated aliases" do
     query =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.join_parameterize(:customer, "alias_a")
       |> Selecto.join_parameterize(:customer, "alias_b")
       |> Selecto.select(["order_number", "customer:alias_a.name", "customer:alias_b.tier"])
@@ -825,7 +825,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "join_parameterize applies parameter filters in join ON clause" do
     query =
-      Selecto.configure(order_domain_with_customer_join_filter(), :mock_connection,
+      Selecto.configure!(order_domain_with_customer_join_filter(), :mock_connection,
         validate: false
       )
       |> Selecto.join_parameterize(:customer, "tier_premium", tier: "premium")
@@ -851,7 +851,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "dynamic custom join can join non-association table with dot-notation fields" do
     query =
-      Selecto.configure(product_domain(), :mock_connection, validate: false)
+      Selecto.configure!(product_domain(), :mock_connection, validate: false)
       |> Selecto.join(:reviews,
         source: "reviews",
         type: :left,
@@ -888,7 +888,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "subquery IN filter wraps subquery SQL in parentheses" do
     query =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.select(["order_number", "customer_id", "status", "total"])
       |> Selecto.filter(
         {"customer_id", {:subquery, :in, "SELECT id FROM customers WHERE tier = 'gold'", []}}
@@ -943,7 +943,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "join/3 honors explicit on conditions for custom joins" do
     query =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.join(:customer_lookup,
         source: "customers",
         type: :inner,
@@ -967,11 +967,11 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "join/3 infers fields for aliased CTE sources in select/filter/group/order" do
     query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Selecto.with_cte(
         "status_labels",
         fn ->
-          Selecto.configure(order_domain(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain(), :mock_connection, validate: false)
           |> Selecto.select(["status", {:literal, "active"}])
         end,
         columns: ["status", "label"]
@@ -1002,11 +1002,11 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "multiple aliased CTE joins compile in one query" do
     query =
-      Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
       |> Selecto.with_cte(
         "order_totals",
         fn ->
-          Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
           |> Selecto.select(["id", "total"])
         end,
         columns: ["id", "total"]
@@ -1014,7 +1014,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       |> Selecto.with_cte(
         "customer_spend",
         fn ->
-          Selecto.configure(order_domain_with_customer_join(), :mock_connection, validate: false)
+          Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
           |> Selecto.select(["customer_id", "total"])
         end,
         columns: ["customer_id", "total"]
@@ -1055,7 +1055,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       |> put_in([:joins, :customer, :type], :star_dimension)
 
     query =
-      Selecto.configure(star_domain, :mock_connection, validate: false)
+      Selecto.configure!(star_domain, :mock_connection, validate: false)
       |> Selecto.select(["customer.name", {:count, "*"}])
       |> Selecto.group_by(["customer.name"])
       |> Selecto.limit(5)
@@ -1091,7 +1091,7 @@ defmodule Selecto.WindowJsonRegressionTest do
     }
 
     query =
-      Selecto.configure(uuid_domain, :mock_connection, validate: false)
+      Selecto.configure!(uuid_domain, :mock_connection, validate: false)
       |> Selecto.select(["public_id", "legacy_uuid", "name"])
       |> Selecto.filter({"public_id", uuid})
       |> Selecto.filter({"legacy_uuid", uuid})
@@ -1103,7 +1103,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "star_dimension join honors owner_key and my_key" do
     query =
-      Selecto.configure(order_domain_with_status_dimension_join(), :mock_connection,
+      Selecto.configure!(order_domain_with_status_dimension_join(), :mock_connection,
         validate: false
       )
       |> Selecto.select(["order_states.name", {:count, "*"}])
@@ -1128,7 +1128,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       |> put_in([:source, :columns, :status, :text_case], :uppercase)
 
     query =
-      Selecto.configure(domain, :mock_connection, validate: false)
+      Selecto.configure!(domain, :mock_connection, validate: false)
       |> Selecto.select(["order_states.name", "order_states_display"])
 
     {sql, []} = Selecto.to_sql(query)
@@ -1146,7 +1146,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       |> put_in([:joins, :order_states, :normalization_joins], [])
 
     query =
-      Selecto.configure(snowflake_domain, :mock_connection, validate: false)
+      Selecto.configure!(snowflake_domain, :mock_connection, validate: false)
       |> Selecto.select(["order_states.name", {:count, "*"}])
       |> Selecto.group_by(["order_states.name"])
       |> Selecto.limit(5)
@@ -1171,18 +1171,18 @@ defmodule Selecto.WindowJsonRegressionTest do
       ])
 
     assert_raise ArgumentError, ~r/invalid_domain: .*normalization_joins were removed/, fn ->
-      Selecto.configure(snowflake_domain, :mock_connection, validate: false)
+      Selecto.configure!(snowflake_domain, :mock_connection, validate: false)
     end
   end
 
   test "lateral subquery join includes subquery params and keeps global placeholder order" do
     subquery_query =
-      Selecto.configure(order_domain(), :mock_connection, validate: false)
+      Selecto.configure!(order_domain(), :mock_connection, validate: false)
       |> Selecto.select([{:count, "*"}])
       |> Selecto.filter({"status", "delivered"})
 
     query =
-      Selecto.configure(product_domain(), :mock_connection, validate: false)
+      Selecto.configure!(product_domain(), :mock_connection, validate: false)
       |> Selecto.select([
         "name",
         {:field, {:raw_sql, "delivered_stats.count"}, "delivered_order_count"}

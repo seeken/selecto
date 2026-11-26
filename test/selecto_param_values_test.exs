@@ -38,7 +38,7 @@ defmodule Selecto.ParamValuesTest do
   end
 
   defp query(opts \\ []),
-    do: Selecto.configure(domain(), nil, Keyword.put(opts, :validate, false))
+    do: Selecto.configure!(domain(), nil, Keyword.put(opts, :validate, false))
 
   defp refusal(filter, opts \\ []) do
     refusal =

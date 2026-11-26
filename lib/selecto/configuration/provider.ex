@@ -30,8 +30,7 @@ defmodule Selecto.Configuration.Provider do
 
   @doc false
   def invoke(selecto, operation, args) do
-    try do
-      Selecto.Policy.validate_query!(selecto)
+    with :ok <- validate_query(selecto) do
       provider = selecto.provider
       arguments = [selecto, selecto.provider_context | args]
 
@@ -43,9 +42,18 @@ defmodule Selecto.Configuration.Provider do
            "Provider #{inspect(provider)} does not support #{operation}"
          )}
       end
-    rescue
-      error -> {:error, Selecto.Error.from_reason(error)}
     end
+  end
+
+  defp validate_query(selecto) do
+    Selecto.Policy.validate_query!(selecto)
+  rescue
+    error in Selecto.PolicyViolation ->
+      {:error,
+       Selecto.Error.new(:validation_error, error.message,
+         code: error.type,
+         details: %{path: error.path}
+       )}
   end
 
   @doc false
@@ -57,7 +65,7 @@ defmodule Selecto.Configuration.Provider do
     end
 
     {domain, core_opts, context} = provider.configure(source, opts)
-    selecto = Selecto.configure(domain, connection, core_opts)
+    selecto = Selecto.configure!(domain, connection, core_opts)
     %{selecto | provider: provider, provider_context: context}
   end
 end

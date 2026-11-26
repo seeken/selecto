@@ -72,7 +72,7 @@ defmodule SelectoUpdato.NativeSQLiteRequiredPredicateGuardTest do
     domain: domain
   } do
     read =
-      Selecto.configure(domain, db, adapter: Adapter)
+      Selecto.configure!(domain, db, adapter: Adapter)
       |> Selecto.select(["id"])
       |> Selecto.filter({"id", 1})
 

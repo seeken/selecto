@@ -52,7 +52,7 @@ defmodule Selecto.TypeSystemTest do
   end
 
   test "infers aggregate and scalar expressions" do
-    selecto = Selecto.configure(domain(), nil)
+    selecto = Selecto.configure!(domain(), nil)
 
     assert {:ok, :bigint} = TypeSystem.infer_type(selecto, {:count})
     assert {:ok, :bigint} = TypeSystem.infer_type(selecto, {:count, "*"})
@@ -65,7 +65,7 @@ defmodule Selecto.TypeSystemTest do
   end
 
   test "infers portable datetime, normalized-text, and bucket selector types" do
-    selecto = Selecto.configure(domain(), nil)
+    selecto = Selecto.configure!(domain(), nil)
 
     assert {:ok, :string} =
              TypeSystem.infer_type(selecto, {:datetime_format, "name", "YYYY", %{}})

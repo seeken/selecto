@@ -50,7 +50,7 @@ defmodule Selecto.ExactInstantTest do
         do: domain,
         else: put_in(domain, [:source, :columns, :instant, :storage], storage)
 
-    Selecto.configure(domain, :unused, adapter: Adapter, validate: false)
+    Selecto.configure!(domain, :unused, adapter: Adapter, validate: false)
   end
 
   test "governed field, exact bound value and finite operation reach the dialect unchanged" do

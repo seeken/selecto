@@ -24,7 +24,7 @@ defmodule Selecto.IntegrationTest do
     }
 
     # Mock postgrex opts (not used for SQL generation)
-    selecto = Selecto.configure(domain, :mock_connection)
+    selecto = Selecto.configure!(domain, :mock_connection)
 
     # Test simple select with filter
     selecto =

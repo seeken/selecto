@@ -116,7 +116,7 @@ defmodule Selecto.ExecutorPrepareOnceTest do
   end
 
   defp query(adapter) do
-    Selecto.configure(domain(), nil, validate: false)
+    Selecto.configure!(domain(), nil, validate: false)
     |> Map.put(:adapter, adapter)
     |> Map.put(:connection, %{test: self()})
     |> Selecto.select(["id", "name"])
@@ -307,7 +307,7 @@ defmodule Selecto.ExecutorPrepareOnceTest do
       refute Selecto.Builder.Provenance.config_text?(query)
 
       texty = put_in(domain(), [:schemas, :categories, :source_table], "categories c")
-      configured = Selecto.configure(texty, nil, validate: false)
+      configured = Selecto.configure!(texty, nil, validate: false)
       assert configured.config.domain_text == true
       assert Selecto.Builder.Provenance.config_text?(configured)
 

@@ -100,7 +100,7 @@ defmodule Selecto.SQLiteValuePortsTest do
       joins: %{}
     }
 
-    %{query: Selecto.configure(domain, connection, adapter: Adapter, validate: false)}
+    %{query: Selecto.configure!(domain, connection, adapter: Adapter, validate: false)}
   end
 
   test "decimal division reaches the dialect before integer division can discard its fraction", %{

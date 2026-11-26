@@ -33,7 +33,7 @@ defmodule Selecto.DomainRootContractTest do
 
     query =
       domain
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select(["id"])
       |> Selecto.filter({"status", "open"})
 

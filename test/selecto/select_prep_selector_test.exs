@@ -24,7 +24,7 @@ defmodule Selecto.SelectPrepSelectorTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, :mock_connection)
+    Selecto.configure!(domain, :mock_connection)
   end
 
   defp finalize(iodata) do

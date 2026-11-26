@@ -58,7 +58,7 @@ defmodule Selecto.ExactTenantCompareTest do
 
   defp sql(adapter, tenant_type, tenant) do
     domain(tenant_type)
-    |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+    |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
     |> Selecto.with_tenant(tenant)
     |> Selecto.select(["id", "customer.name"])
     |> Selecto.filter([{"tenant_id", {:in, [tenant, tenant]}}, {"name", "x"}])
@@ -98,7 +98,7 @@ defmodule Selecto.ExactTenantCompareTest do
   test "a rollup without an empty-input total gains it as a UNION ALL branch" do
     query =
       domain(:string)
-      |> Selecto.configure(Selecto.Runtime.Context.new(ExactAdapter, :compile_only),
+      |> Selecto.configure!(Selecto.Runtime.Context.new(ExactAdapter, :compile_only),
         validate: false
       )
       |> Selecto.select(["name", {:count, "*"}, {:grouping, ["name"]}])
@@ -168,7 +168,7 @@ defmodule Selecto.ExactTenantCompareTest do
 
     compile = fn target_type ->
       through_domain.(target_type)
-      |> Selecto.configure(Selecto.Runtime.Context.new(ExactAdapter, :compile_only),
+      |> Selecto.configure!(Selecto.Runtime.Context.new(ExactAdapter, :compile_only),
         validate: false
       )
       |> Selecto.with_tenant(7)
@@ -207,7 +207,7 @@ defmodule Selecto.ExactTenantCompareTest do
 
     defp host_sql(domain, adapter, fun) do
       domain
-      |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+      |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
       |> fun.()
       |> Selecto.select(["id"])
       |> Selecto.to_sql()
@@ -284,7 +284,7 @@ defmodule Selecto.ExactTenantCompareTest do
 
       for adapter <- [ExactAdapter, SelectoDBSQLite.Adapter] do
         base =
-          Selecto.configure(host_domain(), Selecto.Runtime.Context.new(adapter, :compile_only),
+          Selecto.configure!(host_domain(), Selecto.Runtime.Context.new(adapter, :compile_only),
             validate: false
           )
 
@@ -347,7 +347,7 @@ defmodule Selecto.ExactTenantCompareTest do
     }
 
     assert_raise ArgumentError, ~r/target scope field :org_key is not declared/, fn ->
-      Selecto.configure(
+      Selecto.configure!(
         domain,
         Selecto.Runtime.Context.new(SelectoDBSQLite.Adapter, :compile_only),
         validate: false
@@ -364,7 +364,7 @@ defmodule Selecto.ExactTenantCompareTest do
     }
 
     selecto =
-      Selecto.configure(
+      Selecto.configure!(
         domain,
         Selecto.Runtime.Context.new(SelectoDBSQLite.Adapter, :compile_only),
         validate: false
@@ -393,7 +393,7 @@ defmodule Selecto.ExactTenantCompareTest do
 
     defp pair_sql(domain, adapter) do
       domain
-      |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+      |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
       |> Selecto.select(["id"])
       |> Selecto.to_sql()
       |> elem(0)
@@ -445,7 +445,7 @@ defmodule Selecto.ExactTenantCompareTest do
 
       sql = fn adapter ->
         domain
-        |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only),
+        |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only),
           validate: false
         )
         |> Selecto.with_tenant(1)

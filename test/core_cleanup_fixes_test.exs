@@ -65,7 +65,7 @@ defmodule Selecto.CoreCleanupFixesTest do
       |> update_in([:source, :fields], &[:key | &1])
       |> put_in([:source, :associations, :lines, :owner_key], :key)
 
-    q = Selecto.configure(d, Process.get(:fix_conn), adapter: SelectoDBSQLite.Adapter)
+    q = Selecto.configure!(d, Process.get(:fix_conn), adapter: SelectoDBSQLite.Adapter)
     Code.ensure_loaded!(Selecto.ComputedOwnerKeys)
     :cprof.start(Selecto, :configure, 3)
     :cprof.start(Selecto.ComputedOwnerKeys, :errors, 1)

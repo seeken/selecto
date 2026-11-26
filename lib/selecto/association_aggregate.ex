@@ -148,7 +148,7 @@ defmodule Selecto.AssociationAggregate do
     nested = M.map_value(authored, :joins) || %{}
 
     inner =
-      Selecto.configure(
+      Selecto.configure!(
         %{
           name: "Association aggregate",
           source: target,

@@ -152,14 +152,14 @@ Apply a definition after configuring the domain:
 ```elixir
 query =
   domain()
-  |> Selecto.configure(connection)
+  |> Selecto.configure!(connection)
   |> Selecto.apply_segment(:active_products_at_price, minimum: "19.95")
   |> Selecto.apply_projection(:product_card)
   |> Selecto.apply_ordering(:product_cards_by_name)
 
 view_query =
   domain()
-  |> Selecto.configure(connection)
+  |> Selecto.configure!(connection)
   |> Selecto.apply_view(:active_catalog, minimum: Decimal.new("19.95"))
 ```
 

@@ -7,6 +7,12 @@ for explicit resets. Required domain filters, recorded host predicates and trust
 tenant scope survive every reset. Clearing selection restores the configured
 initial selection. See [native builder migration](docs/native_builder_migration.md).
 
+The 0.6.0 alpha also makes `configure/3` return `{:ok, engine}` or
+`{:error, %Selecto.Error{}}`. Use `configure!/3` for raising construction.
+Reads, writes, actions and transactions share `%Selecto.Error{code, type, details}`;
+unknown external codes remain strings. See the
+[error and configuration migration](docs/error_configuration_migration.md).
+
 Authored search pages with promoted filters and exact facet counts are described
 in the [canned-page guide](guides/canned_pages.md). Their reusable LiveView host
 lives in `selecto_views`.
@@ -67,8 +73,8 @@ Add `selecto` and the adapter package your app uses:
 ```elixir
 def deps do
   [
-    {:selecto, ">= 0.5.0 and < 0.6.0"},
-    {:selecto_db_postgresql, ">= 0.5.0 and < 0.6.0"}
+    {:selecto, ">= 0.6.0 and < 0.7.0"},
+    {:selecto_db_postgresql, ">= 0.6.0 and < 0.7.0"}
   ]
 end
 ```
@@ -83,7 +89,7 @@ Selecto core:
 
 ```elixir
 selecto =
-  Selecto.configure(domain, connection,
+  Selecto.configure!(domain, connection,
     adapter: Acme.SelectoDB.AnalyticsAdapter
   )
 ```
@@ -166,7 +172,7 @@ of browser URLs.
 Build and run a query:
 
 ```elixir
-selecto = Selecto.configure(domain, connection, adapter: SelectoDBPostgreSQL.Adapter)
+selecto = Selecto.configure!(domain, connection, adapter: SelectoDBPostgreSQL.Adapter)
 
 {:ok, {rows, columns, aliases}} =
   selecto
@@ -187,7 +193,7 @@ once on the configured engine. The domain declares `source.tenant_field` and
 the write/action grants:
 
 ```elixir
-engine = Selecto.configure(domain, connection, adapter: adapter) |> Selecto.with_tenant(8)
+engine = Selecto.configure!(domain, connection, adapter: adapter) |> Selecto.with_tenant(8)
 engine |> Selecto.write() |> SelectoUpdato.insert(%{name: "Test"}) |> SelectoUpdato.execute()
 ```
 
@@ -210,7 +216,7 @@ is the declared tenant columns plus filters installed through one of:
   query already holds when it accepts the boundary (the API engine handler,
   generated APIs, co-domain lookups and canned pages call it before applying
   request input);
-- `Selecto.Tenant.host_filter/2` or `Selecto.Tenant.mark_host_scope/1`.
+- `Selecto.Tenant.mark_host_scope/1`.
 
 A bare `Selecto.filter/2` on direct engine use still counts as host scope for
 permission decisions (a tenant boundary, carried tenants across shared hops,
@@ -235,7 +241,7 @@ system and execute reads through that system. For example, with the matching
 `selecto_ash` integration:
 
 ```elixir
-Selecto.configure(MyApp.Blog.Post, MyApp.Repo,
+Selecto.configure!(MyApp.Blog.Post, MyApp.Repo,
   provider: SelectoAsh,
   adapter: SelectoDBPostgreSQL.Adapter,
   actor: current_user,
@@ -260,7 +266,7 @@ Use strict mode when query callers—including UI builders, saved queries, APIs,
 and AI tooling—must stay inside a governed domain:
 
 ```elixir
-selecto = Selecto.configure(domain, Repo, mode: :strict)
+selecto = Selecto.configure!(domain, Repo, mode: :strict)
 
 selecto
 |> Selecto.select(["id", "total", "customer.name"])
@@ -300,7 +306,7 @@ defmodule MyApp.SelectoDomains.OrdersDomain do
 end
 
 selecto =
-  Selecto.configure_registered("orders", Repo,
+  Selecto.configure_registered!("orders", Repo,
     registry: MyApp.SelectoDomains.OrdersDomain,
     domain_context: %{actor: current_actor, tenant: current_tenant},
     mode: :strict
@@ -401,7 +407,7 @@ provide a module that returns a configured Selecto value:
 ```elixir
 defmodule MyApp.SelectoDomain do
   def selecto do
-    Selecto.configure(MyApp.Domain.domain(), MyApp.Repo,
+    Selecto.configure!(MyApp.Domain.domain(), MyApp.Repo,
       adapter: SelectoDBPostgreSQL.Adapter
     )
   end

@@ -70,7 +70,7 @@ defmodule Selecto.StorageIdentityCompareTest do
   defp compile(domain, set, filters, adapter \\ TestAdapter) do
     selecto =
       domain
-      |> Selecto.configure(Selecto.Runtime.Context.new(TestAdapter, :compile_only),
+      |> Selecto.configure!(Selecto.Runtime.Context.new(TestAdapter, :compile_only),
         validate: false
       )
       |> Selecto.with_tenant("t1")
@@ -137,7 +137,7 @@ defmodule Selecto.StorageIdentityCompareTest do
   test "set operation operands compile with the loaded storage types" do
     base =
       domain([{"ts", {:lt, "2024-01-01 00:00:00"}}])
-      |> Selecto.configure(Selecto.Runtime.Context.new(TestAdapter, :compile_only),
+      |> Selecto.configure!(Selecto.Runtime.Context.new(TestAdapter, :compile_only),
         validate: false
       )
       |> Selecto.select(["id"])

@@ -63,7 +63,7 @@ defmodule Selecto.StaticCustomJoinOnTest do
 
     {sql, []} =
       domain
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.select(["id", "line_items.id"])
       |> Selecto.to_sql()
 
@@ -105,7 +105,7 @@ defmodule Selecto.StaticCustomJoinOnTest do
 
     {sql, []} =
       domain
-      |> Selecto.configure(:mock_connection, validate: false)
+      |> Selecto.configure!(:mock_connection, validate: false)
       |> Selecto.select(["id", "notes.order_id"])
       |> Selecto.to_sql()
 

@@ -218,7 +218,7 @@ defmodule SelectoUpdato.PortableCommandTest do
     test "an excluding tenant predicate is refused and an admitting IN set is intersected" do
       base = SelectoUpdato.new(no_scope_domain())
 
-      assert {:error, %SelectoUpdato.Error{type: :tenant_mismatch}} =
+      assert {:error, %Selecto.Error{type: :tenant_mismatch}} =
                base
                |> SelectoUpdato.filter({:tenant_id, 8})
                |> SelectoUpdato.update(%{name: "renamed"})
@@ -235,7 +235,7 @@ defmodule SelectoUpdato.PortableCommandTest do
 
       assert command.predicate == {:eq, {:field, "tenant_id"}, {:literal, 7}}
 
-      assert {:error, %SelectoUpdato.Error{type: :tenant_mismatch}} =
+      assert {:error, %Selecto.Error{type: :tenant_mismatch}} =
                base
                |> SelectoUpdato.filter({:id, 12})
                |> SelectoUpdato.update(%{name: "renamed"})
@@ -263,7 +263,7 @@ defmodule SelectoUpdato.PortableCommandTest do
       assert %{field: "tenant_id", value: {:literal, 7}} in command.assignments
 
       for domain <- [no_scope_domain(), two_column_domain()] do
-        assert {:error, %SelectoUpdato.Error{type: :tenant_mismatch}} =
+        assert {:error, %Selecto.Error{type: :tenant_mismatch}} =
                  domain
                  |> SelectoUpdato.new()
                  |> SelectoUpdato.with_tenant(%{tenant_id: 7})
@@ -281,7 +281,7 @@ defmodule SelectoUpdato.PortableCommandTest do
         |> SelectoUpdato.execute(engine(7))
       end
 
-      assert {:error, %SelectoUpdato.Error{details: %{code: :tenant_conflict_target_missing}}} =
+      assert {:error, %Selecto.Error{details: %{code: :tenant_conflict_target_missing}}} =
                upsert.([[:name]])
 
       command = written(upsert.([[:tenant_id, :name]]))
@@ -336,7 +336,7 @@ defmodule SelectoUpdato.PortableCommandTest do
       end
 
       # Ordinary query evidence never adds tenant authority.
-      assert {:error, %SelectoUpdato.Error{type: :missing_tenant_scope}} =
+      assert {:error, %Selecto.Error{type: :missing_tenant_scope}} =
                insert.(two_column_domain(), [])
 
       command = written(insert.(two_column_domain(), host_scope: true))
@@ -357,7 +357,7 @@ defmodule SelectoUpdato.PortableCommandTest do
 
       # A caller-supplied site is checked for insertability even when it
       # equals the pin; only the governed fill skips it.
-      assert {:error, %SelectoUpdato.Error{type: :write_field_not_writable}} =
+      assert {:error, %Selecto.Error{type: :write_field_not_writable}} =
                locked
                |> SelectoUpdato.new()
                |> SelectoUpdato.with_tenant(%{tenant_id: 7, required_filters: [{:site_id, 70}]})
@@ -394,7 +394,7 @@ defmodule SelectoUpdato.PortableCommandTest do
             &relabel.(&1, 70),
             &(&1 |> SelectoUpdato.filter({:site_id, 7}) |> insert.(%{site_id: 7, name: "x"}))
           ] do
-        assert {:error, %SelectoUpdato.Error{type: :missing_tenant_scope}} =
+        assert {:error, %Selecto.Error{type: :missing_tenant_scope}} =
                  write.(unpinned, build)
       end
 
@@ -414,10 +414,10 @@ defmodule SelectoUpdato.PortableCommandTest do
             {one, &insert.(&1, %{site_id: 7, name: "x"})},
             {two, &relabel.(&1, 7)}
           ] do
-        assert {:error, %SelectoUpdato.Error{type: :tenant_mismatch}} = write.(tenant, build)
+        assert {:error, %Selecto.Error{type: :tenant_mismatch}} = write.(tenant, build)
       end
 
-      assert {:error, %SelectoUpdato.Error{type: :missing_tenant_scope}} =
+      assert {:error, %Selecto.Error{type: :missing_tenant_scope}} =
                write.(two, &insert.(&1, %{name: "x"}))
 
       command = written(write.(one, &insert.(&1, %{name: "x"})))
@@ -499,7 +499,7 @@ defmodule SelectoUpdato.PortableCommandTest do
       |> SelectoUpdato.insert(%{})
 
     assert {:error,
-            %SelectoUpdato.Error{
+            %Selecto.Error{
               type: :validation,
               details: %{errors: [{["name"], "is required"}]}
             }} = SelectoUpdato.preview(operation, selecto)

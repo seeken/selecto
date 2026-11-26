@@ -29,10 +29,10 @@ defmodule Selecto.ConnectionPool do
       {:ok, pool} = Selecto.ConnectionPool.start_pool(connection_input)
       
       # Configure Selecto with pooled connection
-      selecto = Selecto.configure(domain, {:pool, pool})
+      selecto = Selecto.configure!(domain, {:pool, pool})
       
       # Or use default pool management
-      selecto = Selecto.configure(domain, connection_input, pool: true)
+      selecto = Selecto.configure!(domain, connection_input, pool: true)
   """
 
   use GenServer

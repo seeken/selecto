@@ -177,7 +177,7 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
 
         source =
           domain
-          |> Selecto.configure(ctx.conn)
+          |> Selecto.configure!(ctx.conn)
           |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
           |> Selecto.apply_tenant_scope()
           |> Selecto.select(["id"])
@@ -268,7 +268,7 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
 
         query =
           domain
-          |> Selecto.configure(ctx.conn)
+          |> Selecto.configure!(ctx.conn)
           |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
           |> Selecto.apply_tenant_scope()
           |> Selecto.select(["id"])
@@ -362,7 +362,7 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
         source =
           case_input["domain"]
           |> atomize()
-          |> Selecto.configure(conn)
+          |> Selecto.configure!(conn)
           |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
           |> Selecto.apply_tenant_scope()
           |> Selecto.select(["id"])
@@ -566,7 +566,7 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
 
       scoped =
         domain
-        |> Selecto.configure(conn)
+        |> Selecto.configure!(conn)
         |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
         |> Selecto.apply_tenant_scope()
 

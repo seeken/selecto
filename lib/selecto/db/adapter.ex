@@ -140,6 +140,9 @@ defmodule Selecto.DB.Adapter do
   @callback connection_info(connection()) :: map()
   @callback with_connection(term(), (term() -> term())) :: {:ok, term()} | {:error, term()}
   @callback transaction(term(), (term() -> term()), keyword()) :: {:ok, term()} | {:error, term()}
+
+  @doc "Aborts the active adapter transaction, preserving its opaque reason until rollback completes."
+  @callback rollback(term(), term()) :: no_return()
   @callback execute_repo_fallback(module(), query(), params()) ::
               {:ok, result()} | {:error, term()}
   @callback start_pool(keyword(), keyword(), GenServer.name()) ::
@@ -234,6 +237,7 @@ defmodule Selecto.DB.Adapter do
                       connection_info: 1,
                       with_connection: 2,
                       transaction: 3,
+                      rollback: 2,
                       execute_pool: 4,
                       execute_raw: 3,
                       execute_repo_fallback: 3,

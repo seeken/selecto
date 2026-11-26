@@ -48,7 +48,7 @@ defmodule Selecto.RedactedColumnTest do
   end
 
   defp configure(domain) do
-    Selecto.configure(domain, :certification_no_connection,
+    Selecto.configure!(domain, :certification_no_connection,
       adapter: Selecto.Verification.QuerySafety.Adapter
     )
   end

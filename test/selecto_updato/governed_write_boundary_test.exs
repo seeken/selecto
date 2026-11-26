@@ -87,10 +87,10 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
       domain = Map.delete(items_domain(), :writes)
 
       for operation <- [insert(domain), update(domain), delete(domain)] do
-        assert {:error, %SelectoUpdato.Error{type: :write_policy_missing}} =
+        assert {:error, %Selecto.Error{type: :write_policy_missing}} =
                  SelectoUpdato.execute(operation, selecto)
 
-        assert {:error, %SelectoUpdato.Error{type: :write_policy_missing}} =
+        assert {:error, %Selecto.Error{type: :write_policy_missing}} =
                  SelectoUpdato.preview(operation, selecto)
       end
 
@@ -106,7 +106,7 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
         |> update_in([:writes], &Map.delete(&1, :fields))
 
       for operation <- [insert(domain), update(domain), upsert(domain)] do
-        assert {:error, %SelectoUpdato.Error{type: :write_policy_missing, details: details}} =
+        assert {:error, %Selecto.Error{type: :write_policy_missing, details: details}} =
                  SelectoUpdato.execute(operation, selecto)
 
         assert details.required == [:writes, :fields]
@@ -121,7 +121,7 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
     test "an empty writes.fields registry declares no assignment grants", %{selecto: selecto} do
       domain = put_in(items_domain(), [:writes, :fields], %{})
 
-      assert {:error, %SelectoUpdato.Error{type: :write_policy_missing}} =
+      assert {:error, %Selecto.Error{type: :write_policy_missing}} =
                SelectoUpdato.execute(update(domain), selecto)
     end
   end
@@ -242,7 +242,7 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
           &Map.delete(&1, :allowed_ops)
         )
 
-      assert {:error, %SelectoUpdato.Error{type: :write_policy_missing}} =
+      assert {:error, %Selecto.Error{type: :write_policy_missing}} =
                domain
                |> SelectoUpdato.new(tenant: %{tenant_id: 7})
                |> SelectoUpdato.insert(%{reference: "SO-1", items: [%{sku: "WIDGET"}]})
@@ -255,7 +255,7 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
       domain =
         update_in(order_domain(), [:writes, :relationships, :items], &Map.delete(&1, :domain))
 
-      assert {:error, %SelectoUpdato.Error{type: :write_policy_missing}} =
+      assert {:error, %Selecto.Error{type: :write_policy_missing}} =
                domain
                |> SelectoUpdato.new(tenant: %{tenant_id: 7})
                |> SelectoUpdato.insert(%{reference: "SO-1", items: [%{sku: "WIDGET"}]})
@@ -272,7 +272,7 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
         domain =
           update_in(order_domain(), [:writes, :relationships, :items, :domain], strip)
 
-        assert {:error, %SelectoUpdato.Error{type: :write_policy_missing}} =
+        assert {:error, %Selecto.Error{type: :write_policy_missing}} =
                  domain
                  |> SelectoUpdato.new(tenant: %{tenant_id: 7})
                  |> SelectoUpdato.insert(%{reference: "SO-1", items: [%{sku: "WIDGET"}]})
@@ -303,7 +303,7 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
       |> SelectoUpdato.multi_insert(:created, items_domain(), %{name: "new", tenant_id: 7})
       |> SelectoUpdato.multi_insert(:archived, no_fields, %{name: "old", tenant_id: 7})
 
-    assert {:error, %SelectoUpdato.Error{type: :write_policy_missing}} =
+    assert {:error, %Selecto.Error{type: :write_policy_missing}} =
              SelectoUpdato.run(ungoverned, selecto)
 
     refute_received {:executed, _write}

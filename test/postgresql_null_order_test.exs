@@ -33,7 +33,7 @@ defmodule Selecto.PostgreSQLNullOrderTest do
       schemas: %{},
       joins: %{}
     }
-    |> Selecto.configure(:mock_connection, adapter: adapter, validate: false)
+    |> Selecto.configure!(:mock_connection, adapter: adapter, validate: false)
   end
 
   defp order_sql(selecto) do

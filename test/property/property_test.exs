@@ -90,7 +90,7 @@ defmodule Selecto.PropertyTest do
   defp base_query(connection, source_table \\ "selecto_property_users") do
     source_table
     |> QueryGenerators.default_domain()
-    |> Selecto.configure(connection, validate: false)
+    |> Selecto.configure!(connection, validate: false)
   end
 
   defp apply_query_spec(selecto, spec) do
@@ -178,7 +178,7 @@ defmodule Selecto.PropertyDbTest do
       query =
         source_table
         |> QueryGenerators.default_domain()
-        |> Selecto.configure(connection, validate: false)
+        |> Selecto.configure!(connection, validate: false)
         |> apply_query_spec(spec)
 
       assert {:ok, {rows, columns, aliases}} = Selecto.execute(query)

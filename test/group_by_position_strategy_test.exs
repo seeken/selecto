@@ -32,7 +32,7 @@ defmodule Selecto.GroupByPositionStrategyTest do
   defp grouped_sql(adapter, group_by) do
     query =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select([{:field, "region", "k0"}, {:field, {:count, "id"}, "a0"}])
       |> Selecto.group_by(group_by)
 

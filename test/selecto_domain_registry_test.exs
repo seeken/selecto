@@ -118,7 +118,7 @@ defmodule Selecto.DomainRegistryTest do
 
   test "configure_registered records provenance and never permits validation bypass" do
     selecto =
-      Selecto.configure_registered("orders", :mock_connection,
+      Selecto.configure_registered!("orders", :mock_connection,
         registry: OrdersRegistry,
         mode: :strict
       )
@@ -127,7 +127,7 @@ defmodule Selecto.DomainRegistryTest do
     assert %Ref{id: "orders", registry: OrdersRegistry} = Selecto.domain_ref(selecto)
 
     assert_raise ArgumentError, ~r/require validation/, fn ->
-      Selecto.configure_registered("orders", :mock_connection,
+      Selecto.configure_registered!("orders", :mock_connection,
         registry: OrdersRegistry,
         validate: false
       )
@@ -136,10 +136,10 @@ defmodule Selecto.DomainRegistryTest do
 
   test "configure_registered accepts an opaque ref and rejects registry substitution" do
     ref = Ref.new("orders", OrdersRegistry)
-    assert %Selecto{} = Selecto.configure_registered(ref, :mock_connection)
+    assert %Selecto{} = Selecto.configure_registered!(ref, :mock_connection)
 
     assert_raise ArgumentError, ~r/does not match/, fn ->
-      Selecto.configure_registered(ref, :mock_connection, registry: GeneratedDomain)
+      Selecto.configure_registered!(ref, :mock_connection, registry: GeneratedDomain)
     end
   end
 

@@ -209,7 +209,7 @@ defmodule Selecto.ParameterPlaceholderTest do
       joins: %{}
     }
 
-    query = Selecto.configure(domain, nil, validate: false) |> Selecto.select(["id"])
+    query = Selecto.configure!(domain, nil, validate: false) |> Selecto.select(["id"])
 
     for filter <- [
           {:exists, "SELECT 1 FROM p x WHERE CAST($1 AS text) = '1'"},
@@ -244,7 +244,7 @@ defmodule Selecto.ParameterPlaceholderTest do
       }
     end
 
-    q = fn table -> Selecto.configure(domain.(table), nil, validate: false) end
+    q = fn table -> Selecto.configure!(domain.(table), nil, validate: false) end
     left = q.("p") |> Selecto.filter({"name", "L"}) |> Selecto.select(["id"])
 
     own =
@@ -316,7 +316,7 @@ defmodule Selecto.ParameterPlaceholderTest do
       joins: %{}
     }
 
-    query = Selecto.configure(domain, nil, validate: false) |> Selecto.select(["id"])
+    query = Selecto.configure!(domain, nil, validate: false) |> Selecto.select(["id"])
     held = ["SELECT 1 FROM p x WHERE CAST($", 1, " AS text) = ", {:param, "a"}]
 
     assert_raise Selecto.Builder.ScopeRefusal, ~r/do not bind/, fn ->
@@ -398,7 +398,7 @@ defmodule Selecto.ParameterPlaceholderTest do
       joins: %{}
     }
 
-    query = Selecto.configure(domain, nil, validate: false) |> Selecto.select(["id"])
+    query = Selecto.configure!(domain, nil, validate: false) |> Selecto.select(["id"])
 
     for filter <- [{"id", "abc"}, {"n", "1x"}, {"n", ["2", "x"]}, {"n", {:>=, "1.5"}}] do
       refusal =
@@ -429,7 +429,7 @@ defmodule Selecto.ParameterPlaceholderTest do
 
     query =
       domain
-      |> Selecto.configure(nil, validate: false)
+      |> Selecto.configure!(nil, validate: false)
       |> Selecto.json_table("data", as: "jt", columns: [{"v", "$"}])
       |> Selecto.select(["id"])
 

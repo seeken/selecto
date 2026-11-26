@@ -3,7 +3,7 @@ defmodule Selecto.Application do
   Selecto's OTP application.
 
   Selecto starts the task supervisor used for execution timeouts and the
-  `SelectoUpdato.ActionAuthorization` server used by governed writes.
+  internal action-authorization server used by governed writes.
   The optional connection pool runtime (`Selecto.ConnectionPool.Runtime`)
   and the performance query cache (`Selecto.Performance.QueryCache`) are
   started lazily on first use; hosts that prefer supervised lifecycle

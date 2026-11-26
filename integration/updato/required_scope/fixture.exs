@@ -23,7 +23,7 @@ defmodule SelectoUpdato.NativeRequiredScopeFixture do
 
   def source(connection, inputs) do
     domain(inputs)
-    |> Selecto.configure(connection,
+    |> Selecto.configure!(connection,
       adapter: SelectoDBPostgreSQL.Adapter,
       mode: :strict,
       domain_sql: :declared

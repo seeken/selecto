@@ -273,7 +273,7 @@ defmodule Selecto.QueryMembers.Data do
     }
 
     member =
-      Selecto.configure(domain, Map.get(selecto, :runtime) || :compile_only,
+      Selecto.configure!(domain, Map.get(selecto, :runtime) || :compile_only,
         adapter: selecto.adapter,
         mode: if(Selecto.Policy.strict?(selecto), do: :strict, else: :permissive),
         domain_sql: if(is_map(selecto.policy), do: selecto.policy.domain_sql, else: :declared),

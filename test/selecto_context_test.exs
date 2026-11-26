@@ -138,7 +138,7 @@ defmodule Selecto.ContextTest do
 
   defp selecto(connection) do
     domain()
-    |> Selecto.configure(connection, adapter: Adapter)
+    |> Selecto.configure!(connection, adapter: Adapter)
     |> Selecto.select(["id", "name"])
   end
 

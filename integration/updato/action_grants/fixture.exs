@@ -77,7 +77,7 @@ defmodule SelectoUpdato.NativeActionGrantFixture do
 
   def source(connection, owner \\ 42, amount_limit \\ 25) do
     domain()
-    |> Selecto.configure(connection,
+    |> Selecto.configure!(connection,
       adapter: SelectoDBPostgreSQL.Adapter,
       mode: :strict,
       domain_sql: :declared

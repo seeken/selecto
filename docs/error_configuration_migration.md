@@ -1,0 +1,80 @@
+# 0.6.0 alpha: errors, configuration and transaction migration
+
+This is an authorized breaking alpha migration. Core already used 0.6.0 for the
+compose migration; this change belongs to that same unreleased line. Release
+core (including bundled SelectoUpdato), PostgreSQL adapter and API host together.
+
+Replace direct construction:
+
+```elixir
+engine = Selecto.configure!(domain, MyApp.SelectoPool,
+  adapter: SelectoDBPostgreSQL.Adapter)
+```
+
+For recoverable construction, use tagged results and the JSON loader:
+
+```elixir
+with {:ok, json} <- File.read("orders-domain.json"),
+     {:ok, domain} <- Selecto.Domain.load_json(json),
+     {:ok, engine} <- Selecto.configure(domain, MyApp.SelectoPool,
+       adapter: SelectoDBPostgreSQL.Adapter) do
+  scoped = Selecto.with_tenant(engine, 7)
+  scoped |> Selecto.select(["id"]) |> Selecto.execute()
+end
+```
+
+The host supervises the pool and supplies a valid domain declaring its tenant
+field. Loading JSON opens no connection. `configure_registered/3` and
+`configure_registered!/3` provide the same safe/bang choice for registries.
+`from_ecto/3` retains its raising construction contract. Invalid built-in
+programmer options raise `NimbleOptions.ValidationError`/`ArgumentError` in both
+variants; adapter/provider extension options keep their existing passthrough.
+
+Match `%Selecto.Error{code: :missing_tenant_scope}` at read, write, action,
+configuration and transaction boundaries instead of matching a write-specific
+struct or inspecting message text. `type` retains its prior family, and safe
+`details` keep their established wire meaning. Known codes use a finite native
+mapping; unknown external codes remain strings, without atom creation. The
+legacy required-read wire spelling `tenant_scope_missing` maps to native
+`:missing_tenant_scope` while its wire `details.code` is unchanged. Internal
+compiler/adapter-port error structures are implementation details. Bang
+construction and lazy stream failures raise `Selecto.Error` as well.
+
+Use explicit rollback when your callback wants to abort:
+
+```elixir
+Selecto.transaction(scoped, fn tx ->
+  case tx |> Selecto.write() |> SelectoUpdato.insert(%{"label" => "New"})
+          |> SelectoUpdato.execute() do
+    {:ok, receipt} -> receipt
+    {:error, error} -> Selecto.rollback(tx, error)
+  end
+end)
+```
+
+`{:error, value}` returned by a callback alone is an ordinary callback value:
+it commits and returns `{:ok, {:error, value}}`. A failed public engine operation
+inside the callback marks the transaction failed, even if its error was ignored;
+that transaction rolls back and returns its first typed refusal. Host raises,
+throws and exits propagate unchanged after rollback. Commit is attempted once;
+a timeout or connection loss does not cause a write to be replayed. If the
+callback completed but the connection or timeout prevented a commit response,
+the native code is `:commit_outcome_unknown`; the established wire type/details
+remain unchanged. An explicit adapter unknown code is retained.
+
+Use the transaction engine only in its callback process and lifetime. Selecto
+checks this before public I/O. Native Postgrex/DBConnection cancellation releases
+or discards the driver connection before reuse; lazy streams require adapter
+support and own their cursor while enumerated. Halt streams through normal
+Enumerable control flow so teardown runs. The host retains connection/pool
+ownership. No async facade or process-global driver settings are introduced.
+
+Projection/filter composition, required/tenant predicates, exact native values,
+canonical JSON/export bytes, write grants and command snapshots keep their
+existing contracts. This migration does not remove importer copying.
+
+Third-party transaction adapters must implement the optional `rollback/2` port
+alongside `transaction/3` to support `Selecto.transaction/3`. The rollback port
+must abort through the native driver and return the opaque reason unchanged
+from its enclosing transaction only after cleanup. Adapters without both ports
+receive `:unsupported_transaction` before the callback runs.

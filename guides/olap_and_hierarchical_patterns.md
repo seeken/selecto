@@ -171,7 +171,7 @@ end
 
 ```elixir
 # Configure OLAP cube
-olap_selecto = Selecto.configure(OLAPDimensionExample.sales_cube_domain(), conn)
+olap_selecto = Selecto.configure!(OLAPDimensionExample.sales_cube_domain(), conn)
 
 # 1. Multi-dimensional cube query
 sales_cube_analysis = olap_selecto
@@ -459,7 +459,7 @@ defmodule SnowflakeSchemaExample do
 end
 
 # Query snowflake schema
-snowflake_selecto = Selecto.configure(SnowflakeSchemaExample.normalized_sales_domain(), conn)
+snowflake_selecto = Selecto.configure!(SnowflakeSchemaExample.normalized_sales_domain(), conn)
 
 geographic_analysis = snowflake_selecto
   |> Selecto.select([
@@ -570,7 +570,7 @@ defmodule HierarchicalPatterns do
   end
 end
 
-org_selecto = Selecto.configure(HierarchicalPatterns.org_hierarchy_domain(), conn)
+org_selecto = Selecto.configure!(HierarchicalPatterns.org_hierarchy_domain(), conn)
 
 management = org_selecto
   |> Selecto.select([
@@ -670,7 +670,7 @@ def scd_customer_domain do
 end
 
 # SCD-aware queries
-scd_selecto = Selecto.configure(scd_customer_domain(), conn)
+scd_selecto = Selecto.configure!(scd_customer_domain(), conn)
 
 # Point-in-time analysis
 historical_analysis = scd_selecto

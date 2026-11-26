@@ -115,7 +115,7 @@ defmodule Selecto.RetargetScopeKeysTest do
             do: :ok = Exqlite.Sqlite3.execute(db, statement)
 
         base =
-          Selecto.configure(retarget_domain(unquote(variant)), db,
+          Selecto.configure!(retarget_domain(unquote(variant)), db,
             adapter: Adapter,
             validate: false
           )
@@ -143,7 +143,7 @@ defmodule Selecto.RetargetScopeKeysTest do
 
     {sql, _params} =
       domain
-      |> Selecto.configure(context, validate: false)
+      |> Selecto.configure!(context, validate: false)
       |> Selecto.with_tenant("t7")
       |> Selecto.retarget(:a)
       |> Selecto.select(["id"])

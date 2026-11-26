@@ -23,7 +23,7 @@ defmodule Selecto.SubqueryParamBindingRegressionTest do
 
   test "parameterized IN subquery keeps its params and placeholder ordering" do
     query =
-      Selecto.configure(@domain, :mock_connection, validate: false)
+      Selecto.configure!(@domain, :mock_connection, validate: false)
       |> Selecto.select(["order_number", "customer_id", "status"])
       |> Selecto.filter(
         {"customer_id", {:subquery, :in, "SELECT id FROM customers WHERE tier = $1", ["silver"]}}
@@ -39,7 +39,7 @@ defmodule Selecto.SubqueryParamBindingRegressionTest do
 
   test "parameterized EXISTS subquery keeps its params and placeholder ordering" do
     query =
-      Selecto.configure(@domain, :mock_connection, validate: false)
+      Selecto.configure!(@domain, :mock_connection, validate: false)
       |> Selecto.select(["order_number", "customer_id", "status"])
       |> Selecto.filter({
         :exists,

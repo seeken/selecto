@@ -107,7 +107,7 @@ defmodule Selecto.Verification.QuerySafety do
     query =
       tenant_required?
       |> domain()
-      |> Selecto.configure(:verification,
+      |> Selecto.configure!(:verification,
         adapter: Adapter,
         rollup_sort_fix: false,
         validate: false

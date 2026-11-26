@@ -87,7 +87,7 @@ star_domain = %{
 }
 
 # Configure and query
-selecto = Selecto.configure(star_domain, conn)
+selecto = Selecto.configure!(star_domain, conn)
 
 # Query with star dimension fields
 sales_by_region = selecto
@@ -242,7 +242,7 @@ hierarchy_domain = %{
   }
 }
 
-selecto = Selecto.configure(hierarchy_domain, conn)
+selecto = Selecto.configure!(hierarchy_domain, conn)
 
 # Query management hierarchy
 management_analysis = selecto
@@ -354,7 +354,7 @@ tagging_domain = %{
   }
 }
 
-selecto = Selecto.configure(tagging_domain, conn) |> Selecto.with_tenant(7)
+selecto = Selecto.configure!(tagging_domain, conn) |> Selecto.with_tenant(7)
 
 # Query with tag filtering and aggregation
 tagged_content = selecto
@@ -441,7 +441,7 @@ comment_domain = %{
   }
 }
 
-selecto = Selecto.configure(comment_domain, conn)
+selecto = Selecto.configure!(comment_domain, conn)
 
 # Query comment threads with hierarchy
 comment_threads = selecto
@@ -559,7 +559,7 @@ ecommerce_mixed = %{
   }
 }
 
-selecto = Selecto.configure(ecommerce_mixed, conn)
+selecto = Selecto.configure!(ecommerce_mixed, conn)
 
 # Complex query using all join patterns
 comprehensive_analysis = selecto
@@ -667,7 +667,7 @@ alias Selecto.Builder.CteSql
 # Build custom CTE that leverages join patterns
 def build_customer_segment_analysis(conn) do
   # Base selecto with join patterns
-  base_selecto = Selecto.configure(ecommerce_mixed, conn)
+  base_selecto = Selecto.configure!(ecommerce_mixed, conn)
     |> Selecto.select([
       "customer_id",
       "customer.segment", 

@@ -201,7 +201,7 @@ defmodule Selecto.DomainJsonV1Test do
       {sql, _aliases, _params} =
         type
         |> domain.()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.select(["id", "person.name"])
         |> Selecto.gen_sql([])
 

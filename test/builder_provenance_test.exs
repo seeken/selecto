@@ -30,7 +30,7 @@ defmodule Selecto.BuilderProvenanceTest do
 
   defp base(extra \\ %{}) do
     domain(extra)
-    |> Selecto.configure(nil, validate: false)
+    |> Selecto.configure!(nil, validate: false)
     |> Selecto.select(["id"])
   end
 

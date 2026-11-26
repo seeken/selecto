@@ -190,7 +190,7 @@ Expose a configured Selecto value from a provider module:
 ```elixir
 defmodule MyApp.SelectoFunctionProvider do
   def selecto do
-    Selecto.configure(MyApp.Domain.domain(), MyApp.Repo,
+    Selecto.configure!(MyApp.Domain.domain(), MyApp.Repo,
       adapter: SelectoDBPostgreSQL.Adapter
     )
   end

@@ -178,7 +178,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.new()
       |> SelectoUpdato.insert(%{quantity: 0, reference: " ab12 "})
 
-    assert {:error, %SelectoUpdato.Error{details: %{code: :data_rule_failed}}} =
+    assert {:error, %Selecto.Error{details: %{code: :data_rule_failed}}} =
              SelectoUpdato.execute(invalid, selecto)
 
     refute_receive {:data_rule_write, _}
@@ -486,7 +486,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
     unsupported_selecto = %Selecto{adapter: RecordingAdapter, connection: :recording}
 
     assert {:error,
-            %SelectoUpdato.Error{
+            %Selecto.Error{
               type: :unsupported_operation,
               details: %{code: :upsert_rule_strategy_unsupported}
             }} = SelectoUpdato.execute(operation, unsupported_selecto)

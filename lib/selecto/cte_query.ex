@@ -150,13 +150,13 @@ defmodule Selecto.CteQuery do
       |> Selecto.with_recursive_cte("employee_hierarchy",
           base_query: fn ->
             # Anchor: top-level managers
-            Selecto.configure(employee_domain, connection)
+            Selecto.configure!(employee_domain, connection)
             |> Selecto.select(["employee_id", "name", "manager_id", {:literal, 0, as: "level"}])
             |> Selecto.filter([{"manager_id", nil}])
           end,
           recursive_query: fn cte_ref ->
             # Recursive: subordinates
-            Selecto.configure(employee_domain, connection)
+            Selecto.configure!(employee_domain, connection)
             |> Selecto.select(["employee.employee_id", "employee.name", "employee.manager_id",
                               {:func, "employee_hierarchy.level + 1", as: "level"}])
             |> Selecto.join(:inner, cte_ref, on: "employee.manager_id = employee_hierarchy.employee_id")
@@ -250,12 +250,12 @@ defmodule Selecto.CteQuery do
 
       # Multiple related CTEs
       active_customers_cte = Selecto.Advanced.CTE.create_cte("active_customers", fn ->
-        Selecto.configure(customer_domain, connection)
+        Selecto.configure!(customer_domain, connection)
         |> Selecto.filter([{"active", true}])
       end)
 
       high_value_cte = Selecto.Advanced.CTE.create_cte("high_value_customers", fn ->
-        Selecto.configure(customer_domain, connection)
+        Selecto.configure!(customer_domain, connection)
         |> Selecto.aggregate([{"payment.amount", :sum, as: "total_spent"}])
         |> Selecto.join(:inner, "payment", on: "customer.customer_id = payment.customer_id")
         |> Selecto.group_by(["customer.customer_id"])

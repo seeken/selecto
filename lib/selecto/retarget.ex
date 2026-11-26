@@ -82,7 +82,7 @@ defmodule Selecto.Retarget do
 
     retargeted =
       plan.domain
-      |> Selecto.configure(selecto.runtime, configure_options(selecto))
+      |> Selecto.configure!(selecto.runtime, configure_options(selecto))
       |> carry_tenant_scope!(selecto, plan)
 
     retargeted = %{

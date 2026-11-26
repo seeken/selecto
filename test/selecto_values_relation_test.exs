@@ -8,7 +8,7 @@ defmodule Selecto.ValuesRelationTest do
 
     selecto =
       domain()
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.select(["id", "status.name"])
 
     {sql, _aliases, params} = Selecto.gen_sql(selecto, [])
@@ -102,7 +102,7 @@ defmodule Selecto.ValuesRelationTest do
 
     selecto =
       domain()
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["id", "status.name"])
 
@@ -134,7 +134,7 @@ defmodule Selecto.ValuesRelationTest do
 
     selecto =
       authored
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Map.put(:adapter, SelectoDBSQLite.Adapter)
       |> Selecto.select(["id", "status.name"])
 

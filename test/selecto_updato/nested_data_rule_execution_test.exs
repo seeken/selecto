@@ -116,7 +116,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
     invalid_count = operation([item("one", 5, 1), item("two", 6, 1)])
 
     assert {:error,
-            %Error{
+            %Selecto.Error{
               details: %{code: :data_rule_failed, path: [:items], outcomes: count_outcomes}
             }} = SelectoUpdato.execute(invalid_count, selecto)
 
@@ -128,7 +128,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
       operation([item("one", 5, 1), item("two", 6, 0), item("three", 7, 1)])
 
     assert {:error,
-            %Error{
+            %Selecto.Error{
               details: %{
                 code: :data_rule_failed,
                 path: [:items, "client_id=two", "quantity"]
@@ -141,7 +141,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
       operation([item("one", 5, 1), item("two", 5, 2), item("three", 7, 1)])
 
     assert {:error,
-            %Error{
+            %Selecto.Error{
               details: %{code: :data_rule_failed, path: [:items], outcomes: unique_outcomes}
             }} = SelectoUpdato.execute(duplicate, selecto)
 
@@ -213,7 +213,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
 
     missing_item = delta_operation(%{delete: [%{id: 13, lock_version: 4}]})
 
-    assert {:error, %Error{details: %{code: :data_rule_failed, path: [:items]}}} =
+    assert {:error, %Selecto.Error{details: %{code: :data_rule_failed, path: [:items]}}} =
              SelectoUpdato.execute(missing_item, selecto, candidate_state_provider: provider)
 
     duplicate =
@@ -222,7 +222,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
         create: [item("replacement", 5, 1)]
       })
 
-    assert {:error, %Error{details: %{code: :data_rule_failed, path: [:items]}}} =
+    assert {:error, %Selecto.Error{details: %{code: :data_rule_failed, path: [:items]}}} =
              SelectoUpdato.execute(duplicate, selecto, candidate_state_provider: provider)
 
     refute_receive {:candidate_rules, _graph}

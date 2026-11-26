@@ -136,7 +136,7 @@ defmodule Selecto.ViewPublisher do
       {:error, [":adapter is required for published view compilation"]}
     else
       runtime = Selecto.Runtime.Context.new(adapter, :view_publisher)
-      selecto = Selecto.configure(domain, runtime, validate: false)
+      selecto = Selecto.configure!(domain, runtime, validate: false)
 
       if is_function(query_builder, 1) do
         case query_builder.(selecto) do

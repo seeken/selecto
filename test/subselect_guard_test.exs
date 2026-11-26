@@ -51,7 +51,7 @@ defmodule Selecto.SubselectGuardTest do
       }
 
       base =
-        Selecto.configure(domain, db, adapter: @adapter, validate: false)
+        Selecto.configure!(domain, db, adapter: @adapter, validate: false)
         |> Selecto.select(["id"])
 
       config = %{

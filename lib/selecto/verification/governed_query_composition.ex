@@ -256,7 +256,7 @@ defmodule Selecto.Verification.GovernedQueryComposition do
 
   defp apply_unsafe_form(:mixed_attached_tenant_union, state) do
     fresh =
-      Selecto.configure(domain(), state.query.runtime, mode: state.policy_mode)
+      Selecto.configure!(domain(), state.query.runtime, mode: state.policy_mode)
       |> Selecto.select(["id", "name"])
 
     left = Selecto.with_tenant(fresh, %{tenant_id: "tenant-a", required: false})
@@ -470,7 +470,7 @@ defmodule Selecto.Verification.GovernedQueryComposition do
     runtime = Selecto.Runtime.Context.new(adapter, :compile_only)
 
     domain()
-    |> Selecto.configure(runtime, opts)
+    |> Selecto.configure!(runtime, opts)
     |> Selecto.select(["id", "name"])
     |> attach_tenant(tenant_mode, tenant_identity)
   end

@@ -63,7 +63,7 @@ defmodule Selecto.CoDomainTenantBoundaryTest do
   end
 
   defp target(required_filters, rows \\ [[1, "Ada"]]) do
-    Selecto.configure(target_domain(required_filters), {self(), rows},
+    Selecto.configure!(target_domain(required_filters), {self(), rows},
       adapter: LookupAdapter,
       validate: false
     )

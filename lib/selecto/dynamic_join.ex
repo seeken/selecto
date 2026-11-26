@@ -212,7 +212,7 @@ defmodule Selecto.DynamicJoin do
   ## Examples
 
       # Create a subquery for aggregated data
-      order_totals = Selecto.configure(order_domain, connection)
+      order_totals = Selecto.configure!(order_domain, connection)
       |> Selecto.select(["customer_id", {:sum, "total", as: "total_spent"}])
       |> Selecto.group_by(["customer_id"])
 

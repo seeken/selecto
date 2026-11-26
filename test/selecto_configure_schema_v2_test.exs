@@ -168,7 +168,7 @@ defmodule Selecto.ConfigureSchemaV2Test do
 
   describe "Selecto.configure/3" do
     test "configures a schema 2 document as its runtime form" do
-      selecto = Selecto.configure(document(), :compile_only)
+      selecto = Selecto.configure!(document(), :compile_only)
 
       assert selecto.domain == SchemaV2.to_runtime(document())
       assert Domain.domain_fingerprint(selecto.domain) == SchemaV2.fingerprint(document())
@@ -185,7 +185,7 @@ defmodule Selecto.ConfigureSchemaV2Test do
     test "queries a schema 2 document through its tenant, pins and joins" do
       {sql, _aliases, params} =
         document()
-        |> Selecto.configure(:compile_only)
+        |> Selecto.configure!(:compile_only)
         |> Selecto.with_tenant(7)
         |> Selecto.select(["id", "customer.name"])
         |> Selecto.gen_sql([])
@@ -204,8 +204,8 @@ defmodule Selecto.ConfigureSchemaV2Test do
 
       for opts <- [[], [validate: false]] do
         error =
-          assert_raise Selecto.DomainValidator.ValidationError, fn ->
-            Selecto.configure(broken, :compile_only, opts)
+          assert_raise Selecto.Error, fn ->
+            Selecto.configure!(broken, :compile_only, opts)
           end
 
         assert error.message =~ "invalid_tenant_field"
@@ -219,13 +219,13 @@ defmodule Selecto.ConfigureSchemaV2Test do
           "tenant" => %{"required" => true, "field" => "org_id"}
         })
 
-      assert_raise Selecto.DomainValidator.ValidationError, ~r/writes_scope_tenant_removed/, fn ->
-        Selecto.configure(broken, :compile_only)
+      assert_raise Selecto.Error, ~r/writes_scope_tenant_removed/, fn ->
+        Selecto.configure!(broken, :compile_only)
       end
     end
 
     test "reads a legacy atom-keyed schema_version 2 domain as authored" do
-      selecto = Selecto.configure(legacy_domain(), :compile_only)
+      selecto = Selecto.configure!(legacy_domain(), :compile_only)
 
       assert selecto.domain == legacy_domain()
       assert selecto.domain.schema_version == 2
@@ -244,7 +244,7 @@ defmodule Selecto.ConfigureSchemaV2Test do
 
   describe "Selecto.configure_registered/3" do
     test "resolves a registered schema 2 document to its runtime form" do
-      selecto = Selecto.configure_registered("orders", :compile_only, registry: Registry)
+      selecto = Selecto.configure_registered!("orders", :compile_only, registry: Registry)
 
       assert selecto.domain == SchemaV2.to_runtime(document())
       assert selecto.domain_ref.fingerprint == SchemaV2.fingerprint(document())
@@ -273,7 +273,7 @@ defmodule Selecto.ConfigureSchemaV2Test do
               ],
               do: Postgrex.query!(scoped, statement, [])
 
-          base = Selecto.configure(document(), scoped, adapter: SelectoDBPostgreSQL.Adapter)
+          base = Selecto.configure!(document(), scoped, adapter: SelectoDBPostgreSQL.Adapter)
 
           {:ok, {rows, _columns, _aliases}} =
             base

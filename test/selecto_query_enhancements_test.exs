@@ -70,7 +70,7 @@ defmodule Selecto.QueryEnhancementsTest do
   end
 
   defp selecto(domain_map),
-    do: Selecto.configure(domain_map, [hostname: "localhost"], validate: false)
+    do: Selecto.configure!(domain_map, [hostname: "localhost"], validate: false)
 
   test "to_sql supports pretty formatting and highlighting" do
     query =

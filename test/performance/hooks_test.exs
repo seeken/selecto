@@ -34,7 +34,7 @@ defmodule Selecto.Performance.HooksTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, :mock_connection) |> Selecto.select(["id"])
+    Selecto.configure!(domain, :mock_connection) |> Selecto.select(["id"])
   end
 
   setup do

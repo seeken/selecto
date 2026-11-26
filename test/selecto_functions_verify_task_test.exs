@@ -5,7 +5,7 @@ defmodule Mix.Tasks.Selecto.Functions.VerifyTest do
 
   defmodule Support do
     def selecto(adapter) do
-      Selecto.configure(domain(), self(), adapter: adapter, validate: false)
+      Selecto.configure!(domain(), self(), adapter: adapter, validate: false)
     end
 
     defp domain do

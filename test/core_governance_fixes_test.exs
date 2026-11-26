@@ -37,7 +37,7 @@ defmodule Selecto.CoreGovernanceFixesTest do
 
   test "public and private-set unmarked selectors refuse in strict mode" do
     q =
-      Selecto.configure(domain(), Process.get(:fix_conn),
+      Selecto.configure!(domain(), Process.get(:fix_conn),
         adapter: SelectoDBSQLite.Adapter,
         mode: :strict
       )
@@ -61,7 +61,7 @@ defmodule Selecto.CoreGovernanceFixesTest do
   end
 
   test "aggregate compiler revalidates specs even for direct internal calls" do
-    q = Selecto.configure(domain(), Process.get(:fix_conn), adapter: SelectoDBSQLite.Adapter)
+    q = Selecto.configure!(domain(), Process.get(:fix_conn), adapter: SelectoDBSQLite.Adapter)
 
     for {function, field} <- [{"avg", "cost"}, {"sum", "note"}, {"max", "absent"}] do
       assert_raise Selecto.Builder.ScopeRefusal, fn ->

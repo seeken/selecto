@@ -272,7 +272,7 @@ defmodule Selecto.QueryLibraryTest do
 
     assert_raise ArgumentError, ~r/must be "integer"/, fn ->
       string_typed
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.apply_segment(:priority_at_least, minimum: "not-an-integer")
     end
   end
@@ -290,7 +290,7 @@ defmodule Selecto.QueryLibraryTest do
 
       query =
         typed
-        |> Selecto.configure(:mock_connection)
+        |> Selecto.configure!(:mock_connection)
         |> Selecto.apply_segment(:priority_at_least, minimum: input)
 
       expected = if type in [:float, "float"], do: 0.125, else: input
@@ -306,14 +306,14 @@ defmodule Selecto.QueryLibraryTest do
 
     query =
       typed
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.apply_segment(:priority_at_least, minimum: "0.125")
 
     assert {:priority, {:gte, "0.125"}} in Selecto.query_filters(query, validate_tenant: false)
 
     assert_raise ArgumentError, ~r/must be :string/, fn ->
       typed
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
       |> Selecto.apply_segment(:priority_at_least, minimum: input)
     end
   end
@@ -338,7 +338,7 @@ defmodule Selecto.QueryLibraryTest do
         ] do
       assert_raise ArgumentError, ~r/segment parameter :minimum must be :float/, fn ->
         typed
-        |> Selecto.configure(:mock_connection)
+        |> Selecto.configure!(:mock_connection)
         |> Selecto.apply_segment(:priority_at_least, minimum: input)
       end
     end
@@ -351,7 +351,7 @@ defmodule Selecto.QueryLibraryTest do
         ] do
       query =
         typed
-        |> Selecto.configure(:mock_connection)
+        |> Selecto.configure!(:mock_connection)
         |> Selecto.apply_segment(:priority_at_least, minimum: input)
 
       assert {:priority, {:gte, expected}} in Selecto.query_filters(query,
@@ -444,7 +444,7 @@ defmodule Selecto.QueryLibraryTest do
 
   test "segment and ordering introspection reuse native resolution without host predicates" do
     authored = put_in(domain(), [:required_order_by], [{:inserted_at, :desc}])
-    query = authored |> Selecto.configure(:mock_connection) |> Selecto.filter(priority: 99)
+    query = authored |> Selecto.configure!(:mock_connection) |> Selecto.filter(priority: 99)
 
     for input <- [authored, query],
         name <- [:active_priority_projects, "active_priority_projects"] do
@@ -508,7 +508,7 @@ defmodule Selecto.QueryLibraryTest do
         }
       })
 
-    query = Selecto.configure(domain, :mock_connection) |> Selecto.select(["id"])
+    query = Selecto.configure!(domain, :mock_connection) |> Selecto.select(["id"])
 
     for {segments, params, fragment} <- [
           {["urgent"], %{}, "priority >="},
@@ -548,7 +548,7 @@ defmodule Selecto.QueryLibraryTest do
   end
 
   defp configured do
-    Selecto.configure(domain(), :mock_connection)
+    Selecto.configure!(domain(), :mock_connection)
   end
 
   defp assert_segment_filter(segment, expected) do

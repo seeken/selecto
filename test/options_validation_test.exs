@@ -25,7 +25,7 @@ defmodule Selecto.OptionsValidationTest do
 
   test "configure accepts valid known options and ignores unknown passthrough keys" do
     selecto =
-      Selecto.configure(
+      Selecto.configure!(
         domain(),
         [],
         validate: false,
@@ -42,13 +42,13 @@ defmodule Selecto.OptionsValidationTest do
 
   test "configure rejects invalid validate option type" do
     assert_raise NimbleOptions.ValidationError, ~r/validate/, fn ->
-      Selecto.configure(domain(), [], validate: "false")
+      Selecto.configure!(domain(), [], validate: "false")
     end
   end
 
   test "configure rejects invalid pool_options type" do
     assert_raise NimbleOptions.ValidationError, ~r/pool_options/, fn ->
-      Selecto.configure(domain(), [], validate: false, pool_options: %{pool_size: 10})
+      Selecto.configure!(domain(), [], validate: false, pool_options: %{pool_size: 10})
     end
   end
 
@@ -124,7 +124,7 @@ defmodule Selecto.OptionsValidationTest do
 
   defp selecto do
     domain()
-    |> Selecto.configure([], validate: false, adapter: FakeAdapter)
+    |> Selecto.configure!([], validate: false, adapter: FakeAdapter)
     |> Selecto.select(["id"])
   end
 

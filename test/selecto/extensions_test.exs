@@ -107,7 +107,7 @@ defmodule Selecto.ExtensionsTest do
       base_domain()
       |> Map.put(:extensions, [MarkerExtension])
 
-    selecto = Selecto.configure(domain, nil)
+    selecto = Selecto.configure!(domain, nil)
 
     assert selecto.domain.marker_extension_applied == true
     assert selecto.extensions == [{MarkerExtension, []}]

@@ -49,7 +49,7 @@ defmodule Selecto.SelectionShapeTest do
   test "select_shape compiles flat selectors and subselect nodes" do
     selecto =
       domain()
-      |> Selecto.configure(:mock_connection, validate: false)
+      |> Selecto.configure!(:mock_connection, validate: false)
       |> Selecto.select_shape(["name", {"email", "active"}, ["posts.title", "posts.published"]])
 
     assert selecto.set.selected == ["name", "email", "active"]
@@ -65,7 +65,7 @@ defmodule Selecto.SelectionShapeTest do
   test "to_sql includes correlated json_agg subselect for nested join container" do
     query =
       domain()
-      |> Selecto.configure(:mock_connection, validate: false)
+      |> Selecto.configure!(:mock_connection, validate: false)
       |> Selecto.select_shape(["name", ["posts.title", "posts.published"]])
 
     {sql, params} = Selecto.to_sql(query)
@@ -80,7 +80,7 @@ defmodule Selecto.SelectionShapeTest do
   test "shape_rows reconstructs list and tuple containers including subselect values" do
     query =
       domain()
-      |> Selecto.configure(:mock_connection, validate: false)
+      |> Selecto.configure!(:mock_connection, validate: false)
       |> Selecto.select_shape(["name", {"email", "active"}, ["posts.title", "posts.published"]])
 
     row = [
@@ -107,7 +107,7 @@ defmodule Selecto.SelectionShapeTest do
   test "tuple subselect node materializes as list of tuples" do
     query =
       domain()
-      |> Selecto.configure(:mock_connection, validate: false)
+      |> Selecto.configure!(:mock_connection, validate: false)
       |> Selecto.select_shape(["name", {"posts.title", "posts.published"}])
 
     row = [

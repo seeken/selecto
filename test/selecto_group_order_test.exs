@@ -76,7 +76,7 @@ defmodule Selecto.GroupOrderTest do
       joins: %{}
     }
 
-    Selecto.configure(
+    Selecto.configure!(
       domain,
       :mock_connection,
       Keyword.put(opts, :adapter, WholeQueryRollupAdapter)
@@ -106,7 +106,7 @@ defmodule Selecto.GroupOrderTest do
       name: "User"
     }
 
-    selecto = Selecto.configure(domain, :mock_connection)
+    selecto = Selecto.configure!(domain, :mock_connection)
 
     # Test with GROUP BY and ORDER BY
     selecto =
@@ -157,7 +157,7 @@ defmodule Selecto.GroupOrderTest do
     }
 
     selecto =
-      Selecto.configure(domain, :mock_connection, adapter: NoRollupAdapter, validate: false)
+      Selecto.configure!(domain, :mock_connection, adapter: NoRollupAdapter, validate: false)
 
     selecto =
       selecto
@@ -196,7 +196,7 @@ defmodule Selecto.GroupOrderTest do
     }
 
     selecto =
-      Selecto.configure(domain, :mock_connection,
+      Selecto.configure!(domain, :mock_connection,
         adapter: SelectoDBPostgreSQL.Adapter,
         rollup_sort_fix: false,
         validate: false
@@ -233,7 +233,7 @@ defmodule Selecto.GroupOrderTest do
     }
 
     selecto =
-      Selecto.configure(domain, :mock_connection,
+      Selecto.configure!(domain, :mock_connection,
         adapter: SelectoDBPostgreSQL.Adapter,
         rollup_sort_fix: true,
         validate: false
@@ -271,7 +271,7 @@ defmodule Selecto.GroupOrderTest do
       name: "Orders"
     }
 
-    Selecto.configure(domain, :mock_connection,
+    Selecto.configure!(domain, :mock_connection,
       adapter: SelectoDBPostgreSQL.Adapter,
       rollup_sort_fix: false,
       validate: false

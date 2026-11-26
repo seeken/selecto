@@ -55,7 +55,7 @@ defmodule SelectoUpdato do
   @compiled_execute_options_schema NimbleOptions.new!(@execute_options_schema)
 
   @type t :: Operation.t()
-  @type result :: {:ok, term()} | {:error, term()}
+  @type result :: {:ok, term()} | {:error, Selecto.Error.t()}
 
   @spec validate_domain(map()) :: :ok | {:error, SelectoUpdato.Error.t()}
   def validate_domain(domain) when is_map(domain),
@@ -146,18 +146,55 @@ defmodule SelectoUpdato do
   defdelegate inputs(action, values), to: SelectoUpdato.NativeAction
   defdelegate target(action, value), to: SelectoUpdato.NativeAction
 
-  @doc "Preview an engine-bound write or action without repeating its engine."
-  def preview(%Operation{engine: %Selecto{} = engine} = operation),
-    do: preview(operation, engine, [])
+  @doc "Execute a bound write/action, returning the shared Selecto.Error on refusal."
+  def execute(operation), do: write_result(operation, nil, fn -> do_execute(operation) end)
 
-  def preview(%SelectoUpdato.NativeAction{} = action),
+  def execute(operation, target),
+    do: write_result(operation, target, fn -> do_execute(operation, target) end)
+
+  def execute(operation, target, opts),
+    do: write_result(operation, target, fn -> do_execute(operation, target, opts) end)
+
+  @doc "Preview a bound write/action, returning the shared Selecto.Error on refusal."
+  def preview(operation), do: write_result(operation, nil, fn -> do_preview(operation) end)
+
+  def preview(operation, target),
+    do: write_result(operation, target, fn -> do_preview(operation, target) end)
+
+  def preview(operation, target, opts),
+    do: write_result(operation, target, fn -> do_preview(operation, target, opts) end)
+
+  @doc "Validate a write without executing it."
+  def dry_run(operation, target),
+    do: write_result(operation, target, fn -> do_dry_run(operation, target) end)
+
+  defp write_result(operation, target, callback) do
+    engine =
+      case target do
+        %Selecto{} -> target
+        _ -> if is_map(operation), do: Map.get(operation, :engine), else: nil
+      end
+
+    result = with :ok <- Selecto.Transaction.validate_scope(engine), do: callback.()
+    Selecto.Error.public_result(result)
+  rescue
+    error in Selecto.Error ->
+      Selecto.Error.public_result({:error, error})
+
+    error in Selecto.Builder.ScopeRefusal ->
+      Selecto.Error.public_result({:error, Selecto.Error.from_reason(error)})
+  end
+
+  defp do_preview(%Operation{engine: %Selecto{} = engine} = operation),
+    do: do_preview(operation, engine, [])
+
+  defp do_preview(%SelectoUpdato.NativeAction{} = action),
     do: SelectoUpdato.NativeAction.preview(action, [])
 
-  @doc "Execute an engine-bound write or action without repeating its engine."
-  def execute(%Operation{engine: %Selecto{} = engine} = operation),
-    do: execute(operation, engine, [])
+  defp do_execute(%Operation{engine: %Selecto{} = engine} = operation),
+    do: do_execute(operation, engine, [])
 
-  def execute(%SelectoUpdato.NativeAction{} = action),
+  defp do_execute(%SelectoUpdato.NativeAction{} = action),
     do: SelectoUpdato.NativeAction.execute(action, [])
 
   defdelegate insert(operation, attrs), to: SelectoUpdato.Insert
@@ -194,50 +231,51 @@ defmodule SelectoUpdato do
   def require_tenant_filter(operation, tenant_field, tenant_id),
     do: SelectoUpdato.Tenant.require_tenant_filter(operation, tenant_field, tenant_id)
 
-  @spec execute(t() | PlannedOperation.t(), Selecto.t(), keyword()) :: result()
-  def execute(%SelectoUpdato.NativeAction{} = action, opts) when is_list(opts),
+  @spec do_execute(t() | PlannedOperation.t(), Selecto.t(), keyword()) :: result()
+  defp do_execute(%SelectoUpdato.NativeAction{} = action, opts) when is_list(opts),
     do: SelectoUpdato.NativeAction.execute(action, opts)
 
-  def execute(%Operation{engine: %Selecto{} = engine} = operation, opts) when is_list(opts),
-    do: execute(operation, engine, opts)
+  defp do_execute(%Operation{engine: %Selecto{} = engine} = operation, opts) when is_list(opts),
+    do: do_execute(operation, engine, opts)
 
-  def execute(%PlannedOperation{}, _target), do: opaque_planned_operation_error()
-  def execute(operation, %Selecto{} = selecto), do: execute(operation, selecto, [])
+  defp do_execute(%PlannedOperation{}, _target), do: opaque_planned_operation_error()
+  defp do_execute(operation, %Selecto{} = selecto), do: do_execute(operation, selecto, [])
 
-  def execute(operation, _target),
+  defp do_execute(operation, _target),
     do: SelectoUpdato.Executor.execute(operation, :invalid_selecto, [])
 
-  def execute(%PlannedOperation{}, _target, _opts), do: opaque_planned_operation_error()
+  defp do_execute(%PlannedOperation{}, _target, _opts), do: opaque_planned_operation_error()
 
-  def execute(operation, %Selecto{} = selecto, opts) do
+  defp do_execute(operation, %Selecto{} = selecto, opts) do
     validate_known_options!(opts, @execute_option_keys, @compiled_execute_options_schema)
     SelectoUpdato.Executor.execute(operation, selecto, opts)
   end
 
-  def execute(operation, _target, _opts),
+  defp do_execute(operation, _target, _opts),
     do: SelectoUpdato.Executor.execute(operation, :invalid_selecto, [])
 
-  @spec preview(t() | PlannedOperation.t(), Selecto.t(), keyword()) ::
+  @spec do_preview(t() | PlannedOperation.t(), Selecto.t(), keyword()) ::
           {:ok, Selecto.Write.Preview.t()} | {:error, SelectoUpdato.Error.t()}
-  def preview(operation, selecto, opts \\ [])
+  defp do_preview(operation, selecto, opts \\ [])
 
-  def preview(%SelectoUpdato.NativeAction{} = action, opts, []) when is_list(opts),
+  defp do_preview(%SelectoUpdato.NativeAction{} = action, opts, []) when is_list(opts),
     do: SelectoUpdato.NativeAction.preview(action, opts)
 
-  def preview(%Operation{engine: %Selecto{} = engine} = operation, opts, []) when is_list(opts),
-    do: preview(operation, engine, opts)
+  defp do_preview(%Operation{engine: %Selecto{} = engine} = operation, opts, [])
+       when is_list(opts),
+       do: do_preview(operation, engine, opts)
 
-  def preview(%PlannedOperation{}, _target, _opts), do: opaque_planned_operation_error()
+  defp do_preview(%PlannedOperation{}, _target, _opts), do: opaque_planned_operation_error()
 
-  def preview(operation, %Selecto{} = selecto, opts) do
+  defp do_preview(operation, %Selecto{} = selecto, opts) do
     validate_known_options!(opts, @execute_option_keys, @compiled_execute_options_schema)
     SelectoUpdato.Executor.preview(operation, selecto, opts)
   end
 
-  @spec dry_run(t() | PlannedOperation.t(), Selecto.t()) ::
+  @spec do_dry_run(t() | PlannedOperation.t(), Selecto.t()) ::
           {:ok, Selecto.Write.Preview.t()} | {:error, term()}
-  def dry_run(%PlannedOperation{}, _target), do: opaque_planned_operation_error()
-  def dry_run(operation, selecto), do: SelectoUpdato.Executor.dry_run(operation, selecto)
+  defp do_dry_run(%PlannedOperation{}, _target), do: opaque_planned_operation_error()
+  defp do_dry_run(operation, selecto), do: SelectoUpdato.Executor.dry_run(operation, selecto)
 
   @spec multi() :: term()
   def multi, do: SelectoUpdato.Multi.multi()
@@ -248,7 +286,8 @@ defmodule SelectoUpdato do
   def multi_update(multi, name, domain, opts),
     do: SelectoUpdato.Multi.multi_update(multi, name, domain, opts)
 
-  def run(multi, selecto, opts \\ []), do: SelectoUpdato.Multi.run(multi, selecto, opts)
+  def run(multi, selecto, opts \\ []),
+    do: write_result(multi, selecto, fn -> SelectoUpdato.Multi.run(multi, selecto, opts) end)
 
   defp opaque_planned_operation_error do
     {:error,

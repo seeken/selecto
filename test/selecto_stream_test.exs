@@ -35,7 +35,7 @@ defmodule Selecto.StreamTest do
 
   defp stream_selecto(domain_map \\ domain()) do
     domain_map
-    |> Selecto.configure(nil, validate: false)
+    |> Selecto.configure!(nil, validate: false)
     |> Selecto.select(["id", "name"])
     |> Map.put(:adapter, StreamAdapter)
     |> Map.put(:connection, :ok)

@@ -111,7 +111,7 @@ defmodule Selecto.ComputedValueColumnsTest do
   test "coalesce across an association introduces its join and binds the literal" do
     {sql, params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select(["id", "buyer"])
       |> sql()
 
@@ -144,7 +144,7 @@ defmodule Selecto.ComputedValueColumnsTest do
   test "case, divide, and json_text compile with bound values" do
     {sql, params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select(["order_band", "half_total", "first_sku"])
       |> sql()
 
@@ -158,7 +158,7 @@ defmodule Selecto.ComputedValueColumnsTest do
   test "computed values can be filtered, grouped, and ordered" do
     {sql, _params} =
       domain()
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select(["order_band", {:count}])
       |> Selecto.filter({"order_band", {:!=, "orphan"}})
       |> Selecto.group_by(["order_band"])
@@ -189,7 +189,9 @@ defmodule Selecto.ComputedValueColumnsTest do
       })
 
     query =
-      domain |> Selecto.configure(:compile_only) |> Selecto.select(["self_parent", "person.name"])
+      domain
+      |> Selecto.configure!(:compile_only)
+      |> Selecto.select(["self_parent", "person.name"])
 
     {sql, params} = sql(query)
     assert sql =~ ~r/selecto_root\."?id"?\s*=\s*selecto_root\."?person_id"?/
@@ -267,7 +269,7 @@ defmodule Selecto.ComputedValueColumnsTest do
       domain(%{
         one: %{type: :integer, computed: %{kind: :expression, expression: ["literal", 1]}}
       })
-      |> Selecto.configure(:compile_only)
+      |> Selecto.configure!(:compile_only)
       |> Selecto.select(["one"])
 
     {sql, params} = sql(%{query | adapter: AlternateAdapter})
@@ -287,7 +289,7 @@ defmodule Selecto.ComputedValueColumnsTest do
              Selecto.DialectSupport.render_computed_value(SelectoDBSQLite.Adapter, fragment, %{})
 
     for selected <- ["buyer", "first_sku", "half_total"] do
-      query = domain() |> Selecto.configure(:compile_only) |> Selecto.select([selected])
+      query = domain() |> Selecto.configure!(:compile_only) |> Selecto.select([selected])
 
       assert_raise Selecto.Builder.ScopeRefusal,
                    ~r/does not support the requested SQL fragment/,
@@ -319,7 +321,7 @@ defmodule Selecto.ComputedValueColumnsTest do
       }
     }
 
-    query = domain(extra) |> Selecto.configure(:compile_only) |> Selecto.select(Map.keys(extra))
+    query = domain(extra) |> Selecto.configure!(:compile_only) |> Selecto.select(Map.keys(extra))
 
     for adapter <- [
           SelectoDBPostgreSQL.Adapter,

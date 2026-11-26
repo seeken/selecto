@@ -60,7 +60,7 @@ defmodule Selecto.DerivedTableProjectionTest do
   end
 
   defp duplicate_name_query(adapter, connection \\ nil) do
-    Selecto.configure(domain(), nil, validate: false)
+    Selecto.configure!(domain(), nil, validate: false)
     |> Map.put(:adapter, adapter)
     |> Map.put(:connection, connection)
     |> Selecto.select(["name", "category.name", {:field, "price", "total"}])

@@ -83,7 +83,7 @@ defmodule Selecto.SubselectIntegrationTest do
   def create_test_selecto do
     domain = test_domain()
     connection = [hostname: "localhost", username: "test"]
-    Selecto.configure(domain, connection, validate: false)
+    Selecto.configure!(domain, connection, validate: false)
   end
 
   def create_string_keyed_test_selecto do
@@ -140,7 +140,7 @@ defmodule Selecto.SubselectIntegrationTest do
       joins: %{"orders" => %{type: :left, name: "orders"}}
     }
 
-    Selecto.configure(domain, [hostname: "localhost", username: "test"], validate: false)
+    Selecto.configure!(domain, [hostname: "localhost", username: "test"], validate: false)
   end
 
   describe "build_subselect_clauses/1" do
@@ -252,7 +252,7 @@ defmodule Selecto.SubselectIntegrationTest do
         )
 
       query =
-        Selecto.configure(domain, :mock_connection, validate: false)
+        Selecto.configure!(domain, :mock_connection, validate: false)
         |> Selecto.subselect([
           %{
             fields: ["product_name"],

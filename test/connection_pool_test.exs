@@ -219,7 +219,7 @@ defmodule Selecto.ConnectionPoolTest do
       opts = [pool: true, pool_options: [pool_size: 5]]
 
       # The actual pool creation would fail in test, but we can verify the configuration parsing
-      # selecto = Selecto.configure(domain, connection, opts)
+      # selecto = Selecto.configure!(domain, connection, opts)
 
       # For now, just verify the options are accepted without error
       assert Keyword.get(opts, :pool) == true

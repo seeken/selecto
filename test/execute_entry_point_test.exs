@@ -135,7 +135,7 @@ defmodule Selecto.ExecuteEntryPointTest do
     connection =
       Map.merge(%{test: self(), rows: [[1, "one"], [2, "two"]]}, connection_overrides)
 
-    Selecto.configure(domain(table), nil, validate: false)
+    Selecto.configure!(domain(table), nil, validate: false)
     |> Map.put(:adapter, adapter)
     |> Map.put(:connection, connection)
     |> Selecto.select(["id", "name"])

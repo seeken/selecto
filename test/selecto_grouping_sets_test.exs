@@ -67,7 +67,7 @@ defmodule Selecto.GroupingSetsTest do
   }
 
   defp query(adapter \\ CubeAdapter) do
-    Selecto.configure(@domain, :mock_connection, adapter: adapter)
+    Selecto.configure!(@domain, :mock_connection, adapter: adapter)
   end
 
   defp measures(selecto, dimensions) do

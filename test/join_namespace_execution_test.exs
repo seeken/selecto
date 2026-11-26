@@ -20,7 +20,7 @@ defmodule Selecto.JoinNamespaceExecutionTest do
   end
 
   test "a child reusing a root lookup ID cannot overwrite its flat join", %{db: db} do
-    query = domain() |> Selecto.configure(db, adapter: Adapter)
+    query = domain() |> Selecto.configure!(db, adapter: Adapter)
     root = query |> Selecto.select(["id", "client.name"]) |> Selecto.order_by(["id"])
     assert {:ok, {[[1, "order client"], [2, "no legs"]], _, _}} = Selecto.execute(root)
 
@@ -59,7 +59,7 @@ defmodule Selecto.JoinNamespaceExecutionTest do
 
     query =
       d
-      |> Selecto.configure(db, adapter: Adapter)
+      |> Selecto.configure!(db, adapter: Adapter)
       |> Selecto.select(["id", "leg_client.name", "legs.leg_client.name"])
       |> Selecto.order_by(["id", "legs.id"])
 
@@ -72,7 +72,7 @@ defmodule Selecto.JoinNamespaceExecutionTest do
 
     query =
       d
-      |> Selecto.configure(db, adapter: Adapter)
+      |> Selecto.configure!(db, adapter: Adapter)
       |> Selecto.select(["id", "legs.id"])
       |> Selecto.order_by(["id", "legs.id"])
 
@@ -96,7 +96,7 @@ defmodule Selecto.JoinNamespaceExecutionTest do
     d = update_in(d, [:schemas, :clients, :columns], &Map.merge(&1, computed))
     d = update_in(d, [:schemas, :clients, :fields], &(&1 ++ Map.keys(computed)))
 
-    query = Selecto.configure(d, db, adapter: Adapter)
+    query = Selecto.configure!(d, db, adapter: Adapter)
 
     assert query.config.columns["client.copy"].select ==
              {:computed_value, [:field, "client.name"]}

@@ -34,8 +34,8 @@ defmodule Selecto.AdvancedJoinsEdgeCasesTest do
         joins: %{dim: %{type: :star_dimension, display_field: :name}}
       }
 
-      assert_raise ValidationError, fn ->
-        Selecto.configure(invalid_domain, mock_conn())
+      assert_raise Selecto.Error, fn ->
+        Selecto.configure!(invalid_domain, mock_conn())
       end
     end
 
@@ -56,8 +56,8 @@ defmodule Selecto.AdvancedJoinsEdgeCasesTest do
         joins: %{parent: %{type: :hierarchical, hierarchy_type: :adjacency_list}}
       }
 
-      assert_raise ValidationError, fn ->
-        Selecto.configure(invalid_domain, mock_conn())
+      assert_raise Selecto.Error, fn ->
+        Selecto.configure!(invalid_domain, mock_conn())
       end
     end
   end
@@ -100,7 +100,7 @@ defmodule Selecto.AdvancedJoinsEdgeCasesTest do
 
       {sql, _params} =
         domain
-        |> Selecto.configure(mock_conn())
+        |> Selecto.configure!(mock_conn())
         |> Selecto.select(["customer_display", "amount"])
         |> Selecto.group_by(["customer_display"])
         |> Selecto.to_sql()
@@ -125,7 +125,7 @@ defmodule Selecto.AdvancedJoinsEdgeCasesTest do
         joins: %{}
       }
 
-      selecto = Selecto.configure(domain, mock_conn())
+      selecto = Selecto.configure!(domain, mock_conn())
 
       assert_raise ArgumentError, fn ->
         selecto
@@ -193,7 +193,7 @@ defmodule Selecto.AdvancedJoinsEdgeCasesTest do
 
       {sql, _params} =
         domain
-        |> Selecto.configure(mock_conn())
+        |> Selecto.configure!(mock_conn())
         |> Selecto.select(["dim_1_display", "dim_20_display", "amount"])
         |> Selecto.group_by(["dim_1_display", "dim_20_display"])
         |> Selecto.to_sql()

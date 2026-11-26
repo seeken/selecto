@@ -5,7 +5,7 @@ filters, authored detail/aggregate query templates and promoted controls. A host
 supplies a newly authorized, unprojected `%Selecto{}` for every execution.
 
 ```elixir
-base = Selecto.configure(domain, connection, adapter: adapter)
+base = Selecto.configure!(domain, connection, adapter: adapter)
 page = Selecto.CannedPage.new!(base,
   id: "products",
   views: [%{id: "detail", kind: :detail,

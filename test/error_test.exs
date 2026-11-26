@@ -33,16 +33,21 @@ defmodule Selecto.ErrorTest do
     ex = RuntimeError.exception("broken")
     result = Error.from_reason(ex)
 
-    assert %Error{type: :query_error, message: "broken"} = result
-    assert %{exception: ^ex} = result.details
+    assert %Error{
+             type: :query_error,
+             message: "Operation failed",
+             details: %{reason: "RuntimeError"}
+           } = result
+
+    refute Map.has_key?(result.details, :exception)
   end
 
-  test "to_exception formats connection errors differently" do
+  test "to_exception keeps the unified typed identity" do
     conn_ex = Error.connection_error("down") |> Error.to_exception()
     generic_ex = Error.query_error("bad sql") |> Error.to_exception()
 
-    assert %RuntimeError{message: "Database connection failed: down"} = conn_ex
-    assert %RuntimeError{message: "bad sql"} = generic_ex
+    assert %Error{code: :connection_error, message: "down"} = conn_ex
+    assert %Error{code: :query_error, message: "bad sql"} = generic_ex
   end
 
   test "display messages are user-friendly" do

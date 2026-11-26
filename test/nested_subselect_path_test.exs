@@ -124,7 +124,7 @@ defmodule Selecto.NestedSubselectPathTest do
   end
 
   test "the lower-level builder preserves its existing one-edge relative correlation" do
-    query = Selecto.configure(domain(), :mock_connection) |> Selecto.select(["id"])
+    query = Selecto.configure!(domain(), :mock_connection) |> Selecto.select(["id"])
 
     parent = %{
       fields: ["id", "name"],
@@ -261,7 +261,7 @@ defmodule Selecto.NestedSubselectPathTest do
         Keyword.get(opts, :parent, %{})
       )
 
-    Selecto.configure(authored, :mock_connection, Keyword.get(opts, :configure, []))
+    Selecto.configure!(authored, :mock_connection, Keyword.get(opts, :configure, []))
     |> Selecto.select(["id"])
     |> Selecto.subselect([parent])
   end

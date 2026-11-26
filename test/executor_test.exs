@@ -97,14 +97,14 @@ defmodule Selecto.ExecutorTest do
   end
 
   defp selecto_for(connection, adapter \\ Adapter) do
-    Selecto.configure(domain(), nil)
+    Selecto.configure!(domain(), nil)
     |> Selecto.select(["id"])
     |> Map.put(:adapter, adapter)
     |> Map.put(:connection, connection)
   end
 
   defp postgrex_stream_selecto(connection) do
-    Selecto.configure(domain(), connection)
+    Selecto.configure!(domain(), connection)
     |> Selecto.select(["id"])
     |> Map.put(:adapter, SelectoDBPostgreSQL.Adapter)
     |> Map.put(:connection, connection)

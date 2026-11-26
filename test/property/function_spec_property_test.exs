@@ -72,7 +72,7 @@ defmodule Selecto.FunctionSpecPropertyTest do
         }
       }
     }
-    |> Selecto.configure(:mock_connection)
+    |> Selecto.configure!(:mock_connection)
   end
 
   defp field_for(type), do: "#{type}_value"

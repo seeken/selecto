@@ -21,7 +21,7 @@ defmodule ExternalAdapterTest do
 
     selecto =
       @domain
-      |> Selecto.configure(:external_fixture_connection,
+      |> Selecto.configure!(:external_fixture_connection,
         adapter: AcmeSelectoAdapter,
         validate: false
       )
@@ -47,7 +47,7 @@ defmodule ExternalAdapterTest do
     assert_raise ArgumentError,
                  ~r/adapter .* is unavailable; install its separate adapter package/,
                  fn ->
-                   Selecto.configure(@domain, :compile_only,
+                   Selecto.configure!(@domain, :compile_only,
                      adapter: UninstalledCommercialAdapter,
                      validate: false
                    )
@@ -56,7 +56,7 @@ defmodule ExternalAdapterTest do
 
   test "an explicitly incompatible adapter fails at injection time" do
     assert_raise ArgumentError, ~r/declares contract version 2.*requires 1/, fn ->
-      Selecto.configure(@domain, :must_not_connect,
+      Selecto.configure!(@domain, :must_not_connect,
         adapter: Elixir.AcmeIncompatibleSelectoAdapter,
         validate: false
       )
@@ -68,7 +68,7 @@ defmodule ExternalAdapterTest do
     refute Code.ensure_loaded?(SelectoDBSQLServer.Adapter)
 
     assert_raise ArgumentError, ~r/unavailable; install its separate adapter package/, fn ->
-      Selecto.configure(@domain, :must_not_connect,
+      Selecto.configure!(@domain, :must_not_connect,
         adapter: SelectoDBSQLServer.Adapter,
         validate: false
       )
@@ -104,7 +104,7 @@ defmodule ExternalAdapterTest do
   test "normal query compilation invokes the installed external dialect" do
     query =
       @domain
-      |> Selecto.configure(:external_fixture_connection,
+      |> Selecto.configure!(:external_fixture_connection,
         adapter: AcmeSelectoAdapter,
         validate: false
       )

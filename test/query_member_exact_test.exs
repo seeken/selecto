@@ -59,7 +59,7 @@ defmodule Selecto.QueryMemberExactTest do
 
   defp sql(adapter, cte, required \\ [{"org_key", "t1"}]) do
     domain(required)
-    |> Selecto.configure(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+    |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
     |> Selecto.with_cte(cte)
     |> Selecto.select(["id", "#{cte}.s"])
     |> Selecto.to_sql()

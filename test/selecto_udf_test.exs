@@ -112,7 +112,7 @@ defmodule Selecto.UDFTest do
   end
 
   defp selecto do
-    Selecto.configure(domain(), :mock_connection)
+    Selecto.configure!(domain(), :mock_connection)
   end
 
   test "compiles scalar UDF selectors with bound value args" do
@@ -240,7 +240,7 @@ defmodule Selecto.UDFTest do
           }
         ]
       })
-      |> Selecto.configure(:mock_connection)
+      |> Selecto.configure!(:mock_connection)
 
     assert {:error, error} =
              Selecto.FunctionSpec.resolve(selecto, "numeric_value", ["id"], :select)
@@ -310,6 +310,6 @@ defmodule Selecto.UDFTest do
         }
       }
     })
-    |> Selecto.configure(:mock_connection)
+    |> Selecto.configure!(:mock_connection)
   end
 end

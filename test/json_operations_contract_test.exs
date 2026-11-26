@@ -151,7 +151,7 @@ defmodule Selecto.JsonOperationsContractTest do
 
     selecto =
       domain
-      |> Selecto.configure(nil, adapter: SelectoDBPostgreSQL.Adapter, validate: false)
+      |> Selecto.configure!(nil, adapter: SelectoDBPostgreSQL.Adapter, validate: false)
       |> Selecto.json_select({:json_object_agg, "product_id", "price", as: "price_map"})
 
     assert [%{key_field: "product_id", value_field: "price", alias: "price_map"}] =

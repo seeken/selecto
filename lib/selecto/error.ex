@@ -1,58 +1,162 @@
-defmodule Selecto.Error.Refused do
-  @moduledoc """
-  Raised while enumerating a lazy stream that an adapter refused at that point:
-  a stream carries no `{:error, _}`, so its refusal keeps its fields here.
-  """
-  defexception [:message, :type, details: %{}]
-
-  @impl true
-  def exception(%{message: message} = error) do
-    %__MODULE__{
-      message: message,
-      type: Map.get(error, :type),
-      details: Map.get(error, :details) || %{}
-    }
-  end
-end
-
 defmodule Selecto.Error do
   @moduledoc """
-  Standardized error structure for all Selecto operations.
+  The error and exception returned at Selecto's public engine boundaries.
 
-  Provides consistent error handling across the Selecto ecosystem with
-  structured error information including context, query details, and
-  actionable error types.
+  Match `code` for the refusal identity, `type` for the existing error family,
+  and `details` for safe contextual information. Known codes are atoms; unknown
+  external codes remain strings without atom creation. The native
+  `:missing_tenant_scope` code also recognizes the legacy required-read spelling
+  `tenant_scope_missing`; its wire detail spelling remains unchanged.
 
-  ## Error Types
+  Safe configuration, reads, bundled write/action execution and transactions
+  return `{:error, error}`. Bang configuration and lazy stream refusals raise
+  this same exception. Unexpected host callback exceptions and native process
+  cancellation retain their identity after transaction cleanup.
 
-  - `:connection_error` - Database connection failures
-  - `:query_error` - SQL query execution failures
-  - `:validation_error` - Input validation failures
-  - `:configuration_error` - Invalid domain or Selecto configuration
-  - `:no_results` - Query returned no results when one expected
-  - `:multiple_results` - Query returned multiple results when one expected
-  - `:timeout_error` - Query execution timeout
+      case Selecto.execute(query) do
+        {:ok, result} -> result
+        {:error, %Selecto.Error{code: :missing_tenant_scope}} -> :scope_required
+        {:error, %Selecto.Error{code: external}} when is_binary(external) ->
+          {:unknown_refusal, external}
+        {:error, error} -> {:error, error}
+      end
 
-  ## Examples
-
-      # Connection error
-      {:error, %Selecto.Error{
-        type: :connection_error,
-        message: "Failed to connect to database",
-        details: %{host: "localhost", port: 5432}
-      }}
-
-      # Query error with context
-      {:error, %Selecto.Error{
-        type: :query_error,
-        message: "Column 'invalid_col' does not exist",
-        query: "SELECT invalid_col FROM users",
-        params: [],
-        details: %{column: "invalid_col", table: "users"}
-      }}
+  Read families include `:connection_error`, `:query_error`, `:validation_error`,
+  `:configuration_error`, `:no_results`, `:multiple_results` and `:timeout_error`.
+  Write families retain their existing atoms (for example `:validation` and
+  `:authorization`). Driver failures omit raw messages, SQL, parameters and
+  credentials. Diagnostic helpers may explicitly attach native `query`/`params`;
+  canonical transport serializers retain their established field mapping.
   """
 
-  defstruct [:type, :message, :details, :query, :params]
+  defexception [:code, :type, :message, :details, :query, :params, :field]
+
+  @impl true
+  def exception(%__MODULE__{} = error), do: normalize(error)
+  def exception(opts) when is_list(opts), do: __MODULE__ |> struct!(opts) |> normalize()
+  def exception(message) when is_binary(message), do: new(:query_error, message)
+
+  @doc false
+  @spec known_codes() :: [atom()]
+  defdelegate known_codes(), to: Selecto.Error.Codes, as: :all
+
+  @doc "Normalize a code without creating atoms. Unknown external codes stay strings."
+  @spec normalize_code(term()) :: atom() | String.t()
+  defdelegate normalize_code(code), to: Selecto.Error.Codes, as: :normalize
+
+  @doc "Build a typed error without changing its wire family or details."
+  @spec new(atom(), String.t(), keyword()) :: t()
+  def new(type, message, opts \\ []) do
+    normalize(%__MODULE__{
+      type: type,
+      message: message,
+      code: Keyword.get(opts, :code),
+      field: Keyword.get(opts, :field),
+      details: Keyword.get(opts, :details, %{})
+    })
+  end
+
+  @doc "Normalize an internal or adapter refusal to the single public error identity."
+  @spec normalize(term()) :: t()
+  def normalize(%__MODULE__{} = error) do
+    details = if is_map(error.details), do: error.details, else: %{}
+    code = error.code || Map.get(details, :code) || Map.get(details, "code") || error.type
+
+    %{
+      error
+      | code: normalize_code(code),
+        message: safe_message(error.message),
+        details: details
+    }
+  end
+
+  def normalize(%{__struct__: module, type: type, message: message} = error)
+      when module in [SelectoUpdato.Error, Selecto.Write.Error] do
+    normalize(%__MODULE__{
+      type: type,
+      message: message,
+      field: Map.get(error, :field),
+      details: Map.get(error, :details, %{})
+    })
+  end
+
+  def normalize({type, message, details})
+      when is_atom(type) and is_binary(message) and is_map(details),
+      do: normalize(%__MODULE__{type: type, message: message, details: details})
+
+  def normalize(%{code: code} = error) do
+    normalize(%__MODULE__{
+      code: code,
+      type: external_type(Map.get(error, :type)),
+      message: "Adapter refused the operation",
+      details: safe_details(Map.get(error, :details, %{}))
+    })
+  end
+
+  def normalize(reason), do: reason |> from_reason() |> normalize()
+
+  @doc """
+  Serialize the established write-error envelope without changing wire fields.
+
+  Native callers pattern-match `code`; the canonical wire boundary retains its
+  established `type` and detail-code precedence.
+  """
+  @spec to_map(t()) :: map()
+  def to_map(%__MODULE__{} = error) do
+    errors =
+      case error do
+        %{type: :validation, details: %{errors: errors}} when is_map(errors) -> errors
+        _ -> %{}
+      end
+
+    %{type: error.type, message: error.message, errors: errors, details: error.details}
+    |> Map.reject(fn {_key, value} -> value == nil or value == %{} end)
+  end
+
+  @doc false
+  def public_result({:error, reason}) do
+    result = {:error, normalize(reason)}
+    Selecto.Transaction.observe(result)
+    result
+  end
+
+  def public_result(result), do: result
+
+  # Bound only untrusted external diagnostics, independently from their code.
+  # Already admitted engine errors keep their established wire payloads.
+  @private_keys ~w(password passwd secret credentials connection connection_input query sql params exception postgres mysql mssql statement)a
+  @private_key_strings Enum.map(@private_keys, &Atom.to_string/1)
+  defp safe_message(message) when is_binary(message), do: message
+  defp safe_message(_message), do: "Operation refused"
+
+  defp external_type(type) when is_atom(type) and not is_nil(type), do: type
+  defp external_type(_type), do: :query_error
+
+  defp safe_details(details) when is_map(details),
+    do: Map.merge(safe_value(details, 0), Map.take(details, [:code, "code"]))
+
+  defp safe_details(_details), do: %{}
+  defp safe_value(_value, depth) when depth > 12, do: :redacted
+  defp safe_value(%{__struct__: _module}, _depth), do: :redacted
+
+  defp safe_value(value, depth) when is_map(value) do
+    value
+    |> Enum.reject(fn {key, _value} ->
+      key in @private_keys or key in @private_key_strings
+    end)
+    |> Enum.take(128)
+    |> Map.new(fn {key, item} -> {key, safe_value(item, depth + 1)} end)
+  end
+
+  defp safe_value(value, depth) when is_list(value),
+    do: value |> Enum.take(128) |> Enum.map(&safe_value(&1, depth + 1))
+
+  defp safe_value(value, depth) when is_tuple(value),
+    do: value |> Tuple.to_list() |> Enum.map(&safe_value(&1, depth + 1)) |> List.to_tuple()
+
+  defp safe_value(value, _depth) when is_binary(value), do: String.slice(value, 0, 4096)
+  defp safe_value(value, _depth) when is_atom(value) or is_number(value), do: value
+  defp safe_value(_value, _depth), do: :redacted
 
   # Driver exceptions carry the server's message and fields such as the query,
   # statement or connection id; DBConnection's own exceptions can quote bound
@@ -90,34 +194,23 @@ defmodule Selecto.Error do
   @recoverable_categories [:unique_violation, :foreign_key_violation, :not_null_violation]
 
   @type t :: %__MODULE__{
+          code: atom() | String.t(),
           type: error_type(),
+          field: atom() | String.t() | nil,
           message: String.t(),
           details: map() | nil,
           query: String.t() | nil,
           params: [term()] | nil
         }
 
-  @type error_type ::
-          :connection_error
-          | :query_error
-          | :validation_error
-          | :configuration_error
-          | :no_results
-          | :multiple_results
-          | :timeout_error
-          | :field_resolution_error
-          | :transformation_error
+  @type error_type :: atom()
 
   @doc """
   Creates a connection error.
   """
   @spec connection_error(String.t(), map()) :: t()
   def connection_error(message, details \\ %{}) do
-    %__MODULE__{
-      type: :connection_error,
-      message: message,
-      details: details
-    }
+    new(:connection_error, message, details: details)
   end
 
   @doc """
@@ -125,13 +218,7 @@ defmodule Selecto.Error do
   """
   @spec query_error(String.t(), String.t() | nil, [term()], map()) :: t()
   def query_error(message, query \\ nil, params \\ [], details \\ %{}) do
-    %__MODULE__{
-      type: :query_error,
-      message: message,
-      query: query,
-      params: params,
-      details: details
-    }
+    %{new(:query_error, message, details: details) | query: query, params: params}
   end
 
   @doc """
@@ -139,11 +226,7 @@ defmodule Selecto.Error do
   """
   @spec validation_error(String.t(), map()) :: t()
   def validation_error(message, details \\ %{}) do
-    %__MODULE__{
-      type: :validation_error,
-      message: message,
-      details: details
-    }
+    new(:validation_error, message, details: details)
   end
 
   @doc """
@@ -151,11 +234,7 @@ defmodule Selecto.Error do
   """
   @spec configuration_error(String.t(), map()) :: t()
   def configuration_error(message, details \\ %{}) do
-    %__MODULE__{
-      type: :configuration_error,
-      message: message,
-      details: details
-    }
+    new(:configuration_error, message, details: details)
   end
 
   @doc """
@@ -163,10 +242,7 @@ defmodule Selecto.Error do
   """
   @spec no_results_error(String.t()) :: t()
   def no_results_error(message \\ "Query returned no results") do
-    %__MODULE__{
-      type: :no_results,
-      message: message
-    }
+    new(:no_results, message)
   end
 
   @doc """
@@ -174,10 +250,7 @@ defmodule Selecto.Error do
   """
   @spec multiple_results_error(String.t()) :: t()
   def multiple_results_error(message \\ "Query returned multiple results when one expected") do
-    %__MODULE__{
-      type: :multiple_results,
-      message: message
-    }
+    new(:multiple_results, message)
   end
 
   @doc """
@@ -185,11 +258,7 @@ defmodule Selecto.Error do
   """
   @spec timeout_error(String.t(), map()) :: t()
   def timeout_error(message, details \\ %{}) do
-    %__MODULE__{
-      type: :timeout_error,
-      message: message,
-      details: details
-    }
+    new(:timeout_error, message, details: details)
   end
 
   @doc """
@@ -197,11 +266,7 @@ defmodule Selecto.Error do
   """
   @spec query_generation_error(String.t(), map()) :: t()
   def query_generation_error(message, details \\ %{}) do
-    %__MODULE__{
-      type: :query_error,
-      message: message,
-      details: details
-    }
+    new(:query_error, message, details: details)
   end
 
   @doc """
@@ -209,11 +274,9 @@ defmodule Selecto.Error do
   """
   @spec field_resolution_error(String.t(), term(), map()) :: t()
   def field_resolution_error(message, field_ref, context \\ %{}) do
-    %__MODULE__{
-      type: :field_resolution_error,
-      message: message,
+    new(:field_resolution_error, message,
       details: Map.merge(context, %{field_reference: field_ref})
-    }
+    )
   end
 
   @doc """
@@ -221,11 +284,7 @@ defmodule Selecto.Error do
   """
   @spec transformation_error(String.t(), map()) :: t()
   def transformation_error(message, details \\ %{}) do
-    %__MODULE__{
-      type: :transformation_error,
-      message: message,
-      details: details
-    }
+    new(:transformation_error, message, details: details)
   end
 
   @doc """
@@ -236,6 +295,8 @@ defmodule Selecto.Error do
   result never carries SQL, parameters, server detail or credentials.
   """
   @spec from_reason(term()) :: t()
+  def from_reason(%__MODULE__{} = error), do: normalize(error)
+
   def from_reason({:invalid_connection, _connection}) do
     connection_error("Invalid adapter connection", %{reason: :invalid_connection})
   end
@@ -251,20 +312,16 @@ defmodule Selecto.Error do
   end
 
   def from_reason(%Selecto.Builder.ScopeRefusal{error: %__MODULE__{} = error, reason: reason}),
-    do: %{error | details: Map.put_new(error.details || %{}, :reason, reason)}
+    do: normalize(%{error | details: Map.put_new(error.details || %{}, :reason, reason)})
 
   def from_reason(%Selecto.Builder.ScopeRefusal{message: message, reason: reason}) do
-    %__MODULE__{
-      type: :query_enforcement,
-      message: message,
-      details: %{code: :query_rule_not_evaluable, reason: reason}
-    }
+    new(:query_enforcement, message, details: %{code: :query_rule_not_evaluable, reason: reason})
   end
 
-  def from_reason(%{__exception__: true, message: message} = exception) do
+  def from_reason(%{__exception__: true} = exception) do
     if driver_exception?(exception),
       do: from_driver(exception),
-      else: query_error(message, nil, [], %{exception: exception})
+      else: query_error("Operation failed", nil, [], %{reason: reason_kind(exception)})
   end
 
   def from_reason(:no_results) do
@@ -288,7 +345,7 @@ defmodule Selecto.Error do
   @doc false
   # The error a non-stream entry point returns for an adapter failure
   # (Selecto.Executor normalizes it the same way), for an adapter to raise as
-  # Selecto.Error.Refused while a stream is enumerated, where no
+  # Selecto.Error while a stream is enumerated, where no
   # {:error, _} can be returned. `reason` is the raw failure, as the adapter's
   # non-stream path would return it, or {:adapter_raised, exception} for one
   # the non-stream path raises.
@@ -310,7 +367,7 @@ defmodule Selecto.Error do
 
   @doc false
   def raise_stream_failure!(adapter, reason),
-    do: raise(Selecto.Error.Refused, stream_failure(adapter, reason))
+    do: raise(normalize(stream_failure(adapter, reason)))
 
   @doc """
   Builds the caller-facing error for a failure the database or its driver
@@ -331,7 +388,7 @@ defmodule Selecto.Error do
 
   def from_driver(_reason, %__MODULE__{type: type} = normalized)
       when type not in @driver_error_types,
-      do: normalized
+      do: normalize(normalized)
 
   def from_driver(reason, normalized) do
     sqlstate = sqlstate(reason, normalized)
@@ -349,8 +406,16 @@ defmodule Selecto.Error do
       end)
       |> Map.merge(server_code(normalized))
 
-    %__MODULE__{type: type, message: driver_message(type, category), details: details}
+    error = new(type, driver_message(type, category), details: details)
+    code = adapter_code(normalized) || adapter_code(reason)
+    if code, do: %{error | code: normalize_code(code)}, else: error
   end
+
+  defp adapter_code(%{code: code}) when is_binary(code) or (is_atom(code) and not is_nil(code)),
+    do: code
+
+  defp adapter_code(%{details: %{code: code}}) when is_binary(code) or is_atom(code), do: code
+  defp adapter_code(_error), do: nil
 
   # The numeric code a server reported (MySQL family, which has no useful
   # SQLSTATE for most errors), so a cancellation or a timeout stays itself.
@@ -427,13 +492,7 @@ defmodule Selecto.Error do
   Converts a Selecto.Error to an exception for raising.
   """
   @spec to_exception(t()) :: Exception.t()
-  def to_exception(%__MODULE__{type: :connection_error, message: message}) do
-    RuntimeError.exception("Database connection failed: #{message}")
-  end
-
-  def to_exception(%__MODULE__{message: message}) do
-    RuntimeError.exception(message)
-  end
+  def to_exception(%__MODULE__{} = error), do: normalize(error)
 
   @doc """
   Creates a user-friendly error message for display.

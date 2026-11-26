@@ -1337,8 +1337,8 @@ defmodule Selecto.DomainValidatorTest do
       # Missing required keys
       invalid_domain = %{}
 
-      assert_raise ValidationError, fn ->
-        Selecto.configure(invalid_domain, :mock_connection, validate: true)
+      assert_raise Selecto.Error, fn ->
+        Selecto.configure!(invalid_domain, :mock_connection, validate: true)
       end
     end
 
@@ -1349,7 +1349,7 @@ defmodule Selecto.DomainValidatorTest do
       # This should not raise a ValidationError, but will likely fail later during configure_domain
       # with a different error type (like FunctionClauseError)
       assert_raise FunctionClauseError, fn ->
-        Selecto.configure(invalid_domain, :mock_connection, validate: false)
+        Selecto.configure!(invalid_domain, :mock_connection, validate: false)
       end
     end
 
@@ -1371,7 +1371,7 @@ defmodule Selecto.DomainValidatorTest do
         name: "TestDomain"
       }
 
-      selecto = Selecto.configure(valid_domain, :mock_connection, validate: true)
+      selecto = Selecto.configure!(valid_domain, :mock_connection, validate: true)
       assert %Selecto{} = selecto
       assert selecto.domain == valid_domain
     end

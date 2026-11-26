@@ -52,7 +52,7 @@ defmodule Selecto.CoreTest do
       domain = mock_domain()
       connection = [database: "test"]
 
-      selecto = Selecto.configure(domain, connection)
+      selecto = Selecto.configure!(domain, connection)
 
       assert %Selecto{} = selecto
       assert selecto.connection == connection
@@ -63,7 +63,7 @@ defmodule Selecto.CoreTest do
     test "handles empty connection" do
       domain = mock_domain()
 
-      selecto = Selecto.configure(domain, nil)
+      selecto = Selecto.configure!(domain, nil)
 
       assert %Selecto{} = selecto
       assert selecto.connection == nil
@@ -73,7 +73,7 @@ defmodule Selecto.CoreTest do
     test "processes domain configuration" do
       domain = mock_domain()
 
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
 
       # Should have processed columns from domain
       assert is_map(selecto.config.columns)
@@ -85,7 +85,7 @@ defmodule Selecto.CoreTest do
   describe "accessor functions" do
     setup do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
       {:ok, selecto: selecto}
     end
 
@@ -158,7 +158,7 @@ defmodule Selecto.CoreTest do
   describe "select/2" do
     setup do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
       {:ok, selecto: selecto}
     end
 
@@ -192,7 +192,7 @@ defmodule Selecto.CoreTest do
   describe "filter/2" do
     setup do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
       {:ok, selecto: selecto}
     end
 
@@ -225,7 +225,7 @@ defmodule Selecto.CoreTest do
   describe "order_by/2" do
     setup do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
       {:ok, selecto: selecto}
     end
 
@@ -258,7 +258,7 @@ defmodule Selecto.CoreTest do
   describe "group_by/2" do
     setup do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
       {:ok, selecto: selecto}
     end
 
@@ -291,7 +291,7 @@ defmodule Selecto.CoreTest do
   describe "chaining operations" do
     setup do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
       {:ok, selecto: selecto}
     end
 
@@ -334,7 +334,7 @@ defmodule Selecto.CoreTest do
       domain = mock_domain()
 
       selecto =
-        Selecto.configure(domain, [])
+        Selecto.configure!(domain, [])
         |> Selecto.select(["id", "name"])
         |> Selecto.filter({"active", true})
 
@@ -365,7 +365,7 @@ defmodule Selecto.CoreTest do
 
     test "handles empty selecto (no filters/selections)", %{selecto: _selecto} do
       domain = mock_domain()
-      basic_selecto = Selecto.configure(domain, [])
+      basic_selecto = Selecto.configure!(domain, [])
 
       {sql, _aliases, params} = Selecto.gen_sql(basic_selecto, [])
 
@@ -385,14 +385,14 @@ defmodule Selecto.CoreTest do
         }
       }
 
-      assert_raise Selecto.DomainValidator.ValidationError, fn ->
-        Selecto.configure(incomplete_domain, [])
+      assert_raise Selecto.Error, fn ->
+        Selecto.configure!(incomplete_domain, [])
       end
     end
 
     test "field/2 handles string and atom field names", %{} do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
 
       # String field name
       field_config1 = Selecto.field(selecto, "name")
@@ -406,7 +406,7 @@ defmodule Selecto.CoreTest do
 
     test "operations handle empty inputs gracefully" do
       domain = mock_domain()
-      selecto = Selecto.configure(domain, [])
+      selecto = Selecto.configure!(domain, [])
 
       # Empty selections
       result1 = Selecto.select(selecto, [])

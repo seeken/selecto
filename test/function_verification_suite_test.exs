@@ -94,7 +94,7 @@ defmodule Selecto.FunctionVerification.SuiteTest do
   end
 
   defp selecto(adapter) do
-    Selecto.configure(domain(), self(), adapter: adapter, validate: false)
+    Selecto.configure!(domain(), self(), adapter: adapter, validate: false)
   end
 
   defp domain do

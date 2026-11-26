@@ -65,7 +65,7 @@ defmodule SelectoUpdato.TenantTest do
       |> SelectoUpdato.update(%{name: "Updated"})
       |> SelectoUpdato.filter({"id", 1})
 
-    assert {:error, %SelectoUpdato.Error{type: :configured_selecto_required}} =
+    assert {:error, %Selecto.Error{type: :configured_selecto_required}} =
              SelectoUpdato.dry_run(op, __MODULE__.FakeRepo)
   end
 

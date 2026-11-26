@@ -25,7 +25,7 @@ defmodule Selecto.ExprTest do
       joins: %{}
     }
 
-    Selecto.configure(domain, :mock_connection)
+    Selecto.configure!(domain, :mock_connection)
   end
 
   test "a lone null check in a list is unary, not a keyword pair" do

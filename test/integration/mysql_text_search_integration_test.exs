@@ -26,7 +26,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
 
   test "mysql to_sql compiles boolean mode text search", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name", "status"])
       |> Selecto.filter(
@@ -41,7 +41,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
 
   test "mysql to_sql compiles query expansion text search", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.filter({"name", {:text_search, "wireless charger", [mode: :query_expansion]}})
@@ -58,7 +58,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
     domain: domain
   } do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name", "status"])
       |> Selecto.filter(
@@ -75,7 +75,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
 
   test "mysql text_search_rank compiles natural-language ranking", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.text_search_rank(["name", "description"],
@@ -93,7 +93,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
 
   test "mysql text_search_rank compiles boolean ranking mode", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name"])
       |> Selecto.text_search_rank(["name", "description"],
@@ -112,7 +112,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
 
   test "mysql text_search_rank rejects unknown fields before rendering SQL", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name"])
 
@@ -123,7 +123,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
 
   test "mysql text_search_rank rejects unsupported phrase mode", %{domain: domain} do
     query =
-      Selecto.configure(domain, [], validate: false)
+      Selecto.configure!(domain, [], validate: false)
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name"])
 

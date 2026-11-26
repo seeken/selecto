@@ -61,15 +61,15 @@ defmodule Selecto.PerlAlignmentTest do
       |> Map.put(:tenant_required, true)
       |> Map.put(:required_filters, [{"active", 1}])
 
-    query = authored |> Selecto.configure(:compile_only) |> Selecto.select(["id"])
+    query = authored |> Selecto.configure!(:compile_only) |> Selecto.select(["id"])
     assert :ok = Selecto.Tenant.validate_scope(query)
     assert {_, [1]} = Selecto.to_sql(query)
   end
 
   test "invalid tenant requirement shapes refuse runtime admission even without validation" do
     for flag <- ["true", "false", 2, "", [], %{}], validate <- [true, false] do
-      assert_raise Selecto.DomainValidator.ValidationError, fn ->
-        Selecto.configure(Map.put(domain(), :tenant_required, flag), :compile_only,
+      assert_raise Selecto.Error, fn ->
+        Selecto.configure!(Map.put(domain(), :tenant_required, flag), :compile_only,
           validate: validate
         )
       end
@@ -83,8 +83,8 @@ defmodule Selecto.PerlAlignmentTest do
     assert {:error, errors} = Selecto.DomainValidator.validate_domain(authored)
     assert Enum.any?(errors, &(&1.code == :invalid_query_library))
 
-    assert_raise Selecto.DomainValidator.ValidationError, fn ->
-      Selecto.configure(authored, :compile_only)
+    assert_raise Selecto.Error, fn ->
+      Selecto.configure!(authored, :compile_only)
     end
   end
 end

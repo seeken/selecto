@@ -56,7 +56,7 @@ defmodule Selecto.QueryEagerValidationTest do
   end
 
   defp selecto do
-    Selecto.configure(domain(), :mock_connection, validate: false)
+    Selecto.configure!(domain(), :mock_connection, validate: false)
   end
 
   test "select validates plain, qualified, and custom fields eagerly" do

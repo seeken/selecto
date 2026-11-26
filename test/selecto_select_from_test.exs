@@ -25,7 +25,7 @@ defmodule Selecto.SelectFromTest do
         email: %{type: :string}
       })
 
-    selecto = Selecto.configure(d, :mock_connection) |> Selecto.select(["name", "email"])
+    selecto = Selecto.configure!(d, :mock_connection) |> Selecto.select(["name", "email"])
     {sql, _aliases, params} = Selecto.gen_sql(selecto, [])
 
     assert sql =~ ~r/select/i
@@ -42,7 +42,7 @@ defmodule Selecto.SelectFromTest do
       })
 
     selecto =
-      Selecto.configure(d, :mock_connection)
+      Selecto.configure!(d, :mock_connection)
       |> Selecto.select([{:count}, {:sum, "amount"}])
 
     {sql, _aliases, _params} = Selecto.gen_sql(selecto, [])

@@ -30,7 +30,7 @@ defmodule Selecto.TenantTest do
   end
 
   defp selecto(domain_map),
-    do: Selecto.configure(domain_map, [hostname: "localhost"], validate: false)
+    do: Selecto.configure!(domain_map, [hostname: "localhost"], validate: false)
 
   defp tenant_required_domain do
     Map.put(domain(), :tenant_required, true)
@@ -299,7 +299,7 @@ defmodule Selecto.TenantTest do
       |> selecto()
       |> Selecto.select(["name"])
 
-    assert_raise RuntimeError, ~r/Tenant scope is required but missing/, fn ->
+    assert_raise Selecto.Error, ~r/Tenant scope is required but missing/, fn ->
       Selecto.to_sql(query)
     end
 
@@ -318,7 +318,7 @@ defmodule Selecto.TenantTest do
     mismatched = Selecto.require_tenant_filter(unapplied, {"tenant_id", "other"})
 
     for query <- [required, mismatched] do
-      assert_raise RuntimeError, ~r/Tenant scope is/, fn -> Selecto.gen_sql(query, []) end
+      assert_raise Selecto.Error, ~r/Tenant scope is/, fn -> Selecto.gen_sql(query, []) end
       assert {_sql, _aliases, _params} = Selecto.gen_sql(query, validate_tenant: false)
     end
 
@@ -432,7 +432,7 @@ defmodule Selecto.TenantTest do
       tenant_required_domain()
       |> selecto()
 
-    assert_raise RuntimeError, ~r/Tenant scope is required but missing/, fn ->
+    assert_raise Selecto.Error, ~r/Tenant scope is required but missing/, fn ->
       Selecto.query_filters(query)
     end
   end

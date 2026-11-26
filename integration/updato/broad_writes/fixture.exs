@@ -24,7 +24,7 @@ defmodule SelectoUpdato.NativeBroadWriteFixture do
 
   def source(connection, inputs, key \\ nil) do
     domain(inputs, key)
-    |> Selecto.configure(connection,
+    |> Selecto.configure!(connection,
       adapter: SelectoDBPostgreSQL.Adapter,
       mode: :strict,
       domain_sql: :declared

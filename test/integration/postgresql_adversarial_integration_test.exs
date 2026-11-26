@@ -100,7 +100,7 @@ defmodule Selecto.Integration.PostgreSQLAdversarialTest do
 
     scoped =
       domain
-      |> Selecto.configure(conn)
+      |> Selecto.configure!(conn)
       |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
       |> Selecto.apply_tenant_scope()
 
@@ -129,7 +129,7 @@ defmodule Selecto.Integration.PostgreSQLAdversarialTest do
     labels =
       %{name: "Labels", source: relation("labels", %{id: :integer, name: :string}), schemas: %{}}
       |> Map.put(:joins, %{})
-      |> Selecto.configure(conn)
+      |> Selecto.configure!(conn)
       |> Selecto.select(["name"])
       |> Selecto.order_by(["id"])
 
@@ -178,7 +178,7 @@ defmodule Selecto.Integration.PostgreSQLAdversarialTest do
 
     depths =
       domain
-      |> Selecto.configure(conn)
+      |> Selecto.configure!(conn)
       |> Selecto.with_cte(:team_tree)
       |> Selecto.select(["team_tree.depth"])
       |> rows()
@@ -197,7 +197,7 @@ defmodule Selecto.Integration.PostgreSQLAdversarialTest do
         schemas: %{},
         joins: %{}
       }
-      |> Selecto.configure(conn)
+      |> Selecto.configure!(conn)
       |> Selecto.select(["name"])
       |> Selecto.filter({"name", "canary-param"})
 

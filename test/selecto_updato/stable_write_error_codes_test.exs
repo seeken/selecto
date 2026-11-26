@@ -174,7 +174,8 @@ defmodule SelectoUpdato.StableWriteErrorCodesTest do
       multi = %SelectoUpdato.Multi{operations: [item: item, note: note]}
       selecto = %Selecto{adapter: BatchAdapter, connection: self()}
 
-      assert {:error, %Error{type: :tenant_mismatch, details: %{code: :batch_context_conflict}}} =
+      assert {:error,
+              %Selecto.Error{type: :tenant_mismatch, details: %{code: :batch_context_conflict}}} =
                SelectoUpdato.run(multi, selecto)
 
       refute_received {:executed, _write}
