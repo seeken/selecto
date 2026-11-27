@@ -210,6 +210,7 @@ defmodule Selecto do
       case Keyword.pop(opts, :provider) do
         {nil, opts} ->
           Selecto.OptionsValidator.validate_configure_opts!(opts)
+          ensure_configuration_domain!(domain)
           Selecto.Configuration.configure(domain, connection_input, opts)
 
         {provider, opts} ->
@@ -229,6 +230,9 @@ defmodule Selecto do
          )}
       )
 
+    error in Selecto.PolicyViolation ->
+      configuration_policy_refusal(error)
+
     error in Selecto.Error ->
       Selecto.Error.public_result({:error, error})
   end
@@ -240,6 +244,23 @@ defmodule Selecto do
       {:ok, engine} -> engine
       {:error, error} -> raise error
     end
+  end
+
+  defp ensure_configuration_domain!(domain) when is_map(domain), do: :ok
+
+  defp ensure_configuration_domain!(_domain) do
+    raise Selecto.Error.new(:configuration_error, "Expected a domain map",
+            code: :invalid_domain,
+            details: %{expected: :map}
+          )
+  end
+
+  defp configuration_policy_refusal(error) do
+    {:error,
+     Selecto.Error.new(:validation_error, error.message,
+       code: error.type,
+       details: %{path: error.path}
+     )}
   end
 
   defp configuration_diagnostics(errors) do
@@ -301,6 +322,9 @@ defmodule Selecto do
   def configure_registered(domain_id_or_ref, connection_input, opts \\ []) do
     {:ok, do_configure_registered(domain_id_or_ref, connection_input, opts)}
   rescue
+    error in Selecto.PolicyViolation ->
+      configuration_policy_refusal(error)
+
     error in Selecto.Error ->
       Selecto.Error.public_result({:error, error})
 

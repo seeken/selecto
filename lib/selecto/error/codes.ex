@@ -88,6 +88,7 @@ defmodule Selecto.Error.Codes do
     document_action_requires_domain
     document_identity_mismatch
     document_release_not_approved
+    domain_sql_forbidden
     document_scope_mismatch
     domain_composition_collision
     domain_migration_ambiguous
