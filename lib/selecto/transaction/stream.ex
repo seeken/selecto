@@ -20,13 +20,19 @@ defimpl Enumerable, for: Selecto.Transaction.Stream do
   def count(_stream), do: {:error, __MODULE__}
   def slice(_stream), do: {:error, __MODULE__}
 
-  defp run(selecto, lease, callback) do
-    case Selecto.Transaction.validate_scope(selecto) do
-      :ok -> :ok
-      {:error, error} -> raise error
-    end
+  defp run(selecto, lease, callback, command \\ nil) do
+    if match?({:halt, _}, command) and Selecto.Transaction.closed_stream?(selecto, lease) do
+      # A composed enumerable can halt an inner lease already drained by this
+      # same active scope. Never invoke its native finalizer a second time.
+      {:halted, elem(command, 1)}
+    else
+      case Selecto.Transaction.validate_scope(selecto) do
+        :ok -> :ok
+        {:error, error} -> raise error
+      end
 
-    continue(selecto, lease, callback)
+      continue(selecto, lease, callback)
+    end
   rescue
     error in Selecto.Error ->
       Selecto.Transaction.observe(selecto, {:error, error})
@@ -40,7 +46,7 @@ defimpl Enumerable, for: Selecto.Transaction.Stream do
 
         {:suspended, accumulator,
          fn next_accumulator ->
-           run(selecto, lease, fn -> continuation.(next_accumulator) end)
+           run(selecto, lease, fn -> continuation.(next_accumulator) end, next_accumulator)
          end}
 
       result ->

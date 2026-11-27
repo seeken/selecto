@@ -10,6 +10,7 @@ defmodule Selecto.Transaction do
   @rollback :selecto_explicit_rollback
   @streams :selecto_transaction_streams
   @teardown :selecto_transaction_teardown
+  @closed_streams :selecto_transaction_closed_streams
 
   @spec run(Selecto.t(), (Selecto.t() -> term()), keyword()) ::
           {:ok, term()} | {:error, Error.t()}
@@ -56,6 +57,8 @@ defmodule Selecto.Transaction do
           Process.delete({@callback_failure, ref})
           Process.delete({@callback_value, ref})
           Process.delete({@rollback, ref})
+          Process.delete({@teardown, ref})
+          Process.delete({@closed_streams, ref})
         end
       else
         {:error,
@@ -235,6 +238,25 @@ defmodule Selecto.Transaction do
     :ok
   end
 
+  @doc false
+  def closed_stream?(%Selecto{runtime: %Context{metadata: metadata}}, lease) do
+    case Map.get(metadata, :transaction_scope) do
+      {owner, ref} when owner == self() ->
+        closed = Process.get({@closed_streams, ref})
+
+        active_scope?(ref) and Process.get({@teardown, ref}, false) and
+          not is_nil(closed) and MapSet.member?(closed, lease)
+
+      _ ->
+        false
+    end
+  end
+
+  defp mark_stream_closed(ref, lease) do
+    key = {@closed_streams, ref}
+    Process.put(key, MapSet.put(Process.get(key, MapSet.new()), lease))
+  end
+
   defp close_streams(ref) do
     Process.put({@teardown, ref}, true)
     # Remove ownership before invoking finalizers: even a failing finalizer
@@ -245,7 +267,9 @@ defmodule Selecto.Transaction do
       {_lease, nil, _accumulator}, first_failure ->
         first_failure
 
-      {_lease, continuation, accumulator}, first_failure ->
+      {lease, continuation, accumulator}, first_failure ->
+        mark_stream_closed(ref, lease)
+
         try do
           continuation.({:halt, accumulator})
           first_failure
@@ -336,7 +360,6 @@ defmodule Selecto.Transaction do
       end
     after
       Process.delete({@streams, ref})
-      Process.delete({@teardown, ref})
       # Retain failures recorded on outer engines while the inner frame ran.
       remaining =
         Enum.reject(Process.get(@scope_stack, []), fn {active, _error} -> active == ref end)

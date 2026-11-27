@@ -35,6 +35,9 @@ defmodule Selecto.TransactionStreamCleanupTest do
   defmodule Provider do
     def execute(_engine, _context, _opts), do: {:ok, {[[1]], ["id"], ["id"]}}
 
+    def execute_stream(_engine, {:wrapped, enumerable}, _opts),
+      do: {:ok, Stream.map(enumerable, & &1)}
+
     def execute_stream(_engine, {marker, finalizer}, _opts) do
       {:ok,
        Stream.resource(
@@ -282,6 +285,28 @@ defmodule Selecto.TransactionStreamCleanupTest do
 
     assert closed(outer_marker) == 1
     assert closed(inner_marker) == 1
+  end
+
+  test "a provider can compose an already scoped stream without duplicate cleanup", ctx do
+    marker = make_ref()
+
+    assert {:ok, :done} =
+             Selecto.transaction(ctx.engine, fn tx ->
+               Adapter.insert(tx.connection, 1)
+               inner = stream(tx, marker)
+               wrapped = %{tx | provider: Provider, provider_context: {:wrapped, inner}}
+               {:ok, enumerable} = Selecto.execute_stream(wrapped)
+
+               assert {:suspended, _, _} =
+                        Enumerable.reduce(enumerable, {:cont, []}, fn row, acc ->
+                          {:suspend, [row | acc]}
+                        end)
+
+               :done
+             end)
+
+    assert closed(marker) == 1
+    assert Adapter.rows(ctx.store) == [1]
   end
 
   test "teardown rejects newly admitted engine work", ctx do
