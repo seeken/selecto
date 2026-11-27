@@ -9,7 +9,7 @@ defmodule SelectoUpdato.NativeSQLiteRequiredPredicateGuardTest do
   use ExUnit.Case, async: true
 
   alias SelectoDBSQLite.Adapter
-  alias SelectoUpdato.Error
+  alias Selecto.Error
 
   setup do
     {:ok, db} = Adapter.connect(database: ":memory:")

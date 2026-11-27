@@ -15,14 +15,17 @@ See [`docs/integration_guide.md`](integration_guide.md) for the supported
 domain and host integration path.
 See [`docs/document_actions.md`](document_actions.md) for the approved
 document release and authorized `reserve_part` action example.
-See [`integration/required_scope/README.md`](integration/required_scope/README.md)
-for opt-in native PostgreSQL required-predicate graph/action regressions.
-See [`integration/broad_writes/README.md`](integration/broad_writes/README.md)
-for native broad-write counts, public bulk gates and late atomic-batch rollback.
+The following opt-in regression instructions require a Selecto source checkout:
+
+- `integration/updato/required_scope/README.md` covers native PostgreSQL
+  required-predicate graph/action regressions.
+- `integration/updato/broad_writes/README.md` covers native broad-write counts,
+  public bulk gates and late atomic-batch rollback.
 
 > Alpha software. Write-path APIs are still evolving.
 
-`selecto_updato` adds write operations to Selecto domains.
+The `SelectoUpdato` modules bundled with `selecto` add write operations to
+Selecto domains.
 
 Use it when you want Selecto-style domain awareness for:
 
@@ -360,21 +363,15 @@ patterns, and testing expectations.
 
 ## Verification
 
-Run the normal suite:
+Run the core package suite from the Selecto checkout; it includes the bundled
+write-module tests:
 
 ```bash
-SELECTO_ECOSYSTEM_USE_LOCAL=1 mix test
+mise exec -- mix test
 ```
 
-Run the package suite with the sibling Selecto checkout:
-
-```bash
-SELECTO_ECOSYSTEM_USE_LOCAL=1 mise exec -- mix test
-```
-
-Set `SELECTO_ECOSYSTEM_USE_LOCAL=0` to exercise Updato's standalone dependency
-graph. In that mode, `mix.exs` resolves Selecto from the pinned Git revision
-rather than from the sibling workspace checkout.
+`SelectoUpdato` ships in `selecto` and has no separate package dependency graph
+or sibling core checkout to select.
 
 Database-specific live verification belongs to the selected adapter package.
 
@@ -394,12 +391,14 @@ Current scope is focused on domain-aware write execution. Expect churn around ad
 
 ### Native SQLite guard regression
 
-With `selecto`, `selecto_updato` and the real `selecto_db_sqlite` adapter compiled
-on the code path, run
+From a Selecto source checkout, with `selecto` (including its bundled
+`SelectoUpdato` modules), the real `selecto_db_sqlite` adapter and its dependencies
+compiled on the code path, run
 `elixir scripts/sqlite_required_predicate_guard_regression.exs`.
-This optional integration checks actual public writes, transaction rollback,
+This source-only optional integration covers public writes, transaction rollback,
 collation, tenant scope and fail-closed schema handling. Every SQLite database
-is opened with `database: ":memory:"`; the normal unit suite remains driver-free.
+is opened with `database: ":memory:"`. The core package does not install a
+runtime database driver.
 
 SQLite prospective rule admission checks every consumed CANDIDATE, TRANSACTION
 and EVIDENCE field before applicability or advisory enforcement. Conditions and
