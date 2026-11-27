@@ -266,7 +266,11 @@ Use strict mode when query callers—including UI builders, saved queries, APIs,
 and AI tooling—must stay inside a governed domain:
 
 ```elixir
-selecto = Selecto.configure!(domain, Repo, mode: :strict)
+selecto =
+  Selecto.configure!(domain, Repo,
+    adapter: SelectoDBPostgreSQL.Adapter,
+    mode: :strict
+  )
 
 selecto
 |> Selecto.select(["id", "total", "customer.name"])
@@ -307,6 +311,7 @@ end
 
 selecto =
   Selecto.configure_registered!("orders", Repo,
+    adapter: SelectoDBPostgreSQL.Adapter,
     registry: MyApp.SelectoDomains.OrdersDomain,
     domain_context: %{actor: current_actor, tenant: current_tenant},
     mode: :strict
@@ -463,7 +468,7 @@ states without replacing execution-time authorization.
 
 ## Status
 
-Current `0.5.x` scope:
+Current `0.6.0` alpha scope:
 
 - core query building is usable but not stable
 - advanced subfilter internals are still high-risk/experimental

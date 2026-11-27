@@ -52,9 +52,10 @@
   `conditional_join` (`custom_sql` condition) join types, snowflake
   `normalization_joins` lists (declare nested associations), and the
   `materialized_path` and `closure_table` hierarchies (use a recursive query
-  member). Each refuses with `:unsupported_join_type` in `validate/1`,
-  `validate_json/1` and `Selecto.configure/3` (ArgumentError
-  `invalid_domain: join ...`). `query_members.laterals` and the association
+  member). Each reports `:unsupported_join_type` in `validate/1` and
+  `validate_json/1`. `Selecto.configure/3` returns
+  `{:error, %Selecto.Error{code: :invalid_domain}}`; `configure!/3` raises
+  that same public error. `query_members.laterals` and the association
   `join_strategy: :lateral_lookup` stay. `Selecto.EnhancedJoins`, the OLAP
   and tagging SQL builders and the materialized-path dialect callback are
   gone.
