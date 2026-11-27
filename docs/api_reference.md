@@ -58,24 +58,29 @@ filters = ~SELECTO"total >= ^min_total and starts_with(customer.name, ^prefix)"
 For the broader guide, examples, and current coverage snapshot, see
 `docs/expression_dsl.md`.
 
-### `Selecto.configure/2`
+### `Selecto.configure/3` and `Selecto.configure!/3`
 
 Configures a Selecto instance with domain configuration and connection input.
 
 ```elixir
-configure(domain, connection) :: %Selecto{}
+configure(domain, connection, opts) :: {:ok, Selecto.t()} | {:error, Selecto.Error.t()}
+configure!(domain, connection, opts) :: Selecto.t()
 ```
 
 **Parameters:**
 - `domain` - Domain configuration map containing source, schemas, and join definitions
 - `connection` - Adapter-specific connection input, Ecto repo, live connection,
   or pooled connection reference
+- `opts` - Configuration options, including the explicit adapter; defaults to `[]`
 
-**Returns:** Configured Selecto struct ready for query building
+**Returns:** `configure/3` returns a tagged result. `configure!/3` returns the
+configured engine or raises the same `Selecto.Error`. Invalid programmer options
+raise in both variants. The host owns the supplied connection or pool.
 
 **Example:**
 ```elixir
-selecto = Selecto.configure!(domain_config, db_connection)
+{:ok, selecto} =
+  Selecto.configure(domain_config, db_connection, adapter: SelectoDBPostgreSQL.Adapter)
 ```
 
 ### `Selecto.select/2`
@@ -538,15 +543,15 @@ Supported column types for type validation and casting:
 ### Error Examples
 ```elixir
 # Configuration validation
-case Selecto.configure!(domain, conn) do
+case Selecto.configure(domain, conn, adapter: SelectoDBPostgreSQL.Adapter) do
   {:ok, selecto} -> selecto
-  {:error, "Missing required domain keys: [:joins]"} -> handle_config_error()
+  {:error, %Selecto.Error{} = error} -> handle_config_error(error)
 end
 
 # Query execution  
 case Selecto.execute(selecto) do
   {:ok, results} -> process_results(results)
-  {:error, %Postgrex.Error{} = error} -> handle_db_error(error)
+  {:error, %Selecto.Error{} = error} -> handle_db_error(error)
 end
 ```
 

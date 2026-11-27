@@ -38,8 +38,8 @@ Use it when you want Selecto-style domain awareness for:
 ```elixir
 def deps do
   [
-    {:selecto, ">= 0.5.0 and < 0.6.0"},
-    {:selecto_db_postgresql, "~> 0.5.0"}
+    {:selecto, ">= 0.6.0 and < 0.7.0"},
+    {:selecto_db_postgresql, ">= 0.6.0 and < 0.7.0"}
   ]
 end
 ```
@@ -110,8 +110,9 @@ governed writes; collection and event-stream actions require a host
 
 `Selecto.transaction(selecto, fn tx -> ... end)` supplies a callback engine with
 the same domain, required predicates and tenant on the adapter's transaction
-connection. Match `{:ok, result}` inside the callback so a failed write aborts
-it; native adapter return and rollback semantics apply.
+connection. A failed public engine operation forces rollback even if ignored.
+An ordinary callback `{:error, value}` return commits as a value; use
+`Selecto.rollback(tx, reason)` to abort explicitly.
 
 Updato never chooses a database driver, emits SQL, or accepts a Repo target.
 The configured Selecto adapter owns previewing, compiling, executing, and

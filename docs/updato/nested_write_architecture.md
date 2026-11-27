@@ -141,7 +141,7 @@ yet have a canonical v1 operator.
 
 ### Nested failure paths
 
-`SelectoUpdato.Error.details.path` is the public location of a nested graph or
+`Selecto.Error.details.path` is the public location of a nested graph or
 validation failure. For a field error inside a to-many row, the path contains:
 
 1. the relationship path;
