@@ -13,6 +13,8 @@ defmodule Selecto.Builder.ScopeRefusal do
   # Raised for a Selecto.Error the adapter returned while compiling (a SQL
   # shape it cannot render): typed through every execute entry point as that
   # error, its details carrying `reason`.
+  @spec unsupported!(Selecto.Error.t()) :: no_return()
+  @spec unsupported!(Selecto.Error.t(), term()) :: no_return()
   def unsupported!(%Selecto.Error{} = error, reason \\ nil) do
     detail = Map.get(error.details || %{}, :reason)
     reason = reason || if(is_atom(detail) and detail, do: detail, else: :unsupported_feature)

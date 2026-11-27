@@ -237,6 +237,7 @@ defmodule Selecto.Builder.Sql.Order do
     _ -> false
   end
 
+  @spec refuse_null_order(term()) :: no_return()
   defp refuse_null_order(order) do
     Selecto.Builder.ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(

@@ -2754,8 +2754,6 @@ defmodule SelectoUpdato.PortableCommand do
   defp relation_table(relation) when is_map(relation),
     do: Core.map_value(relation, :source_table) || Core.map_value(relation, :table)
 
-  defp relation_table(_relation), do: nil
-
   defp foreign_key_source(spec) do
     case spec_value(spec, :source) do
       :input -> :input

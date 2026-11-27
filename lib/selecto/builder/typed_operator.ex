@@ -377,7 +377,7 @@ defmodule Selecto.Builder.TypedOperator do
     do: Map.get(@operators, operator |> to_string() |> String.trim() |> String.downcase())
 
   defp types(selecto) when is_map(selecto) do
-    case Map.get(ExactCompare.storage_set(selecto) || %{}, :pg_operator_types) do
+    case Map.get(ExactCompare.storage_set(selecto), :pg_operator_types) do
       %{} = types -> types
       _ -> nil
     end

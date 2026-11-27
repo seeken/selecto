@@ -318,8 +318,6 @@ defmodule Selecto.Domain.JoinRules do
     end)
   end
 
-  defp entries(_joins, _prefix), do: []
-
   # The entry with an `alias` key under :alias whether authored as an atom or
   # a string key.
   defp config_map(config) when is_map(config) do

@@ -100,8 +100,7 @@ defmodule Selecto.Subselect do
   @doc """
   Validate that a subselect configuration is valid for the given domain.
   """
-  @spec validate_subselect_config(Types.t(), Types.subselect_selector()) ::
-          :ok | {:error, String.t()}
+  @spec validate_subselect_config(Types.t(), Types.subselect_selector()) :: :ok
   def validate_subselect_config(selecto, subselect_config) do
     with :ok <- validate_target_schema(selecto, subselect_config.target_schema),
          :ok <- validate_fields_exist(selecto, subselect_config),

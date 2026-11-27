@@ -1320,6 +1320,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp double_decimal!(decimal), do: decimal
 
+  @spec invalid_filter_value!(term(), String.t()) :: no_return()
   defp invalid_filter_value!(type, message) do
     Selecto.Builder.ScopeRefusal.unsupported!(
       Error.validation_error(message, %{type: type, unsupported_feature: :filter_value}),
@@ -1632,6 +1633,7 @@ defmodule Selecto.Builder.Sql.Where do
     :ok
   end
 
+  @spec unresolved!() :: no_return()
   defp unresolved!,
     do:
       ExactCompare.refuse(
@@ -2000,6 +2002,7 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
+  @spec raise_text_search_error(String.t(), term(), term(), term()) :: no_return()
   defp raise_text_search_error(message, adapter_name, unsupported_feature, fields) do
     error =
       Error.validation_error(message, %{

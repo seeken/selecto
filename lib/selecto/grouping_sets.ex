@@ -337,6 +337,7 @@ defmodule Selecto.GroupingSets do
     _ -> make_ref()
   end
 
+  @spec not_selected!(term()) :: no_return()
   defp not_selected!(target) do
     ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(

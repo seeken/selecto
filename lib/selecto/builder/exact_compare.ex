@@ -675,17 +675,18 @@ defmodule Selecto.Builder.ExactCompare do
     else
       filters
       |> Enum.flat_map(&referenced_fields/1)
-      |> expand_computed(columns, MapSet.new(), [], collect)
+      |> expand_computed(columns, %{}, [], collect)
     end
   end
 
+  @spec expand_computed(list(), map(), map(), list(), (term() -> list())) :: list()
   defp expand_computed([], _columns, _visited, acc, _collect), do: acc
 
   defp expand_computed([name | rest], columns, visited, acc, collect) do
-    if MapSet.member?(visited, name) do
+    if Map.has_key?(visited, name) do
       expand_computed(rest, columns, visited, acc, collect)
     else
-      visited = MapSet.put(visited, name)
+      visited = Map.put(visited, name, true)
 
       case computed_body(columns, name) do
         nil ->

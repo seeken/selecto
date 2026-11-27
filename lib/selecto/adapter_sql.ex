@@ -56,6 +56,7 @@ defmodule Selecto.AdapterSQL do
 
   # A shape the adapter cannot render refuses typed through every execute
   # entry point (Selecto.Builder.ScopeRefusal).
+  @spec unsupported!(String.t(), term()) :: no_return()
   defp unsupported!(message, feature) do
     Selecto.Builder.ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(message, %{unsupported_feature: feature})

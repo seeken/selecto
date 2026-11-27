@@ -164,19 +164,27 @@ defmodule Selecto.Types do
         ]
 
   # Subselect feature types
-  @type subselect_format :: :json_agg | :array_agg | :string_agg | :count
+  @type subselect_format :: :json_agg | :array_agg | :string_agg | :count | :sum
 
   @type subselect_selector :: %{
           required(:fields) => [field_name()],
-          required(:target_schema) => atom(),
+          required(:target_schema) => atom() | String.t(),
           required(:format) => subselect_format(),
           optional(:alias) => String.t(),
-          optional(:join_path) => [atom() | String.t()],
+          optional(:join_path) => [atom() | String.t()] | nil,
           optional(:nested) => [map()],
           optional(:separator) => String.t(),
           optional(:order_by) => [order_spec()],
-          optional(:limit) => pos_integer(),
-          optional(:after) => %{parent_key: integer() | String.t(), values: [term()]},
+          optional(:limit) => pos_integer() | nil,
+          optional(:after) => %{parent_key: integer() | String.t(), values: [term()]} | nil,
+          optional(:guard) =>
+            %{
+              max_rows: pos_integer(),
+              max_scalar_bytes: pos_integer(),
+              max_projected_bytes: pos_integer()
+            }
+            | nil,
+          optional(:text_fields) => [field_name()],
           optional(:filters) => [filter()]
         }
 

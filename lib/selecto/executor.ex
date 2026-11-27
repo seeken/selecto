@@ -1252,8 +1252,7 @@ defmodule Selecto.Executor do
   defp prepare_adapter_read(selecto) do
     adapter = runtime_adapter(selecto)
 
-    if is_atom(adapter) and not is_nil(adapter) and Code.ensure_loaded?(adapter) and
-         function_exported?(adapter, :prepare_read, 2) do
+    if read_preparation_adapter?(adapter) do
       case adapter.prepare_read(selecto, runtime_connection(selecto)) do
         {:ok, %Selecto{} = prepared} -> {:ok, prepared}
         {:ok, prepared} when is_map(prepared) -> {:ok, prepared}
@@ -1264,6 +1263,12 @@ defmodule Selecto.Executor do
       {:ok, selecto}
     end
   end
+
+  defp read_preparation_adapter?(adapter) when is_atom(adapter) and not is_nil(adapter) do
+    Code.ensure_loaded?(adapter) and function_exported?(adapter, :prepare_read, 2)
+  end
+
+  defp read_preparation_adapter?(_adapter), do: false
 
   defp query_id do
     case Selecto.Telemetry.Context.current_operation() do

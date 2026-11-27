@@ -173,9 +173,6 @@ defmodule SelectoUpdato.Executor do
         else
           {:error, %Error{} = error} ->
             {:error, Selecto.Write.Error.new(error.type, error.message, details: error.details)}
-
-          other ->
-            other
         end
       end
 

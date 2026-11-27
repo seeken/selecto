@@ -192,6 +192,7 @@ defmodule Selecto.SQL.ParamValues do
   @doc false
   # The read-side refusal for a value an adapter finds unbindable itself
   # (MariaDB's comparison_operand/2).
+  @spec refusal!(module(), String.t(), term()) :: no_return()
   def refusal!(adapter, message, feature) do
     ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(adapter_label(adapter) <> " " <> message, %{

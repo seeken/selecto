@@ -408,9 +408,6 @@ defmodule SelectoUpdato.NestedGraph do
       else
         {:error, %Error{} = error} ->
           {:halt, {:error, prefix_nested_rule_error(error, row_path)}}
-
-        {:error, _} = error ->
-          {:halt, error}
       end
     end)
   end
@@ -2054,8 +2051,6 @@ defmodule SelectoUpdato.NestedGraph do
       error
     end
   end
-
-  defp prefix_nested_rule_error(error, _row_path), do: error
 
   defp invalid_nested_entry(path),
     do: {:error, graph_error("nested relationship items must be maps", path, %{})}

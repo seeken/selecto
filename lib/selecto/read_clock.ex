@@ -193,6 +193,7 @@ defmodule Selecto.ReadClock do
     end
   end
 
+  @spec invalid!(String.t()) :: no_return()
   def invalid!(message) do
     Selecto.Builder.ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(message, %{code: :invalid_query}),

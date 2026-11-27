@@ -133,6 +133,7 @@ defmodule Selecto.SegmentPicker do
 
   def resolve(_, _, _, _), do: refuse!("segment_choices must be an object")
 
+  @spec refuse!(String.t()) :: no_return()
   defp refuse!(message),
     do:
       Selecto.Builder.ScopeRefusal.unsupported!(
