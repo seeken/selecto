@@ -152,8 +152,6 @@ defmodule Selecto.FieldResolver.ParameterizedParser do
     end
   end
 
-  defp parse_parameters(nil), do: {:ok, []}
-
   defp parse_parameters(params) do
     parsed_params = Enum.map(params, &parse_single_parameter/1)
 
