@@ -71,6 +71,41 @@ defmodule Selecto.JsonLoaderRuntimeTest do
     assert_raise ArgumentError, fn -> Selecto.select(query, ["tenant.secret"]) end
   end
 
+  test "top-level column overrides retain string aliases and presentation", %{db: db} do
+    document =
+      Map.put(document(), "columns", %{
+        "source" => %{
+          "id" => "payload_value",
+          "label" => "Payload",
+          "format" => "plain",
+          "icon" => "document",
+          "presentation" => %{
+            "semantic_type" => "measurement",
+            "quantity" => "length",
+            "canonical_unit" => "meter"
+          }
+        }
+      })
+
+    assert {:ok, loaded} = Domain.load_json(Jason.encode!(document))
+    assert loaded.columns["source"].id == "payload_value"
+    assert loaded.columns["source"].presentation == document["columns"]["source"]["presentation"]
+    engine = Selecto.configure!(loaded, db, adapter: Adapter)
+    column = engine.config.columns["payload_value"]
+    assert column.field == "source"
+    assert column.label == "Payload"
+    assert column.format == "plain"
+    assert column.icon == "document"
+    assert column.presentation.semantic_type == :measurement
+    assert column.presentation.canonical_unit == :meter
+
+    assert {:ok, {[["payload"]], _, _}} =
+             engine
+             |> Selecto.with_tenant(1)
+             |> Selecto.select(["payload_value"])
+             |> Selecto.execute()
+  end
+
   test "schema2 keeps its fingerprint, string identities, pins and write scope", %{db: db} do
     document =
       document()

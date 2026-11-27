@@ -5,7 +5,7 @@ defmodule Selecto.Domain.JsonRuntime do
 
   # Syntax is finite. Identifier dictionary keys and literal payloads are never
   # recursively converted, even when an identifier happens to be named "type".
-  @keys ~w(schema_version name source schemas joins columns custom_columns filters
+  @keys ~w(schema_version name id source schemas joins columns custom_columns filters
     source_table source_schema source_kind primary_key fields associations tenant_field
     redact_fields readonly values fts5_index type cardinality hierarchy_type field queryable
     owner_key related_key source_scope_key target_scope_key through_scope_key target_key_cast
