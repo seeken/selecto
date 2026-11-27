@@ -199,6 +199,48 @@ defmodule Selecto.TransactionStreamCleanupTest do
     assert closed(halted) == 1
   end
 
+  test "a stream acquired in the first reducer closes before its parent resource", ctx do
+    marker = make_ref()
+    first = make_ref()
+    second = make_ref()
+
+    record = fn resource ->
+      fn -> Process.put(marker, [resource | Process.get(marker, [])]) end
+    end
+
+    assert {:ok, :done} =
+             Selecto.transaction(ctx.engine, fn tx ->
+               assert {:suspended, _, _} =
+                        Enumerable.reduce(stream(tx, first, record.(:first)), {:cont, []}, fn row,
+                                                                                              acc ->
+                          suspend(tx, second, record.(:second))
+                          {:suspend, [row | acc]}
+                        end)
+
+               :done
+             end)
+
+    assert Enum.reverse(Process.get(marker, [])) == [:second, :first]
+    assert closed(first) == 1
+    assert closed(second) == 1
+  end
+
+  test "an initially suspended native resource is still owned and finalized", ctx do
+    marker = make_ref()
+
+    assert {:ok, :done} =
+             Selecto.transaction(ctx.engine, fn tx ->
+               assert {:suspended, [], _} =
+                        Enumerable.reduce(stream(tx, marker), {:suspend, []}, fn row, acc ->
+                          {:cont, [row | acc]}
+                        end)
+
+               :done
+             end)
+
+    assert closed(marker) == 1
+  end
+
   test "each enumeration of the same stream has its own outstanding resource", ctx do
     marker = make_ref()
 

@@ -195,6 +195,9 @@ defmodule Selecto.Transaction do
   def scope_stream(_selecto, result), do: result
 
   @doc false
+  def reserve_stream(selecto, lease), do: suspend_stream(selecto, lease, nil, nil)
+
+  @doc false
   def suspend_stream(
         %Selecto{runtime: %Context{metadata: metadata}},
         lease,
@@ -238,13 +241,17 @@ defmodule Selecto.Transaction do
     # is attempted once, and the remaining resources are still closed.
     streams = Process.delete({@streams, ref}) || []
 
-    Enum.reduce(streams, nil, fn {_lease, continuation, accumulator}, first_failure ->
-      try do
-        continuation.({:halt, accumulator})
+    Enum.reduce(streams, nil, fn
+      {_lease, nil, _accumulator}, first_failure ->
         first_failure
-      catch
-        kind, reason -> first_failure || {:failed, kind, reason, __STACKTRACE__}
-      end
+
+      {_lease, continuation, accumulator}, first_failure ->
+        try do
+          continuation.({:halt, accumulator})
+          first_failure
+        catch
+          kind, reason -> first_failure || {:failed, kind, reason, __STACKTRACE__}
+        end
     end)
   end
 

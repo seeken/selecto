@@ -7,7 +7,13 @@ end
 defimpl Enumerable, for: Selecto.Transaction.Stream do
   def reduce(%{selecto: selecto, enumerable: enumerable}, accumulator, reducer) do
     lease = make_ref()
-    run(selecto, lease, fn -> Enumerable.reduce(enumerable, accumulator, reducer) end)
+
+    run(selecto, lease, fn ->
+      # Stream.resource acquires before yielding, and the reducer may open
+      # another scoped stream before this first reduction suspends.
+      Selecto.Transaction.reserve_stream(selecto, lease)
+      Enumerable.reduce(enumerable, accumulator, reducer)
+    end)
   end
 
   def member?(_stream, _value), do: {:error, __MODULE__}
