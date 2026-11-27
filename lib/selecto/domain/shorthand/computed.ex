@@ -79,19 +79,7 @@ defmodule Selecto.Domain.Shorthand.Computed do
 
       {columns, errors} =
         Enum.reduce(columns, {%{}, []}, fn {field, column}, {acc, errors} ->
-          if shorthand_column?(column) do
-            computed = MapHelpers.map_value(column, :computed)
-
-            case expression(computed, type_of) do
-              {:ok, expression} ->
-                {Map.put(acc, field, put_expression(column, computed, expression)), errors}
-
-              {:error, message} ->
-                {Map.put(acc, field, column), [error(field, message) | errors]}
-            end
-          else
-            {Map.put(acc, field, column), errors}
-          end
+          expand_column(field, column, acc, errors, type_of)
         end)
 
       source = MapHelpers.put_map_value(source, :columns, columns)
@@ -102,6 +90,22 @@ defmodule Selecto.Domain.Shorthand.Computed do
   end
 
   def expand(domain), do: {domain, []}
+
+  defp expand_column(field, column, acc, errors, type_of) do
+    if shorthand_column?(column) do
+      computed = MapHelpers.map_value(column, :computed)
+
+      case expression(computed, type_of) do
+        {:ok, expression} ->
+          {Map.put(acc, field, put_expression(column, computed, expression)), errors}
+
+        {:error, message} ->
+          {Map.put(acc, field, column), [error(field, message) | errors]}
+      end
+    else
+      {Map.put(acc, field, column), errors}
+    end
+  end
 
   @doc """
   The value expression a shorthand declaration stands for.
@@ -244,10 +248,7 @@ defmodule Selecto.Domain.Shorthand.Computed do
   defp bound(value, key) when is_binary(value) do
     if Regex.match?(~r/\A-?[0-9]+(?:\.[0-9]+)?\z/, value) do
       if String.contains?(value, ".") do
-        case Float.parse(value) do
-          {number, ""} -> {:ok, number}
-          _ -> {:error, "bucket #{key} must be a number"}
-        end
+        float_bound(value, key)
       else
         {:ok, String.to_integer(value)}
       end
@@ -257,6 +258,13 @@ defmodule Selecto.Domain.Shorthand.Computed do
   end
 
   defp bound(_value, key), do: {:error, "bucket #{key} must be a number"}
+
+  defp float_bound(value, key) do
+    case Float.parse(value) do
+      {number, ""} -> {:ok, number}
+      _ -> {:error, "bucket #{key} must be a number"}
+    end
+  end
 
   # Both bounds are inclusive, so two buckets may not share a value: a row has
   # at most one label whatever order the buckets are written in. Sorted by

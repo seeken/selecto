@@ -424,19 +424,20 @@ defmodule Selecto.Domain do
 
   defp validate_version_1(domain) do
     with {:ok, normalized, diagnostics} <- normalize(domain) do
-      case Contract.errors(normalized) do
-        [] ->
-          if diagnostics.errors == [] do
-            {:ok, normalized, diagnostics}
-          else
-            {:error, diagnostics}
-          end
-
-        errors ->
-          {:error, %{diagnostics | errors: diagnostics.errors ++ errors}}
-      end
+      version_1_result(normalized, diagnostics, Contract.errors(normalized))
     end
   end
+
+  defp version_1_result(normalized, diagnostics, []) do
+    if diagnostics.errors == [] do
+      {:ok, normalized, diagnostics}
+    else
+      {:error, diagnostics}
+    end
+  end
+
+  defp version_1_result(_normalized, diagnostics, errors),
+    do: {:error, %{diagnostics | errors: diagnostics.errors ++ errors}}
 
   @doc """
   Returns the domain's canonical contract as JSON data, with JSON booleans at
@@ -819,18 +820,22 @@ defmodule Selecto.Domain do
 
   def shape_warnings(domain, sections, expected, valid?) do
     Enum.flat_map(sections, fn section ->
-      case MapHelpers.fetch_section(domain, section) do
-        {:ok, value} ->
-          if valid?.(value) do
-            []
-          else
-            [invalid_section_shape_warning(section, expected, value)]
-          end
-
-        :error ->
-          []
-      end
+      section_shape_warning(domain, section, expected, valid?)
     end)
+  end
+
+  defp section_shape_warning(domain, section, expected, valid?) do
+    case MapHelpers.fetch_section(domain, section) do
+      {:ok, value} ->
+        if valid?.(value) do
+          []
+        else
+          [invalid_section_shape_warning(section, expected, value)]
+        end
+
+      :error ->
+        []
+    end
   end
 
   def invalid_section_shape_warning(section, expected, value) do

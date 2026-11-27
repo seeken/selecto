@@ -161,51 +161,71 @@ defmodule Selecto.Domain.Contract.Joins do
     if is_nil(fallback) do
       errors
     else
-      mode = Core.map_value(join, :type)
+      validate_present_display_fallback(
+        errors,
+        join,
+        association,
+        parent,
+        schemas,
+        path,
+        fallback
+      )
+    end
+  end
 
-      target =
-        case Core.fetch_key(schemas, Core.map_value(association, :queryable)) do
-          {:ok, relation} -> relation
-          :error -> nil
-        end
+  defp validate_present_display_fallback(
+         errors,
+         join,
+         association,
+         parent,
+         schemas,
+         path,
+         fallback
+       ) do
+    mode = Core.map_value(join, :type)
 
-      owner_type = column_type(parent, Core.map_value(association, :owner_key))
-      display_type = column_type(target, Core.map_value(join, :display_field) || :name)
-
-      cond do
-        mode not in [:star_dimension, "star_dimension"] ->
-          [
-            Core.error(
-              :invalid_display_fallback,
-              path ++ [:display_fallback],
-              "display fallback is available only for star dimensions"
-            )
-            | errors
-          ]
-
-        fallback not in [:dimension_key, "dimension_key"] ->
-          [
-            Core.error(
-              :invalid_display_fallback,
-              path ++ [:display_fallback],
-              "star dimension display fallback must be dimension_key"
-            )
-            | errors
-          ]
-
-        is_nil(owner_type) or owner_type != display_type ->
-          [
-            Core.error(
-              :invalid_display_fallback,
-              path ++ [:display_fallback],
-              "star dimension display fallback requires matching display and key types"
-            )
-            | errors
-          ]
-
-        true ->
-          errors
+    target =
+      case Core.fetch_key(schemas, Core.map_value(association, :queryable)) do
+        {:ok, relation} -> relation
+        :error -> nil
       end
+
+    owner_type = column_type(parent, Core.map_value(association, :owner_key))
+    display_type = column_type(target, Core.map_value(join, :display_field) || :name)
+
+    cond do
+      mode not in [:star_dimension, "star_dimension"] ->
+        [
+          Core.error(
+            :invalid_display_fallback,
+            path ++ [:display_fallback],
+            "display fallback is available only for star dimensions"
+          )
+          | errors
+        ]
+
+      fallback not in [:dimension_key, "dimension_key"] ->
+        [
+          Core.error(
+            :invalid_display_fallback,
+            path ++ [:display_fallback],
+            "star dimension display fallback must be dimension_key"
+          )
+          | errors
+        ]
+
+      is_nil(owner_type) or owner_type != display_type ->
+        [
+          Core.error(
+            :invalid_display_fallback,
+            path ++ [:display_fallback],
+            "star dimension display fallback requires matching display and key types"
+          )
+          | errors
+        ]
+
+      true ->
+        errors
     end
   end
 
@@ -249,28 +269,32 @@ defmodule Selecto.Domain.Contract.Joins do
         ]
 
       true ->
-        case Core.map_value(join_config, :joins) do
-          nested_joins when is_map(nested_joins) ->
-            target_relation =
-              if queryable == :source or queryable == "source" do
-                nil
-              else
-                {:ok, relation} = Core.fetch_key(schemas, queryable)
-                relation
-              end
+        validate_nested_joins(errors, join_config, schemas, path, queryable)
+    end
+  end
 
-            validate_join_tree(
-              errors,
-              nested_joins,
-              target_relation,
-              schemas,
-              path ++ [:joins],
-              queryable
-            )
+  defp validate_nested_joins(errors, join_config, schemas, path, queryable) do
+    case Core.map_value(join_config, :joins) do
+      nested_joins when is_map(nested_joins) ->
+        target_relation =
+          if queryable == :source or queryable == "source" do
+            nil
+          else
+            {:ok, relation} = Core.fetch_key(schemas, queryable)
+            relation
+          end
 
-          _ ->
-            errors
-        end
+        validate_join_tree(
+          errors,
+          nested_joins,
+          target_relation,
+          schemas,
+          path ++ [:joins],
+          queryable
+        )
+
+      _ ->
+        errors
     end
   end
 

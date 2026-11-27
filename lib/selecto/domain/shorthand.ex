@@ -134,24 +134,24 @@ defmodule Selecto.Domain.Shorthand do
 
   defp extract_write_entries(registry, normalize_spec) do
     {registry, entries} =
-      Enum.reduce(registry, {%{}, []}, fn {id, entry}, {registry_acc, entries} ->
-        case entry do
-          entry when is_map(entry) ->
-            if MapHelpers.has_key_variant?(entry, :write) do
-              write_spec = normalize_spec.(MapHelpers.map_value(entry, :write), entry)
-              entry = MapHelpers.delete_key_variants(entry, :write)
-              {Map.put(registry_acc, id, entry), [{id, write_spec} | entries]}
-            else
-              {Map.put(registry_acc, id, entry), entries}
-            end
-
-          _entry ->
-            {Map.put(registry_acc, id, entry), entries}
-        end
-      end)
+      Enum.reduce(registry, {%{}, []}, &extract_write_entry(&1, &2, normalize_spec))
 
     {registry, Enum.reverse(entries)}
   end
+
+  defp extract_write_entry({id, entry}, {registry, entries}, normalize_spec)
+       when is_map(entry) do
+    if MapHelpers.has_key_variant?(entry, :write) do
+      write_spec = normalize_spec.(MapHelpers.map_value(entry, :write), entry)
+      entry = MapHelpers.delete_key_variants(entry, :write)
+      {Map.put(registry, id, entry), [{id, write_spec} | entries]}
+    else
+      {Map.put(registry, id, entry), entries}
+    end
+  end
+
+  defp extract_write_entry({id, entry}, {registry, entries}, _normalize_spec),
+    do: {Map.put(registry, id, entry), entries}
 
   defp relationship_write_spec(write_spec, association) when is_map(write_spec) do
     write_spec
@@ -173,16 +173,18 @@ defmodule Selecto.Domain.Shorthand do
 
     if is_map(existing) do
       merged =
-        Enum.reduce(entries, existing, fn {id, spec}, registry ->
-          case equivalent_registry_key(registry, id) do
-            nil -> Map.put(registry, id, spec)
-            duplicate -> Map.delete(registry, duplicate)
-          end
-        end)
+        Enum.reduce(entries, existing, &merge_write_entry/2)
 
       MapHelpers.put_map_value(writes, section, merged)
     else
       writes
+    end
+  end
+
+  defp merge_write_entry({id, spec}, registry) do
+    case equivalent_registry_key(registry, id) do
+      nil -> Map.put(registry, id, spec)
+      duplicate -> Map.delete(registry, duplicate)
     end
   end
 

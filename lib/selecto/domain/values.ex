@@ -19,65 +19,10 @@ defmodule Selecto.Domain.Values do
       primary_key = get(schema, :primary_key)
       direct? = is_nil(get(association, :through))
 
-      one? =
-        cardinality in [:one, "one"] or
-          (is_nil(cardinality) and Core.field_ref?(related_key) and
-             Core.field_ref?(primary_key) and to_string(related_key) == to_string(primary_key))
+      one? = to_one?(cardinality, related_key, primary_key)
 
       if is_list(rows) and direct? and one? do
-        key = to_string(owner_key)
-        join = fetch(joins, name)
-        star? = get(join, :type) in [:star_dimension, "star_dimension"]
-        label_field = if star?, do: get(join, :display_field) || :name, else: related_key
-
-        cond do
-          Map.has_key?(keys, key) ->
-            {keys,
-             [
-               Core.error(
-                 :duplicate_values_foreign_key,
-                 [:source, :associations, name],
-                 "root field references multiple values associations",
-                 field: key
-               )
-               | errors
-             ]}
-
-          Enum.any?(rows, &is_nil(fetch(&1, related_key))) ->
-            {keys,
-             [
-               Core.error(
-                 :null_values_foreign_key,
-                 [:schemas, get(association, :queryable), :values],
-                 "values foreign keys cannot contain null",
-                 field: related_key
-               )
-               | errors
-             ]}
-
-          true ->
-            options =
-              Enum.map(rows, fn row ->
-                value = fetch(row, related_key)
-                label = fetch(row, label_field)
-
-                label =
-                  if is_nil(label) or is_map(label) or is_list(label), do: value, else: label
-
-                %{value: value, label: to_string(label)}
-              end)
-
-            spec = %{
-              kind: :values,
-              association: to_string(name),
-              display_name: get(join, :name) || to_string(name),
-              value_field: to_string(related_key),
-              label_field: to_string(label_field),
-              options: options
-            }
-
-            {Map.put(keys, key, spec), errors}
-        end
+        add_foreign_key(name, association, rows, related_key, owner_key, joins, keys, errors)
       else
         {keys, errors}
       end
@@ -99,46 +44,110 @@ defmodule Selecto.Domain.Values do
     writes = get(domain, :writes)
     write_fields = get(writes, :fields)
 
-    columns =
-      if is_map(columns) do
-        Map.new(columns, fn {field, column} ->
-          case Map.get(keys, to_string(field)) do
-            nil ->
-              {field, column}
-
-            spec ->
-              metadata = Map.take(spec, [:kind, :association, :value_field, :label_field])
-              {field, column |> put(:foreign_key, metadata) |> put(:options, spec.options)}
-          end
-        end)
-      else
-        columns
-      end
-
-    write_fields =
-      if is_map(write_fields) do
-        Map.new(write_fields, fn {field, field_spec} ->
-          case Map.get(keys, to_string(field)) do
-            spec when is_map(spec) and is_map(field_spec) ->
-              if get(field_spec, :insertable) == true do
-                metadata = Map.take(spec, [:kind, :association, :value_field, :label_field])
-                {field, put(field_spec, :foreign_key, metadata)}
-              else
-                {field, field_spec}
-              end
-
-            _ ->
-              {field, field_spec}
-          end
-        end)
-      else
-        write_fields
-      end
+    columns = decorate_columns(columns, keys)
+    write_fields = decorate_write_fields(write_fields, keys)
 
     domain
     |> put(:source, put(source, :columns, columns))
     |> maybe_put_writes(writes, write_fields)
   end
+
+  defp to_one?(cardinality, related_key, primary_key) do
+    cardinality in [:one, "one"] or
+      (is_nil(cardinality) and Core.field_ref?(related_key) and
+         Core.field_ref?(primary_key) and to_string(related_key) == to_string(primary_key))
+  end
+
+  defp add_foreign_key(name, association, rows, related_key, owner_key, joins, keys, errors) do
+    key = to_string(owner_key)
+    join = fetch(joins, name)
+    star? = get(join, :type) in [:star_dimension, "star_dimension"]
+    label_field = if star?, do: get(join, :display_field) || :name, else: related_key
+
+    cond do
+      Map.has_key?(keys, key) ->
+        {keys,
+         [
+           Core.error(
+             :duplicate_values_foreign_key,
+             [:source, :associations, name],
+             "root field references multiple values associations",
+             field: key
+           )
+           | errors
+         ]}
+
+      Enum.any?(rows, &is_nil(fetch(&1, related_key))) ->
+        {keys,
+         [
+           Core.error(
+             :null_values_foreign_key,
+             [:schemas, get(association, :queryable), :values],
+             "values foreign keys cannot contain null",
+             field: related_key
+           )
+           | errors
+         ]}
+
+      true ->
+        spec = foreign_key_spec(name, join, rows, related_key, label_field)
+        {Map.put(keys, key, spec), errors}
+    end
+  end
+
+  defp foreign_key_spec(name, join, rows, related_key, label_field) do
+    options = Enum.map(rows, &foreign_key_option(&1, related_key, label_field))
+
+    %{
+      kind: :values,
+      association: to_string(name),
+      display_name: get(join, :name) || to_string(name),
+      value_field: to_string(related_key),
+      label_field: to_string(label_field),
+      options: options
+    }
+  end
+
+  defp foreign_key_option(row, related_key, label_field) do
+    value = fetch(row, related_key)
+    label = fetch(row, label_field)
+    label = if is_nil(label) or is_map(label) or is_list(label), do: value, else: label
+    %{value: value, label: to_string(label)}
+  end
+
+  defp decorate_columns(columns, keys) when is_map(columns) do
+    Map.new(columns, fn {field, column} ->
+      case Map.get(keys, to_string(field)) do
+        nil ->
+          {field, column}
+
+        spec ->
+          metadata = Map.take(spec, [:kind, :association, :value_field, :label_field])
+          {field, column |> put(:foreign_key, metadata) |> put(:options, spec.options)}
+      end
+    end)
+  end
+
+  defp decorate_columns(columns, _keys), do: columns
+
+  defp decorate_write_fields(write_fields, keys) when is_map(write_fields) do
+    Map.new(write_fields, fn {field, field_spec} ->
+      {field, decorate_write_field(field_spec, Map.get(keys, to_string(field)))}
+    end)
+  end
+
+  defp decorate_write_fields(write_fields, _keys), do: write_fields
+
+  defp decorate_write_field(field_spec, spec) when is_map(spec) and is_map(field_spec) do
+    if get(field_spec, :insertable) == true do
+      metadata = Map.take(spec, [:kind, :association, :value_field, :label_field])
+      put(field_spec, :foreign_key, metadata)
+    else
+      field_spec
+    end
+  end
+
+  defp decorate_write_field(field_spec, _spec), do: field_spec
 
   defp maybe_put_writes(domain, writes, fields) when is_map(writes) and is_map(fields),
     do: put(domain, :writes, put(writes, :fields, fields))

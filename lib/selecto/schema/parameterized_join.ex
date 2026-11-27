@@ -72,31 +72,7 @@ defmodule Selecto.Schema.ParameterizedJoin do
     param_definitions
     |> Enum.with_index()
     |> Enum.map(fn {definition, index} ->
-      case Enum.at(provided_params, index) do
-        nil ->
-          # Use default value if provided
-          default_value = Map.get(definition, :default)
-          required = Map.get(definition, :required, false)
-
-          case {default_value, required} do
-            {nil, true} ->
-              raise "Required parameter '#{definition.name}' missing at position #{index + 1}"
-
-            {default_value, _} ->
-              %{name: definition.name, value: default_value, type: definition.type}
-          end
-
-        {provided_type, provided_value} ->
-          expected_type = definition.type
-
-          case validate_parameter_type(provided_type, provided_value, expected_type) do
-            {:ok, validated_value} ->
-              %{name: definition.name, value: validated_value, type: expected_type}
-
-            {:error, reason} ->
-              raise "Parameter '#{definition.name}' at position #{index + 1}: #{reason}"
-          end
-      end
+      validate_parameter(definition, index, Enum.at(provided_params, index))
     end)
   end
 
@@ -171,6 +147,34 @@ defmodule Selecto.Schema.ParameterizedJoin do
     }
   end
 
+  defp validate_parameter(definition, index, provided) do
+    case provided do
+      nil ->
+        # Use default value if provided
+        default_value = Map.get(definition, :default)
+        required = Map.get(definition, :required, false)
+
+        case {default_value, required} do
+          {nil, true} ->
+            raise "Required parameter '#{definition.name}' missing at position #{index + 1}"
+
+          {default_value, _} ->
+            %{name: definition.name, value: default_value, type: definition.type}
+        end
+
+      {provided_type, provided_value} ->
+        expected_type = definition.type
+
+        case validate_parameter_type(provided_type, provided_value, expected_type) do
+          {:ok, validated_value} ->
+            %{name: definition.name, value: validated_value, type: expected_type}
+
+          {:error, reason} ->
+            raise "Parameter '#{definition.name}' at position #{index + 1}: #{reason}"
+        end
+    end
+  end
+
   defp validate_parameter_type(provided_type, provided_value, expected_type) do
     case {provided_type, expected_type} do
       # Exact type match
@@ -187,31 +191,43 @@ defmodule Selecto.Schema.ParameterizedJoin do
 
       # String can be parsed as integer
       {:string, :integer} ->
-        case Integer.parse(provided_value) do
-          {int_val, ""} -> {:ok, int_val}
-          _ -> {:error, "Cannot parse '#{provided_value}' as integer"}
-        end
+        parse_integer(provided_value)
 
       # String can be parsed as float
       {:string, :float} ->
-        case Float.parse(provided_value) do
-          {float_val, ""} -> {:ok, float_val}
-          _ -> {:error, "Cannot parse '#{provided_value}' as float"}
-        end
+        parse_float(provided_value)
 
       # String can be parsed as boolean
       {:string, :boolean} ->
-        case String.downcase(provided_value) do
-          "true" -> {:ok, true}
-          "false" -> {:ok, false}
-          "1" -> {:ok, true}
-          "0" -> {:ok, false}
-          _ -> {:error, "Cannot parse '#{provided_value}' as boolean"}
-        end
+        parse_boolean(provided_value)
 
       # Type mismatch
       _ ->
         {:error, "Expected #{expected_type}, got #{provided_type} '#{provided_value}'"}
+    end
+  end
+
+  defp parse_integer(value) do
+    case Integer.parse(value) do
+      {int_val, ""} -> {:ok, int_val}
+      _ -> {:error, "Cannot parse '#{value}' as integer"}
+    end
+  end
+
+  defp parse_float(value) do
+    case Float.parse(value) do
+      {float_val, ""} -> {:ok, float_val}
+      _ -> {:error, "Cannot parse '#{value}' as float"}
+    end
+  end
+
+  defp parse_boolean(value) do
+    case String.downcase(value) do
+      "true" -> {:ok, true}
+      "false" -> {:ok, false}
+      "1" -> {:ok, true}
+      "0" -> {:ok, false}
+      _ -> {:error, "Cannot parse '#{value}' as boolean"}
     end
   end
 

@@ -164,22 +164,24 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
   # A path one association away must name a field of the schema it reads.
   defp association_dependencies_known(dependencies, {source, schemas}) do
     unknown =
-      Enum.find(dependencies, fn path ->
-        case String.split(path, ".") do
-          [association, name] ->
-            case association_relation(source, schemas, association) do
-              nil -> false
-              relation -> name not in Enum.map(Core.relation_fields(relation), &Core.field_id/1)
-            end
-
-          _ ->
-            false
-        end
-      end)
+      Enum.find(dependencies, &unknown_association_dependency?(&1, source, schemas))
 
     if unknown,
       do: {:error, "computed value references unknown field #{inspect(unknown)}"},
       else: :ok
+  end
+
+  defp unknown_association_dependency?(path, source, schemas) do
+    case String.split(path, ".") do
+      [association, name] ->
+        case association_relation(source, schemas, association) do
+          nil -> false
+          relation -> name not in Enum.map(Core.relation_fields(relation), &Core.field_id/1)
+        end
+
+      _ ->
+        false
+    end
   end
 
   defp root_dependencies_known(dependencies, fields) do

@@ -44,10 +44,7 @@ defmodule Selecto.Domain.ContractExport do
 
     if length(names) == length(Enum.uniq(names)) do
       Enum.reduce_while(value, :ok, fn {key, member}, :ok ->
-        case unambiguous(member, [name_of(key) | path]) do
-          :ok -> {:cont, :ok}
-          error -> {:halt, error}
-        end
+        continue_unambiguous(unambiguous(member, [name_of(key) | path]))
       end)
     else
       refuse(:ambiguous_domain_keys, Enum.reverse(path), "an object names a key twice")
@@ -66,6 +63,9 @@ defmodule Selecto.Domain.ContractExport do
   end
 
   defp unambiguous(_value, _path), do: :ok
+
+  defp continue_unambiguous(:ok), do: {:cont, :ok}
+  defp continue_unambiguous(error), do: {:halt, error}
 
   defp name_of(key) when is_atom(key), do: Atom.to_string(key)
   defp name_of(key), do: key

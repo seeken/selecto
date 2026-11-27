@@ -3,8 +3,8 @@ defmodule Selecto.Domain.Inspector do
 
   use Selecto.Domain.Constants
 
-  alias Selecto.Domain.Shared.Map, as: MapHelpers
   alias Selecto.Domain.FieldBindings
+  alias Selecto.Domain.Shared.Map, as: MapHelpers
   alias Selecto.Rule.Contract, as: RuleContract
 
   @projections [:query, :write, :ui, :api, :import, :query_contract]

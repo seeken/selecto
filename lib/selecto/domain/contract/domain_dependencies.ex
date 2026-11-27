@@ -139,20 +139,7 @@ defmodule Selecto.Domain.Contract.DomainDependencies do
 
       values when is_list(values) ->
         Enum.reduce(Enum.with_index(values), errors, fn {value, index}, acc ->
-          if Core.non_empty_atom_or_string?(value) do
-            acc
-          else
-            [
-              Core.error(
-                :invalid_domain_dependency_reference,
-                path ++ [key, index],
-                "domain dependency #{key} entries must be non-empty atoms or strings",
-                attribute: key,
-                actual: Core.value_type(value)
-              )
-              | acc
-            ]
-          end
+          validate_identifier(acc, value, index, key, path)
         end)
 
       values ->
@@ -167,6 +154,23 @@ defmodule Selecto.Domain.Contract.DomainDependencies do
           )
           | errors
         ]
+    end
+  end
+
+  defp validate_identifier(acc, value, index, key, path) do
+    if Core.non_empty_atom_or_string?(value) do
+      acc
+    else
+      [
+        Core.error(
+          :invalid_domain_dependency_reference,
+          path ++ [key, index],
+          "domain dependency #{key} entries must be non-empty atoms or strings",
+          attribute: key,
+          actual: Core.value_type(value)
+        )
+        | acc
+      ]
     end
   end
 end

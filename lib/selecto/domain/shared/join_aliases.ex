@@ -75,16 +75,18 @@ defmodule Selecto.Domain.Shared.JoinAliases do
       {id, [join]} ->
         join.field_entries
         |> Enum.map(fn {field, column} -> field_column(index, id, join, field, column) end)
-        |> Enum.filter(fn entry ->
-          case lookup(index, entry.field) do
-            {:ok, owner} -> owner.alias_id == entry.alias_id and owner.path == entry.path
-            _ -> false
-          end
-        end)
+        |> Enum.filter(&owns_field?(index, &1))
 
       {_id, _ambiguous} ->
         []
     end)
+  end
+
+  defp owns_field?(index, entry) do
+    case lookup(index, entry.field) do
+      {:ok, owner} -> owner.alias_id == entry.alias_id and owner.path == entry.path
+      _ -> false
+    end
   end
 
   defp matching_namespace(namespaces, field) do

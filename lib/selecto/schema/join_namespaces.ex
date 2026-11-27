@@ -53,24 +53,7 @@ defmodule Selecto.Schema.JoinNamespaces do
     parent = Map.get(aliases, Enum.drop(join.join_path, -1), join.requires_join)
 
     fields =
-      Map.new(join.fields, fn {key, column} ->
-        if id == join.id do
-          {key, column}
-        else
-          next =
-            if Map.has_key?(column, :field),
-              do: namespace <> "." <> to_string(column.field),
-              else: key
-
-          column =
-            column
-            |> Map.put(:colid, next)
-            |> Map.put(:requires_join, id)
-            |> update_selector(to_string(column.requires_join) <> ".", namespace <> ".")
-
-          {next, column}
-        end
-      end)
+      Map.new(join.fields, &normalize_field(&1, id, join.id, namespace))
 
     # Keep established unambiguous local aliases, and register full paths too.
     # The root path owns its local namespace even when a child reuses its name.
@@ -86,6 +69,25 @@ defmodule Selecto.Schema.JoinNamespaces do
     |> Map.put(:id, id)
     |> Map.put(:requires_join, parent)
     |> Map.put(:fields, Map.merge(fields, full))
+  end
+
+  defp normalize_field({key, column}, id, original_id, namespace) do
+    if id == original_id do
+      {key, column}
+    else
+      next =
+        if Map.has_key?(column, :field),
+          do: namespace <> "." <> to_string(column.field),
+          else: key
+
+      column =
+        column
+        |> Map.put(:colid, next)
+        |> Map.put(:requires_join, id)
+        |> update_selector(to_string(column.requires_join) <> ".", namespace <> ".")
+
+      {next, column}
+    end
   end
 
   defp update_selector(column, old, new) do
