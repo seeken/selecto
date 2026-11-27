@@ -55,8 +55,9 @@ defmodule Selecto.ExprCompiler do
     Code.string_to_quoted!(string, opts)
   rescue
     error in [SyntaxError, TokenMissingError] ->
-      raise ArgumentError,
-            "Invalid Selecto filter expression: #{Exception.message(error)}"
+      reraise ArgumentError,
+              "Invalid Selecto filter expression: #{Exception.message(error)}",
+              __STACKTRACE__
   end
 
   defp do_compile_filter({:and, _, [left, right]}) do

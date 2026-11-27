@@ -14,6 +14,8 @@
 - Raised DBConnection transaction checkout failures return a sanitized typed
   refusal. A raised connection failure after callback completion reports
   `:commit_outcome_unknown`; host-raised driver exceptions retain their identity.
+- Converted parser, identifier and UUID refusals preserve the original exception
+  stack while retaining their existing public error identity and message.
 - Canonical wire codes, details and export encodings retain their prior mapping.
   The native `:missing_tenant_scope` code also identifies the legacy read wire
   spelling `:tenant_scope_missing`, which remains in `details.code`.

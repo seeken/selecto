@@ -338,8 +338,9 @@ defmodule Selecto.Builder.Sql.Helpers do
       check_string(to_string(other))
     rescue
       Protocol.UndefinedError ->
-        raise ArgumentError,
-              "Cannot convert #{inspect(other, limit: 3)} to string in check_string"
+        reraise ArgumentError,
+                "Cannot convert #{inspect(other, limit: 3)} to string in check_string",
+                __STACKTRACE__
     end
   end
 
@@ -377,7 +378,9 @@ defmodule Selecto.Builder.Sql.Helpers do
       double_wrap(to_string(other))
     rescue
       Protocol.UndefinedError ->
-        raise ArgumentError, "Cannot convert #{inspect(other, limit: 3)} to string in double_wrap"
+        reraise ArgumentError,
+                "Cannot convert #{inspect(other, limit: 3)} to string in double_wrap",
+                __STACKTRACE__
     end
   end
 
@@ -430,8 +433,9 @@ defmodule Selecto.Builder.Sql.Helpers do
       quote_identifier(selecto, to_string(other))
     rescue
       Protocol.UndefinedError ->
-        raise ArgumentError,
-              "Cannot convert #{inspect(other, limit: 3)} to string in quote_identifier"
+        reraise ArgumentError,
+                "Cannot convert #{inspect(other, limit: 3)} to string in quote_identifier",
+                __STACKTRACE__
     end
   end
 

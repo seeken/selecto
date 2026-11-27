@@ -486,8 +486,9 @@ defmodule Selecto.QueryLibrary.DSL do
     value
   rescue
     error ->
-      raise ArgumentError,
-            "query-library directives require compile-time data, got #{Macro.to_string(ast)}: #{Exception.message(error)}"
+      reraise ArgumentError,
+              "query-library directives require compile-time data, got #{Macro.to_string(ast)}: #{Exception.message(error)}",
+              __STACKTRACE__
   end
 
   defp expressions({:__block__, _, expressions}), do: expressions

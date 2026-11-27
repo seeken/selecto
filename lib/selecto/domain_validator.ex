@@ -1901,30 +1901,33 @@ defmodule Selecto.DomainValidator do
         def validated_domain, do: @validated_domain
       end
     rescue
-      # If we can't evaluate at compile time (e.g., contains variables), 
+      # If we can't evaluate at compile time (e.g., contains variables),
       # set up runtime validation instead
-      _ ->
-        quote do
-          @domain_ast unquote(Macro.escape(domain_ast))
+      _ -> runtime_validation(domain_ast)
+    end
+  end
 
-          @doc """
-          Returns the domain configuration with runtime validation.
-          """
-          def validated_domain do
-            domain = unquote(domain_ast)
+  defp runtime_validation(domain_ast) do
+    quote do
+      @domain_ast unquote(Macro.escape(domain_ast))
 
-            case Selecto.DomainValidator.validate_domain(domain) do
-              :ok ->
-                domain
+      @doc """
+      Returns the domain configuration with runtime validation.
+      """
+      def validated_domain do
+        domain = unquote(domain_ast)
 
-              {:error, errors} ->
-                formatted_errors = Selecto.DomainValidator.format_errors(errors)
+        case Selecto.DomainValidator.validate_domain(domain) do
+          :ok ->
+            domain
 
-                raise Selecto.DomainValidator.ValidationError,
-                  message: "Domain validation failed:\n#{formatted_errors}"
-            end
-          end
+          {:error, errors} ->
+            formatted_errors = Selecto.DomainValidator.format_errors(errors)
+
+            raise Selecto.DomainValidator.ValidationError,
+              message: "Domain validation failed:\n#{formatted_errors}"
         end
+      end
     end
   end
 end

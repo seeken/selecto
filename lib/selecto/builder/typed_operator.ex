@@ -368,9 +368,12 @@ defmodule Selecto.Builder.TypedOperator do
     UUID.string_to_binary!(value)
   rescue
     ArgumentError ->
-      raise Selecto.Builder.ScopeRefusal,
-        message: "a value compared with a uuid column is not a uuid",
-        reason: :invalid_uuid
+      reraise Selecto.Builder.ScopeRefusal,
+              [
+                message: "a value compared with a uuid column is not a uuid",
+                reason: :invalid_uuid
+              ],
+              __STACKTRACE__
   end
 
   defp normalize(operator),

@@ -2133,9 +2133,12 @@ defmodule Selecto.Builder.Sql.Where do
     to_string(element)
   rescue
     Protocol.UndefinedError ->
-      raise Selecto.Builder.ScopeRefusal,
-        reason: :placeholder_unsupported,
-        message: "A nested SQL fragment holds an element with no SQL text form"
+      reraise Selecto.Builder.ScopeRefusal,
+              [
+                reason: :placeholder_unsupported,
+                message: "A nested SQL fragment holds an element with no SQL text form"
+              ],
+              __STACKTRACE__
   end
 
   defp neutral_text(query) do
