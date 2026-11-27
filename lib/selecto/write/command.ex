@@ -73,9 +73,8 @@ defmodule Selecto.Write.Command do
          :ok <- validate_returning(command.returning),
          :ok <- validate_capabilities(command.required_capabilities),
          :ok <- validate_native_constraints(command.native_constraints),
-         :ok <- validate_metadata(command.metadata),
-         :ok <- validate_document(command) do
-      :ok
+         :ok <- validate_metadata(command.metadata) do
+      validate_document(command)
     end
   end
 
@@ -150,9 +149,8 @@ defmodule Selecto.Write.Command do
   end
 
   defp validate_assignments(assignments) when is_list(assignments) do
-    with :ok <- validate_assignment_entries(assignments),
-         :ok <- validate_unique_identifiers(Enum.map(assignments, & &1.field), :assignment) do
-      :ok
+    with :ok <- validate_assignment_entries(assignments) do
+      validate_unique_identifiers(Enum.map(assignments, & &1.field), :assignment)
     end
   end
 
@@ -164,9 +162,8 @@ defmodule Selecto.Write.Command do
   end
 
   defp validate_assignment(%{field: field, value: value}) do
-    with :ok <- validate_identifier(field, :assignment_field),
-         :ok <- validate_value(value) do
-      :ok
+    with :ok <- validate_identifier(field, :assignment_field) do
+      validate_value(value)
     end
   end
 
@@ -231,13 +228,13 @@ defmodule Selecto.Write.Command do
   defp validate_returning(value) when value in [:none, :all], do: :ok
 
   defp validate_returning(fields) when is_list(fields) do
-    if not Enum.all?(
+    if Enum.all?(
          fields,
          &((is_atom(&1) and not is_nil(&1)) or (is_binary(&1) and String.trim(&1) != ""))
        ) do
-      {:error, Error.new(:invalid_command, "returning fields must be non-empty atoms or strings")}
-    else
       validate_unique_identifiers(fields, :returning)
+    else
+      {:error, Error.new(:invalid_command, "returning fields must be non-empty atoms or strings")}
     end
   end
 

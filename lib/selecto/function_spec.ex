@@ -56,9 +56,8 @@ defmodule Selecto.FunctionSpec do
   def resolve(selecto, function_id, args, call_site \\ nil) when is_list(args) do
     with {:ok, spec} <- fetch_spec(selecto, function_id),
          :ok <- validate_common_use(spec, function_id, call_site),
-         {:ok, arity_candidates} <- arity_candidates(spec, function_id, args),
-         {:ok, signature} <- type_candidate(selecto, function_id, args, arity_candidates) do
-      {:ok, signature}
+         {:ok, arity_candidates} <- arity_candidates(spec, function_id, args) do
+      type_candidate(selecto, function_id, args, arity_candidates)
     end
   end
 

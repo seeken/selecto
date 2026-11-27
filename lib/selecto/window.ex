@@ -24,7 +24,7 @@ defmodule Selecto.Window do
       |> Selecto.window_function(:avg, ["sales_amount"], over: [order_by: ["sales_date"], frame: {:rows, :unbounded_preceding, :current_row}])
   """
 
-  alias Selecto.Window.{Spec, Frame}
+  alias Selecto.Window.{Frame, Spec}
 
   defmodule Spec do
     @moduledoc """

@@ -36,8 +36,8 @@ defmodule Selecto.Output.Transformers.CSV do
       {:ok, "full_name;age\\n\\"John, Jr.\\";N/A\\n"}
   """
 
-  alias Selecto.Output.TypeCoercion
   alias Selecto.Error
+  alias Selecto.Output.TypeCoercion
 
   @default_options [
     headers: true,

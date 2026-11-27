@@ -6,7 +6,7 @@ defmodule Selecto.Subfilter.JoinPathResolver do
   relationship paths (e.g. `"orders.customer.name"`).
   """
 
-  alias Selecto.Subfilter.{RelationshipPath, Error}
+  alias Selecto.Subfilter.{Error, RelationshipPath}
 
   # Structure to hold resolved join path information
   defmodule JoinResolution do

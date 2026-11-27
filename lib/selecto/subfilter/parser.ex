@@ -19,7 +19,7 @@ defmodule Selecto.Subfilter.Parser do
   """
 
   alias Selecto.Subfilter
-  alias Selecto.Subfilter.{Spec, RelationshipPath, FilterSpec}
+  alias Selecto.Subfilter.{FilterSpec, RelationshipPath, Spec}
 
   @doc """
   Parse subfilter into standardized configuration.

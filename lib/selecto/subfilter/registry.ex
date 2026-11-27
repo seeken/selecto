@@ -19,7 +19,7 @@ defmodule Selecto.Subfilter.Registry do
   """
 
   # alias Selecto.Subfilter
-  alias Selecto.Subfilter.{Spec, Parser, JoinPathResolver, SQL, Error}
+  alias Selecto.Subfilter.{Error, JoinPathResolver, Parser, Spec, SQL}
 
   # Registry structure to manage multiple subfilters
   defstruct [

@@ -91,7 +91,7 @@ defmodule Selecto.ViewPublisher do
          :ok <- validate_materialized_refresh_spec(spec),
          true <- function_exported?(adapter, :refresh_materialized_view, 3),
          {:ok, _result} <-
-           apply(adapter, :refresh_materialized_view, [connection, database_name(spec), opts]) do
+           adapter.refresh_materialized_view(connection, database_name(spec), opts) do
       :ok
     else
       {:error, reason} -> {:error, reason}

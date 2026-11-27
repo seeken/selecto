@@ -321,68 +321,76 @@ defmodule Selecto.Rule.Evaluator do
         {"number.lte", :lte}
       ] do
     defp evaluate_node(%{"op" => unquote(op), "bound" => bound}, value, opts) do
-      with {:ok, number} <- decimal(value, opts) do
-        valid = compare(number, bound.decimal, unquote(comparison), opts)
+      case decimal(value, opts) do
+        {:ok, number} ->
+          valid = compare(number, bound.decimal, unquote(comparison), opts)
 
-        if valid,
-          do: :passed,
-          else:
-            failed(:numeric_bound, "number violates its declared bound",
-              actual: display_number(number),
-              bound: bound.value
-            )
-      else
-        :error -> failed(:invalid_type, "value must be an exact number")
+          if valid,
+            do: :passed,
+            else:
+              failed(:numeric_bound, "number violates its declared bound",
+                actual: display_number(number),
+                bound: bound.value
+              )
+
+        :error ->
+          failed(:invalid_type, "value must be an exact number")
       end
     end
   end
 
   defp evaluate_node(%{"op" => "number.range"} = test, value, opts) do
-    with {:ok, number} <- decimal(value, opts) do
-      minimum =
-        if test["include_min"],
-          do: compare(number, test["min"].decimal, :gte, opts),
-          else: compare(number, test["min"].decimal, :gt, opts)
+    case decimal(value, opts) do
+      {:ok, number} ->
+        minimum =
+          if test["include_min"],
+            do: compare(number, test["min"].decimal, :gte, opts),
+            else: compare(number, test["min"].decimal, :gt, opts)
 
-      maximum =
-        if test["include_max"],
-          do: compare(number, test["max"].decimal, :lte, opts),
-          else: compare(number, test["max"].decimal, :lt, opts)
+        maximum =
+          if test["include_max"],
+            do: compare(number, test["max"].decimal, :lte, opts),
+            else: compare(number, test["max"].decimal, :lt, opts)
 
-      if minimum and maximum,
-        do: :passed,
-        else: failed(:numeric_range, "number is outside its declared range")
-    else
-      :error -> failed(:invalid_type, "value must be an exact number")
+        if minimum and maximum,
+          do: :passed,
+          else: failed(:numeric_range, "number is outside its declared range")
+
+      :error ->
+        failed(:invalid_type, "value must be an exact number")
     end
   end
 
   defp evaluate_node(%{"op" => "number.integer"}, value, opts) do
-    with {:ok, number} <- decimal(value, opts) do
-      Budget.spend(
-        Keyword.fetch!(opts, :rule_budget),
-        Budget.number(number, Keyword.fetch!(opts, :rule_budget))
-      )
+    case decimal(value, opts) do
+      {:ok, number} ->
+        Budget.spend(
+          Keyword.fetch!(opts, :rule_budget),
+          Budget.number(number, Keyword.fetch!(opts, :rule_budget))
+        )
 
-      if Decimal.integer?(number),
-        do: :passed,
-        else: failed(:not_integer, "number must be an integer")
-    else
-      :error -> failed(:invalid_type, "value must be an exact number")
+        if Decimal.integer?(number),
+          do: :passed,
+          else: failed(:not_integer, "number must be an integer")
+
+      :error ->
+        failed(:invalid_type, "value must be an exact number")
     end
   end
 
   defp evaluate_node(%{"op" => "number.multiple_of", "factor" => factor}, value, opts) do
-    with {:ok, number} <- decimal(value, opts) do
-      Budget.arithmetic(number, factor.decimal, Keyword.fetch!(opts, :rule_budget), :remainder)
+    case decimal(value, opts) do
+      {:ok, number} ->
+        Budget.arithmetic(number, factor.decimal, Keyword.fetch!(opts, :rule_budget), :remainder)
 
-      remainder = Budget.exact(fn -> Decimal.rem(number, factor.decimal) end)
+        remainder = Budget.exact(fn -> Decimal.rem(number, factor.decimal) end)
 
-      if Decimal.equal?(remainder, Decimal.new(0)),
-        do: :passed,
-        else: failed(:not_multiple, "number is not a declared multiple")
-    else
-      :error -> failed(:invalid_type, "value must be an exact number")
+        if Decimal.equal?(remainder, Decimal.new(0)),
+          do: :passed,
+          else: failed(:not_multiple, "number is not a declared multiple")
+
+      :error ->
+        failed(:invalid_type, "value must be an exact number")
     end
   end
 
@@ -498,9 +506,9 @@ defmodule Selecto.Rule.Evaluator do
 
   defp evaluate_node(%{"op" => "value.neq", "value" => expected}, value, opts),
     do:
-      if(not equal?(value, expected, opts),
-        do: :passed,
-        else: failed(:equal_to_excluded, "value equals its excluded value")
+      if(equal?(value, expected, opts),
+        do: failed(:equal_to_excluded, "value equals its excluded value"),
+        else: :passed
       )
 
   defp evaluate_node(

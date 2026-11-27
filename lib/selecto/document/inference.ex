@@ -299,7 +299,7 @@ defmodule Selecto.Document.Inference do
         char < 32 -> 6
         char < 128 -> 1
         char < 2048 -> 2
-        char < 65536 -> 3
+        char < 65_536 -> 3
         true -> 4
       end
 

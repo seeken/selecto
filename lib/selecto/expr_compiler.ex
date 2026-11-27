@@ -88,7 +88,7 @@ defmodule Selecto.ExprCompiler do
 
   defp do_compile_filter({:not, _, [expression]}) do
     quote do
-      apply(Selecto.Expr, :not, [unquote(do_compile_filter(expression))])
+      Selecto.Expr.not(unquote(do_compile_filter(expression)))
     end
   end
 

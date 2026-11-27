@@ -94,9 +94,8 @@ defmodule Selecto.DialectSupport do
   @doc false
   def query_hook?(adapter, callback)
       when callback in [:render_collection_query] do
-    with {:ok, dialect} <- dialect(adapter) do
-      AdapterSupport.callback_available?(dialect, callback, 2)
-    else
+    case dialect(adapter) do
+      {:ok, dialect} -> AdapterSupport.callback_available?(dialect, callback, 2)
       _ -> false
     end
   end

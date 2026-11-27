@@ -1,8 +1,8 @@
 defmodule Selecto.Subfilter.SQL.Safe do
   @moduledoc false
 
-  alias Selecto.Subfilter.Error
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
+  alias Selecto.Subfilter.Error
 
   @comparison_operators ~w(= != <> < <= > >=)
 

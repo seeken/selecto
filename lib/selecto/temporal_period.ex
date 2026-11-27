@@ -23,7 +23,7 @@ defmodule Selecto.TemporalPeriod do
             cond do
               minute != "" -> {NaiveDateTime.add(lower, 60), true}
               h != "" -> {NaiveDateTime.add(lower, 3600), true}
-              d != "" -> {NaiveDateTime.add(lower, 86400), false}
+              d != "" -> {NaiveDateTime.add(lower, 86_400), false}
               m != "" -> {NaiveDateTime.new!(Date.shift(date, month: 1), time), false}
               true -> {NaiveDateTime.new!(Date.shift(date, year: 1), time), false}
             end
@@ -214,7 +214,7 @@ defmodule Selecto.TemporalPeriod do
     if DateTime.compare(start, stop) != :lt do
       Enum.reverse(acc)
     else
-      next = DateTime.add(start, min(21600, DateTime.diff(stop, start)))
+      next = DateTime.add(start, min(21_600, DateTime.diff(stop, start)))
       offset = offset(start, zone)
 
       if offset(next, zone) == offset do

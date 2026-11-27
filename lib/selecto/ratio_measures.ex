@@ -1,7 +1,7 @@
 defmodule Selecto.RatioMeasures do
   @moduledoc "Governed decimal ratios of independently summed numeric measures."
-  alias Selecto.Domain.Contract.Shared.Core, as: M
   alias Selecto.Analytics.Unit
+  alias Selecto.Domain.Contract.Shared.Core, as: M
 
   def definitions(%Selecto{domain: domain}), do: definitions(domain)
 

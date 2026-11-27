@@ -11,18 +11,18 @@ defmodule Selecto.DB.Dialect do
   @doc "Version of the optional public dialect fragment contract."
   def contract_version, do: 1
 
-  alias Selecto.Dialect.TextSearch.{Predicate, Rank}
-  alias Selecto.Dialect.Text.Normalization, as: TextNormalization
-  alias Selecto.Dialect.Predicate.Comparison
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
+  alias Selecto.Dialect.ComputedValue
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
   alias Selecto.Dialect.Hierarchy.Adjacency
-  alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
-  alias Selecto.Dialect.Window.FrameBoundary
-  alias Selecto.Dialect.View.{Definition, Index, Refresh}
   alias Selecto.Dialect.Interval
-  alias Selecto.Dialect.ComputedValue
+  alias Selecto.Dialect.Predicate.Comparison
+  alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
+  alias Selecto.Dialect.Text.Normalization, as: TextNormalization
+  alias Selecto.Dialect.TextSearch.{Predicate, Rank}
+  alias Selecto.Dialect.View.{Definition, Index, Refresh}
+  alias Selecto.Dialect.Window.FrameBoundary
 
   alias Selecto.Dialect.Json.{
     ArrayContains,

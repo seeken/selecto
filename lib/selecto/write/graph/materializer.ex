@@ -242,9 +242,8 @@ defmodule Selecto.Write.Graph.Materializer do
   defp command_returning_fields(%Command{returning: fields}) when is_list(fields), do: fields
 
   defp identity_from_result(row, fields, results) do
-    with %Result{rows: [data | _]} <- Map.get(results, row.id) do
-      identity_from_map(data, fields, row)
-    else
+    case Map.get(results, row.id) do
+      %Result{rows: [data | _]} -> identity_from_map(data, fields, row)
       _ -> missing_identity(row, fields)
     end
   end

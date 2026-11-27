@@ -122,9 +122,9 @@ defmodule Selecto.CannedPage.Planner do
     search = state["facet_search"][control.id]
 
     options =
-      if search not in [nil, ""],
-        do: Selecto.filter(options, X.starts_with(control.label_field || control.field, search)),
-        else: options
+      if search in [nil, ""],
+        do: options,
+        else: Selecto.filter(options, X.starts_with(control.label_field || control.field, search))
 
     options =
       Selecto.order_by(options, [{X.count_distinct(page.entity_key), :desc}, control.field])

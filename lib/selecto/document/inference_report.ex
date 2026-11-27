@@ -1,7 +1,6 @@
 defmodule Selecto.Document.InferenceReport do
   @moduledoc "Validation for exact fixture observations and separate native statistical evidence."
-  alias Selecto.Document.NativeInferenceReport
-  alias Selecto.Document.{Canonical, Path}
+  alias Selecto.Document.{Canonical, NativeInferenceReport, Path}
 
   @types ~w(null string integer float boolean object array)
   @warnings ~w(max_documents timeout max_fields max_flavors max_bytes max_document_bytes input_depth_limit unsupported_document_value document_must_be_object unsafe_field_name max_depth max_array_elements max_report_bytes)

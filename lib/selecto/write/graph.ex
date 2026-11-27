@@ -43,9 +43,8 @@ defmodule Selecto.Write.Graph do
     with :ok <- validate_graph_metadata(metadata),
          :ok <- validate_unique_node_ids(nodes),
          :ok <- validate_nodes(nodes),
-         :ok <- validate_root(nodes, root),
-         :ok <- validate_topology(nodes) do
-      :ok
+         :ok <- validate_root(nodes, root) do
+      validate_topology(nodes)
     end
   end
 
@@ -174,9 +173,8 @@ defmodule Selecto.Write.Graph do
         })
 
       true ->
-        with :ok <- Command.validate(command),
-             :ok <- validate_bindings(row.bindings, row) do
-          :ok
+        with :ok <- Command.validate(command) do
+          validate_bindings(row.bindings, row)
         end
     end
   end

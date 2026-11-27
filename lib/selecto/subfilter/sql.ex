@@ -16,9 +16,9 @@ defmodule Selecto.Subfilter.SQL do
       iex> "WHERE (EXISTS (SELECT 1 FROM ...)) AND (film_id IN (SELECT ...))"
   """
 
-  alias Selecto.Subfilter.{Registry, Spec, Error}
+  alias Selecto.Subfilter.{Error, Registry, Spec}
   alias Selecto.Subfilter.JoinPathResolver.JoinResolution
-  alias Selecto.Subfilter.SQL.{ExistsBuilder, InBuilder, AnyAllBuilder, AggregationBuilder}
+  alias Selecto.Subfilter.SQL.{AggregationBuilder, AnyAllBuilder, ExistsBuilder, InBuilder}
 
   @doc """
   Generate SQL WHERE clauses for all subfilters in the registry.

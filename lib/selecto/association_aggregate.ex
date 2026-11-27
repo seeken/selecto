@@ -50,10 +50,12 @@ defmodule Selecto.AssociationAggregate do
   defp valid_filter?(_, _, nil), do: true
 
   defp valid_filter?(target, schemas, filter) do
-    with {:ok, _, dependencies} <- V.validate(["case", [filter, ["literal", 1]]]) do
-      Enum.all?(dependencies, &physical_path?(target, schemas, String.split(&1, ".")))
-    else
-      _ -> false
+    case V.validate(["case", [filter, ["literal", 1]]]) do
+      {:ok, _, dependencies} ->
+        Enum.all?(dependencies, &physical_path?(target, schemas, String.split(&1, ".")))
+
+      _ ->
+        false
     end
   end
 

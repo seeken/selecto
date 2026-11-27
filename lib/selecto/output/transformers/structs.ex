@@ -40,8 +40,8 @@ defmodule Selecto.Output.Transformers.Structs do
       ])
   """
 
-  alias Selecto.Output.TypeCoercion
   alias Selecto.Error
+  alias Selecto.Output.TypeCoercion
 
   @type struct_option ::
           {:struct_module, module()}
@@ -268,7 +268,7 @@ defmodule Selecto.Output.Transformers.Structs do
     parts = String.split(string, "_")
 
     if capitalize_first? do
-      Enum.map(parts, &String.capitalize/1) |> Enum.join("")
+      Enum.map_join(parts, "", &String.capitalize/1)
     else
       [first | rest] = parts
       [String.downcase(first) | Enum.map(rest, &String.capitalize/1)] |> Enum.join("")

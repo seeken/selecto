@@ -20,7 +20,7 @@ defmodule Selecto.Subfilter.SQL.AnyAllBuilder do
       )
   """
 
-  alias Selecto.Subfilter.{Spec, Error}
+  alias Selecto.Subfilter.{Error, Spec}
   alias Selecto.Subfilter.JoinPathResolver.JoinResolution
   alias Selecto.Subfilter.SQL.Helpers, as: SQLHelpers
   alias Selecto.Subfilter.SQL.Safe

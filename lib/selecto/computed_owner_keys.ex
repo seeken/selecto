@@ -1,7 +1,7 @@
 defmodule Selecto.ComputedOwnerKeys do
   @moduledoc false
-  alias Selecto.Domain.Contract.Shared.Core, as: M
   alias Selecto.Domain.Contract.ComputedValues, as: Values
+  alias Selecto.Domain.Contract.Shared.Core, as: M
 
   def errors(domain) do
     source = M.map_value(domain, :source)

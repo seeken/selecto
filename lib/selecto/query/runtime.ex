@@ -6,9 +6,8 @@ defmodule Selecto.Query.Runtime do
     with :ok <- Plan.validate(plan, opts),
          :ok <- adapter_contract(adapter),
          {:ok, profile} <- adapter.capabilities(connection, %{source: plan.source}),
-         :ok <- CapabilityProfile.preflight(profile, plan),
-         {:ok, compiled} <- adapter.compile_query(connection, plan, opts) do
-      {:ok, compiled}
+         :ok <- CapabilityProfile.preflight(profile, plan) do
+      adapter.compile_query(connection, plan, opts)
     end
   rescue
     _ ->

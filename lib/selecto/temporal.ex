@@ -130,14 +130,16 @@ defmodule Selecto.Temporal do
   defp from_epoch_value(value, _storage, _type) when value in [nil, ""], do: value
 
   defp from_epoch_value(value, storage, type) do
-    with {:ok, integer_value} <- integer_value(value) do
-      case storage do
-        :unix_seconds -> DateTime.from_unix!(integer_value, :second)
-        :unix_milliseconds -> DateTime.from_unix!(integer_value, :millisecond)
-      end
-      |> cast_display_type(type)
-    else
-      :error -> value
+    case integer_value(value) do
+      {:ok, integer_value} ->
+        case storage do
+          :unix_seconds -> DateTime.from_unix!(integer_value, :second)
+          :unix_milliseconds -> DateTime.from_unix!(integer_value, :millisecond)
+        end
+        |> cast_display_type(type)
+
+      :error ->
+        value
     end
   end
 

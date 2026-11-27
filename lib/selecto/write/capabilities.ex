@@ -8,8 +8,7 @@ defmodule Selecto.Write.Capabilities do
   side is allowed to infer support from the other package's identity.
   """
 
-  alias Selecto.Write.DocumentMutation
-  alias Selecto.Write.{Batch, Command, Error, Graph}
+  alias Selecto.Write.{Batch, Command, DocumentMutation, Error, Graph}
 
   @protocol_version 1
 
