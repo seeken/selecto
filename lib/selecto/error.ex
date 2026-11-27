@@ -84,16 +84,19 @@ defmodule Selecto.Error do
       when is_atom(type) and is_binary(message) and is_map(details),
       do: normalize(%__MODULE__{type: type, message: message, details: details})
 
-  def normalize(%{code: code} = error) do
-    normalize(%__MODULE__{
-      code: code,
-      type: external_type(Map.get(error, :type)),
-      message: "Adapter refused the operation",
-      details: safe_details(Map.get(error, :details, %{}))
-    })
-  end
+  def normalize(%{code: code} = error), do: normalize_external(error, code)
+  def normalize(%{"code" => code} = error), do: normalize_external(error, code)
 
   def normalize(reason), do: reason |> from_reason() |> normalize()
+
+  defp normalize_external(error, code) do
+    normalize(%__MODULE__{
+      code: code,
+      type: external_type(Map.get(error, :type) || Map.get(error, "type")),
+      message: "Adapter refused the operation",
+      details: safe_details(Map.get(error, :details) || Map.get(error, "details", %{}))
+    })
+  end
 
   @doc """
   Serialize the established write-error envelope without changing wire fields.
@@ -407,14 +410,25 @@ defmodule Selecto.Error do
       |> Map.merge(server_code(normalized))
 
     error = new(type, driver_message(type, category), details: details)
-    code = adapter_code(normalized) || adapter_code(reason)
+    code = specific_adapter_code(normalized) || adapter_code(reason) || adapter_code(normalized)
     if code, do: %{error | code: normalize_code(code)}, else: error
   end
+
+  defp specific_adapter_code(%__MODULE__{code: code, type: type}) when code == type, do: nil
+  defp specific_adapter_code(normalized), do: adapter_code(normalized)
 
   defp adapter_code(%{code: code}) when is_binary(code) or (is_atom(code) and not is_nil(code)),
     do: code
 
+  defp adapter_code(%{"code" => code})
+       when is_binary(code) or (is_atom(code) and not is_nil(code)),
+       do: code
+
   defp adapter_code(%{details: %{code: code}}) when is_binary(code) or is_atom(code), do: code
+
+  defp adapter_code(%{"details" => %{"code" => code}}) when is_binary(code) or is_atom(code),
+    do: code
+
   defp adapter_code(_error), do: nil
 
   # The numeric code a server reported (MySQL family, which has no useful
