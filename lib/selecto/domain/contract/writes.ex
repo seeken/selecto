@@ -215,22 +215,7 @@ defmodule Selecto.Domain.Contract.Writes do
         errors
 
       fields when is_list(fields) ->
-        Enum.reduce(fields, errors, fn field, acc ->
-          if Core.field_ref?(field) and Core.known_field?(field_index, field) do
-            acc
-          else
-            [
-              Core.error(
-                :write_operation_field_not_found,
-                path ++ [:fields],
-                "write operation #{inspect(operation)} references an unknown field",
-                operation: operation,
-                field: field
-              )
-              | acc
-            ]
-          end
-        end)
+        validate_operation_field_list(fields, errors, field_index, path, operation)
 
       fields ->
         [
@@ -582,22 +567,7 @@ defmodule Selecto.Domain.Contract.Writes do
         errors
 
       operations when is_list(operations) ->
-        Enum.reduce(operations, errors, fn operation, acc ->
-          if Core.enum_value?(operation, @known_operations) do
-            acc
-          else
-            [
-              Core.error(
-                :invalid_write_relationship_operation,
-                path ++ [:allowed_ops],
-                "write relationship #{inspect(relationship)} has an invalid allowed operation",
-                relationship: relationship,
-                operation: operation
-              )
-              | acc
-            ]
-          end
-        end)
+        validate_relationship_operation_list(operations, errors, path, relationship)
 
       operations ->
         [
@@ -856,20 +826,7 @@ defmodule Selecto.Domain.Contract.Writes do
         errors
 
       modes when is_list(modes) and modes != [] ->
-        Enum.reduce(modes, errors, fn mode, acc ->
-          if Core.enum_value?(mode, @known_mutation_modes) do
-            acc
-          else
-            relationship_option_error(
-              acc,
-              relationship,
-              path ++ [:modes],
-              :modes,
-              mode,
-              "contains an unsupported mutation mode"
-            )
-          end
-        end)
+        validate_relationship_mode_list(modes, errors, relationship, path)
 
       modes ->
         relationship_option_error(
@@ -889,20 +846,7 @@ defmodule Selecto.Domain.Contract.Writes do
         errors
 
       capabilities when is_map(capabilities) ->
-        Enum.reduce(capabilities, errors, fn {operation, capability}, acc ->
-          if valid_policy_identifier?(operation) and valid_policy_identifier?(capability) do
-            acc
-          else
-            relationship_option_error(
-              acc,
-              relationship,
-              path ++ [:capabilities, operation],
-              :capabilities,
-              capability,
-              "must map operation identifiers to non-empty capability identifiers"
-            )
-          end
-        end)
+        validate_relationship_capability_map(capabilities, errors, relationship, path)
 
       value ->
         relationship_option_error(
@@ -1833,5 +1777,77 @@ defmodule Selecto.Domain.Contract.Writes do
       )
       | errors
     ]
+  end
+
+  defp validate_operation_field_list(fields, errors, field_index, path, operation) do
+    Enum.reduce(fields, errors, fn field, acc ->
+      if Core.field_ref?(field) and Core.known_field?(field_index, field) do
+        acc
+      else
+        [
+          Core.error(
+            :write_operation_field_not_found,
+            path ++ [:fields],
+            "write operation #{inspect(operation)} references an unknown field",
+            operation: operation,
+            field: field
+          )
+          | acc
+        ]
+      end
+    end)
+  end
+
+  defp validate_relationship_operation_list(operations, errors, path, relationship) do
+    Enum.reduce(operations, errors, fn operation, acc ->
+      if Core.enum_value?(operation, @known_operations) do
+        acc
+      else
+        [
+          Core.error(
+            :invalid_write_relationship_operation,
+            path ++ [:allowed_ops],
+            "write relationship #{inspect(relationship)} has an invalid allowed operation",
+            relationship: relationship,
+            operation: operation
+          )
+          | acc
+        ]
+      end
+    end)
+  end
+
+  defp validate_relationship_mode_list(modes, errors, relationship, path) do
+    Enum.reduce(modes, errors, fn mode, acc ->
+      if Core.enum_value?(mode, @known_mutation_modes) do
+        acc
+      else
+        relationship_option_error(
+          acc,
+          relationship,
+          path ++ [:modes],
+          :modes,
+          mode,
+          "contains an unsupported mutation mode"
+        )
+      end
+    end)
+  end
+
+  defp validate_relationship_capability_map(capabilities, errors, relationship, path) do
+    Enum.reduce(capabilities, errors, fn {operation, capability}, acc ->
+      if valid_policy_identifier?(operation) and valid_policy_identifier?(capability) do
+        acc
+      else
+        relationship_option_error(
+          acc,
+          relationship,
+          path ++ [:capabilities, operation],
+          :capabilities,
+          capability,
+          "must map operation identifiers to non-empty capability identifiers"
+        )
+      end
+    end)
   end
 end

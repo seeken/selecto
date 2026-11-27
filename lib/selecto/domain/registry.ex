@@ -23,6 +23,8 @@ defmodule Selecto.Domain.Registry do
   """
 
   alias Selecto.Domain.Ref
+  alias Selecto.Domain.RegistryError
+  alias Selecto.Domain.SchemaV2
 
   @type id :: atom() | String.t()
   @type context :: map()
@@ -52,7 +54,7 @@ defmodule Selecto.Domain.Registry do
 
       @doc "Returns an opaque registry reference without embedding the domain map."
       def domain_ref,
-        do: Selecto.Domain.Ref.new(@selecto_domain_id, __MODULE__)
+        do: Ref.new(@selecto_domain_id, __MODULE__)
 
       @impl Selecto.Domain.Registry
       def ids, do: [@selecto_domain_id]
@@ -71,7 +73,7 @@ defmodule Selecto.Domain.Registry do
   end
 
   @spec resolve(module(), id(), context()) ::
-          {:ok, Selecto.Types.domain(), Ref.t()} | {:error, Selecto.Domain.RegistryError.t()}
+          {:ok, Selecto.Types.domain(), Ref.t()} | {:error, RegistryError.t()}
   def resolve(registry, id, context \\ %{}) do
     with :ok <- validate_registry(registry, id),
          :ok <- validate_id(id, registry),
@@ -88,11 +90,10 @@ defmodule Selecto.Domain.Registry do
   # domain_fingerprint is the computed fingerprint: the domain's identity, so
   # it also stands in for any fingerprint in the registry metadata.
   defp runtime_form(domain, metadata, %Ref{} = ref) do
-    if Selecto.Domain.SchemaV2.document?(domain) do
+    if SchemaV2.document?(domain) do
       case Selecto.Domain.validate(domain) do
         {:ok, _normalized, _diagnostics} ->
-          {:ok, Selecto.Domain.SchemaV2.to_runtime(domain),
-           Map.drop(metadata, [:fingerprint, "fingerprint"])}
+          {:ok, SchemaV2.to_runtime(domain), Map.drop(metadata, [:fingerprint, "fingerprint"])}
 
         {:error, %{errors: errors}} ->
           registry_error(ref.registry, ref.id, :invalid_domain_contract, %{errors: errors})
@@ -111,7 +112,7 @@ defmodule Selecto.Domain.Registry do
   end
 
   @doc false
-  @spec validate_domain(term(), Ref.t()) :: :ok | {:error, Selecto.Domain.RegistryError.t()}
+  @spec validate_domain(term(), Ref.t()) :: :ok | {:error, RegistryError.t()}
   def validate_domain(domain, %Ref{} = ref) when is_map(domain) do
     with {:ok, _normalized, _diagnostics} <- Selecto.Domain.validate(domain),
          :ok <- Selecto.DomainValidator.validate_domain(domain) do
@@ -176,8 +177,7 @@ defmodule Selecto.Domain.Registry do
     do: registry_error(registry, id, :invalid_registry_context)
 
   defp call_registry(registry, id, context) do
-    registry
-    |> apply(:fetch, [id, context])
+    registry.fetch(id, context)
     |> normalize_fetch_result(registry, id)
   rescue
     _exception -> registry_error(registry, id, :registry_failed)
@@ -220,7 +220,7 @@ defmodule Selecto.Domain.Registry do
 
   defp registry_error(registry, id, reason, details \\ %{}) do
     {:error,
-     Selecto.Domain.RegistryError.exception(
+     RegistryError.exception(
        registry: registry,
        domain_id: id,
        reason: reason,

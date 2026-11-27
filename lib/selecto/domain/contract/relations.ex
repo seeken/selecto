@@ -222,28 +222,7 @@ defmodule Selecto.Domain.Contract.Relations do
            is_list(rows) and rows != [] do
         expected = MapSet.new(Enum.map(fields, &to_string/1))
 
-        rows
-        |> Enum.with_index()
-        |> Enum.reduce(errors, fn {row, index}, acc ->
-          row_fields =
-            if is_map(row) and Enum.all?(Map.keys(row), &Core.field_ref?/1),
-              do: MapSet.new(Enum.map(Map.keys(row), &to_string/1))
-
-          literals? = is_map(row) and Enum.all?(Map.values(row), &scalar_value?/1)
-
-          if row_fields == expected and literals? do
-            acc
-          else
-            [
-              Core.error(
-                :invalid_relation_values_row,
-                path ++ [:values, index],
-                "values row must contain exactly the declared scalar fields"
-              )
-              | acc
-            ]
-          end
-        end)
+        validate_relation_value_rows(rows, errors, expected, path)
       else
         [
           Core.error(
@@ -318,37 +297,7 @@ defmodule Selecto.Domain.Contract.Relations do
 
       columns when is_map(columns) ->
         Enum.reduce(columns, errors, fn {field, definition}, acc ->
-          if is_map(definition) do
-            acc =
-              acc
-              |> validate_column_storage(relation_id, field, definition, path)
-              |> validate_column_description(relation_id, field, definition, path)
-
-            case Unit.normalize_column(definition) do
-              {:ok, _normalized} ->
-                acc
-
-              {:error, message} ->
-                [
-                  Core.error(:invalid_quantitative_column, path ++ [:columns, field], message,
-                    relation: relation_id
-                  )
-                  | acc
-                ]
-            end
-          else
-            [
-              Core.error(
-                :invalid_column_definition,
-                path ++ [:columns, field],
-                "domain relation #{inspect(relation_id)} column #{inspect(field)} must be a map",
-                relation: relation_id,
-                expected: :map,
-                actual: Core.value_type(definition)
-              )
-              | acc
-            ]
-          end
+          validate_relation_column_definition(definition, acc, relation_id, field, path)
         end)
 
       columns ->
@@ -572,5 +521,64 @@ defmodule Selecto.Domain.Contract.Relations do
       )
       | errors
     ]
+  end
+
+  defp validate_relation_value_rows(rows, errors, expected, path) do
+    rows
+    |> Enum.with_index()
+    |> Enum.reduce(errors, fn {row, index}, acc ->
+      row_fields =
+        if is_map(row) and Enum.all?(Map.keys(row), &Core.field_ref?/1),
+          do: MapSet.new(Enum.map(Map.keys(row), &to_string/1))
+
+      literals? = is_map(row) and Enum.all?(Map.values(row), &scalar_value?/1)
+
+      if row_fields == expected and literals? do
+        acc
+      else
+        [
+          Core.error(
+            :invalid_relation_values_row,
+            path ++ [:values, index],
+            "values row must contain exactly the declared scalar fields"
+          )
+          | acc
+        ]
+      end
+    end)
+  end
+
+  defp validate_relation_column_definition(definition, acc, relation_id, field, path) do
+    if is_map(definition) do
+      acc =
+        acc
+        |> validate_column_storage(relation_id, field, definition, path)
+        |> validate_column_description(relation_id, field, definition, path)
+
+      case Unit.normalize_column(definition) do
+        {:ok, _normalized} ->
+          acc
+
+        {:error, message} ->
+          [
+            Core.error(:invalid_quantitative_column, path ++ [:columns, field], message,
+              relation: relation_id
+            )
+            | acc
+          ]
+      end
+    else
+      [
+        Core.error(
+          :invalid_column_definition,
+          path ++ [:columns, field],
+          "domain relation #{inspect(relation_id)} column #{inspect(field)} must be a map",
+          relation: relation_id,
+          expected: :map,
+          actual: Core.value_type(definition)
+        )
+        | acc
+      ]
+    end
   end
 end

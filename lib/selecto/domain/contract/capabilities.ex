@@ -197,23 +197,7 @@ defmodule Selecto.Domain.Contract.Capabilities do
     Enum.reduce(@query_member_groups, errors, fn group_key, acc ->
       case Core.fetch_map_value(query_members, group_key) do
         members when is_map(members) ->
-          Enum.reduce(members, acc, fn
-            {member_id, member_spec}, member_acc when is_map(member_spec) ->
-              validate_capability_reference(
-                member_acc,
-                Core.map_value(member_spec, :capability),
-                [:query_members, group_key, member_id, :capability],
-                capabilities,
-                :query_member_capability_not_found,
-                :invalid_query_member_capability,
-                "query member #{inspect(member_id)}",
-                group: group_key,
-                member: member_id
-              )
-
-            _entry, member_acc ->
-              member_acc
-          end)
+          validate_query_member_capability_group(members, acc, group_key, capabilities)
 
         _members ->
           acc
@@ -332,5 +316,25 @@ defmodule Selecto.Domain.Contract.Capabilities do
       )
       | errors
     ]
+  end
+
+  defp validate_query_member_capability_group(members, acc, group_key, capabilities) do
+    Enum.reduce(members, acc, fn
+      {member_id, member_spec}, member_acc when is_map(member_spec) ->
+        validate_capability_reference(
+          member_acc,
+          Core.map_value(member_spec, :capability),
+          [:query_members, group_key, member_id, :capability],
+          capabilities,
+          :query_member_capability_not_found,
+          :invalid_query_member_capability,
+          "query member #{inspect(member_id)}",
+          group: group_key,
+          member: member_id
+        )
+
+      _entry, member_acc ->
+        member_acc
+    end)
   end
 end

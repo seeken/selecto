@@ -79,43 +79,7 @@ defmodule Selecto.Domain.Contract.Editors do
         entry = if is_atom(raw) or is_binary(raw), do: %{field: raw}, else: raw
         field_path = path ++ [:fields, index]
 
-        if is_map(entry) do
-          field = get(entry, :field)
-          field_id = if is_atom(field) or is_binary(field), do: to_string(field)
-          duplicated = field_id != nil and MapSet.member?(seen, field_id)
-          seen = if field_id, do: MapSet.put(seen, field_id), else: seen
-
-          acc =
-            acc
-            |> reject_unknown(entry, @field_keys, field_path)
-            |> field_path(field, field_path ++ [:field])
-            |> duplicate(duplicated, field, field_path)
-            |> public_field(field, source, schemas, field_path)
-            |> updatable(field, writes, get(entry, :readonly), field_path)
-            |> optional_string(get(entry, :label), field_path ++ [:label])
-            |> optional_string(get(entry, :placeholder), field_path ++ [:placeholder])
-            |> optional_string(get(entry, :help), field_path ++ [:help])
-            |> optional_string(get(entry, :section), field_path ++ [:section])
-            |> control(get(entry, :control), field_path)
-            |> boolean(get(entry, :required), field_path ++ [:required])
-            |> boolean(get(entry, :nullable), field_path ++ [:nullable])
-            |> boolean(get(entry, :readonly), field_path ++ [:readonly])
-            |> readonly_required(get(entry, :readonly), get(entry, :required), field_path)
-            |> rows(get(entry, :rows), field_path)
-            |> options(get(entry, :options), field_path)
-
-          {acc, seen}
-        else
-          {[
-             Core.error(
-               :invalid_editor_field,
-               field_path,
-               "editor fields must be identifiers or maps",
-               actual: Core.value_type(entry)
-             )
-             | acc
-           ], seen}
-        end
+        validate_editor_field(entry, field_path, acc, seen, source, schemas, writes)
       end)
 
     errors
@@ -194,60 +158,7 @@ defmodule Selecto.Domain.Contract.Editors do
       |> Enum.reduce({errors, MapSet.new()}, fn {collection, index}, {acc, seen} ->
         entry_path = path ++ [:collections, index]
 
-        if is_map(collection) do
-          id = get(collection, :id)
-          duplicate? = field_id(id) && MapSet.member?(seen, field_id(id))
-          seen = if field_id(id), do: MapSet.put(seen, field_id(id)), else: seen
-
-          fields = get(collection, :fields)
-
-          association =
-            case fields do
-              [first | _] ->
-                field = if is_map(first), do: get(first, :field), else: first
-
-                if is_atom(field) or is_binary(field),
-                  do: field |> to_string() |> String.split(".") |> List.first()
-
-              _ ->
-                nil
-            end
-
-          acc =
-            acc
-            |> reject_unknown(collection, @collection_keys, entry_path)
-            |> identifier(id, entry_path ++ [:id], :invalid_editor_collection_id)
-            |> optional_string(get(collection, :label), entry_path ++ [:label])
-            |> optional_string(get(collection, :empty_label), entry_path ++ [:empty_label])
-            |> collection_limit(get(collection, :limit), entry_path)
-            |> collection_fields(fields, association, source, schemas, entry_path)
-            |> collection_orders(
-              optional_list(collection, :order_by),
-              association,
-              source,
-              schemas,
-              entry_path
-            )
-
-          acc =
-            if duplicate?,
-              do: [
-                Core.error(
-                  :duplicate_editor_collection,
-                  entry_path,
-                  "editor collection ids must be unique"
-                )
-                | acc
-              ],
-              else: acc
-
-          {acc, seen}
-        else
-          {[
-             Core.error(:invalid_editor_collection, entry_path, "editor collections must be maps")
-             | acc
-           ], seen}
-        end
+        validate_collection_entry(collection, entry_path, acc, seen, source, schemas)
       end)
 
     errors
@@ -272,58 +183,19 @@ defmodule Selecto.Domain.Contract.Editors do
     related_key = if is_map(assoc), do: get(assoc, :related_key)
 
     errors =
-      if is_map(target) and
-           (cardinality in [:many, "many"] or
-              (is_nil(cardinality) and field_id(related_key) != nil and
-                 field_id(target_primary) != nil and
-                 field_id(related_key) != field_id(target_primary))) do
-        errors
-      else
-        [
-          Core.error(
-            :editor_collection_not_many,
-            path,
-            "collection must use a to-many association"
-          )
-          | errors
-        ]
-      end
+      validate_collection_cardinality(
+        target,
+        cardinality,
+        related_key,
+        target_primary,
+        errors,
+        path
+      )
 
     fields
     |> Enum.with_index()
     |> Enum.reduce(errors, fn {raw, index}, acc ->
-      entry = if is_atom(raw) or is_binary(raw), do: %{field: raw}, else: raw
-      field = get(entry, :field)
-      field_path = path ++ [:fields, index]
-
-      cond do
-        not is_map(entry) ->
-          [
-            Core.error(
-              :invalid_editor_collection_field,
-              field_path,
-              "collection field must be a map or path"
-            )
-            | acc
-          ]
-
-        not is_binary(field) or not String.starts_with?(field, "#{association}.") ->
-          [
-            Core.error(
-              :invalid_editor_collection_field,
-              field_path,
-              "collection fields must share one association"
-            )
-            | acc
-          ]
-
-        true ->
-          acc
-          |> reject_unknown(entry, @collection_field_keys, field_path)
-          |> field_path(field, field_path ++ [:field])
-          |> public_field(field, source, schemas, field_path)
-          |> optional_string(get(entry, :label), field_path ++ [:label])
-      end
+      validate_collection_field(raw, index, acc, path, association, source, schemas)
     end)
   end
 
@@ -343,12 +215,7 @@ defmodule Selecto.Domain.Contract.Editors do
     |> Enum.with_index()
     |> Enum.reduce(errors, fn {order, index}, acc ->
       {field, direction} =
-        case order do
-          %{} -> {get(order, :field), get(order, :direction) || :asc}
-          [field] -> {field, :asc}
-          [field, direction] -> {field, direction}
-          _ -> {nil, nil}
-        end
+        collection_order(order)
 
       if is_binary(field) and String.starts_with?(field, "#{association}.") and
            is_map(resolve_column(field, source, schemas)) and
@@ -597,4 +464,175 @@ defmodule Selecto.Domain.Contract.Editors do
     do: is_nil(value) or is_binary(value) or is_number(value) or is_boolean(value)
 
   defp non_empty_string?(value), do: is_binary(value) and String.trim(value) != ""
+
+  defp validate_editor_field(entry, field_path, acc, seen, source, schemas, writes) do
+    if is_map(entry) do
+      field = get(entry, :field)
+      field_id = if is_atom(field) or is_binary(field), do: to_string(field)
+      duplicated = field_id != nil and MapSet.member?(seen, field_id)
+      seen = if field_id, do: MapSet.put(seen, field_id), else: seen
+
+      acc =
+        acc
+        |> reject_unknown(entry, @field_keys, field_path)
+        |> field_path(field, field_path ++ [:field])
+        |> duplicate(duplicated, field, field_path)
+        |> public_field(field, source, schemas, field_path)
+        |> updatable(field, writes, get(entry, :readonly), field_path)
+        |> optional_string(get(entry, :label), field_path ++ [:label])
+        |> optional_string(get(entry, :placeholder), field_path ++ [:placeholder])
+        |> optional_string(get(entry, :help), field_path ++ [:help])
+        |> optional_string(get(entry, :section), field_path ++ [:section])
+        |> control(get(entry, :control), field_path)
+        |> boolean(get(entry, :required), field_path ++ [:required])
+        |> boolean(get(entry, :nullable), field_path ++ [:nullable])
+        |> boolean(get(entry, :readonly), field_path ++ [:readonly])
+        |> readonly_required(get(entry, :readonly), get(entry, :required), field_path)
+        |> rows(get(entry, :rows), field_path)
+        |> options(get(entry, :options), field_path)
+
+      {acc, seen}
+    else
+      {[
+         Core.error(
+           :invalid_editor_field,
+           field_path,
+           "editor fields must be identifiers or maps",
+           actual: Core.value_type(entry)
+         )
+         | acc
+       ], seen}
+    end
+  end
+
+  defp validate_collection_entry(collection, entry_path, acc, seen, source, schemas) do
+    if is_map(collection) do
+      id = get(collection, :id)
+      duplicate? = field_id(id) && MapSet.member?(seen, field_id(id))
+      seen = if field_id(id), do: MapSet.put(seen, field_id(id)), else: seen
+
+      fields = get(collection, :fields)
+
+      association =
+        collection_association(fields)
+
+      acc =
+        acc
+        |> reject_unknown(collection, @collection_keys, entry_path)
+        |> identifier(id, entry_path ++ [:id], :invalid_editor_collection_id)
+        |> optional_string(get(collection, :label), entry_path ++ [:label])
+        |> optional_string(get(collection, :empty_label), entry_path ++ [:empty_label])
+        |> collection_limit(get(collection, :limit), entry_path)
+        |> collection_fields(fields, association, source, schemas, entry_path)
+        |> collection_orders(
+          optional_list(collection, :order_by),
+          association,
+          source,
+          schemas,
+          entry_path
+        )
+
+      acc =
+        if duplicate?,
+          do: [
+            Core.error(
+              :duplicate_editor_collection,
+              entry_path,
+              "editor collection ids must be unique"
+            )
+            | acc
+          ],
+          else: acc
+
+      {acc, seen}
+    else
+      {[
+         Core.error(:invalid_editor_collection, entry_path, "editor collections must be maps")
+         | acc
+       ], seen}
+    end
+  end
+
+  defp collection_association(fields) do
+    case fields do
+      [first | _] ->
+        field = if is_map(first), do: get(first, :field), else: first
+
+        if is_atom(field) or is_binary(field),
+          do: field |> to_string() |> String.split(".") |> List.first()
+
+      _ ->
+        nil
+    end
+  end
+
+  defp validate_collection_cardinality(
+         target,
+         cardinality,
+         related_key,
+         target_primary,
+         errors,
+         path
+       ) do
+    if is_map(target) and
+         (cardinality in [:many, "many"] or
+            (is_nil(cardinality) and field_id(related_key) != nil and
+               field_id(target_primary) != nil and
+               field_id(related_key) != field_id(target_primary))) do
+      errors
+    else
+      [
+        Core.error(
+          :editor_collection_not_many,
+          path,
+          "collection must use a to-many association"
+        )
+        | errors
+      ]
+    end
+  end
+
+  defp validate_collection_field(raw, index, acc, path, association, source, schemas) do
+    entry = if is_atom(raw) or is_binary(raw), do: %{field: raw}, else: raw
+    field = get(entry, :field)
+    field_path = path ++ [:fields, index]
+
+    cond do
+      not is_map(entry) ->
+        [
+          Core.error(
+            :invalid_editor_collection_field,
+            field_path,
+            "collection field must be a map or path"
+          )
+          | acc
+        ]
+
+      not is_binary(field) or not String.starts_with?(field, "#{association}.") ->
+        [
+          Core.error(
+            :invalid_editor_collection_field,
+            field_path,
+            "collection fields must share one association"
+          )
+          | acc
+        ]
+
+      true ->
+        acc
+        |> reject_unknown(entry, @collection_field_keys, field_path)
+        |> field_path(field, field_path ++ [:field])
+        |> public_field(field, source, schemas, field_path)
+        |> optional_string(get(entry, :label), field_path ++ [:label])
+    end
+  end
+
+  defp collection_order(order) do
+    case order do
+      %{} -> {get(order, :field), get(order, :direction) || :asc}
+      [field] -> {field, :asc}
+      [field, direction] -> {field, direction}
+      _ -> {nil, nil}
+    end
+  end
 end

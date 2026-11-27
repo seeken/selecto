@@ -422,19 +422,7 @@ defmodule Selecto.Domain.SchemaV2 do
           {:cont, {:ok, doc}}
 
         {fields, relation} ->
-          columns = Map.get(relation, "columns")
-          fields = field_names(fields)
-
-          if is_map(columns) and names_of?(fields, columns) do
-            relation =
-              if fields == sorted_names(Map.keys(columns)),
-                do: relation,
-                else: Map.put(relation, "field_order", fields)
-
-            {:cont, {:ok, put_in(doc, path, relation)}}
-          else
-            {:halt, refuse(:domain_migration_ambiguous, path ++ ["fields"])}
-          end
+          migrate_relation_fields(relation, fields, doc, path)
       end
     end)
   end
@@ -468,25 +456,7 @@ defmodule Selecto.Domain.SchemaV2 do
     if is_nil(tenant_field) and is_nil(scope_tenant) do
       {:ok, doc}
     else
-      scope_field =
-        case scope_tenant do
-          %{"field" => field} -> field
-          %{} -> Map.get(scope_tenant, "tenant_field")
-          _ -> nil
-        end
-
-      case tenant_field || scope_field do
-        nil ->
-          refuse(:domain_migration_ambiguous, ["writes", "scope", "tenant"])
-
-        field ->
-          tenant =
-            %{"field" => field}
-            |> maybe_put("write_field", if(scope_field != field, do: scope_field))
-            |> maybe_put("satisfied_by", scope_sources(scope_tenant))
-
-          {:ok, move_tenant_pins(doc, tenant)}
-      end
+      migrate_tenant_scope(scope_tenant, tenant_field, doc)
     end
   end
 
@@ -885,4 +855,42 @@ defmodule Selecto.Domain.SchemaV2 do
     do: Atom.to_string(key)
 
   defp stringify_key(key), do: key
+
+  defp migrate_relation_fields(relation, fields, doc, path) do
+    columns = Map.get(relation, "columns")
+    fields = field_names(fields)
+
+    if is_map(columns) and names_of?(fields, columns) do
+      relation =
+        if fields == sorted_names(Map.keys(columns)),
+          do: relation,
+          else: Map.put(relation, "field_order", fields)
+
+      {:cont, {:ok, put_in(doc, path, relation)}}
+    else
+      {:halt, refuse(:domain_migration_ambiguous, path ++ ["fields"])}
+    end
+  end
+
+  defp migrate_tenant_scope(scope_tenant, tenant_field, doc) do
+    scope_field =
+      case scope_tenant do
+        %{"field" => field} -> field
+        %{} -> Map.get(scope_tenant, "tenant_field")
+        _ -> nil
+      end
+
+    case tenant_field || scope_field do
+      nil ->
+        refuse(:domain_migration_ambiguous, ["writes", "scope", "tenant"])
+
+      field ->
+        tenant =
+          %{"field" => field}
+          |> maybe_put("write_field", if(scope_field != field, do: scope_field))
+          |> maybe_put("satisfied_by", scope_sources(scope_tenant))
+
+        {:ok, move_tenant_pins(doc, tenant)}
+    end
+  end
 end

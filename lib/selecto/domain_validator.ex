@@ -33,6 +33,12 @@ defmodule Selecto.DomainValidator do
 
   use Selecto.Domain.Constants
 
+  alias Selecto.Domain.Contract
+  alias Selecto.Domain.Diagnostics
+  alias Selecto.Domain.JoinRules
+  alias Selecto.QueryMembers.Data
+  alias Selecto.Schema.Join
+
   @domain_projections [:query, :write, :ui, :api]
 
   # import Selecto.Types - removed to avoid circular dependency
@@ -102,12 +108,12 @@ defmodule Selecto.DomainValidator do
     with :ok <- validate_projection_name(projection),
          {:ok, normalized, diagnostics} <- Selecto.Domain.normalize(domain),
          :ok <- validate_normalization_diagnostics(diagnostics),
-         :ok <- Selecto.Domain.Contract.validate(normalized) do
+         :ok <- Contract.validate(normalized) do
       normalized
       |> Selecto.Domain.project(projection)
       |> validate_authored_domain()
     else
-      {:error, %Selecto.Domain.Diagnostics{} = diagnostics} ->
+      {:error, %Diagnostics{} = diagnostics} ->
         {:error, [{:domain_normalization_invalid, diagnostics.errors}]}
 
       {:error, errors} when is_list(errors) ->
@@ -142,7 +148,7 @@ defmodule Selecto.DomainValidator do
     # Reject malformed relation values before legacy validators use map/list
     # operations. Reuse the portable contract's structural rules and diagnostics.
     shape_errors =
-      Selecto.Domain.Contract.Relations.validate(
+      Contract.Relations.validate(
         [],
         Map.get(domain, :source, %{}),
         Map.get(domain, :schemas, %{})
@@ -347,31 +353,15 @@ defmodule Selecto.DomainValidator do
       associations = Map.get(schema, :associations, %{})
 
       Enum.reduce(associations, acc, fn {assoc_name, assoc}, inner_acc ->
-        queryable = Map.get(assoc, :queryable)
-
-        cond do
-          is_nil(queryable) and write_only_association?(assoc) ->
-            inner_acc
-
-          is_nil(queryable) ->
-            inner_acc ++ [{:association_missing_queryable, {schema_name, assoc_name}}]
-
-          not Map.has_key?(schemas, queryable) and queryable != :source ->
-            inner_acc ++ [{:association_invalid_queryable, {schema_name, assoc_name, queryable}}]
-
-          true ->
-            target_schema =
-              if queryable == :source, do: source, else: Map.fetch!(schemas, queryable)
-
-            validate_association_scope(
-              inner_acc,
-              schema_name,
-              assoc_name,
-              assoc,
-              schema,
-              target_schema
-            )
-        end
+        validate_association_target(
+          assoc,
+          inner_acc,
+          schema_name,
+          assoc_name,
+          schemas,
+          source,
+          schema
+        )
       end)
     end)
   end
@@ -444,7 +434,7 @@ defmodule Selecto.DomainValidator do
       Map.get(write, :writable, Map.get(write, "writable", true)) == true
   end
 
-  # Validate joins reference valid associations  
+  # Validate joins reference valid associations
   defp validate_joins(errors, domain) do
     source = Map.get(domain, :source, %{})
     joins = Map.get(domain, :joins, %{})
@@ -505,7 +495,7 @@ defmodule Selecto.DomainValidator do
     # Use a defensive approach - catch errors from join normalization
     try do
       # Use the existing join normalization logic to build dependency map
-      normalized_joins = Selecto.Schema.Join.recurse_joins(source, domain_with_defaults)
+      normalized_joins = Join.recurse_joins(source, domain_with_defaults)
 
       Enum.reduce(normalized_joins, %{}, fn {join_id, join_config}, acc ->
         requires_join = Map.get(join_config, :requires_join)
@@ -535,29 +525,14 @@ defmodule Selecto.DomainValidator do
         nil
 
       next_node ->
-        cond do
-          next_node in path ->
-            # Found cycle - extract the cycle portion
-            cycle_start_index = Enum.find_index(path, fn node -> node == next_node end)
-            Enum.drop(path, cycle_start_index)
-
-          current in visited ->
-            # Already explored this path - use Enum.member? instead of MapSet.member?
-            nil
-
-          true ->
-            new_visited = [current | visited]
-            find_cycle_from_node(next_node, joins, [next_node | path], new_visited)
-        end
+        find_cycle_dependency(next_node, current, joins, path, visited)
     end
   end
 
   # Validate column references in selectors exist
   defp validate_column_references(errors, domain) do
     # Skip if there are already structural errors
-    if not Enum.empty?(errors) do
-      errors
-    else
+    if Enum.empty?(errors) do
       # This would validate that fields referenced in default_selected, required_filters, etc. actually exist
       # For now, we'll validate the basic structure exists
 
@@ -567,6 +542,8 @@ defmodule Selecto.DomainValidator do
 
       errors = validate_filter_field_references(errors, required_filters, source, domain)
       validate_selector_field_references(errors, default_selected, source, domain)
+    else
+      errors
     end
   end
 
@@ -600,7 +577,7 @@ defmodule Selecto.DomainValidator do
   defp build_complete_field_map(source, domain) do
     # Simplified version of the field building logic from configure_domain
     domain_with_defaults = Map.put_new(domain, :joins, %{})
-    joins = Selecto.Schema.Join.recurse_joins(source, domain_with_defaults)
+    joins = Join.recurse_joins(source, domain_with_defaults)
 
     # Build field map from source
     source_fields = build_source_field_map(source)
@@ -781,14 +758,14 @@ defmodule Selecto.DomainValidator do
   defp validate_advanced_joins_recursive(errors, _joins_config), do: errors
 
   defp validate_advanced_join_type(errors, join_name, %{non_assoc: true} = config) do
-    case Selecto.Domain.JoinRules.custom_type(config) do
+    case JoinRules.custom_type(config) do
       {:ok, _type} -> errors
       {:error, message} -> errors ++ [{:invalid_join_type, {join_name, :type, message}}]
     end
   end
 
   defp validate_advanced_join_type(errors, join_name, config) when is_map(config) do
-    case Selecto.Domain.JoinRules.normalize(config) do
+    case JoinRules.normalize(config) do
       {:ok, _config} -> errors
       {:error, message} -> errors ++ [{:invalid_join_type, {join_name, :type, message}}]
     end
@@ -874,12 +851,7 @@ defmodule Selecto.DomainValidator do
       overloads
       |> Enum.filter(&is_map/1)
       |> Enum.map(fn overload ->
-        overload
-        |> map_value(:args)
-        |> List.wrap()
-        |> Enum.map(fn arg ->
-          if is_map(arg), do: {map_value(arg, :source), map_value(arg, :type)}, else: :invalid
-        end)
+        overload_signature(overload)
       end)
       |> Enum.frequencies()
       |> Enum.filter(fn {_signature, count} -> count > 1 end)
@@ -1016,24 +988,7 @@ defmodule Selecto.DomainValidator do
         end
 
       :table ->
-        columns =
-          case returns do
-            %{} = returns_map ->
-              Map.get(returns_map, :columns) || Map.get(returns_map, "columns")
-
-            _ ->
-              nil
-          end
-
-        if is_map(columns) and map_size(columns) > 0 do
-          errors
-        else
-          errors ++
-            [
-              {:functions_invalid,
-               {function_id, "table functions must declare returns: %{columns: %{...}}"}}
-            ]
-        end
+        validate_table_function_returns(returns, errors, function_id)
 
       :scalar ->
         if is_nil(returns) or Selecto.TypeSystem.valid_type?(returns) do
@@ -1281,10 +1236,10 @@ defmodule Selecto.DomainValidator do
 
   defp validate_query_member_spec(errors, group_key, member_id, spec)
        when is_map(spec) and group_key in [:ctes, :laterals] do
-    if Selecto.QueryMembers.Data.data?(group_key, spec) do
+    if Data.data?(group_key, spec) do
       errors ++
         Enum.map(
-          Selecto.QueryMembers.Data.validation_errors(group_key, spec),
+          Data.validation_errors(group_key, spec),
           &{:query_members_invalid, {group_key, member_id, &1}}
         )
     else
@@ -1414,57 +1369,12 @@ defmodule Selecto.DomainValidator do
       end
 
     errors =
-      case fetch_map_value(spec, :columns) do
-        :__missing__ ->
-          errors
-
-        columns when is_list(columns) ->
-          errors
-
-        _invalid ->
-          errors ++
-            [
-              {:query_members_invalid,
-               {:values, member_id, ":columns must be a list when provided"}}
-            ]
-      end
+      validate_values_columns(spec, errors, member_id)
 
     errors =
-      case fetch_map_value(spec, :join) do
-        :__missing__ ->
-          errors
+      validate_values_join(spec, errors, member_id)
 
-        join_opts when join_opts in [nil, false, true] ->
-          errors
-
-        join_opts when is_list(join_opts) or is_map(join_opts) ->
-          errors
-
-        _invalid ->
-          errors ++
-            [
-              {:query_members_invalid,
-               {:values, member_id, ":join must be true, false, nil, keyword list, or map"}}
-            ]
-      end
-
-    case values_alias(spec) do
-      nil ->
-        errors
-
-      alias_name when is_binary(alias_name) and alias_name != "" ->
-        errors
-
-      alias_name when is_atom(alias_name) ->
-        errors
-
-      _invalid ->
-        errors ++
-          [
-            {:query_members_invalid,
-             {:values, member_id, ":as (or :alias/:alias_name) must be a string or atom"}}
-          ]
-    end
+    validate_values_alias(spec, errors, member_id)
   end
 
   defp validate_subquery_member(errors, member_id, spec) do
@@ -1501,51 +1411,12 @@ defmodule Selecto.DomainValidator do
       end
 
     errors =
-      case fetch_map_value(spec, :on) do
-        :__missing__ ->
-          errors
-
-        on when is_list(on) ->
-          errors
-
-        _invalid ->
-          errors ++
-            [
-              {:query_members_invalid,
-               {:subqueries, member_id, ":on must be a list when provided"}}
-            ]
-      end
+      validate_subquery_on(spec, errors, member_id)
 
     errors =
-      case fetch_map_value(spec, :type) do
-        :__missing__ ->
-          errors
+      validate_subquery_type(spec, errors, member_id)
 
-        type when type in [:left, :inner, :right, :full] ->
-          errors
-
-        _invalid ->
-          errors ++
-            [
-              {:query_members_invalid,
-               {:subqueries, member_id, ":type must be one of :left, :inner, :right, :full"}}
-            ]
-      end
-
-    case fetch_map_value(spec, :join_id) do
-      :__missing__ ->
-        errors
-
-      join_id when is_atom(join_id) or is_binary(join_id) ->
-        errors
-
-      _invalid ->
-        errors ++
-          [
-            {:query_members_invalid,
-             {:subqueries, member_id, ":join_id must be a string or atom when provided"}}
-          ]
-    end
+    validate_subquery_join_id(spec, errors, member_id)
   end
 
   defp validate_lateral_member(errors, member_id, spec) do
@@ -1926,6 +1797,196 @@ defmodule Selecto.DomainValidator do
               message: "Domain validation failed:\n#{formatted_errors}"
         end
       end
+    end
+  end
+
+  defp validate_association_target(
+         assoc,
+         inner_acc,
+         schema_name,
+         assoc_name,
+         schemas,
+         source,
+         schema
+       ) do
+    queryable = Map.get(assoc, :queryable)
+
+    cond do
+      is_nil(queryable) and write_only_association?(assoc) ->
+        inner_acc
+
+      is_nil(queryable) ->
+        inner_acc ++ [{:association_missing_queryable, {schema_name, assoc_name}}]
+
+      not Map.has_key?(schemas, queryable) and queryable != :source ->
+        inner_acc ++ [{:association_invalid_queryable, {schema_name, assoc_name, queryable}}]
+
+      true ->
+        target_schema =
+          if queryable == :source, do: source, else: Map.fetch!(schemas, queryable)
+
+        validate_association_scope(
+          inner_acc,
+          schema_name,
+          assoc_name,
+          assoc,
+          schema,
+          target_schema
+        )
+    end
+  end
+
+  defp find_cycle_dependency(next_node, current, joins, path, visited) do
+    cond do
+      next_node in path ->
+        # Found cycle - extract the cycle portion
+        cycle_start_index = Enum.find_index(path, fn node -> node == next_node end)
+        Enum.drop(path, cycle_start_index)
+
+      current in visited ->
+        # Already explored this path - use Enum.member? instead of MapSet.member?
+        nil
+
+      true ->
+        new_visited = [current | visited]
+        find_cycle_from_node(next_node, joins, [next_node | path], new_visited)
+    end
+  end
+
+  defp overload_signature(overload) do
+    overload
+    |> map_value(:args)
+    |> List.wrap()
+    |> Enum.map(fn arg ->
+      if is_map(arg), do: {map_value(arg, :source), map_value(arg, :type)}, else: :invalid
+    end)
+  end
+
+  defp validate_table_function_returns(returns, errors, function_id) do
+    columns =
+      case returns do
+        %{} = returns_map ->
+          Map.get(returns_map, :columns) || Map.get(returns_map, "columns")
+
+        _ ->
+          nil
+      end
+
+    if is_map(columns) and map_size(columns) > 0 do
+      errors
+    else
+      errors ++
+        [
+          {:functions_invalid,
+           {function_id, "table functions must declare returns: %{columns: %{...}}"}}
+        ]
+    end
+  end
+
+  defp validate_values_columns(spec, errors, member_id) do
+    case fetch_map_value(spec, :columns) do
+      :__missing__ ->
+        errors
+
+      columns when is_list(columns) ->
+        errors
+
+      _invalid ->
+        errors ++
+          [
+            {:query_members_invalid,
+             {:values, member_id, ":columns must be a list when provided"}}
+          ]
+    end
+  end
+
+  defp validate_values_join(spec, errors, member_id) do
+    case fetch_map_value(spec, :join) do
+      :__missing__ ->
+        errors
+
+      join_opts when join_opts in [nil, false, true] ->
+        errors
+
+      join_opts when is_list(join_opts) or is_map(join_opts) ->
+        errors
+
+      _invalid ->
+        errors ++
+          [
+            {:query_members_invalid,
+             {:values, member_id, ":join must be true, false, nil, keyword list, or map"}}
+          ]
+    end
+  end
+
+  defp validate_values_alias(spec, errors, member_id) do
+    case values_alias(spec) do
+      nil ->
+        errors
+
+      alias_name when is_binary(alias_name) and alias_name != "" ->
+        errors
+
+      alias_name when is_atom(alias_name) ->
+        errors
+
+      _invalid ->
+        errors ++
+          [
+            {:query_members_invalid,
+             {:values, member_id, ":as (or :alias/:alias_name) must be a string or atom"}}
+          ]
+    end
+  end
+
+  defp validate_subquery_on(spec, errors, member_id) do
+    case fetch_map_value(spec, :on) do
+      :__missing__ ->
+        errors
+
+      on when is_list(on) ->
+        errors
+
+      _invalid ->
+        errors ++
+          [
+            {:query_members_invalid, {:subqueries, member_id, ":on must be a list when provided"}}
+          ]
+    end
+  end
+
+  defp validate_subquery_type(spec, errors, member_id) do
+    case fetch_map_value(spec, :type) do
+      :__missing__ ->
+        errors
+
+      type when type in [:left, :inner, :right, :full] ->
+        errors
+
+      _invalid ->
+        errors ++
+          [
+            {:query_members_invalid,
+             {:subqueries, member_id, ":type must be one of :left, :inner, :right, :full"}}
+          ]
+    end
+  end
+
+  defp validate_subquery_join_id(spec, errors, member_id) do
+    case fetch_map_value(spec, :join_id) do
+      :__missing__ ->
+        errors
+
+      join_id when is_atom(join_id) or is_binary(join_id) ->
+        errors
+
+      _invalid ->
+        errors ++
+          [
+            {:query_members_invalid,
+             {:subqueries, member_id, ":join_id must be a string or atom when provided"}}
+          ]
     end
   end
 end

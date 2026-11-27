@@ -340,25 +340,7 @@ defmodule Selecto.Domain.Contract.Actions do
         ]
 
       true ->
-        columns = Core.map_value(source, :columns) || %{}
-
-        column =
-          Enum.find_value(columns, fn {key, value} ->
-            if Core.field_id(key) == Core.field_id(field), do: value
-          end)
-
-        if is_map(column) and Core.map_value(column, :type) in [:boolean, "boolean"] do
-          errors
-        else
-          [
-            Core.error(
-              :invalid_action_eligibility_field,
-              path ++ [:selection, :eligibility_field],
-              "action #{inspect(action_id)} eligibility_field must reference a boolean source field"
-            )
-            | errors
-          ]
-        end
+        validate_boolean_eligibility_field(source, field, errors, path, action_id)
     end
   end
 
@@ -402,24 +384,7 @@ defmodule Selecto.Domain.Contract.Actions do
   def validate_action_preconditions(errors, action_id, action, path, field_index) do
     case ActionPreconditions.normalize(Core.map_value(action, :preconditions)) do
       {:ok, preconditions} ->
-        preconditions
-        |> Enum.with_index()
-        |> Enum.reduce(errors, fn {precondition, index}, acc ->
-          if Core.known_field?(field_index, precondition.field) do
-            acc
-          else
-            [
-              Core.error(
-                :action_precondition_field_not_found,
-                path ++ [:preconditions, index, :field],
-                "action #{inspect(action_id)} precondition field #{inspect(precondition.field)} is not defined in source, schemas, or custom columns",
-                action: action_id,
-                field: precondition.field
-              )
-              | acc
-            ]
-          end
-        end)
+        validate_action_precondition_fields(preconditions, errors, field_index, path, action_id)
 
       {:error, error} ->
         [
@@ -710,22 +675,7 @@ defmodule Selecto.Domain.Contract.Actions do
   def validate_event_stream_possible_events(errors, action_id, execution, events, path) do
     case Core.map_value(execution, :possible_events) do
       possible_events when is_list(possible_events) and possible_events != [] ->
-        Enum.reduce(possible_events, errors, fn event_id, acc ->
-          if valid_identifier?(event_id) and Core.fetch_key(events, event_id) != :error do
-            acc
-          else
-            [
-              Core.error(
-                :action_event_not_found,
-                path ++ [:execution, :possible_events],
-                "event-stream action #{inspect(action_id)} references an unknown event",
-                action: action_id,
-                event: event_id
-              )
-              | acc
-            ]
-          end
-        end)
+        validate_possible_event_list(possible_events, errors, events, path, action_id)
 
       possible_events ->
         [
@@ -923,4 +873,66 @@ defmodule Selecto.Domain.Contract.Actions do
   def valid_identifier?(_value), do: false
 
   def state_ref?(state), do: is_atom(state) or is_binary(state)
+
+  defp validate_boolean_eligibility_field(source, field, errors, path, action_id) do
+    columns = Core.map_value(source, :columns) || %{}
+
+    column =
+      Enum.find_value(columns, fn {key, value} ->
+        if Core.field_id(key) == Core.field_id(field), do: value
+      end)
+
+    if is_map(column) and Core.map_value(column, :type) in [:boolean, "boolean"] do
+      errors
+    else
+      [
+        Core.error(
+          :invalid_action_eligibility_field,
+          path ++ [:selection, :eligibility_field],
+          "action #{inspect(action_id)} eligibility_field must reference a boolean source field"
+        )
+        | errors
+      ]
+    end
+  end
+
+  defp validate_action_precondition_fields(preconditions, errors, field_index, path, action_id) do
+    preconditions
+    |> Enum.with_index()
+    |> Enum.reduce(errors, fn {precondition, index}, acc ->
+      if Core.known_field?(field_index, precondition.field) do
+        acc
+      else
+        [
+          Core.error(
+            :action_precondition_field_not_found,
+            path ++ [:preconditions, index, :field],
+            "action #{inspect(action_id)} precondition field #{inspect(precondition.field)} is not defined in source, schemas, or custom columns",
+            action: action_id,
+            field: precondition.field
+          )
+          | acc
+        ]
+      end
+    end)
+  end
+
+  defp validate_possible_event_list(possible_events, errors, events, path, action_id) do
+    Enum.reduce(possible_events, errors, fn event_id, acc ->
+      if valid_identifier?(event_id) and Core.fetch_key(events, event_id) != :error do
+        acc
+      else
+        [
+          Core.error(
+            :action_event_not_found,
+            path ++ [:execution, :possible_events],
+            "event-stream action #{inspect(action_id)} references an unknown event",
+            action: action_id,
+            event: event_id
+          )
+          | acc
+        ]
+      end
+    end)
+  end
 end
