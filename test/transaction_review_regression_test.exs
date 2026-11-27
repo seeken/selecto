@@ -334,7 +334,9 @@ defmodule Selecto.TransactionReviewRegressionTest do
         :selection_shape,
         :direct_write,
         :direct_batch,
-        :direct_graph
+        :direct_graph,
+        :canned_page,
+        :canned_page_runner
       ] do
     @route route
 
@@ -383,9 +385,19 @@ defmodule Selecto.TransactionReviewRegressionTest do
   defp route_code(route) when route in [:native_action_execute, :native_action_preview],
     do: :invalid_action_intent
 
+  defp route_code(route) when route in [:canned_page, :canned_page_runner],
+    do: :missing_tenant_scope
+
   defp route_code(:selection_shape), do: :validation_error
   defp route_code(:direct_write), do: :write_relation_mismatch
   defp route_code(route) when route in [:direct_batch, :direct_graph], do: :invalid_write
+
+  defp route(route, engine) when route in [:canned_page, :canned_page_runner] do
+    engine = put_in(engine.domain.source[:tenant_field], :id)
+    page = %Selecto.CannedPage.Definition{domain: engine.domain, dataset_filters: []}
+    module = if route == :canned_page, do: Selecto.CannedPage, else: Selecto.CannedPage.Runner
+    module.run(page, engine, %{})
+  end
 
   defp route(:native_action_execute, engine),
     do: SelectoUpdato.NativeAction.execute(Selecto.action(engine, :unknown), [])

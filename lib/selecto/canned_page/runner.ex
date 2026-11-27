@@ -3,6 +3,10 @@ defmodule Selecto.CannedPage.Runner do
   alias Selecto.CannedPage.{Planner, State}
 
   def run(page, authorized, input) do
+    Selecto.Transaction.public_operation(authorized, fn -> do_run(page, authorized, input) end)
+  end
+
+  defp do_run(page, authorized, input) do
     started = System.monotonic_time(:millisecond)
 
     with {:ok, plan} <- Planner.build(page, authorized, input),
