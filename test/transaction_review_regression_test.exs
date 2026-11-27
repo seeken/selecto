@@ -43,6 +43,20 @@ defmodule Selecto.TransactionReviewRegressionTest do
     defp refusal, do: Error.new(:validation_error, "fixture refusal", code: :missing_tenant_scope)
   end
 
+  defmodule ExitAdapter do
+    def connect(store), do: Adapter.connect(store)
+    def supports?(_feature), do: false
+    def rollback(connection, reason), do: Adapter.rollback(connection, reason)
+
+    def transaction(store, callback, _opts) do
+      callback.(store)
+
+      exit(
+        {:timeout, {GenServer, :call, [self(), {:query, "private SQL", ["private value"]}, 5]}}
+      )
+    end
+  end
+
   setup do
     store = start_supervised!({Agent, fn -> [] end})
     %{store: store, engine: engine(store)}
@@ -270,6 +284,24 @@ defmodule Selecto.TransactionReviewRegressionTest do
     def rollback(connection, reason), do: Adapter.rollback(connection, reason)
   end
 
+  test "an adapter exit after callback completion is unknown and sanitized", context do
+    engine = %{
+      context.engine
+      | adapter: ExitAdapter,
+        runtime: %{context.engine.runtime | adapter: ExitAdapter}
+    }
+
+    assert {:error, %Error{code: :commit_outcome_unknown} = error} =
+             Selecto.transaction(engine, fn _tx ->
+               send(self(), :callback_ran)
+               :done
+             end)
+
+    assert_receive :callback_ran
+    refute_receive :callback_ran
+    assert error.details == %{exit_reason: :timeout}
+    refute inspect(Error.to_map(error)) =~ "private"
+  end
 
   test "Executor is explicitly an internal implementation module" do
     assert {:docs_v1, _, :elixir, _, :hidden, _, _} = Code.fetch_docs(Selecto.Executor)

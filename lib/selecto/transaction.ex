@@ -72,6 +72,12 @@ defmodule Selecto.Transaction do
   defp adapter_failure(:error, %DBConnection.ConnectionError{} = reason, _stack, ref),
     do: finish_result({:error, reason}, ref)
 
+  defp adapter_failure(:exit, reason, stack, ref) do
+    if Process.get({@callback_value, ref}) == :returned,
+      do: finish_result({:error, {:exit, reason}}, ref),
+      else: :erlang.raise(:exit, reason, stack)
+  end
+
   defp adapter_failure(kind, reason, stack, _ref),
     do: :erlang.raise(kind, reason, stack)
 
