@@ -11,7 +11,11 @@
   which decided (a boolean can bind as 1). A wrapped target whose key is missing or
   `nil` refuses with `action_scope_mismatch` (it compiled to `IS NULL`, or was
   `invalid_action_target` when the key was absent); a `nil` bulk id is
-  `invalid_action_target`. Certification cases D082-D083.
+  `invalid_action_target`. Certification cases D082-D083. An integer key is
+  any type the scalar classifier treats as an integer (`int`, `int(11)`,
+  `bigint unsigned`, `int8`, `serial`, `tinyint`, DuckDB `hugeint`, ...), and
+  the check also covers event-stream action targets (a missing row target is
+  `action_scope_mismatch`) and intent primary-key filter values (spec 4.3.1).
 - Breaking: `Selecto.configure/3` returns tagged results; use `configure!/3`
   where construction should raise. Registered configuration has the same pair.
 - Add `Selecto.Domain.load_json/1` using the closed canonical JSON parser.

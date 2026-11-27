@@ -429,9 +429,18 @@ Bulk safety rules:
 
 ### Integer Primary-Key Targets
 
-When the primary key's declared column type is `:integer`, `:bigint` or
-`:smallint`, the planner checks every target value (bare `7`, wrapped
-`%{id: 7}` and each element of `%{ids: [...]}`) before it builds a plan:
+When the primary key's declared column type is an integer type, the planner
+checks every target value (bare `7`, wrapped `%{id: 7}` and each element of
+`%{ids: [...]}`) before it builds a plan. An integer type is whatever the
+scalar type classifier (`SelectoUpdato.QueryEnforcement.Scalar.integer_type?/1`)
+treats as one: case, surrounding space, a `(n)` group and `unsigned` are
+ignored, so `:integer`, `:int`, `:bigint`, `"int(11)"`, `"bigint unsigned"`,
+`int2`/`int4`/`int8`, `int64`, `serial` types, `tinyint`, `mediumint` and the
+DuckDB integer types all count, each with the signed 64-bit range. The same
+check applies to the target of an event-stream action and to the values of an
+intent's primary-key filters (`filters: [%{field: "id", value: "7"}]`, `{"id",
+:in, [...]}`), which refuse with `invalid_action_target` at
+`[:intent, :filters]`:
 
 - an integer or a canonical base-10 string (`"7"`, `"-5"`, `"0"`) inside the
   signed 64-bit range normalizes to the integer;
@@ -448,7 +457,8 @@ When the primary key's declared column type is `:integer`, `:bigint` or
 
 The plan's `target`, its primary-key filter and bulk duplicate detection use the
 normalized integers, so `%{ids: [2, "2"]}` is a duplicate. String and object-id
-keys keep their submitted values. Send integers beyond 2^53 as strings.
+keys keep their submitted values: `"007"` stays `"007"`, and `["007", "7"]` is
+not a duplicate. Send integers beyond 2^53 as strings.
 
 ## Execution
 
