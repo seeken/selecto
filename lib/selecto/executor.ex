@@ -1,10 +1,5 @@
 defmodule Selecto.Executor do
-  @moduledoc """
-  Query execution engine for Selecto.
-
-  Handles execution of generated SQL queries through configured adapter or repo
-  contexts, with proper error handling and connection management.
-  """
+  @moduledoc false
 
   alias Selecto.Builder.CteSql
   alias Selecto.Builder.GeneratedName

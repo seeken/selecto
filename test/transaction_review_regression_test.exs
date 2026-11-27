@@ -222,6 +222,10 @@ defmodule Selecto.TransactionReviewRegressionTest do
 
 
 
+  test "Executor is explicitly an internal implementation module" do
+    assert {:docs_v1, _, :elixir, _, :hidden, _, _} = Code.fetch_docs(Selecto.Executor)
+  end
+
   defp engine(store) do
     domain = %{
       name: "Review regression",
