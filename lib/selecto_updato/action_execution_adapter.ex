@@ -6,7 +6,10 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
   Applying plans with collection operations requires application context that
   core Updato must not guess: actor authorization, tenant scoping, parent row
   loading, and relationship ownership checks. This module defines the adapter
-  boundary for host apps to supply that behavior explicitly.
+  boundary for host apps to supply that behavior explicitly. This protocol keeps
+  host diagnostic return values. When context carries a `:query_target` engine,
+  calls validate its transaction ownership and record a normalized copy of any
+  refusal on that scope; the application engine facade returns `Selecto.Error`.
   """
 
   alias SelectoUpdato.{ActionAuthorization, ActionPlan}
@@ -52,22 +55,24 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
   def execute(adapter, plan, context, opts \\ [])
 
   def execute(adapter, %ActionPlan{} = plan, context, opts) when is_atom(adapter) do
-    with :ok <- ensure_adapter_callback(adapter, :execute_action),
-         {:ok, authorized_plan, decision, grant} <-
-           ActionAuthorization.authorize_and_issue(plan, :execute, context, opts) do
-      invoke_adapter(
-        adapter,
-        :execute_action,
-        authorized_plan,
-        put_action_context(context, authorized_plan, :execute, decision, opts),
-        opts,
-        grant
-      )
-    end
+    scoped_operation(context, fn ->
+      with :ok <- ensure_adapter_callback(adapter, :execute_action),
+           {:ok, authorized_plan, decision, grant} <-
+             ActionAuthorization.authorize_and_issue(plan, :execute, context, opts) do
+        invoke_adapter(
+          adapter,
+          :execute_action,
+          authorized_plan,
+          put_action_context(context, authorized_plan, :execute, decision, opts),
+          opts,
+          grant
+        )
+      end
+    end)
   end
 
-  def execute(adapter, %ActionPlan{}, _context, _opts) do
-    invalid_adapter(adapter)
+  def execute(adapter, %ActionPlan{}, context, _opts) do
+    scoped_operation(context, fn -> invalid_adapter(adapter) end)
   end
 
   @doc """
@@ -77,23 +82,41 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
   def dry_run(adapter, plan, context, opts \\ [])
 
   def dry_run(adapter, %ActionPlan{} = plan, context, opts) when is_atom(adapter) do
-    with :ok <- ensure_adapter_callback(adapter, :dry_run_action),
-         {:ok, authorized_plan, decision, grant} <-
-           ActionAuthorization.authorize_and_issue(plan, :preview, context, opts) do
-      invoke_adapter(
-        adapter,
-        :dry_run_action,
-        authorized_plan,
-        put_action_context(context, authorized_plan, :preview, decision, opts),
-        opts,
-        grant
-      )
-    end
+    scoped_operation(context, fn ->
+      with :ok <- ensure_adapter_callback(adapter, :dry_run_action),
+           {:ok, authorized_plan, decision, grant} <-
+             ActionAuthorization.authorize_and_issue(plan, :preview, context, opts) do
+        invoke_adapter(
+          adapter,
+          :dry_run_action,
+          authorized_plan,
+          put_action_context(context, authorized_plan, :preview, decision, opts),
+          opts,
+          grant
+        )
+      end
+    end)
   end
 
-  def dry_run(adapter, %ActionPlan{}, _context, _opts) do
-    invalid_adapter(adapter)
+  def dry_run(adapter, %ActionPlan{}, context, _opts) do
+    scoped_operation(context, fn -> invalid_adapter(adapter) end)
   end
+
+  defp scoped_operation(context, callback) do
+    engine = if is_map(context), do: map_value(context, :query_target)
+    engine_operation(engine, callback)
+  end
+
+  defp engine_operation(%Selecto{} = engine, callback) do
+    result = with :ok <- Selecto.Transaction.validate_scope(engine), do: callback.()
+    Selecto.Transaction.observe(engine, result)
+  rescue
+    error in Selecto.Error ->
+      Selecto.Transaction.observe(engine, {:error, error})
+      reraise error, __STACKTRACE__
+  end
+
+  defp engine_operation(_engine, callback), do: callback.()
 
   defp validate_adapter(adapter) when is_atom(adapter) do
     with :ok <- ensure_adapter_callback(adapter, :execute_action) do

@@ -1,12 +1,18 @@
 defmodule Selecto.Write do
   @moduledoc """
-  Portable write-command entrypoint.
+  Portable write-adapter protocol dispatch.
 
   `Selecto.Write` deliberately contains no database dialect, driver, or ORM
   knowledge. `selecto_updato` validates domain intent against the domain's
   `writes` contract, compiles it into these portable commands, and executes
   them here with a `Selecto.Write.Authorization` for exactly that command,
   batch, or graph. A configured database adapter previews or executes them.
+
+  This module is the low-level adapter protocol, retaining `Selecto.Write.Error`
+  diagnostics. Application engine boundaries in `SelectoUpdato` return the public
+  `Selecto.Error`. Every engine-taking protocol call still checks transaction
+  ownership and records a refusal on that engine's scope before returning the
+  original diagnostic.
 
   Applications write through `SelectoUpdato`. `execute/3` and
   `execute_prepared/3` refuse a write that did not come from that governed
@@ -34,14 +40,16 @@ defmodule Selecto.Write do
   before the adapter is called. The authorization is spent by this call.
   """
   @spec execute(Selecto.t(), command(), keyword()) ::
-          {:ok, execution_result()} | {:error, Error.t()}
+          {:ok, execution_result()} | {:error, Error.t() | Selecto.Error.t()}
   def execute(selecto, command, opts \\ [])
 
-  def execute(%Selecto{adapter: adapter, connection: connection}, command, opts) do
-    with :ok <- Authorization.check(command, opts),
-         :ok <- preflight(adapter, connection, command, :execute_write, opts) do
-      adapter.execute_write(connection, command, opts)
-    end
+  def execute(%Selecto{adapter: adapter, connection: connection} = selecto, command, opts) do
+    protocol_operation(selecto, fn ->
+      with :ok <- Authorization.check(command, opts),
+           :ok <- preflight(adapter, connection, command, :execute_write, opts) do
+        adapter.execute_write(connection, command, opts)
+      end
+    end)
   after
     Authorization.revoke(opts)
   end
@@ -54,11 +62,17 @@ defmodule Selecto.Write do
   adapter's `execute_write_unsafe/3`.
   """
   @spec execute_unsafe(Selecto.t(), command(), keyword()) ::
-          {:ok, execution_result()} | {:error, Error.t()}
-  def execute_unsafe(%Selecto{adapter: adapter, connection: connection}, command, opts \\ []) do
-    with :ok <- preflight(adapter, connection, command, :execute_write_unsafe, opts) do
-      adapter.execute_write_unsafe(connection, command, opts)
-    end
+          {:ok, execution_result()} | {:error, Error.t() | Selecto.Error.t()}
+  def execute_unsafe(
+        %Selecto{adapter: adapter, connection: connection} = selecto,
+        command,
+        opts \\ []
+      ) do
+    protocol_operation(selecto, fn ->
+      with :ok <- preflight(adapter, connection, command, :execute_write_unsafe, opts) do
+        adapter.execute_write_unsafe(connection, command, opts)
+      end
+    end)
   end
 
   @doc """
@@ -73,18 +87,20 @@ defmodule Selecto.Write do
   support this boundary.
   """
   @spec execute_prepared(Selecto.t(), Selecto.DB.WriteAdapter.prepare_fun(), keyword()) ::
-          {:ok, execution_result()} | {:error, Error.t()} | {:error, term()}
+          {:ok, execution_result()} | {:error, Error.t() | Selecto.Error.t()} | {:error, term()}
   def execute_prepared(
-        %Selecto{adapter: adapter, connection: connection},
+        %Selecto{adapter: adapter, connection: connection} = selecto,
         prepare_fun,
         opts \\ []
       )
       when is_function(prepare_fun, 1) do
-    with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
-      Authorization.dispatch_prepared(prepare_fun, fn checked ->
-        adapter.execute_prepared_write(connection, checked, opts)
-      end)
-    end
+    protocol_operation(selecto, fn ->
+      with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
+        Authorization.dispatch_prepared(prepare_fun, fn checked ->
+          adapter.execute_prepared_write(connection, checked, opts)
+        end)
+      end
+    end)
   end
 
   @doc """
@@ -99,16 +115,18 @@ defmodule Selecto.Write do
           Selecto.DB.WriteAdapter.unsafe_prepare_fun(),
           keyword()
         ) ::
-          {:ok, execution_result()} | {:error, Error.t()} | {:error, term()}
+          {:ok, execution_result()} | {:error, Error.t() | Selecto.Error.t()} | {:error, term()}
   def execute_prepared_unsafe(
-        %Selecto{adapter: adapter, connection: connection},
+        %Selecto{adapter: adapter, connection: connection} = selecto,
         prepare_fun,
         opts \\ []
       )
       when is_function(prepare_fun, 1) do
-    with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
-      adapter.execute_prepared_write_unsafe(connection, prepare_fun, opts)
-    end
+    protocol_operation(selecto, fn ->
+      with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
+        adapter.execute_prepared_write_unsafe(connection, prepare_fun, opts)
+      end
+    end)
   end
 
   defp preflight(adapter, connection, command, callback, opts) do
@@ -128,19 +146,31 @@ defmodule Selecto.Write do
     end
   end
 
-  @spec preview(Selecto.t(), command(), keyword()) :: {:ok, Preview.t()} | {:error, Error.t()}
-  def preview(%Selecto{adapter: adapter, connection: connection}, command, opts \\ []) do
-    with :ok <- validate_command(command),
-         :ok <- ensure_callback(adapter, :preview_write, 3),
-         {:ok, capabilities} <- adapter_capabilities(adapter, connection),
-         :ok <- Capabilities.require(capabilities, command) do
-      adapter.preview_write(connection, command, opts)
-    end
+  @spec preview(Selecto.t(), command(), keyword()) ::
+          {:ok, Preview.t()} | {:error, Error.t() | Selecto.Error.t()}
+  def preview(%Selecto{adapter: adapter, connection: connection} = selecto, command, opts \\ []) do
+    protocol_operation(selecto, fn ->
+      with :ok <- validate_command(command),
+           :ok <- ensure_callback(adapter, :preview_write, 3),
+           {:ok, capabilities} <- adapter_capabilities(adapter, connection),
+           :ok <- Capabilities.require(capabilities, command) do
+        adapter.preview_write(connection, command, opts)
+      end
+    end)
   end
 
-  @spec capabilities(Selecto.t()) :: {:ok, map()} | {:error, Error.t()}
-  def capabilities(%Selecto{adapter: adapter, connection: connection}) do
-    adapter_capabilities(adapter, connection)
+  @spec capabilities(Selecto.t()) :: {:ok, map()} | {:error, Error.t() | Selecto.Error.t()}
+  def capabilities(%Selecto{adapter: adapter, connection: connection} = selecto) do
+    protocol_operation(selecto, fn -> adapter_capabilities(adapter, connection) end)
+  end
+
+  defp protocol_operation(selecto, callback) do
+    result = with :ok <- Selecto.Transaction.validate_scope(selecto), do: callback.()
+    Selecto.Transaction.observe(selecto, result)
+  rescue
+    error in Selecto.Error ->
+      Selecto.Transaction.observe(selecto, {:error, error})
+      reraise error, __STACKTRACE__
   end
 
   defp adapter_capabilities(adapter, connection) do
