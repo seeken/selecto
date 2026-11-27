@@ -1,0 +1,101 @@
+defmodule Selecto.Performance.QueryCacheScopeTest do
+  use ExUnit.Case, async: false
+
+  alias Selecto.Error
+  alias Selecto.Performance.QueryCache
+
+  defmodule Adapter do
+    def connect(connection), do: {:ok, connection}
+    def supports?(_feature), do: false
+    def placeholder(_index), do: "?"
+    def quote_identifier(identifier), do: "\"#{identifier}\""
+
+    def transaction(connection, callback, _opts) do
+      {:ok, callback.(connection)}
+    catch
+      :throw, {__MODULE__, reason} -> {:error, reason}
+    end
+
+    def rollback(_connection, reason), do: throw({__MODULE__, reason})
+  end
+
+  setup do
+    table = "query_cache_scope_#{System.unique_integer([:positive])}"
+
+    domain = %{
+      name: "Cache scope",
+      source: %{
+        source_table: table,
+        primary_key: :id,
+        fields: [:id],
+        columns: %{id: %{type: :integer}},
+        associations: %{}
+      },
+      schemas: %{},
+      joins: %{}
+    }
+
+    engine =
+      domain
+      |> Selecto.configure!(self(), adapter: Adapter, rollup_sort_fix: false)
+      |> Selecto.select(["id"])
+
+    %{engine: engine}
+  end
+
+  test "transaction convenience reads bypass an existing shared cache entry", ctx do
+    assert {:ok, :committed} =
+             QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
+
+    assert {:error, %Error{code: :rolled_back}} =
+             Selecto.transaction(ctx.engine, fn tx ->
+               assert {:ok, :local} = QueryCache.cached_execute(tx, fn _ -> {:ok, :local} end)
+               Selecto.rollback(tx)
+             end)
+
+    assert {:ok, :committed} =
+             QueryCache.cached_execute(ctx.engine, fn _ -> flunk("cache miss") end)
+  end
+
+  test "transaction convenience reads never publish uncommitted rows", ctx do
+    assert {:error, %Error{code: :rolled_back}} =
+             Selecto.transaction(ctx.engine, fn tx ->
+               assert {:ok, :local} = QueryCache.cached_execute(tx, fn _ -> {:ok, :local} end)
+               Selecto.rollback(tx)
+             end)
+
+    assert {:ok, :committed} =
+             QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
+  end
+
+  test "an escaped engine is refused even when its query is already cached", ctx do
+    assert {:ok, :committed} =
+             QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
+
+    assert {:ok, stale} = Selecto.transaction(ctx.engine, fn tx -> tx end)
+
+    assert {:error, %Error{code: :stale_transaction}} =
+             QueryCache.cached_execute(stale, fn _ -> flunk("callback must not run") end)
+  end
+
+  test "a callback refusal poisons only its own engine while retaining the callback result",
+       ctx do
+    reason = {:validation_error, "fixture refusal", %{code: :missing_tenant_scope}}
+
+    assert {:error, %Error{code: :missing_tenant_scope}} =
+             Selecto.transaction(ctx.engine, fn tx ->
+               assert {:error, ^reason} =
+                        QueryCache.cached_execute(tx, fn _ -> {:error, reason} end)
+
+               :ignored
+             end)
+
+    assert {:ok, :done} =
+             Selecto.transaction(ctx.engine, fn _tx ->
+               assert {:error, ^reason} =
+                        QueryCache.cached_execute(ctx.engine, fn _ -> {:error, reason} end)
+
+               :done
+             end)
+  end
+end

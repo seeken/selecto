@@ -220,9 +220,26 @@ defmodule Selecto.Performance.QueryCache do
   Execute a query with caching.
 
   This is a convenience function that checks cache, executes if needed,
-  and caches the result.
+  and caches the result. Transaction engines bypass the shared cache and are
+  confined to their owning callback. Callback return values are preserved;
+  refusals mark only that engine's transaction scope.
   """
   def cached_execute(selecto, execute_fn, options \\ []) do
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+        if match?(%Selecto{runtime: %{metadata: %{transaction_scope: _}}}, selecto),
+          do: execute_fn.(selecto),
+          else: do_cached_execute(selecto, execute_fn, options)
+      end
+
+    Selecto.Transaction.observe(selecto, result)
+  rescue
+    error in Selecto.Error ->
+      Selecto.Transaction.observe(selecto, {:error, error})
+      reraise error, __STACKTRACE__
+  end
+
+  defp do_cached_execute(selecto, execute_fn, options) do
     cache_key = generate_key(selecto)
 
     case get(cache_key) do
