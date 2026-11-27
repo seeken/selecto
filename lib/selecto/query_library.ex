@@ -510,17 +510,7 @@ defmodule Selecto.QueryLibrary do
 
     Enum.reduce(specs, %{}, fn {id, spec}, acc ->
       value =
-        case fetch_entry(params, id) do
-          {_input_id, input} ->
-            input
-
-          nil ->
-            cond do
-              map_has_key?(spec, :default) -> map_value(spec, :default)
-              map_value(spec, :required) == false -> nil
-              true -> raise ArgumentError, "missing required segment parameter #{inspect(id)}"
-            end
-        end
+        parameter_input!(params, id, spec)
 
       Map.put(acc, definition_key(id), cast_parameter!(id, map_value(spec, :type), value))
     end)
@@ -951,43 +941,7 @@ defmodule Selecto.QueryLibrary do
     case map_value(spec, :parameters) do
       parameters when is_map(parameters) ->
         Enum.reduce(parameters, errors, fn {parameter_id, parameter_spec}, acc ->
-          cond do
-            not valid_id?(parameter_id) ->
-              [
-                error(
-                  :invalid_segment_parameter,
-                  [:query_library, :segments, segment_id, :parameters, parameter_id],
-                  "segment parameter ids must be non-empty atoms or strings",
-                  parameter_id
-                )
-                | acc
-              ]
-
-            not is_map(parameter_spec) ->
-              [
-                error(
-                  :invalid_segment_parameter,
-                  [:query_library, :segments, segment_id, :parameters, parameter_id],
-                  "segment parameter definitions must be maps",
-                  parameter_spec
-                )
-                | acc
-              ]
-
-            not valid_id?(map_value(parameter_spec, :type)) ->
-              [
-                error(
-                  :invalid_segment_parameter,
-                  [:query_library, :segments, segment_id, :parameters, parameter_id, :type],
-                  "segment parameter types must be atoms or strings",
-                  map_value(parameter_spec, :type)
-                )
-                | acc
-              ]
-
-            true ->
-              acc
-          end
+          validate_parameter_spec(parameter_id, parameter_spec, segment_id, acc)
         end)
 
       _ ->
@@ -1057,7 +1011,7 @@ defmodule Selecto.QueryLibrary do
             | errors
           ]
 
-        operator == :not and not (is_list(segments) and length(segments) == 1) ->
+        invalid_not_segments?(operator, segments) ->
           [
             error(
               :invalid_query_segment_group,
@@ -1068,7 +1022,7 @@ defmodule Selecto.QueryLibrary do
             | errors
           ]
 
-        operator == :xor and not (is_list(segments) and length(distinct_segments) == 2) ->
+        invalid_xor_segments?(operator, segments, distinct_segments) ->
           [
             error(
               :invalid_query_segment_group,
@@ -1096,19 +1050,7 @@ defmodule Selecto.QueryLibrary do
 
     if is_list(segments) do
       Enum.reduce(segments, errors, fn reference, acc ->
-        if entry_exists?(library.segments, reference) do
-          acc
-        else
-          [
-            error(
-              :query_segment_not_found,
-              path ++ [:segments],
-              "segment #{inspect(segment_id)} references missing segment #{inspect(reference)}",
-              reference
-            )
-            | acc
-          ]
-        end
+        validate_group_reference(library, reference, acc, path, segment_id)
       end)
     else
       errors
@@ -1278,15 +1220,7 @@ defmodule Selecto.QueryLibrary do
     if key in stack do
       Enum.reverse([key | stack])
     else
-      case fetch_entry(library.segments, id) do
-        {_stored_id, spec} when is_map(spec) ->
-          Enum.find_value(segment_references(spec), fn child ->
-            find_segment_cycle(library, child, [key | stack])
-          end)
-
-        _ ->
-          nil
-      end
+      find_child_segment_cycle(library, id, key, stack)
     end
   end
 
@@ -1329,15 +1263,7 @@ defmodule Selecto.QueryLibrary do
     if key in stack do
       Enum.reverse([key | stack])
     else
-      case fetch_entry(library.projections, id) do
-        {_stored_id, spec} when is_map(spec) ->
-          Enum.find_value(List.wrap(map_value(spec, :projections)), fn child ->
-            find_projection_cycle(library, child, [key | stack])
-          end)
-
-        _ ->
-          nil
-      end
+      find_child_projection_cycle(library, id, key, stack)
     end
   end
 
@@ -1415,4 +1341,106 @@ defmodule Selecto.QueryLibrary do
   defp value_type(value) when is_integer(value), do: :integer
   defp value_type(value) when is_float(value), do: :float
   defp value_type(_value), do: :term
+
+  defp parameter_input!(params, id, spec) do
+    case fetch_entry(params, id) do
+      {_input_id, input} ->
+        input
+
+      nil ->
+        cond do
+          map_has_key?(spec, :default) -> map_value(spec, :default)
+          map_value(spec, :required) == false -> nil
+          true -> raise ArgumentError, "missing required segment parameter #{inspect(id)}"
+        end
+    end
+  end
+
+  defp validate_parameter_spec(parameter_id, parameter_spec, segment_id, acc) do
+    cond do
+      not valid_id?(parameter_id) ->
+        [
+          error(
+            :invalid_segment_parameter,
+            [:query_library, :segments, segment_id, :parameters, parameter_id],
+            "segment parameter ids must be non-empty atoms or strings",
+            parameter_id
+          )
+          | acc
+        ]
+
+      not is_map(parameter_spec) ->
+        [
+          error(
+            :invalid_segment_parameter,
+            [:query_library, :segments, segment_id, :parameters, parameter_id],
+            "segment parameter definitions must be maps",
+            parameter_spec
+          )
+          | acc
+        ]
+
+      not valid_id?(map_value(parameter_spec, :type)) ->
+        [
+          error(
+            :invalid_segment_parameter,
+            [:query_library, :segments, segment_id, :parameters, parameter_id, :type],
+            "segment parameter types must be atoms or strings",
+            map_value(parameter_spec, :type)
+          )
+          | acc
+        ]
+
+      true ->
+        acc
+    end
+  end
+
+  defp invalid_not_segments?(operator, segments) do
+    operator == :not and not (is_list(segments) and length(segments) == 1)
+  end
+
+  defp invalid_xor_segments?(operator, segments, distinct_segments) do
+    operator == :xor and not (is_list(segments) and length(distinct_segments) == 2)
+  end
+
+  defp validate_group_reference(library, reference, acc, path, segment_id) do
+    if entry_exists?(library.segments, reference) do
+      acc
+    else
+      [
+        error(
+          :query_segment_not_found,
+          path ++ [:segments],
+          "segment #{inspect(segment_id)} references missing segment #{inspect(reference)}",
+          reference
+        )
+        | acc
+      ]
+    end
+  end
+
+  defp find_child_segment_cycle(library, id, key, stack) do
+    case fetch_entry(library.segments, id) do
+      {_stored_id, spec} when is_map(spec) ->
+        Enum.find_value(segment_references(spec), fn child ->
+          find_segment_cycle(library, child, [key | stack])
+        end)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp find_child_projection_cycle(library, id, key, stack) do
+    case fetch_entry(library.projections, id) do
+      {_stored_id, spec} when is_map(spec) ->
+        Enum.find_value(List.wrap(map_value(spec, :projections)), fn child ->
+          find_projection_cycle(library, child, [key | stack])
+        end)
+
+      _ ->
+        nil
+    end
+  end
 end

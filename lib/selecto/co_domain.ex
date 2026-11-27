@@ -41,13 +41,9 @@ defmodule Selecto.CoDomain do
     definition = definition(source, id)
     limit = Keyword.get(opts, :limit, 20)
 
-    unless is_binary(text) and text != "" and String.length(text) <= 200 and
-             not String.contains?(text, <<0>>) do
-      raise ArgumentError, "lookup query must be a nonempty string of at most 200 characters"
-    end
+    validate_lookup_text!(text)
 
-    unless is_integer(limit) and limit in 1..100,
-      do: raise(ArgumentError, "lookup limit must be between 1 and 100")
+    validate_lookup_limit!(limit)
 
     parameters = Keyword.get(opts, :parameters, fetch(definition, :parameters) || %{})
     unless is_map(parameters), do: raise(ArgumentError, "lookup parameters must be a map")
@@ -61,19 +57,12 @@ defmodule Selecto.CoDomain do
 
     indices = selection_indices(query)
 
-    Enum.each(fields, fn field ->
-      if is_nil(Selecto.field(query, to_string(field))) or
-           not Map.has_key?(indices, to_string(field)),
-         do: raise(ArgumentError, "co-domain result field is absent from its projection")
-    end)
+    validate_result_fields!(fields, query, indices)
 
     search = fetch(definition, :search)
     search_fields = Enum.map(fetch(search, :fields), &to_string/1)
 
-    Enum.each(search_fields, fn field ->
-      if is_nil(Selecto.field(query, field)),
-        do: raise(ArgumentError, "unknown lookup search field")
-    end)
+    validate_search_fields!(search_fields, query)
 
     mode = fetch(search, :mode) || :plain
 
@@ -85,45 +74,19 @@ defmodule Selecto.CoDomain do
 
     capability = Selecto.AdapterSupport.capability(query.adapter, :text_search)
 
-    unless Map.get(capability, :supported?, false) and
-             Map.get(capability, :governed_lookup?, false) and
-             mode in Map.get(capability, :modes, []),
-           do: raise(ArgumentError, "lookup text-search mode is unsupported by this adapter")
+    validate_search_capability!(capability, mode)
 
     text = if mode == :prefix, do: prefix_query(text), else: text
     search_opts = [mode: mode, configuration: fetch(search, :configuration) || "simple"]
 
     query =
-      case Keyword.get(opts, :scope) do
-        nil -> query
-        # The host scope is a host-installed predicate (a tenant, a site
-        # pin), not a caller filter: an exact-compare adapter (MySQL,
-        # MariaDB) compares it exactly. It keeps its place among the filters.
-        scope -> Selecto.Tenant.host_filter(query, scope)
-      end
+      apply_host_scope(opts, query)
 
     query =
-      if text == "" do
-        # A tokenless prefix must never become an unconstrained lookup.
-        Selecto.filter(query, {to_string(fetch(result, :value_field)), {:in, []}})
-      else
-        Selecto.filter(query, {search_fields, {:text_search, text, search_opts}})
-      end
+      apply_lookup_search(text, query, result, search_fields, search_opts)
 
     query =
-      if fetch(search, :rank) == true and text != "" do
-        ranked =
-          Selecto.text_search_rank(
-            query,
-            search_fields,
-            search_opts ++ [query: text, as: "__co_domain_rank"]
-          )
-
-        {:field, expression, _alias} = List.last(ranked.set.selected)
-        put_in(ranked.set.order_by, [{:desc, expression} | query.set.order_by])
-      else
-        query
-      end
+      apply_lookup_rank(search, text, query, search_fields, search_opts)
 
     %{query: Selecto.limit(query, limit), result: result, indices: indices, empty?: text == ""}
   end
@@ -142,14 +105,7 @@ defmodule Selecto.CoDomain do
       if plan.empty? do
         {:ok, %{results: [], query: plan.query}}
       else
-        case Selecto.execute(plan.query) do
-          {:ok, {rows, _columns, _aliases}} ->
-            results = Enum.flat_map(rows, &result_row(&1, plan))
-            {:ok, %{results: results, query: plan.query}}
-
-          {:error, reason} ->
-            {:error, reason}
-        end
+        execute_lookup(plan)
       end
     end
   end
@@ -205,19 +161,7 @@ defmodule Selecto.CoDomain do
         |> Enum.flat_map(fn field ->
           item = cell(row, plan, field)
 
-          if scalar?(item) and to_string(item) != "" do
-            metadata = fetch(plan.query.config.columns, field) || %{}
-            name = fetch(metadata, :label)
-
-            [
-              if(is_binary(name) and name != "",
-                do: name <> " " <> to_string(item),
-                else: to_string(item)
-              )
-            ]
-          else
-            []
-          end
+          describe_lookup_item(item, plan, field)
         end)
 
       result = %{value: to_string(value), label: label}
@@ -245,7 +189,7 @@ defmodule Selecto.CoDomain do
 
   defp fetch(map, key) when is_map(map) do
     case Enum.find_value(map, fn {candidate, value} ->
-           if to_string(candidate) == to_string(key), do: {:found, value}
+           matching_entry(candidate, key, value)
          end) do
       {:found, value} -> value
       _ -> nil
@@ -253,4 +197,104 @@ defmodule Selecto.CoDomain do
   end
 
   defp fetch(_, _), do: nil
+
+  defp validate_lookup_text!(text) do
+    unless is_binary(text) and text != "" and String.length(text) <= 200 and
+             not String.contains?(text, <<0>>) do
+      raise ArgumentError, "lookup query must be a nonempty string of at most 200 characters"
+    end
+  end
+
+  defp validate_result_fields!(fields, query, indices) do
+    Enum.each(fields, fn field ->
+      if is_nil(Selecto.field(query, to_string(field))) or
+           not Map.has_key?(indices, to_string(field)),
+         do: raise(ArgumentError, "co-domain result field is absent from its projection")
+    end)
+  end
+
+  defp validate_search_fields!(search_fields, query) do
+    Enum.each(search_fields, fn field ->
+      if is_nil(Selecto.field(query, field)),
+        do: raise(ArgumentError, "unknown lookup search field")
+    end)
+  end
+
+  defp validate_search_capability!(capability, mode) do
+    unless Map.get(capability, :supported?, false) and
+             Map.get(capability, :governed_lookup?, false) and
+             mode in Map.get(capability, :modes, []),
+           do: raise(ArgumentError, "lookup text-search mode is unsupported by this adapter")
+  end
+
+  defp apply_host_scope(opts, query) do
+    case Keyword.get(opts, :scope) do
+      nil -> query
+      # The host scope is a host-installed predicate (a tenant, a site
+      # pin), not a caller filter: an exact-compare adapter (MySQL,
+      # MariaDB) compares it exactly. It keeps its place among the filters.
+      scope -> Selecto.Tenant.host_filter(query, scope)
+    end
+  end
+
+  defp apply_lookup_search(text, query, result, search_fields, search_opts) do
+    if text == "" do
+      # A tokenless prefix must never become an unconstrained lookup.
+      Selecto.filter(query, {to_string(fetch(result, :value_field)), {:in, []}})
+    else
+      Selecto.filter(query, {search_fields, {:text_search, text, search_opts}})
+    end
+  end
+
+  defp apply_lookup_rank(search, text, query, search_fields, search_opts) do
+    if fetch(search, :rank) == true and text != "" do
+      ranked =
+        Selecto.text_search_rank(
+          query,
+          search_fields,
+          search_opts ++ [query: text, as: "__co_domain_rank"]
+        )
+
+      {:field, expression, _alias} = List.last(ranked.set.selected)
+      put_in(ranked.set.order_by, [{:desc, expression} | query.set.order_by])
+    else
+      query
+    end
+  end
+
+  defp execute_lookup(plan) do
+    case Selecto.execute(plan.query) do
+      {:ok, {rows, _columns, _aliases}} ->
+        results = Enum.flat_map(rows, &result_row(&1, plan))
+        {:ok, %{results: results, query: plan.query}}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp describe_lookup_item(item, plan, field) do
+    if scalar?(item) and to_string(item) != "" do
+      metadata = fetch(plan.query.config.columns, field) || %{}
+      name = fetch(metadata, :label)
+
+      [
+        if(is_binary(name) and name != "",
+          do: name <> " " <> to_string(item),
+          else: to_string(item)
+        )
+      ]
+    else
+      []
+    end
+  end
+
+  defp matching_entry(candidate, key, value) do
+    if to_string(candidate) == to_string(key), do: {:found, value}
+  end
+
+  defp validate_lookup_limit!(limit) do
+    unless is_integer(limit) and limit in 1..100,
+      do: raise(ArgumentError, "lookup limit must be between 1 and 100")
+  end
 end

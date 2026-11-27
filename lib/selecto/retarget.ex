@@ -576,10 +576,7 @@ defmodule Selecto.Retarget do
 
     case segments do
       [single] ->
-        case find_join_path(joins, single, []) do
-          {:ok, path} -> path
-          :not_found -> fail!(:unknown_association, "unknown join #{single}", path: single)
-        end
+        resolve_single_join!(joins, single)
 
       many ->
         follow_joins!(joins, many, [])
@@ -608,10 +605,7 @@ defmodule Selecto.Retarget do
           {:halt, {:ok, Enum.reverse([id | prefix])}}
 
         is_map(config) and is_map(Map.get(config, :joins)) ->
-          case find_join_path(config.joins, target, [id | prefix]) do
-            {:ok, path} -> {:halt, {:ok, path}}
-            :not_found -> {:cont, :not_found}
-          end
+          find_nested_join_path(config, target, id, prefix)
 
         true ->
           {:cont, :not_found}
@@ -636,15 +630,7 @@ defmodule Selecto.Retarget do
       relation
       |> Map.get(:associations, %{})
       |> Enum.reduce_while(:not_found, fn {name, association}, _acc ->
-        case find_association_path(
-               domain,
-               Map.get(association, :queryable),
-               to_schema,
-               [from_schema | visited]
-             ) do
-          {:ok, path} -> {:halt, {:ok, [name | path]}}
-          :not_found -> {:cont, :not_found}
-        end
+        find_next_association_path(domain, association, to_schema, from_schema, visited, name)
       end)
     end
   end
@@ -755,26 +741,11 @@ defmodule Selecto.Retarget do
   defp carry_tenant_scope!(retargeted, origin, plan) do
     # A trusted tenant on a shared root is refused rather than bound (lesson
     # 42), so no hop of the path, however deep, is read under it unbounded.
-    if is_nil(Selecto.Tenant.domain_tenant_field(origin)) and
-         match?({:error, _}, Selecto.Tenant.tenant_boundary(origin)) do
-      fail!(
-        :missing_tenant_scope,
-        "retarget to #{plan.path} cannot bind the trusted tenant to a shared root"
-      )
-    end
+    require_bindable_shared_root!(origin, plan)
 
     # A trusted tenant the origin root cannot bind (a context naming another
     # column than the declared tenant_field) is refused here, typed.
-    if Selecto.Tenant.engine_filters(origin) == [] and
-         match?(
-           {:error, %{details: %{code: :missing_tenant_scope}}},
-           Selecto.Tenant.validate_scope(origin)
-         ) do
-      fail!(
-        :missing_tenant_scope,
-        "retarget to #{plan.path} cannot bind the trusted tenant to its root"
-      )
-    end
+    require_bindable_tenant_root!(origin, plan)
 
     root_field = Selecto.Tenant.domain_tenant_field(origin)
     columns = Selecto.Tenant.domain_tenant_columns(origin)
@@ -906,5 +877,54 @@ defmodule Selecto.Retarget do
   @spec fail!(atom(), String.t(), keyword()) :: no_return()
   defp fail!(code, message, details \\ []) do
     raise Error, code: code, message: message, details: Map.new(details)
+  end
+
+  defp resolve_single_join!(joins, single) do
+    case find_join_path(joins, single, []) do
+      {:ok, path} -> path
+      :not_found -> fail!(:unknown_association, "unknown join #{single}", path: single)
+    end
+  end
+
+  defp find_nested_join_path(config, target, id, prefix) do
+    case find_join_path(config.joins, target, [id | prefix]) do
+      {:ok, path} -> {:halt, {:ok, path}}
+      :not_found -> {:cont, :not_found}
+    end
+  end
+
+  defp find_next_association_path(domain, association, to_schema, from_schema, visited, name) do
+    case find_association_path(
+           domain,
+           Map.get(association, :queryable),
+           to_schema,
+           [from_schema | visited]
+         ) do
+      {:ok, path} -> {:halt, {:ok, [name | path]}}
+      :not_found -> {:cont, :not_found}
+    end
+  end
+
+  defp require_bindable_shared_root!(origin, plan) do
+    if is_nil(Selecto.Tenant.domain_tenant_field(origin)) and
+         match?({:error, _}, Selecto.Tenant.tenant_boundary(origin)) do
+      fail!(
+        :missing_tenant_scope,
+        "retarget to #{plan.path} cannot bind the trusted tenant to a shared root"
+      )
+    end
+  end
+
+  defp require_bindable_tenant_root!(origin, plan) do
+    if Selecto.Tenant.engine_filters(origin) == [] and
+         match?(
+           {:error, %{details: %{code: :missing_tenant_scope}}},
+           Selecto.Tenant.validate_scope(origin)
+         ) do
+      fail!(
+        :missing_tenant_scope,
+        "retarget to #{plan.path} cannot bind the trusted tenant to its root"
+      )
+    end
   end
 end

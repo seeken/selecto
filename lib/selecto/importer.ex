@@ -199,12 +199,7 @@ defmodule Selecto.Importer do
       true ->
         ids = Enum.map(columns, &get(&1, :id))
 
-        if Enum.all?(ids, &(is_binary(&1) and &1 != "" and String.valid?(&1))) and
-             length(Enum.uniq(ids)) == length(ids) and valid_preview_rows?(rows, MapSet.new(ids)) do
-          {:ok, columns, rows}
-        else
-          invalid(:invalid_import_file, "Import inspection contains invalid columns or rows")
-        end
+        validate_preview_inspection(ids, rows, columns)
     end
   end
 
@@ -216,10 +211,10 @@ defmodule Selecto.Importer do
 
       valid =
         is_integer(number) and number > 0 and not MapSet.member?(seen, number) and
-          (is_nil(line) or (is_integer(line) and line > 0)) and is_map(values) and
+          valid_preview_line?(line) and is_map(values) and
           Enum.all?(values, fn {key, value} ->
             MapSet.member?(column_ids, key) and
-              (is_nil(value) or (is_binary(value) and String.valid?(value)))
+              valid_preview_value?(value)
           end)
 
       if valid, do: {:cont, MapSet.put(seen, number)}, else: {:halt, false}
@@ -246,9 +241,7 @@ defmodule Selecto.Importer do
         |> Enum.with_index(1)
         |> Enum.map(fn {record, index} ->
           values =
-            Map.new(columns, fn column ->
-              {column.id, Enum.at(record.values, column.ordinal - 1)}
-            end)
+            record_values(columns, record)
 
           %{row_number: index, physical_line: record.physical_line, values: values}
         end)
@@ -277,9 +270,7 @@ defmodule Selecto.Importer do
         occurrence = Map.get(counts, key, 0) + 1
 
         label =
-          if header == "",
-            do: "Column #{ordinal}",
-            else: header <> if(occurrence > 1, do: " ##{occurrence}", else: "")
+          column_label(header, ordinal, occurrence)
 
         {acc ++
            [
@@ -524,41 +515,7 @@ defmodule Selecto.Importer do
          :ok <- known(source, ~w(kind column_id value name), "import source"),
          kind when kind in @sources <- id(get(source, :kind)),
          true <- kind in Enum.map(get(spec, :sources) || [], &id/1) do
-      case kind do
-        "column" ->
-          column_id = get(source, :column_id)
-
-          if is_binary(column_id) and MapSet.member?(columns, column_id),
-            do: {:ok, %{kind: kind, column_id: column_id}},
-            else:
-              invalid(:import_column_missing, "Import column is not present", %{target: target})
-
-        "static" ->
-          if present?(source, :value),
-            do: {:ok, %{kind: kind, value: deep_copy(get(source, :value))}},
-            else:
-              invalid(:invalid_import_configuration, "Static import source requires value", %{
-                target: target
-              })
-
-        "parameter" ->
-          if id(get(source, :name)),
-            do: {:ok, %{kind: kind, name: id(get(source, :name))}},
-            else:
-              invalid(:invalid_import_configuration, "Parameter import source requires name", %{
-                target: target
-              })
-
-        "trusted" ->
-          provider = id(get(spec, :trusted_provider))
-
-          if provider,
-            do: {:ok, %{kind: kind, name: provider}},
-            else:
-              invalid(:invalid_import_contract, "Trusted import source has no provider", %{
-                target: target
-              })
-      end
+      normalize_allowed_source(kind, source, spec, columns, target)
     else
       {:error, %Error{} = error} -> {:error, error}
       _ -> invalid(:import_source_not_allowed, "Import source is not allowed", %{target: target})
@@ -600,9 +557,7 @@ defmodule Selecto.Importer do
         allowed_match = Enum.map(get(key_set, :allowed_on_match), &id/1)
         allowed_missing = Enum.map(get(key_set, :allowed_on_missing), &id/1)
 
-        if on_match in allowed_match and on_missing in allowed_missing,
-          do: {:ok, %{key_set: key_set_id, on_match: on_match, on_missing: on_missing}},
-          else: invalid(:invalid_import_configuration, "Import match decision is not allowed")
+        validate_match_decision(on_match, allowed_match, on_missing, allowed_missing, key_set_id)
       else
         invalid(:import_key_set_not_found, "Import key set is not published", %{
           key_set: key_set_id
@@ -696,25 +651,7 @@ defmodule Selecto.Importer do
     matches = get(match_result, :matches) || []
 
     {decision, target, errors} =
-      cond do
-        errors != [] ->
-          {"error", nil, errors}
-
-        length(matches) > 1 ->
-          {"error", nil,
-           [
-             row_error(:import_key_ambiguous, "Key matches more than one record",
-               details: %{count: length(matches)}
-             )
-             | errors
-           ]}
-
-        length(matches) == 1 ->
-          {configuration.match.on_match, hd(matches), errors}
-
-        true ->
-          {configuration.match.on_missing, nil, errors}
-      end
+      preview_decision(errors, matches, configuration)
 
     assignments =
       if decision in ~w(insert update),
@@ -727,14 +664,7 @@ defmodule Selecto.Importer do
     {write, errors} = write_intent(importer, decision, target, assignments, errors)
 
     errors =
-      if decision == "update" and is_nil(write) and actions == [] and errors == [],
-        do: [
-          row_error(
-            :import_no_operation,
-            "The matched row has no governed write or action to apply"
-          )
-        ],
-        else: errors
+      require_preview_operation(decision, write, actions, errors)
 
     decision = if errors == [], do: decision, else: "error"
 
@@ -765,9 +695,7 @@ defmodule Selecto.Importer do
       {present, value, error} = transform_value(present, value, mapping.transforms)
 
       value =
-        if present and not error,
-          do: Domain.normalize_field_value(importer.domain, mapping.target, value),
-          else: value
+        normalize_present_field_value(present, error, importer, mapping, value)
 
       errors =
         if error,
@@ -815,15 +743,7 @@ defmodule Selecto.Importer do
           {present, value, error} = transform_value(present, value, mapping.transforms)
 
           errors =
-            if error,
-              do: [
-                row_error(:import_transform_failed, "Action input transform failed",
-                  action: configured.action,
-                  input: name
-                )
-                | errors
-              ],
-              else: errors
+            append_action_transform_error(error, configured, name, errors)
 
           {present, value, errors} =
             blank_value(present, value, mapping.blank_policy, name, errors)
@@ -833,19 +753,9 @@ defmodule Selecto.Importer do
               match?({:error, _}, Date.from_iso8601(to_string(value)))
 
           errors =
-            if invalid_date,
-              do: [
-                row_error(:import_invalid_action_input, "An action date must be an ISO date",
-                  action: configured.action,
-                  input: name
-                )
-                | errors
-              ],
-              else: errors
+            append_invalid_date_error(invalid_date, configured, name, errors)
 
-          if present and not invalid_date and not error,
-            do: {Map.put(inputs, name, value), errors},
-            else: {inputs, errors}
+          put_valid_action_input(present, invalid_date, error, inputs, name, value, errors)
         end)
 
       {actions ++ [%{action: configured.action, inputs: inputs}], errors}
@@ -1154,4 +1064,149 @@ defmodule Selecto.Importer do
   defp present?(_, _), do: false
   defp maybe_put(map, _key, nil), do: map
   defp maybe_put(map, key, value), do: Map.put(map, key, value)
+
+  defp validate_preview_inspection(ids, rows, columns) do
+    if Enum.all?(ids, &(is_binary(&1) and &1 != "" and String.valid?(&1))) and
+         length(Enum.uniq(ids)) == length(ids) and valid_preview_rows?(rows, MapSet.new(ids)) do
+      {:ok, columns, rows}
+    else
+      invalid(:invalid_import_file, "Import inspection contains invalid columns or rows")
+    end
+  end
+
+  defp valid_preview_value?(value) do
+    is_nil(value) or (is_binary(value) and String.valid?(value))
+  end
+
+  defp record_values(columns, record) do
+    Map.new(columns, fn column ->
+      {column.id, Enum.at(record.values, column.ordinal - 1)}
+    end)
+  end
+
+  defp column_label(header, ordinal, occurrence) do
+    if header == "",
+      do: "Column #{ordinal}",
+      else: header <> if(occurrence > 1, do: " ##{occurrence}", else: "")
+  end
+
+  defp normalize_allowed_source(kind, source, spec, columns, target) do
+    case kind do
+      "column" ->
+        column_id = get(source, :column_id)
+
+        if is_binary(column_id) and MapSet.member?(columns, column_id),
+          do: {:ok, %{kind: kind, column_id: column_id}},
+          else: invalid(:import_column_missing, "Import column is not present", %{target: target})
+
+      "static" ->
+        if present?(source, :value),
+          do: {:ok, %{kind: kind, value: deep_copy(get(source, :value))}},
+          else:
+            invalid(:invalid_import_configuration, "Static import source requires value", %{
+              target: target
+            })
+
+      "parameter" ->
+        if id(get(source, :name)),
+          do: {:ok, %{kind: kind, name: id(get(source, :name))}},
+          else:
+            invalid(:invalid_import_configuration, "Parameter import source requires name", %{
+              target: target
+            })
+
+      "trusted" ->
+        provider = id(get(spec, :trusted_provider))
+
+        normalize_trusted_source(provider, kind, target)
+    end
+  end
+
+  defp normalize_trusted_source(provider, kind, target) do
+    if provider,
+      do: {:ok, %{kind: kind, name: provider}},
+      else:
+        invalid(:invalid_import_contract, "Trusted import source has no provider", %{
+          target: target
+        })
+  end
+
+  defp validate_match_decision(on_match, allowed_match, on_missing, allowed_missing, key_set_id) do
+    if on_match in allowed_match and on_missing in allowed_missing,
+      do: {:ok, %{key_set: key_set_id, on_match: on_match, on_missing: on_missing}},
+      else: invalid(:invalid_import_configuration, "Import match decision is not allowed")
+  end
+
+  defp preview_decision(errors, matches, configuration) do
+    cond do
+      errors != [] ->
+        {"error", nil, errors}
+
+      length(matches) > 1 ->
+        {"error", nil,
+         [
+           row_error(:import_key_ambiguous, "Key matches more than one record",
+             details: %{count: length(matches)}
+           )
+           | errors
+         ]}
+
+      length(matches) == 1 ->
+        {configuration.match.on_match, hd(matches), errors}
+
+      true ->
+        {configuration.match.on_missing, nil, errors}
+    end
+  end
+
+  defp require_preview_operation(decision, write, actions, errors) do
+    if decision == "update" and is_nil(write) and actions == [] and errors == [],
+      do: [
+        row_error(
+          :import_no_operation,
+          "The matched row has no governed write or action to apply"
+        )
+      ],
+      else: errors
+  end
+
+  defp normalize_present_field_value(present, error, importer, mapping, value) do
+    if present and not error,
+      do: Domain.normalize_field_value(importer.domain, mapping.target, value),
+      else: value
+  end
+
+  defp put_valid_action_input(present, invalid_date, error, inputs, name, value, errors) do
+    if present and not invalid_date and not error,
+      do: {Map.put(inputs, name, value), errors},
+      else: {inputs, errors}
+  end
+
+  defp append_invalid_date_error(invalid_date, configured, name, errors) do
+    if invalid_date,
+      do: [
+        row_error(:import_invalid_action_input, "An action date must be an ISO date",
+          action: configured.action,
+          input: name
+        )
+        | errors
+      ],
+      else: errors
+  end
+
+  defp append_action_transform_error(error, configured, name, errors) do
+    if error,
+      do: [
+        row_error(:import_transform_failed, "Action input transform failed",
+          action: configured.action,
+          input: name
+        )
+        | errors
+      ],
+      else: errors
+  end
+
+  defp valid_preview_line?(line) do
+    is_nil(line) or (is_integer(line) and line > 0)
+  end
 end
