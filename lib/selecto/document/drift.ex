@@ -22,16 +22,7 @@ defmodule Selecto.Document.Drift do
         |> Enum.uniq()
 
       new_findings =
-        report["paths"]
-        |> Enum.reject(&Map.has_key?(declared, &1["path"]))
-        |> Enum.reject(fn evidence ->
-          Enum.any?(declared, fn {path, fields} ->
-            length(evidence["path"]) > length(path) and
-              Enum.take(evidence["path"], length(path)) == path and
-              Enum.any?(fields, &(&1["type"] == "object_id"))
-          end)
-        end)
-        |> Enum.map(&new_path/1)
+        new_path_findings(report, declared)
 
       result = %{
         "schema_version" => 1,
@@ -115,11 +106,7 @@ defmodule Selecto.Document.Drift do
     # Array-child presence is measured per document, not per array element; it
     # cannot establish required-child violations and must remain unclaimed.
     missing_findings =
-      if field["required"] and field["_owned_object_child"] != true and
-           not Enum.any?(path, &is_map/1) and not report["truncated"] and
-           evidence["present_documents"] < report["sample"]["documents_sampled"],
-         do: [finding(path, "required_field_missing", "breaking", "observed_in_sample")],
-         else: []
+      missing_field_findings(field, path, report, evidence)
 
     typed_findings =
       if field["type"] == "object_id" and Map.has_key?(evidence["types"], "object"),
@@ -148,4 +135,25 @@ defmodule Selecto.Document.Drift do
       "classification" => classification,
       "evidence" => evidence
     }
+
+  defp new_path_findings(report, declared) do
+    report["paths"]
+    |> Enum.reject(&Map.has_key?(declared, &1["path"]))
+    |> Enum.reject(fn evidence ->
+      Enum.any?(declared, fn {path, fields} ->
+        length(evidence["path"]) > length(path) and
+          Enum.take(evidence["path"], length(path)) == path and
+          Enum.any?(fields, &(&1["type"] == "object_id"))
+      end)
+    end)
+    |> Enum.map(&new_path/1)
+  end
+
+  defp missing_field_findings(field, path, report, evidence) do
+    if field["required"] and field["_owned_object_child"] != true and
+         not Enum.any?(path, &is_map/1) and not report["truncated"] and
+         evidence["present_documents"] < report["sample"]["documents_sampled"],
+       do: [finding(path, "required_field_missing", "breaking", "observed_in_sample")],
+       else: []
+  end
 end

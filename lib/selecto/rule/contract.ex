@@ -444,27 +444,7 @@ defmodule Selecto.Rule.Contract do
     steps
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {step, index}, {:ok, acc} ->
-      step_path = path ++ [index]
-      op = value(step, :op)
-
-      cond do
-        not is_map(step) ->
-          {:halt,
-           {:error, error(:invalid_normalizer, step_path, "normalizer steps must be maps")}}
-
-        op not in @supported_normalizers ->
-          {:halt,
-           {:error,
-            error(:unsupported_normalizer, step_path ++ [:op], "normalizer is unsupported",
-              actual: op
-            )}}
-
-        true ->
-          case compile_step(step, step_path) do
-            {:ok, compiled} -> {:cont, {:ok, acc ++ [compiled]}}
-            {:error, error} -> {:halt, {:error, error}}
-          end
-      end
+      compile_normalizer_step(step, index, acc, path)
     end)
   end
 
@@ -579,29 +559,7 @@ defmodule Selecto.Rule.Contract do
          )}
 
       op in ["all", "any"] ->
-        children = value(test, :rules)
-
-        if is_list(children) and children != [] do
-          children
-          |> Enum.with_index()
-          |> Enum.reduce_while({:ok, []}, fn {child, index}, {:ok, acc} ->
-            case compile_test(child, path ++ [:rules, index], depth + 1) do
-              {:ok, compiled} -> {:cont, {:ok, acc ++ [compiled]}}
-              {:error, error} -> {:halt, {:error, error}}
-            end
-          end)
-          |> case do
-            {:ok, compiled} -> {:ok, %{"op" => op, "rules" => compiled}}
-            error -> error
-          end
-        else
-          {:error,
-           error(
-             :invalid_logical_rule,
-             path ++ [:rules],
-             "all/any require a non-empty rules list"
-           )}
-        end
+        compile_logical_test(test, path, depth, op)
 
       op == "not" ->
         with {:ok, child} <- compile_test(value(test, :rule), path ++ [:rule], depth + 1) do
@@ -614,50 +572,8 @@ defmodule Selecto.Rule.Contract do
       op == "type.is" ->
         compile_type(test, path)
 
-      op == "text.length" ->
-        compile_bounds(test, path, ~w(op min max exact unit), "unicode_scalar")
-
-      op == "collection.count" ->
-        compile_bounds(test, path, ~w(op min max exact), nil)
-
-      op == "collection.sum" ->
-        compile_collection_sum(test, path)
-
-      op in ["number.gt", "number.gte", "number.lt", "number.lte"] ->
-        compile_number_bound(test, path)
-
-      op == "number.range" ->
-        compile_number_range(test, path)
-
-      op == "number.multiple_of" ->
-        compile_number_multiple(test, path)
-
-      op in ["membership.in", "membership.not_in"] ->
-        compile_values(test, path)
-
-      op == "collection.unique_by" ->
-        compile_unique_by(test, path)
-
-      op == "object.shape" ->
-        compile_object_shape(test, path, depth)
-
-      op == "path.test" ->
-        compile_path_test(test, path, depth)
-
-      op in ["text.prefix", "text.suffix", "text.contains"] ->
-        compile_text_operand(test, path)
-
-      op in ["value.eq", "value.neq"] ->
-        compile_literal_operand(test, path)
-
-      op == "value.compare_path" ->
-        compile_compare_path(test, path)
-
-      op == "temporal.compare_path" ->
-        compile_temporal_compare_path(test, path)
-
       true ->
-        compile_leaf(test, path, ~w(op))
+        compile_scalar_test(test, path, depth, op)
     end
   end
 
@@ -884,10 +800,7 @@ defmodule Selecto.Rule.Contract do
       properties
       |> Enum.sort_by(fn {key, _test} -> to_string(key) end)
       |> Enum.reduce_while({:ok, %{}}, fn {key, property_test}, {:ok, acc} ->
-        case compile_test(property_test, path ++ [:properties, to_string(key)], depth + 1) do
-          {:ok, compiled} -> {:cont, {:ok, Map.put(acc, to_string(key), compiled)}}
-          {:error, error} -> {:halt, {:error, error}}
-        end
+        compile_object_property(property_test, path, key, depth, acc)
       end)
     else
       {:error,
@@ -1022,13 +935,7 @@ defmodule Selecto.Rule.Contract do
     |> Enum.reduce_while({:ok, %{}}, fn {id, binding}, {:ok, bindings} ->
       case subject_type(binding.subject, normalized) do
         {:ok, type} ->
-          case validate_subject_type(binding, type, contract) do
-            :ok ->
-              {:cont, {:ok, Map.put(bindings, id, Map.put(binding, :subject_type, type))}}
-
-            {:error, error} ->
-              {:halt, {:error, error}}
-          end
+          resolve_subject_type(binding, type, contract, bindings, id)
 
         :error ->
           {:halt,
@@ -1105,10 +1012,7 @@ defmodule Selecto.Rule.Contract do
       |> value(:variants, [])
       |> List.wrap()
       |> Enum.find_value(:error, fn variant ->
-        case variant |> value(:inputs, %{}) |> find_entry(field) do
-          input when is_map(input) -> {:ok, input}
-          _ -> false
-        end
+        variant_input(variant, field)
       end)
     end
   end
@@ -1450,10 +1354,10 @@ defmodule Selecto.Rule.Contract do
 
   defp valid_bounds(minimum, maximum, exact, path) do
     cond do
-      is_nil(minimum) and is_nil(maximum) and is_nil(exact) ->
+      missing_bounds?(minimum, maximum, exact) ->
         {:error, error(:missing_rule_bound, path, "rule requires min, max, or exact")}
 
-      not is_nil(exact) and (not is_nil(minimum) or not is_nil(maximum)) ->
+      conflicting_bounds?(minimum, maximum, exact) ->
         {:error, error(:conflicting_rule_bounds, path, "exact cannot be combined with min/max")}
 
       is_integer(minimum) and is_integer(maximum) and minimum > maximum ->
@@ -1518,10 +1422,10 @@ defmodule Selecto.Rule.Contract do
 
   defp valid_numeric_bounds(minimum, maximum, exact, path) do
     cond do
-      is_nil(minimum) and is_nil(maximum) and is_nil(exact) ->
+      missing_bounds?(minimum, maximum, exact) ->
         {:error, error(:missing_rule_bound, path, "rule requires min, max, or exact")}
 
-      not is_nil(exact) and (not is_nil(minimum) or not is_nil(maximum)) ->
+      conflicting_bounds?(minimum, maximum, exact) ->
         {:error, error(:conflicting_rule_bounds, path, "exact cannot be combined with min/max")}
 
       minimum && maximum && Decimal.compare(minimum.decimal, maximum.decimal) == :gt ->
@@ -1642,4 +1546,150 @@ defmodule Selecto.Rule.Contract do
 
   defp error(code, path, message, attrs \\ []),
     do: attrs |> Map.new() |> Map.merge(%{code: code, path: path, message: message})
+
+  defp compile_normalizer_step(step, index, acc, path) do
+    step_path = path ++ [index]
+    op = value(step, :op)
+
+    cond do
+      not is_map(step) ->
+        {:halt, {:error, error(:invalid_normalizer, step_path, "normalizer steps must be maps")}}
+
+      op not in @supported_normalizers ->
+        {:halt,
+         {:error,
+          error(:unsupported_normalizer, step_path ++ [:op], "normalizer is unsupported",
+            actual: op
+          )}}
+
+      true ->
+        case compile_step(step, step_path) do
+          {:ok, compiled} -> {:cont, {:ok, acc ++ [compiled]}}
+          {:error, error} -> {:halt, {:error, error}}
+        end
+    end
+  end
+
+  defp compile_logical_test(test, path, depth, op) do
+    children = value(test, :rules)
+
+    if is_list(children) and children != [] do
+      children
+      |> Enum.with_index()
+      |> Enum.reduce_while({:ok, []}, fn {child, index}, {:ok, acc} ->
+        compile_logical_child(child, path, index, depth, acc)
+      end)
+      |> case do
+        {:ok, compiled} -> {:ok, %{"op" => op, "rules" => compiled}}
+        error -> error
+      end
+    else
+      {:error,
+       error(
+         :invalid_logical_rule,
+         path ++ [:rules],
+         "all/any require a non-empty rules list"
+       )}
+    end
+  end
+
+  defp compile_scalar_test(test, path, depth, op) do
+    cond do
+      op == "text.length" ->
+        compile_bounds(test, path, ~w(op min max exact unit), "unicode_scalar")
+
+      op == "collection.count" ->
+        compile_bounds(test, path, ~w(op min max exact), nil)
+
+      op == "collection.sum" ->
+        compile_collection_sum(test, path)
+
+      op in ["number.gt", "number.gte", "number.lt", "number.lte"] ->
+        compile_number_bound(test, path)
+
+      op == "number.range" ->
+        compile_number_range(test, path)
+
+      op == "number.multiple_of" ->
+        compile_number_multiple(test, path)
+
+      true ->
+        compile_structured_test(test, path, depth, op)
+    end
+  end
+
+  defp compile_structured_test(test, path, depth, op) do
+    cond do
+      op in ["membership.in", "membership.not_in"] ->
+        compile_values(test, path)
+
+      op == "collection.unique_by" ->
+        compile_unique_by(test, path)
+
+      op == "object.shape" ->
+        compile_object_shape(test, path, depth)
+
+      op == "path.test" ->
+        compile_path_test(test, path, depth)
+
+      true ->
+        compile_operand_test(test, path, op)
+    end
+  end
+
+  defp compile_operand_test(test, path, op) do
+    cond do
+      op in ["text.prefix", "text.suffix", "text.contains"] ->
+        compile_text_operand(test, path)
+
+      op in ["value.eq", "value.neq"] ->
+        compile_literal_operand(test, path)
+
+      op == "value.compare_path" ->
+        compile_compare_path(test, path)
+
+      op == "temporal.compare_path" ->
+        compile_temporal_compare_path(test, path)
+
+      true ->
+        compile_leaf(test, path, ~w(op))
+    end
+  end
+
+  defp compile_object_property(property_test, path, key, depth, acc) do
+    case compile_test(property_test, path ++ [:properties, to_string(key)], depth + 1) do
+      {:ok, compiled} -> {:cont, {:ok, Map.put(acc, to_string(key), compiled)}}
+      {:error, error} -> {:halt, {:error, error}}
+    end
+  end
+
+  defp resolve_subject_type(binding, type, contract, bindings, id) do
+    case validate_subject_type(binding, type, contract) do
+      :ok ->
+        {:cont, {:ok, Map.put(bindings, id, Map.put(binding, :subject_type, type))}}
+
+      {:error, error} ->
+        {:halt, {:error, error}}
+    end
+  end
+
+  defp variant_input(variant, field) do
+    case variant |> value(:inputs, %{}) |> find_entry(field) do
+      input when is_map(input) -> {:ok, input}
+      _ -> false
+    end
+  end
+
+  defp missing_bounds?(minimum, maximum, exact),
+    do: is_nil(minimum) and is_nil(maximum) and is_nil(exact)
+
+  defp conflicting_bounds?(minimum, maximum, exact),
+    do: not is_nil(exact) and (not is_nil(minimum) or not is_nil(maximum))
+
+  defp compile_logical_child(child, path, index, depth, acc) do
+    case compile_test(child, path ++ [:rules, index], depth + 1) do
+      {:ok, compiled} -> {:cont, {:ok, acc ++ [compiled]}}
+      {:error, error} -> {:halt, {:error, error}}
+    end
+  end
 end

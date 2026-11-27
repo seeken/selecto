@@ -95,10 +95,7 @@ defmodule Selecto.Domain.SchemaV2 do
         sign <> "0." <> String.duplicate("0", -n) <> digits
 
       true ->
-        e = n - 1
-        fraction = if k > 1, do: "." <> binary_part(digits, 1, k - 1), else: ""
-        exponent = if e >= 0, do: "+" <> Integer.to_string(e), else: Integer.to_string(e)
-        sign <> binary_part(digits, 0, 1) <> fraction <> "e" <> exponent
+        scientific_float(sign, digits, n, k)
     end
   end
 
@@ -134,17 +131,7 @@ defmodule Selecto.Domain.SchemaV2 do
   defp string(value) do
     escaped =
       for <<byte <- value>>, into: "" do
-        case byte do
-          ?" -> "\\\""
-          ?\\ -> "\\\\"
-          ?\b -> "\\b"
-          ?\f -> "\\f"
-          ?\n -> "\\n"
-          ?\r -> "\\r"
-          ?\t -> "\\t"
-          byte when byte < 0x20 -> "\\u00" <> hex_byte(byte)
-          byte -> <<byte>>
-        end
+        escape_byte(byte)
       end
 
     "\"" <> escaped <> "\""
@@ -643,19 +630,7 @@ defmodule Selecto.Domain.SchemaV2 do
     doc = Map.put(doc, "writes", Map.put(writes, "scope", Map.put(writes_scope, "tenant", scope)))
 
     # Pins lead, as tenant pins usually do in version 1.
-    case Map.get(tenant, "pins") do
-      [_ | _] = pins ->
-        existing =
-          case Map.get(doc, "required_filters") do
-            filters when is_list(filters) -> filters
-            _ -> []
-          end
-
-        Map.put(doc, "required_filters", pins ++ existing)
-
-      _ ->
-        doc
-    end
+    restore_tenant_pins(tenant, doc)
   end
 
   defp restore_tenant(doc), do: Map.delete(doc, "tenant")
@@ -891,6 +866,49 @@ defmodule Selecto.Domain.SchemaV2 do
           |> maybe_put("satisfied_by", scope_sources(scope_tenant))
 
         {:ok, move_tenant_pins(doc, tenant)}
+    end
+  end
+
+  defp scientific_float(sign, digits, n, k) do
+    e = n - 1
+    fraction = if k > 1, do: "." <> binary_part(digits, 1, k - 1), else: ""
+    exponent = if e >= 0, do: "+" <> Integer.to_string(e), else: Integer.to_string(e)
+    sign <> binary_part(digits, 0, 1) <> fraction <> "e" <> exponent
+  end
+
+  defp escape_byte(byte) do
+    case byte do
+      ?" -> "\\\""
+      ?\\ -> "\\\\"
+      ?\b -> "\\b"
+      ?\f -> "\\f"
+      ?\n -> "\\n"
+      byte -> escape_terminal_byte(byte)
+    end
+  end
+
+  defp restore_tenant_pins(tenant, doc) do
+    case Map.get(tenant, "pins") do
+      [_ | _] = pins ->
+        existing =
+          case Map.get(doc, "required_filters") do
+            filters when is_list(filters) -> filters
+            _ -> []
+          end
+
+        Map.put(doc, "required_filters", pins ++ existing)
+
+      _ ->
+        doc
+    end
+  end
+
+  defp escape_terminal_byte(byte) do
+    case byte do
+      ?\r -> "\\r"
+      ?\t -> "\\t"
+      byte when byte < 0x20 -> "\\u00" <> hex_byte(byte)
+      byte -> <<byte>>
     end
   end
 end

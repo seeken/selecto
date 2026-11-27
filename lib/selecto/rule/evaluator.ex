@@ -112,22 +112,12 @@ defmodule Selecto.Rule.Evaluator do
            :ok <- guarded_original_patterns(definition.test, binding, opts),
            {:ok, normalized} <- apply_normalizer(normalizer, value, opts) do
         updated =
-          if normalizer && value != @missing,
-            do: put_path(values, binding.subject.path, normalized, opts),
-            else: values
+          normalized_values(normalizer, value, values, binding, normalized, opts)
 
         evaluation_opts = Keyword.put(opts, :values, updated)
 
         result =
-          case evaluate_condition(
-                 binding.condition,
-                 normalized,
-                 Keyword.put(evaluation_opts, :condition_values, updated)
-               ) do
-            :passed -> safe_evaluate(definition.test, normalized, evaluation_opts)
-            :not_applicable -> :not_applicable
-            {:error, error} -> {:error, error}
-          end
+          evaluate_normalized_condition(binding, normalized, evaluation_opts, updated, definition)
 
         outcome = outcome(binding, definition, result)
         {updated, outcomes ++ [outcome], obligations}
@@ -249,14 +239,7 @@ defmodule Selecto.Rule.Evaluator do
 
   defp evaluate_node(%{"op" => "type.is", "type" => type}, value, _opts) do
     valid =
-      case type do
-        type when type in ["text", "string"] -> is_binary(value)
-        "integer" -> is_integer(value)
-        "decimal" -> is_number(value) or match?(%Decimal{}, value)
-        "boolean" -> is_boolean(value)
-        "collection" -> is_list(value)
-        "object" -> is_map(value) and not is_struct(value)
-      end
+      portable_type?(type, value)
 
     if valid, do: :passed, else: failed(:invalid_type, "value has the wrong portable type")
   end
@@ -621,11 +604,7 @@ defmodule Selecto.Rule.Evaluator do
           {:cont, :passed}
 
         property_value ->
-          case do_evaluate(property_test, property_value, opts) do
-            :passed -> {:cont, :passed}
-            {:failed, details} -> {:halt, {:failed, Map.put(details, :object_key, key)}}
-            {:error, details} -> {:halt, {:error, Map.put(details, :object_key, key)}}
-          end
+          evaluate_property(property_test, property_value, opts, key)
       end
     end)
   end
@@ -707,18 +686,7 @@ defmodule Selecto.Rule.Evaluator do
           {:halt, {:error, :missing}}
 
         item ->
-          case decimal(item, opts) do
-            {:ok, number} ->
-              Budget.arithmetic(total, number, Keyword.fetch!(opts, :rule_budget), :add)
-
-              sum = Budget.exact(fn -> Decimal.add(total, number) end)
-
-              Budget.number(sum, Keyword.fetch!(opts, :rule_budget))
-              {:cont, {:ok, sum}}
-
-            :error ->
-              {:halt, {:error, :invalid}}
-          end
+          add_collection_item(item, total, opts)
       end
     end)
   end
@@ -935,4 +903,56 @@ defmodule Selecto.Rule.Evaluator do
   defp display_number(number), do: Decimal.to_string(number, :normal)
   defp maybe_string(nil), do: nil
   defp maybe_string(value), do: to_string(value)
+
+  defp normalized_values(normalizer, value, values, binding, normalized, opts) do
+    if normalizer && value != @missing,
+      do: put_path(values, binding.subject.path, normalized, opts),
+      else: values
+  end
+
+  defp evaluate_normalized_condition(binding, normalized, evaluation_opts, updated, definition) do
+    case evaluate_condition(
+           binding.condition,
+           normalized,
+           Keyword.put(evaluation_opts, :condition_values, updated)
+         ) do
+      :passed -> safe_evaluate(definition.test, normalized, evaluation_opts)
+      :not_applicable -> :not_applicable
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp portable_type?(type, value) do
+    case type do
+      type when type in ["text", "string"] -> is_binary(value)
+      "integer" -> is_integer(value)
+      "decimal" -> is_number(value) or match?(%Decimal{}, value)
+      "boolean" -> is_boolean(value)
+      "collection" -> is_list(value)
+      "object" -> is_map(value) and not is_struct(value)
+    end
+  end
+
+  defp evaluate_property(property_test, property_value, opts, key) do
+    case do_evaluate(property_test, property_value, opts) do
+      :passed -> {:cont, :passed}
+      {:failed, details} -> {:halt, {:failed, Map.put(details, :object_key, key)}}
+      {:error, details} -> {:halt, {:error, Map.put(details, :object_key, key)}}
+    end
+  end
+
+  defp add_collection_item(item, total, opts) do
+    case decimal(item, opts) do
+      {:ok, number} ->
+        Budget.arithmetic(total, number, Keyword.fetch!(opts, :rule_budget), :add)
+
+        sum = Budget.exact(fn -> Decimal.add(total, number) end)
+
+        Budget.number(sum, Keyword.fetch!(opts, :rule_budget))
+        {:cont, {:ok, sum}}
+
+      :error ->
+        {:halt, {:error, :invalid}}
+    end
+  end
 end

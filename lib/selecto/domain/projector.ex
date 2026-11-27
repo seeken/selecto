@@ -837,9 +837,7 @@ defmodule Selecto.Domain.Projector do
       :ctes ->
         Map.merge(base, %{
           columns: List.wrap(MapHelpers.map_value(member, :columns)),
-          recursive?:
-            MapHelpers.has_key_variant?(member, :base_query) or
-              MapHelpers.has_key_variant?(member, :recursive_query),
+          recursive?: recursive_query_member?(member),
           join?: not is_nil(MapHelpers.map_value(member, :join))
         })
 
@@ -1032,76 +1030,10 @@ defmodule Selecto.Domain.Projector do
     actions = Map.get(normalized, :actions, %{})
 
     fields =
-      imports
-      |> MapHelpers.map_value(:fields)
-      |> case do
-        value when is_map(value) ->
-          Enum.into(value, %{}, fn {field, spec} ->
-            write = fetch_registry_entry(MapHelpers.map_value(writes, :fields), field)
-
-            write_on =
-              [
-                if(MapHelpers.map_value(write, :insertable) == true, do: :insert),
-                if(MapHelpers.map_value(write, :updatable) == true, do: :update)
-              ]
-              |> Enum.reject(&is_nil/1)
-
-            projected =
-              spec
-              |> Map.drop([:trusted_provider, "trusted_provider"])
-              |> MapHelpers.maybe_put(
-                :write_on,
-                unless(MapHelpers.map_value(spec, :match_only), do: write_on)
-              )
-
-            {field, projected}
-          end)
-
-        _ ->
-          %{}
-      end
+      import_fields(imports, writes)
 
     import_actions =
-      imports
-      |> MapHelpers.map_value(:actions)
-      |> case do
-        value when is_map(value) ->
-          Enum.into(value, %{}, fn {action_id, import_action} ->
-            action = fetch_registry_entry(actions, action_id)
-            action_inputs = MapHelpers.map_value(action, :inputs) || %{}
-
-            inputs =
-              import_action
-              |> MapHelpers.map_value(:inputs)
-              |> case do
-                value when is_map(value) ->
-                  Enum.into(value, %{}, fn {input_id, spec} ->
-                    input = fetch_registry_entry(action_inputs, input_id)
-
-                    projected =
-                      spec
-                      |> Map.drop([:trusted_provider, "trusted_provider"])
-                      |> Map.put(:label, MapHelpers.map_value(input, :label) || input_id)
-                      |> Map.put(:type, MapHelpers.map_value(input, :type) || :string)
-                      |> MapHelpers.maybe_put(:required, MapHelpers.map_value(input, :required))
-
-                    {input_id, projected}
-                  end)
-
-                _ ->
-                  %{}
-              end
-
-            {action_id,
-             %{
-               label: MapHelpers.map_value(action, :label) || action_id,
-               inputs: inputs
-             }}
-          end)
-
-        _ ->
-          %{}
-      end
+      import_actions(imports, actions)
 
     imports
     |> Map.drop([:fields, "fields", :actions, "actions"])
@@ -1167,5 +1099,92 @@ defmodule Selecto.Domain.Projector do
       retarget: MapHelpers.section(domain, :retarget, %{}),
       redact_fields: MapHelpers.section(domain, :redact_fields, [])
     }
+  end
+
+  defp recursive_query_member?(member) do
+    MapHelpers.has_key_variant?(member, :base_query) or
+      MapHelpers.has_key_variant?(member, :recursive_query)
+  end
+
+  defp import_fields(imports, writes) do
+    imports
+    |> MapHelpers.map_value(:fields)
+    |> case do
+      value when is_map(value) ->
+        Enum.into(value, %{}, fn {field, spec} ->
+          write = fetch_registry_entry(MapHelpers.map_value(writes, :fields), field)
+
+          write_on =
+            import_write_operations(write)
+
+          projected =
+            spec
+            |> Map.drop([:trusted_provider, "trusted_provider"])
+            |> MapHelpers.maybe_put(
+              :write_on,
+              unless(MapHelpers.map_value(spec, :match_only), do: write_on)
+            )
+
+          {field, projected}
+        end)
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp import_actions(imports, actions) do
+    imports
+    |> MapHelpers.map_value(:actions)
+    |> case do
+      value when is_map(value) ->
+        Enum.into(value, %{}, fn {action_id, import_action} ->
+          action = fetch_registry_entry(actions, action_id)
+          action_inputs = MapHelpers.map_value(action, :inputs) || %{}
+
+          inputs =
+            import_action_inputs(import_action, action_inputs)
+
+          {action_id,
+           %{
+             label: MapHelpers.map_value(action, :label) || action_id,
+             inputs: inputs
+           }}
+        end)
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp import_action_inputs(import_action, action_inputs) do
+    import_action
+    |> MapHelpers.map_value(:inputs)
+    |> case do
+      value when is_map(value) ->
+        Enum.into(value, %{}, fn {input_id, spec} ->
+          input = fetch_registry_entry(action_inputs, input_id)
+
+          projected =
+            spec
+            |> Map.drop([:trusted_provider, "trusted_provider"])
+            |> Map.put(:label, MapHelpers.map_value(input, :label) || input_id)
+            |> Map.put(:type, MapHelpers.map_value(input, :type) || :string)
+            |> MapHelpers.maybe_put(:required, MapHelpers.map_value(input, :required))
+
+          {input_id, projected}
+        end)
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp import_write_operations(write) do
+    [
+      if(MapHelpers.map_value(write, :insertable) == true, do: :insert),
+      if(MapHelpers.map_value(write, :updatable) == true, do: :update)
+    ]
+    |> Enum.reject(&is_nil/1)
   end
 end

@@ -54,9 +54,7 @@ defmodule Selecto.Document.InferenceReport do
   end
 
   defp valid_sampling?(value) do
-    plain?(value) and keys?(value, ~w(method documents limit source tenant_scoped)) and
-      value["method"] == "bounded_find" and integer_between?(value["limit"], 1, 1000) and
-      integer_between?(value["documents"], 0, value["limit"]) and value["tenant_scoped"] == true and
+    valid_sampling_shape?(value) and
       plain?(value["source"]) and Path.safe_key?(value["source"]["collection"]) and
       Enum.all?(value["source"], fn {key, name} ->
         key in ["database", "collection"] and Path.safe_key?(name)
@@ -97,16 +95,7 @@ defmodule Selecto.Document.InferenceReport do
   end
 
   defp valid_path?(evidence) do
-    plain?(evidence) and
-      keys?(
-        evidence,
-        ~w(path depth present_documents null_documents observations types required_candidate mixed_types array)
-      ) and
-      match?({:ok, _}, Path.parse(evidence["path"], allow_each: true)) and
-      evidence["depth"] == length(evidence["path"]) and
-      integer_between?(evidence["present_documents"], 1, 10_000) and
-      integer_between?(evidence["null_documents"], 0, evidence["present_documents"]) and
-      integer_between?(evidence["observations"], evidence["present_documents"], 1_000_000_000) and
+    valid_path_location?(evidence) and
       plain?(evidence["types"]) and map_size(evidence["types"]) in 1..7 and
       Enum.all?(evidence["types"], fn {type, count} ->
         type in @types and integer_between?(count, 1, 1_000_000_000)
@@ -135,9 +124,7 @@ defmodule Selecto.Document.InferenceReport do
     plain?(value) and keys?(value, ~w(id documents structure)) and digest?(value["id"]) and
       integer_between?(value["documents"], 1, 10_000) and bounded_list?(value["structure"], 4096) and
       Enum.all?(value["structure"], fn entry ->
-        plain?(entry) and keys?(entry, ~w(path types)) and
-          match?({:ok, _}, Path.parse(entry["path"], allow_each: true)) and
-          bounded_list?(entry["types"], 7) and Enum.all?(entry["types"], &(&1 in @types))
+        valid_flavor_entry?(entry)
       end) and value["id"] == Canonical.digest(value["structure"])
   end
 
@@ -157,4 +144,29 @@ defmodule Selecto.Document.InferenceReport do
     do: Regex.match?(~r/\A[a-f0-9]{64}\z/, value)
 
   defp digest?(_), do: false
+
+  defp valid_sampling_shape?(value) do
+    plain?(value) and keys?(value, ~w(method documents limit source tenant_scoped)) and
+      value["method"] == "bounded_find" and integer_between?(value["limit"], 1, 1000) and
+      integer_between?(value["documents"], 0, value["limit"]) and value["tenant_scoped"] == true
+  end
+
+  defp valid_path_location?(evidence) do
+    plain?(evidence) and
+      keys?(
+        evidence,
+        ~w(path depth present_documents null_documents observations types required_candidate mixed_types array)
+      ) and
+      match?({:ok, _}, Path.parse(evidence["path"], allow_each: true)) and
+      evidence["depth"] == length(evidence["path"]) and
+      integer_between?(evidence["present_documents"], 1, 10_000) and
+      integer_between?(evidence["null_documents"], 0, evidence["present_documents"]) and
+      integer_between?(evidence["observations"], evidence["present_documents"], 1_000_000_000)
+  end
+
+  defp valid_flavor_entry?(entry) do
+    plain?(entry) and keys?(entry, ~w(path types)) and
+      match?({:ok, _}, Path.parse(entry["path"], allow_each: true)) and
+      bounded_list?(entry["types"], 7) and Enum.all?(entry["types"], &(&1 in @types))
+  end
 end

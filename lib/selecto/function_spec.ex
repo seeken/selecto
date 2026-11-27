@@ -35,9 +35,7 @@ defmodule Selecto.FunctionSpec do
     case Map.get(normalized, :overloads) do
       overloads when is_list(overloads) and overloads != [] ->
         Enum.map(overloads, fn overload ->
-          base
-          |> Map.merge(normalize_spec(overload))
-          |> Map.update(:args, [], &Enum.map(List.wrap(&1), fn arg -> normalize_arg(arg) end))
+          normalize_overload(base, overload)
         end)
 
       _ ->
@@ -111,26 +109,8 @@ defmodule Selecto.FunctionSpec do
            %{call_site: call_site, expected_kind: :predicate, actual_kind: kind}
          )}
 
-      call_site in [:lateral, :query_member] and kind != :table ->
-        {:error,
-         error(
-           :kind_mismatch,
-           function_id,
-           "UDF '#{Selecto.UDF.normalize_id(function_id)}' must be kind :table to be used in lateral joins",
-           %{call_site: call_site, expected_kind: :table, actual_kind: kind}
-         )}
-
-      kind == :table and call_site not in [:lateral, :query_member] ->
-        {:error,
-         error(
-           :kind_mismatch,
-           function_id,
-           "UDF '#{Selecto.UDF.normalize_id(function_id)}' is a table function and cannot be used as a selector",
-           %{call_site: call_site, expected_kind: :scalar_or_predicate, actual_kind: kind}
-         )}
-
       true ->
-        :ok
+        validate_table_use(kind, call_site, function_id)
     end
   end
 
@@ -187,22 +167,7 @@ defmodule Selecto.FunctionSpec do
         best_score = matches |> Enum.map(fn {:ok, score, _} -> score end) |> Enum.max()
         best = Enum.filter(matches, fn {:ok, score, _} -> score == best_score end)
 
-        case best do
-          [{:ok, _score, signature}] ->
-            {:ok, signature}
-
-          ambiguous ->
-            signatures =
-              Enum.map(ambiguous, fn {:ok, _score, signature} -> signature_summary(signature) end)
-
-            {:error,
-             error(
-               :ambiguous_overload,
-               function_id,
-               "UDF '#{Selecto.UDF.normalize_id(function_id)}' has ambiguous overloads for the supplied argument types: #{Enum.join(signatures, "; ")}",
-               %{signatures: signatures}
-             )}
-        end
+        resolve_best_candidate(best, function_id)
     end
   end
 
@@ -355,5 +320,55 @@ defmodule Selecto.FunctionSpec do
       message: message,
       details: details
     }
+  end
+
+  defp normalize_overload(base, overload) do
+    base
+    |> Map.merge(normalize_spec(overload))
+    |> Map.update(:args, [], &Enum.map(List.wrap(&1), fn arg -> normalize_arg(arg) end))
+  end
+
+  defp resolve_best_candidate(best, function_id) do
+    case best do
+      [{:ok, _score, signature}] ->
+        {:ok, signature}
+
+      ambiguous ->
+        signatures =
+          Enum.map(ambiguous, fn {:ok, _score, signature} -> signature_summary(signature) end)
+
+        {:error,
+         error(
+           :ambiguous_overload,
+           function_id,
+           "UDF '#{Selecto.UDF.normalize_id(function_id)}' has ambiguous overloads for the supplied argument types: #{Enum.join(signatures, "; ")}",
+           %{signatures: signatures}
+         )}
+    end
+  end
+
+  defp validate_table_use(kind, call_site, function_id) do
+    cond do
+      call_site in [:lateral, :query_member] and kind != :table ->
+        {:error,
+         error(
+           :kind_mismatch,
+           function_id,
+           "UDF '#{Selecto.UDF.normalize_id(function_id)}' must be kind :table to be used in lateral joins",
+           %{call_site: call_site, expected_kind: :table, actual_kind: kind}
+         )}
+
+      kind == :table and call_site not in [:lateral, :query_member] ->
+        {:error,
+         error(
+           :kind_mismatch,
+           function_id,
+           "UDF '#{Selecto.UDF.normalize_id(function_id)}' is a table function and cannot be used as a selector",
+           %{call_site: call_site, expected_kind: :scalar_or_predicate, actual_kind: kind}
+         )}
+
+      true ->
+        :ok
+    end
   end
 end

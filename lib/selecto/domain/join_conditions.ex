@@ -93,38 +93,7 @@ defmodule Selecto.Domain.JoinConditions do
         associations
         |> Enum.sort_by(fn {name, _} -> to_string(name) end)
         |> Enum.flat_map(fn {name, association} ->
-          if is_map(association) and Core.has_key?(association, :conditions) do
-            target =
-              case Core.fetch_key(schemas, Core.map_value(association, :queryable)) do
-                {:ok, target} -> target
-                :error -> nil
-              end
-
-            context = %{
-              owner: relation,
-              target: target,
-              name: name,
-              root?: root?,
-              domain_redacted: Enum.map(domain_redacted, &to_string/1)
-            }
-
-            case problem(Core.map_value(association, :conditions), association, context) do
-              nil ->
-                []
-
-              {message, details} ->
-                [
-                  Core.error(
-                    :invalid_join_conditions,
-                    path ++ [:associations, name, :conditions],
-                    "association #{name} conditions #{message}",
-                    Map.put(details, :reason, :invalid_join_conditions)
-                  )
-                ]
-            end
-          else
-            []
-          end
+          association_errors(name, association, relation, path, root?, schemas, domain_redacted)
         end)
 
       _ ->
@@ -227,26 +196,7 @@ defmodule Selecto.Domain.JoinConditions do
     column =
       Enum.find_value(columns, fn {key, column} -> if to_string(key) == name, do: column end)
 
-    cond do
-      not Enum.any?(List.wrap(fields), &(to_string(&1) == name)) or not is_map(column) ->
-        {:problem, "#{side} field #{name} is not a field", %{index: index, field: name}}
-
-      Core.has_key?(column, :computed) ->
-        {:problem, "#{side} field #{name} is computed", %{index: index, field: name}}
-
-      redacted?(side, name, column, relation, context) ->
-        {:problem, "#{side} field #{name} is redacted", %{index: index, field: name}}
-
-      true ->
-        case family(Core.map_value(column, :type)) do
-          nil ->
-            {:problem, "#{side} field #{name} has a type conditions cannot compare",
-             %{index: index, field: name}}
-
-          family ->
-            {:ok, family}
-        end
-    end
+    declared_side(side, name, column, fields, relation, context, index)
   end
 
   defp redacted?(side, name, column, relation, context) do
@@ -306,22 +256,7 @@ defmodule Selecto.Domain.JoinConditions do
       left_sql = column(selecto, owner_alias, left)
       right_sql = column(selecto, target_alias, right)
 
-      case op do
-        op when op in ["eq", "ne"] ->
-          exact =
-            ExactCompare.enabled?(selecto) and
-              family(column_type(target_relation, right)) == :string
-
-          equal = ExactCompare.eq(left_sql, right_sql, exact)
-          if op == "eq", do: equal, else: ["NOT (", equal, ")"]
-
-        _ordering ->
-          compare = [left_sql, Map.fetch!(@sql_ops, op), right_sql]
-
-          if Map.get(condition, :open),
-            do: ["(", right_sql, " IS NULL OR ", compare, ")"],
-            else: compare
-      end
+      join_comparison(op, selecto, target_relation, right, left_sql, right_sql, condition)
     end)
   end
 
@@ -349,4 +284,81 @@ defmodule Selecto.Domain.JoinConditions do
   defp has_key?(map, key), do: Map.has_key?(map, key) or Map.has_key?(map, Atom.to_string(key))
 
   defp value(map, key), do: Map.get(map, key, Map.get(map, Atom.to_string(key)))
+
+  defp association_errors(name, association, relation, path, root?, schemas, domain_redacted) do
+    if is_map(association) and Core.has_key?(association, :conditions) do
+      target =
+        case Core.fetch_key(schemas, Core.map_value(association, :queryable)) do
+          {:ok, target} -> target
+          :error -> nil
+        end
+
+      context = %{
+        owner: relation,
+        target: target,
+        name: name,
+        root?: root?,
+        domain_redacted: Enum.map(domain_redacted, &to_string/1)
+      }
+
+      case problem(Core.map_value(association, :conditions), association, context) do
+        nil ->
+          []
+
+        {message, details} ->
+          [
+            Core.error(
+              :invalid_join_conditions,
+              path ++ [:associations, name, :conditions],
+              "association #{name} conditions #{message}",
+              Map.put(details, :reason, :invalid_join_conditions)
+            )
+          ]
+      end
+    else
+      []
+    end
+  end
+
+  defp declared_side(side, name, column, fields, relation, context, index) do
+    cond do
+      not Enum.any?(List.wrap(fields), &(to_string(&1) == name)) or not is_map(column) ->
+        {:problem, "#{side} field #{name} is not a field", %{index: index, field: name}}
+
+      Core.has_key?(column, :computed) ->
+        {:problem, "#{side} field #{name} is computed", %{index: index, field: name}}
+
+      redacted?(side, name, column, relation, context) ->
+        {:problem, "#{side} field #{name} is redacted", %{index: index, field: name}}
+
+      true ->
+        case family(Core.map_value(column, :type)) do
+          nil ->
+            {:problem, "#{side} field #{name} has a type conditions cannot compare",
+             %{index: index, field: name}}
+
+          family ->
+            {:ok, family}
+        end
+    end
+  end
+
+  defp join_comparison(op, selecto, target_relation, right, left_sql, right_sql, condition) do
+    case op do
+      op when op in ["eq", "ne"] ->
+        exact =
+          ExactCompare.enabled?(selecto) and
+            family(column_type(target_relation, right)) == :string
+
+        equal = ExactCompare.eq(left_sql, right_sql, exact)
+        if op == "eq", do: equal, else: ["NOT (", equal, ")"]
+
+      _ordering ->
+        compare = [left_sql, Map.fetch!(@sql_ops, op), right_sql]
+
+        if Map.get(condition, :open),
+          do: ["(", right_sql, " IS NULL OR ", compare, ")"],
+          else: compare
+    end
+  end
 end
