@@ -1098,20 +1098,18 @@ defmodule Selecto.Rule.Contract do
   defp action_input_spec(action, field) do
     direct = action |> value(:inputs, %{}) |> find_entry(field)
 
-    cond do
-      is_map(direct) ->
-        {:ok, direct}
-
-      true ->
-        action
-        |> value(:variants, [])
-        |> List.wrap()
-        |> Enum.find_value(:error, fn variant ->
-          case variant |> value(:inputs, %{}) |> find_entry(field) do
-            input when is_map(input) -> {:ok, input}
-            _ -> false
-          end
-        end)
+    if is_map(direct) do
+      {:ok, direct}
+    else
+      action
+      |> value(:variants, [])
+      |> List.wrap()
+      |> Enum.find_value(:error, fn variant ->
+        case variant |> value(:inputs, %{}) |> find_entry(field) do
+          input when is_map(input) -> {:ok, input}
+          _ -> false
+        end
+      end)
     end
   end
 

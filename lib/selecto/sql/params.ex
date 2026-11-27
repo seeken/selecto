@@ -489,8 +489,7 @@ defmodule Selecto.SQL.Params do
   defp numbered_pattern(placeholders) do
     placeholders
     |> Enum.sort_by(&String.length/1, :desc)
-    |> Enum.map(&Regex.escape/1)
-    |> Enum.join("|")
+    |> Enum.map_join("|", &Regex.escape/1)
     |> then(&Regex.compile!("((?<![A-Za-z0-9_$\\x80-\\xff])(?:#{&1})(?![0-9]))"))
   end
 

@@ -311,7 +311,7 @@ defmodule Selecto.ViewPublisher do
       |> String.split(".")
       |> List.last()
 
-    suffix = columns |> Enum.map(&to_string/1) |> Enum.join("_")
+    suffix = columns |> Enum.map_join("_", &to_string/1)
     "#{relation_name}_#{suffix}_idx"
   end
 

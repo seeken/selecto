@@ -8,6 +8,12 @@ defmodule Selecto.Builder.Sql.Order do
   """
 
   alias Selecto.AdapterSQL
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.SetOperations
+  alias Selecto.Builder.Sql
+  alias Selecto.Builder.Sql.Helpers
+  alias Selecto.Builder.Sql.Select
+  alias Selecto.Runtime.Context, as: RuntimeContext
 
   @dirs %{
     asc: "asc",
@@ -153,7 +159,7 @@ defmodule Selecto.Builder.Sql.Order do
     key = [Integer.to_string(position)]
 
     cond do
-      sqlite?(selecto) and Selecto.Builder.SetOperations.has_set_operations?(selecto) ->
+      sqlite?(selecto) and SetOperations.has_set_operations?(selecto) ->
         require_sqlite_set_null_order!(selecto)
         {[], [key, " ", @dirs[sqlite_set_direction(dir)]], []}
 
@@ -163,7 +169,7 @@ defmodule Selecto.Builder.Sql.Order do
       # A set-operation result has no FROM scope; its operands name every
       # projection `selecto_projection_<n>` (Builder.Sql), and that is the only
       # name its ORDER BY can resolve.
-      Selecto.Builder.SetOperations.has_set_operations?(selecto) ->
+      SetOperations.has_set_operations?(selecto) ->
         {[], null_clause(projection_name(selecto, position), key, dir), []}
 
       true ->
@@ -172,7 +178,7 @@ defmodule Selecto.Builder.Sql.Order do
             refuse_null_order(position)
 
           selected ->
-            {c, j, p, _alias} = Selecto.Builder.Sql.Select.build(selecto, selected)
+            {c, j, p, _alias} = Select.build(selecto, selected)
             placed(selecto, selected, {c, j, p}, {key, []}, dir)
         end
     end
@@ -239,7 +245,7 @@ defmodule Selecto.Builder.Sql.Order do
 
   @spec refuse_null_order(term()) :: no_return()
   defp refuse_null_order(order) do
-    Selecto.Builder.ScopeRefusal.unsupported!(
+    ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(
         "PostgreSQL NULL placement cannot be expressed for this ordering",
         %{order: inspect(order), unsupported_feature: :null_ordering}
@@ -254,9 +260,9 @@ defmodule Selecto.Builder.Sql.Order do
 
   defp projection_name(selecto, position),
     do:
-      Selecto.Builder.Sql.Helpers.force_quote_identifier(
+      Helpers.force_quote_identifier(
         selecto,
-        Selecto.Builder.Sql.projection_alias(position)
+        Sql.projection_alias(position)
       )
 
   @doc false
@@ -293,16 +299,16 @@ defmodule Selecto.Builder.Sql.Order do
 
   defp build_order_selector(selecto, order, allow_position?)
        when is_binary(order) or is_atom(order) do
-    {c, j, p} = Selecto.Builder.Sql.Select.prep_selector(selecto, order)
+    {c, j, p} = Select.prep_selector(selecto, order)
 
-    case allow_position? && Selecto.Builder.Sql.Select.selected_position(selecto, order, p) do
+    case allow_position? && Select.selected_position(selecto, order, p) do
       position when is_integer(position) -> {[Integer.to_string(position)], j, []}
       _ -> {c, j, p}
     end
   end
 
   defp build_order_selector(selecto, order, _allow_position?) do
-    {c, j, p, _a} = Selecto.Builder.Sql.Select.build(selecto, order)
+    {c, j, p, _a} = Select.build(selecto, order)
     {c, j, p}
   end
 
@@ -348,13 +354,13 @@ defmodule Selecto.Builder.Sql.Order do
   # native syntax version (3.30.0); explicitly compile-only contexts may
   # render it. A connection whose version cannot be read is refused.
   defp require_sqlite_set_null_order!(selecto) do
-    connection = Selecto.Runtime.Context.connection(selecto)
+    connection = RuntimeContext.connection(selecto)
 
     unless connection in [nil, :compile_only, :mock_connection] do
       version = sqlite_server_version(AdapterSQL.adapter(selecto), connection)
 
       unless sqlite_version_at_least?(version, {3, 30, 0}) do
-        Selecto.Builder.ScopeRefusal.unsupported!(
+        ScopeRefusal.unsupported!(
           Selecto.Error.validation_error(
             "SQLite provider does not support NULL ordering for set results",
             %{

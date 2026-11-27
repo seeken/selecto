@@ -216,12 +216,10 @@ defmodule Selecto.ConnectionPool do
   def execute(pool_ref, query, params, opts) do
     adapter = pool_adapter(pool_ref)
 
-    cond do
-      Selecto.AdapterSupport.callback_available?(adapter, :execute_pool, 4) ->
-        adapter.execute_pool(pool_ref, query, params, opts)
-
-      true ->
-        {:error, {:unsupported_adapter, adapter}}
+    if Selecto.AdapterSupport.callback_available?(adapter, :execute_pool, 4) do
+      adapter.execute_pool(pool_ref, query, params, opts)
+    else
+      {:error, {:unsupported_adapter, adapter}}
     end
   end
 
@@ -454,12 +452,10 @@ defmodule Selecto.ConnectionPool do
   def with_connection(pool_ref, fun) when is_function(fun, 1) do
     adapter = pool_adapter(pool_ref)
 
-    cond do
-      Selecto.AdapterSupport.callback_available?(adapter, :with_connection, 2) ->
-        adapter.with_connection(pool_ref, fun)
-
-      true ->
-        {:error, {:unsupported_adapter, adapter}}
+    if Selecto.AdapterSupport.callback_available?(adapter, :with_connection, 2) do
+      adapter.with_connection(pool_ref, fun)
+    else
+      {:error, {:unsupported_adapter, adapter}}
     end
   end
 
@@ -480,12 +476,10 @@ defmodule Selecto.ConnectionPool do
   def transaction(pool_ref, fun, opts \\ []) when is_function(fun, 1) do
     adapter = pool_adapter(pool_ref)
 
-    cond do
-      Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) ->
-        adapter.transaction(pool_ref, fun, opts)
-
-      true ->
-        {:error, {:unsupported_adapter, adapter}}
+    if Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) do
+      adapter.transaction(pool_ref, fun, opts)
+    else
+      {:error, {:unsupported_adapter, adapter}}
     end
   end
 

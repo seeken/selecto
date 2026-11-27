@@ -770,11 +770,10 @@ defmodule Selecto.FieldResolver do
 
   defp build_parameter_signature(parameters) when is_list(parameters) and parameters != [] do
     parameters
-    |> Enum.map(fn
+    |> Enum.map_join(":", fn
       {_type, value} when is_binary(value) -> value
       {_type, value} -> to_string(value)
     end)
-    |> Enum.join(":")
   end
 
   defp build_parameter_signature(_), do: ""

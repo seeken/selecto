@@ -271,15 +271,13 @@ defmodule Selecto.Config.Overlay do
   defp merge_query_members(base, overlay) do
     overlay_query_members = get_in(overlay, [:query_members])
 
-    cond do
-      is_map(overlay_query_members) and map_size(overlay_query_members) > 0 ->
-        update_in(base, [:query_members], fn base_query_members ->
-          base_query_members = if is_map(base_query_members), do: base_query_members, else: %{}
-          deep_merge(base_query_members, overlay_query_members)
-        end)
-
-      true ->
-        base
+    if is_map(overlay_query_members) and map_size(overlay_query_members) > 0 do
+      update_in(base, [:query_members], fn base_query_members ->
+        base_query_members = if is_map(base_query_members), do: base_query_members, else: %{}
+        deep_merge(base_query_members, overlay_query_members)
+      end)
+    else
+      base
     end
   end
 
@@ -290,15 +288,13 @@ defmodule Selecto.Config.Overlay do
   defp merge_schemas(base, overlay) do
     overlay_schemas = get_in(overlay, [:schemas])
 
-    cond do
-      is_map(overlay_schemas) and map_size(overlay_schemas) > 0 ->
-        update_in(base, [:schemas], fn base_schemas ->
-          base_schemas = if is_map(base_schemas), do: base_schemas, else: %{}
-          deep_merge(base_schemas, overlay_schemas)
-        end)
-
-      true ->
-        base
+    if is_map(overlay_schemas) and map_size(overlay_schemas) > 0 do
+      update_in(base, [:schemas], fn base_schemas ->
+        base_schemas = if is_map(base_schemas), do: base_schemas, else: %{}
+        deep_merge(base_schemas, overlay_schemas)
+      end)
+    else
+      base
     end
   end
 
@@ -309,15 +305,13 @@ defmodule Selecto.Config.Overlay do
   defp merge_joins(base, overlay) do
     overlay_joins = get_in(overlay, [:joins])
 
-    cond do
-      is_map(overlay_joins) and map_size(overlay_joins) > 0 ->
-        update_in(base, [:joins], fn base_joins ->
-          base_joins = if is_map(base_joins), do: base_joins, else: %{}
-          deep_merge(base_joins, overlay_joins)
-        end)
-
-      true ->
-        base
+    if is_map(overlay_joins) and map_size(overlay_joins) > 0 do
+      update_in(base, [:joins], fn base_joins ->
+        base_joins = if is_map(base_joins), do: base_joins, else: %{}
+        deep_merge(base_joins, overlay_joins)
+      end)
+    else
+      base
     end
   end
 
@@ -328,17 +322,15 @@ defmodule Selecto.Config.Overlay do
   defp merge_source_associations(base, overlay) do
     overlay_source_associations = get_in(overlay, [:source, :associations])
 
-    cond do
-      is_map(overlay_source_associations) and map_size(overlay_source_associations) > 0 ->
-        update_in(base, [:source, :associations], fn base_source_associations ->
-          base_source_associations =
-            if is_map(base_source_associations), do: base_source_associations, else: %{}
+    if is_map(overlay_source_associations) and map_size(overlay_source_associations) > 0 do
+      update_in(base, [:source, :associations], fn base_source_associations ->
+        base_source_associations =
+          if is_map(base_source_associations), do: base_source_associations, else: %{}
 
-          deep_merge(base_source_associations, overlay_source_associations)
-        end)
-
-      true ->
-        base
+        deep_merge(base_source_associations, overlay_source_associations)
+      end)
+    else
+      base
     end
   end
 
@@ -349,17 +341,15 @@ defmodule Selecto.Config.Overlay do
   defp merge_source_relationships(base, overlay) do
     overlay_source_relationships = get_in(overlay, [:source_relationships])
 
-    cond do
-      is_map(overlay_source_relationships) and map_size(overlay_source_relationships) > 0 ->
-        update_in(base, [:source_relationships], fn base_source_relationships ->
-          base_source_relationships =
-            if is_map(base_source_relationships), do: base_source_relationships, else: %{}
+    if is_map(overlay_source_relationships) and map_size(overlay_source_relationships) > 0 do
+      update_in(base, [:source_relationships], fn base_source_relationships ->
+        base_source_relationships =
+          if is_map(base_source_relationships), do: base_source_relationships, else: %{}
 
-          deep_merge(base_source_relationships, overlay_source_relationships)
-        end)
-
-      true ->
-        base
+        deep_merge(base_source_relationships, overlay_source_relationships)
+      end)
+    else
+      base
     end
   end
 
@@ -370,15 +360,13 @@ defmodule Selecto.Config.Overlay do
   defp merge_choice_sources(base, overlay) do
     overlay_choice_sources = get_in(overlay, [:choice_sources])
 
-    cond do
-      is_map(overlay_choice_sources) and map_size(overlay_choice_sources) > 0 ->
-        update_in(base, [:choice_sources], fn base_choice_sources ->
-          base_choice_sources = if is_map(base_choice_sources), do: base_choice_sources, else: %{}
-          deep_merge(base_choice_sources, overlay_choice_sources)
-        end)
-
-      true ->
-        base
+    if is_map(overlay_choice_sources) and map_size(overlay_choice_sources) > 0 do
+      update_in(base, [:choice_sources], fn base_choice_sources ->
+        base_choice_sources = if is_map(base_choice_sources), do: base_choice_sources, else: %{}
+        deep_merge(base_choice_sources, overlay_choice_sources)
+      end)
+    else
+      base
     end
   end
 
@@ -390,15 +378,13 @@ defmodule Selecto.Config.Overlay do
   defp merge_writes(base, overlay) do
     overlay_writes = get_in(overlay, [:writes])
 
-    cond do
-      is_map(overlay_writes) and map_size(overlay_writes) > 0 ->
-        update_in(base, [:writes], fn base_writes ->
-          base_writes = if is_map(base_writes), do: base_writes, else: %{}
-          deep_merge(base_writes, overlay_writes)
-        end)
-
-      true ->
-        base
+    if is_map(overlay_writes) and map_size(overlay_writes) > 0 do
+      update_in(base, [:writes], fn base_writes ->
+        base_writes = if is_map(base_writes), do: base_writes, else: %{}
+        deep_merge(base_writes, overlay_writes)
+      end)
+    else
+      base
     end
   end
 
@@ -406,15 +392,13 @@ defmodule Selecto.Config.Overlay do
   defp merge_actions(base, overlay) do
     overlay_actions = get_in(overlay, [:actions])
 
-    cond do
-      is_map(overlay_actions) and map_size(overlay_actions) > 0 ->
-        update_in(base, [:actions], fn base_actions ->
-          base_actions = if is_map(base_actions), do: base_actions, else: %{}
-          deep_merge(base_actions, overlay_actions)
-        end)
-
-      true ->
-        base
+    if is_map(overlay_actions) and map_size(overlay_actions) > 0 do
+      update_in(base, [:actions], fn base_actions ->
+        base_actions = if is_map(base_actions), do: base_actions, else: %{}
+        deep_merge(base_actions, overlay_actions)
+      end)
+    else
+      base
     end
   end
 
@@ -422,15 +406,13 @@ defmodule Selecto.Config.Overlay do
   defp merge_capabilities(base, overlay) do
     overlay_capabilities = get_in(overlay, [:capabilities])
 
-    cond do
-      is_map(overlay_capabilities) and map_size(overlay_capabilities) > 0 ->
-        update_in(base, [:capabilities], fn base_capabilities ->
-          base_capabilities = if is_map(base_capabilities), do: base_capabilities, else: %{}
-          deep_merge(base_capabilities, overlay_capabilities)
-        end)
-
-      true ->
-        base
+    if is_map(overlay_capabilities) and map_size(overlay_capabilities) > 0 do
+      update_in(base, [:capabilities], fn base_capabilities ->
+        base_capabilities = if is_map(base_capabilities), do: base_capabilities, else: %{}
+        deep_merge(base_capabilities, overlay_capabilities)
+      end)
+    else
+      base
     end
   end
 

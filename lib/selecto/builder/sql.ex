@@ -84,14 +84,12 @@ defmodule Selecto.Builder.Sql do
 
   defp build_iodata_with_joins_in_context(selecto, opts) do
     # Check for Set Operations first as they completely override query structure
-    cond do
-      SetOperations.has_set_operations?(selecto) ->
-        {iodata, aliases} = build_set_operation_iodata(selecto, opts)
-        {iodata, aliases, nil}
-
-      true ->
-        :ok = Selecto.Policy.validate_query!(selecto)
-        build_query_iodata_with_joins(selecto, opts)
+    if SetOperations.has_set_operations?(selecto) do
+      {iodata, aliases} = build_set_operation_iodata(selecto, opts)
+      {iodata, aliases, nil}
+    else
+      :ok = Selecto.Policy.validate_query!(selecto)
+      build_query_iodata_with_joins(selecto, opts)
     end
   end
 
@@ -374,10 +372,9 @@ defmodule Selecto.Builder.Sql do
               rollup_order_parts =
                 selecto.set.order_by
                 |> Enum.with_index(1)
-                |> Enum.map(fn {order_spec, index} ->
+                |> Enum.map_join(", ", fn {order_spec, index} ->
                   rollup_literal_order_sql(selecto, order_spec, index)
                 end)
-                |> Enum.join(", ")
 
               if rollup_order_parts == "" do
                 {"", []}
@@ -563,10 +560,9 @@ defmodule Selecto.Builder.Sql do
             rollup_order_parts =
               selecto.set.order_by
               |> Enum.with_index(1)
-              |> Enum.map(fn {order_spec, index} ->
+              |> Enum.map_join(", ", fn {order_spec, index} ->
                 rollup_literal_order_sql(selecto, order_spec, index)
               end)
-              |> Enum.join(", ")
 
             if rollup_order_parts == "", do: {"", []}, else: {rollup_order_parts, []}
         end

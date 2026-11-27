@@ -1355,20 +1355,18 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   defp fast_field_config(selecto, selector, dynamic_columns) do
-    cond do
-      Map.has_key?(dynamic_columns, selector) ->
-        %{
-          name: selector,
-          field: selector,
-          requires_join: nil,
-          select: nil
-        }
-
-      true ->
-        case fast_config_column(selecto, selector) do
-          nil -> Selecto.field(selecto, selector)
-          conf -> conf
-        end
+    if Map.has_key?(dynamic_columns, selector) do
+      %{
+        name: selector,
+        field: selector,
+        requires_join: nil,
+        select: nil
+      }
+    else
+      case fast_config_column(selecto, selector) do
+        nil -> Selecto.field(selecto, selector)
+        conf -> conf
+      end
     end
   end
 

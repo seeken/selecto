@@ -156,11 +156,10 @@ defmodule Selecto.Output.Transformers.Maps do
     name
     |> String.split(~r/[_\s-]+/)
     |> Enum.with_index()
-    |> Enum.map(fn
+    |> Enum.map_join("", fn
       {part, 0} -> String.downcase(part)
       {part, _} -> String.capitalize(part)
     end)
-    |> Enum.join("")
   end
 
   defp apply_name_transform(name, :snake_case) do

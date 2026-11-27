@@ -29,12 +29,10 @@ defmodule Selecto.AdapterSQL do
   def rollup_sql(selecto, grouped_clauses) do
     adapter = adapter(selecto)
 
-    cond do
-      AdapterSupport.callback_available?(adapter, :rollup_sql, 1) ->
-        adapter.rollup_sql(grouped_clauses)
-
-      true ->
-        unsupported!("adapter #{inspect(adapter)} does not implement rollup rendering", :rollup)
+    if AdapterSupport.callback_available?(adapter, :rollup_sql, 1) do
+      adapter.rollup_sql(grouped_clauses)
+    else
+      unsupported!("adapter #{inspect(adapter)} does not implement rollup rendering", :rollup)
     end
   end
 
@@ -68,12 +66,10 @@ defmodule Selecto.AdapterSQL do
   def rollup_literal_order(selecto, index) when is_integer(index) do
     adapter = adapter(selecto)
 
-    cond do
-      AdapterSupport.callback_available?(adapter, :rollup_literal_order, 1) ->
-        adapter.rollup_literal_order(index)
-
-      true ->
-        [Integer.to_string(index), " asc"]
+    if AdapterSupport.callback_available?(adapter, :rollup_literal_order, 1) do
+      adapter.rollup_literal_order(index)
+    else
+      [Integer.to_string(index), " asc"]
     end
   end
 

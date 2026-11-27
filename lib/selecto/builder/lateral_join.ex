@@ -15,6 +15,7 @@ defmodule Selecto.Builder.LateralJoin do
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
   alias Selecto.Error
+  alias Selecto.SQL.Params
 
   @aggregate_names ~w(count count_distinct sum avg min max stddev variance array_agg json_agg jsonb_agg string_agg)a
   # alias Selecto.Builder.SQL
@@ -248,7 +249,7 @@ defmodule Selecto.Builder.LateralJoin do
       |> restore_outer_ref_alias()
 
     subquery_iodata =
-      Selecto.SQL.Params.rebind_finalized(subquery_sql, params, subquery.adapter || adapter)
+      Params.rebind_finalized(subquery_sql, params, subquery.adapter || adapter)
 
     # Params are now embedded as {:param, value} markers in subquery_iodata.
     {render_join!(spec, adapter, selecto, ["(", subquery_iodata, ")"], :subquery), []}

@@ -23,13 +23,14 @@ defmodule Selecto.Verification.QuerySafety do
       @behaviour Selecto.DB.Dialect
 
       alias Selecto.Dialect.TableFunction.Join
+      alias Selecto.Verification.QuerySafety.Adapter, as: ProbeAdapter
 
       @impl true
       def render_table_function_join(%Join{ordinality_alias: nil} = join, _selecto) do
         source = [
           join.source_sql,
           " AS ",
-          Selecto.Verification.QuerySafety.Adapter.quote_identifier(join.alias)
+          ProbeAdapter.quote_identifier(join.alias)
         ]
 
         join_type = join.join_type |> Atom.to_string() |> String.upcase()

@@ -495,8 +495,7 @@ defmodule Selecto.Performance.MetricsCollector do
 
     csv_data =
       [headers | rows]
-      |> Enum.map(&Enum.join(&1, ","))
-      |> Enum.join("\n")
+      |> Enum.map_join("\n", &Enum.join(&1, ","))
 
     {:ok, csv_data}
   end

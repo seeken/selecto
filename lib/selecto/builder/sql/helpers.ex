@@ -20,15 +20,13 @@ defmodule Selecto.Builder.Sql.Helpers do
   def get_quote_char(selecto) do
     adapter = Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
 
-    cond do
-      Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) ->
-        case adapter.quote_identifier("selecto_probe") do
-          <<quote::binary-size(1), _rest::binary>> -> quote
-          _ -> "\""
-        end
-
-      true ->
-        "\""
+    if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
+      case adapter.quote_identifier("selecto_probe") do
+        <<quote::binary-size(1), _rest::binary>> -> quote
+        _ -> "\""
+      end
+    else
+      "\""
     end
   end
 

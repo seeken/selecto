@@ -622,8 +622,7 @@ defmodule Selecto.Domain.Inspector do
     path =
       usage
       |> Map.fetch!(:path)
-      |> Enum.map(&MapHelpers.field_id/1)
-      |> Enum.join(".")
+      |> Enum.map_join(".", &MapHelpers.field_id/1)
 
     {MapHelpers.field_id(Map.fetch!(usage, :capability)), path}
   end

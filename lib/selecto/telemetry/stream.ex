@@ -1,10 +1,12 @@
 defmodule Selecto.Telemetry.Stream do
   @moduledoc false
 
+  alias Selecto.Telemetry.Context
+
   defstruct [:enumerable, :metadata]
 
   def wrap(enumerable) do
-    operation = Selecto.Telemetry.Context.current_operation() || %{}
+    operation = Context.current_operation() || %{}
 
     %__MODULE__{
       enumerable: enumerable,

@@ -425,9 +425,10 @@ defmodule Selecto.Domain.Shorthand do
 
   def shorthand_source_relationship_id(shorthand, source_relationship, scope, field) do
     id =
-      cond do
-        is_map(source_relationship) -> MapHelpers.map_value(source_relationship, :id)
-        true -> nil
+      if is_map(source_relationship) do
+        MapHelpers.map_value(source_relationship, :id)
+      else
+        nil
       end
 
     cond do

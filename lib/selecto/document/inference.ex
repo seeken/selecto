@@ -375,27 +375,25 @@ defmodule Selecto.Document.Inference do
 
     local = put_in(local.paths[path], %{info | arrays: merge_arrays(info.arrays, array)})
 
-    cond do
-      length(path) >= state.bounds.max_depth ->
-        if(values == [], do: local, else: local_warn(local, "max_depth"))
+    if length(path) >= state.bounds.max_depth do
+      if(values == [], do: local, else: local_warn(local, "max_depth"))
+    else
+      Enum.reduce_while(sample, local, fn value, local ->
+        cond do
+          excluded?(array_path, state.exclusions) ->
+            {:halt, local}
 
-      true ->
-        Enum.reduce_while(sample, local, fn value, local ->
-          cond do
-            excluded?(array_path, state.exclusions) ->
-              {:halt, local}
+          local.seen_fields >= state.bounds.max_fields and
+              not Map.has_key?(local.paths, array_path) ->
+            {:halt, local_warn(local, "max_fields")}
 
-            local.seen_fields >= state.bounds.max_fields and
-                not Map.has_key?(local.paths, array_path) ->
-              {:halt, local_warn(local, "max_fields")}
+          expired?(state) ->
+            {:halt, local_warn(local, "timeout")}
 
-            expired?(state) ->
-              {:halt, local_warn(local, "timeout")}
-
-            true ->
-              {:cont, walk_value(value, array_path, local, state)}
-          end
-        end)
+          true ->
+            {:cont, walk_value(value, array_path, local, state)}
+        end
+      end)
     end
   end
 

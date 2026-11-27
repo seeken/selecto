@@ -2139,12 +2139,10 @@ defmodule Selecto.Executor do
     adapter = runtime_adapter(selecto)
     connection = runtime_connection(selecto)
 
-    cond do
-      Selecto.AdapterSupport.callback_available?(adapter, :validate_connection, 1) ->
-        Kernel.apply(adapter, :validate_connection, [connection])
-
-      true ->
-        {:error, "Invalid connection configuration"}
+    if Selecto.AdapterSupport.callback_available?(adapter, :validate_connection, 1) do
+      Kernel.apply(adapter, :validate_connection, [connection])
+    else
+      {:error, "Invalid connection configuration"}
     end
   end
 
@@ -2157,16 +2155,14 @@ defmodule Selecto.Executor do
     adapter = runtime_adapter(selecto)
     connection = runtime_connection(selecto)
 
-    cond do
-      Selecto.AdapterSupport.callback_available?(adapter, :connection_info, 1) ->
-        Kernel.apply(adapter, :connection_info, [connection])
-
-      true ->
-        %{
-          type: :unknown,
-          value: connection,
-          status: :invalid
-        }
+    if Selecto.AdapterSupport.callback_available?(adapter, :connection_info, 1) do
+      Kernel.apply(adapter, :connection_info, [connection])
+    else
+      %{
+        type: :unknown,
+        value: connection,
+        status: :invalid
+      }
     end
   end
 

@@ -153,8 +153,7 @@ defmodule Selecto.Subfilter.SQL do
       # Default to ANDing all clauses together
       clauses_map
       |> Map.values()
-      |> Enum.map(fn %{sql: sql} -> "(#{sql})" end)
-      |> Enum.join(" AND ")
+      |> Enum.map_join(" AND ", fn %{sql: sql} -> "(#{sql})" end)
     end
   end
 

@@ -192,24 +192,22 @@ defmodule Selecto.Subselect do
 
   defp parse_field_string(field_string, default_format, alias_prefix, default_order_by) do
     # Parse dot notation: "table.field" or "table.field1,field2"
-    cond do
-      match = Regex.run(~r/^([^.]+)\.([^.]+(?:\s*,\s*[^.]+)*)$/, field_string) ->
-        [_, table_part, field_part] = match
-        target_schema = normalize_schema_reference(table_part)
-        fields = String.split(field_part, ",") |> Enum.map(&String.trim/1)
+    if match = Regex.run(~r/^([^.]+)\.([^.]+(?:\s*,\s*[^.]+)*)$/, field_string) do
+      [_, table_part, field_part] = match
+      target_schema = normalize_schema_reference(table_part)
+      fields = String.split(field_part, ",") |> Enum.map(&String.trim/1)
 
-        %{
-          fields: fields,
-          target_schema: target_schema,
-          format: default_format,
-          alias: generate_alias(target_schema, alias_prefix),
-          order_by: default_order_by,
-          filters: []
-        }
-
-      true ->
-        raise ArgumentError,
-              "Invalid field format: #{field_string}. Expected 'table.field' or 'table.field1,field2' format."
+      %{
+        fields: fields,
+        target_schema: target_schema,
+        format: default_format,
+        alias: generate_alias(target_schema, alias_prefix),
+        order_by: default_order_by,
+        filters: []
+      }
+    else
+      raise ArgumentError,
+            "Invalid field format: #{field_string}. Expected 'table.field' or 'table.field1,field2' format."
     end
   end
 

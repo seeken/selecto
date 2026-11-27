@@ -75,25 +75,23 @@ defmodule Selecto.Builder.TypedOperator do
   def compare(selecto, type, left, operator, right, opts \\ []) do
     op = normalize(operator)
 
-    cond do
-      not enabled?(selecto) or op == nil or type == nil ->
-        plain(left, operator, operand(selecto, operator, right), opts)
+    if not enabled?(selecto) or op == nil or type == nil do
+      plain(left, operator, operand(selecto, operator, right), opts)
+    else
+      {schema, arg} = type
+      right = pattern_right(op, right, Keyword.get(opts, :escape))
 
-      true ->
-        {schema, arg} = type
-        right = pattern_right(op, right, Keyword.get(opts, :escape))
-
-        [
-          " (",
-          cast(left, arg),
-          " OPERATOR(",
-          schema,
-          ".",
-          op,
-          ") ",
-          cast(right, arg),
-          ") "
-        ]
+      [
+        " (",
+        cast(left, arg),
+        " OPERATOR(",
+        schema,
+        ".",
+        op,
+        ") ",
+        cast(right, arg),
+        ") "
+      ]
     end
   end
 

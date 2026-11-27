@@ -232,18 +232,16 @@ defmodule Selecto.SelectionShape do
                                                                                           acc} ->
       case collect_candidate_node(selecto, node) do
         {:ok, %{target_schema: schema, fields: fields, template: template}} ->
-          cond do
-            is_nil(acc.target_schema) or acc.target_schema == schema ->
-              updated = %{
-                target_schema: schema,
-                fields: acc.fields ++ fields,
-                templates: acc.templates ++ [template]
-              }
+          if is_nil(acc.target_schema) or acc.target_schema == schema do
+            updated = %{
+              target_schema: schema,
+              fields: acc.fields ++ fields,
+              templates: acc.templates ++ [template]
+            }
 
-              {:cont, {:ok, updated}}
-
-            true ->
-              {:halt, :not_subselect}
+            {:cont, {:ok, updated}}
+          else
+            {:halt, :not_subselect}
           end
 
         :not_subselect ->
@@ -448,17 +446,15 @@ defmodule Selecto.SelectionShape do
   end
 
   defp map_lookup_by_string_key(map, field_name) when is_map(map) do
-    cond do
-      Map.has_key?(map, field_name) ->
-        Map.get(map, field_name)
-
-      true ->
-        map
-        |> Enum.find(fn {key, _value} -> to_string(key) == field_name end)
-        |> case do
-          {_, value} -> value
-          nil -> nil
-        end
+    if Map.has_key?(map, field_name) do
+      Map.get(map, field_name)
+    else
+      map
+      |> Enum.find(fn {key, _value} -> to_string(key) == field_name end)
+      |> case do
+        {_, value} -> value
+        nil -> nil
+      end
     end
   end
 end

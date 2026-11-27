@@ -231,16 +231,13 @@ defmodule Selecto.Write.Command do
   defp validate_returning(value) when value in [:none, :all], do: :ok
 
   defp validate_returning(fields) when is_list(fields) do
-    cond do
-      not Enum.all?(
-        fields,
-        &((is_atom(&1) and not is_nil(&1)) or (is_binary(&1) and String.trim(&1) != ""))
-      ) ->
-        {:error,
-         Error.new(:invalid_command, "returning fields must be non-empty atoms or strings")}
-
-      true ->
-        validate_unique_identifiers(fields, :returning)
+    if not Enum.all?(
+         fields,
+         &((is_atom(&1) and not is_nil(&1)) or (is_binary(&1) and String.trim(&1) != ""))
+       ) do
+      {:error, Error.new(:invalid_command, "returning fields must be non-empty atoms or strings")}
+    else
+      validate_unique_identifiers(fields, :returning)
     end
   end
 

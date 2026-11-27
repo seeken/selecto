@@ -82,7 +82,7 @@ defmodule Selecto.LogSanitizer do
     if count == 0 do
       "[0 params]"
     else
-      types = params |> Enum.take(10) |> Enum.map(&param_type/1) |> Enum.join(", ")
+      types = params |> Enum.take(10) |> Enum.map_join(", ", &param_type/1)
       suffix = if count > 10, do: ", ...", else: ""
       "[#{count} param(s): #{types}#{suffix}]"
     end

@@ -11,6 +11,7 @@ defmodule Selecto.Builder.CteSql do
   See `docs/architecture_layers.md`.
   """
 
+  alias Selecto.Advanced.CTE
   alias Selecto.Advanced.CTE.Spec
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.Sql
@@ -38,7 +39,7 @@ defmodule Selecto.Builder.CteSql do
           []
 
         list ->
-          case Selecto.Advanced.CTE.validate_dependencies(list) do
+          case CTE.validate_dependencies(list) do
             {:ok, ordered_ctes} ->
               ordered_ctes
 
@@ -221,7 +222,7 @@ defmodule Selecto.Builder.CteSql do
   # CTE through a Selecto join; an explicit bound it cannot carry fails.
   defp bound_recursion(%Spec{} = spec, base_selecto, recursive_selecto) do
     explicit? = not is_nil(spec.max_depth) or spec.cycle_detection == true
-    max_depth = spec.max_depth || Selecto.Advanced.CTE.default_max_depth()
+    max_depth = spec.max_depth || CTE.default_max_depth()
 
     case recursive_join(recursive_selecto, spec.name) do
       nil when explicit? ->

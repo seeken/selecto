@@ -305,8 +305,7 @@ defmodule Selecto.FunctionSpec do
     args =
       signature
       |> Map.get(:args, [])
-      |> Enum.map(fn arg -> inspect(Map.get(arg, :type, :unknown)) end)
-      |> Enum.join(", ")
+      |> Enum.map_join(", ", fn arg -> inspect(Map.get(arg, :type, :unknown)) end)
 
     "(#{args}) -> #{inspect(Map.get(signature, :returns, :unknown))}"
   end
@@ -314,10 +313,9 @@ defmodule Selecto.FunctionSpec do
   defp type_mismatch_message(function_id, [first | _]) do
     details =
       first.arguments
-      |> Enum.map(fn mismatch ->
+      |> Enum.map_join(", ", fn mismatch ->
         "argument #{mismatch.index + 1} expected #{inspect(mismatch.expected)}, got #{inspect(mismatch.actual)}"
       end)
-      |> Enum.join(", ")
 
     "UDF '#{Selecto.UDF.normalize_id(function_id)}' argument type mismatch: #{details}"
   end

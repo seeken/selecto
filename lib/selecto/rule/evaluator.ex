@@ -93,51 +93,49 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp evaluate_binding(contract, binding, values, outcomes, obligations, opts) do
-    cond do
-      binding.stage in ["transaction", "evidence"] and
-          Keyword.get(opts, :authoritative_stage) != binding.stage ->
-        obligation = %{
-          binding_id: binding.id,
-          stage: binding.stage,
-          rule: binding.rule,
-          enforcement: binding.enforcement
-        }
+    if binding.stage in ["transaction", "evidence"] and
+         Keyword.get(opts, :authoritative_stage) != binding.stage do
+      obligation = %{
+        binding_id: binding.id,
+        stage: binding.stage,
+        rule: binding.rule,
+        enforcement: binding.enforcement
+      }
 
-        {values, outcomes, obligations ++ [obligation]}
+      {values, outcomes, obligations ++ [obligation]}
+    else
+      definition = Map.fetch!(contract.definitions, binding.rule.id)
+      normalizer = binding.normalizer && Map.fetch!(contract.normalizers, binding.normalizer.id)
 
-      true ->
-        definition = Map.fetch!(contract.definitions, binding.rule.id)
-        normalizer = binding.normalizer && Map.fetch!(contract.normalizers, binding.normalizer.id)
+      with :ok <- guarded_values(values, opts),
+           value = fetch_path(values, binding.subject.path, opts),
+           :ok <- guarded_original_patterns(definition.test, binding, opts),
+           {:ok, normalized} <- apply_normalizer(normalizer, value, opts) do
+        updated =
+          if normalizer && value != @missing,
+            do: put_path(values, binding.subject.path, normalized, opts),
+            else: values
 
-        with :ok <- guarded_values(values, opts),
-             value = fetch_path(values, binding.subject.path, opts),
-             :ok <- guarded_original_patterns(definition.test, binding, opts),
-             {:ok, normalized} <- apply_normalizer(normalizer, value, opts) do
-          updated =
-            if normalizer && value != @missing,
-              do: put_path(values, binding.subject.path, normalized, opts),
-              else: values
+        evaluation_opts = Keyword.put(opts, :values, updated)
 
-          evaluation_opts = Keyword.put(opts, :values, updated)
+        result =
+          case evaluate_condition(
+                 binding.condition,
+                 normalized,
+                 Keyword.put(evaluation_opts, :condition_values, updated)
+               ) do
+            :passed -> safe_evaluate(definition.test, normalized, evaluation_opts)
+            :not_applicable -> :not_applicable
+            {:error, error} -> {:error, error}
+          end
 
-          result =
-            case evaluate_condition(
-                   binding.condition,
-                   normalized,
-                   Keyword.put(evaluation_opts, :condition_values, updated)
-                 ) do
-              :passed -> safe_evaluate(definition.test, normalized, evaluation_opts)
-              :not_applicable -> :not_applicable
-              {:error, error} -> {:error, error}
-            end
-
-          outcome = outcome(binding, definition, result)
-          {updated, outcomes ++ [outcome], obligations}
-        else
-          {:error, error} ->
-            outcome = outcome(binding, definition, {:error, error})
-            {values, outcomes ++ [outcome], obligations}
-        end
+        outcome = outcome(binding, definition, result)
+        {updated, outcomes ++ [outcome], obligations}
+      else
+        {:error, error} ->
+          outcome = outcome(binding, definition, {:error, error})
+          {values, outcomes ++ [outcome], obligations}
+      end
     end
   rescue
     Budget.Limit ->
@@ -676,13 +674,11 @@ defmodule Selecto.Rule.Evaluator do
 
   defp check_bounds(actual, test, code, message) do
     valid =
-      cond do
-        is_integer(test["exact"]) ->
-          actual == test["exact"]
-
-        true ->
-          (is_nil(test["min"]) or actual >= test["min"]) and
-            (is_nil(test["max"]) or actual <= test["max"])
+      if is_integer(test["exact"]) do
+        actual == test["exact"]
+      else
+        (is_nil(test["min"]) or actual >= test["min"]) and
+          (is_nil(test["max"]) or actual <= test["max"])
       end
 
     if valid,

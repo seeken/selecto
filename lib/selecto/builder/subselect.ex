@@ -10,10 +10,12 @@ defmodule Selecto.Builder.Subselect do
   import Selecto.Builder.Sql.Helpers, only: [quote_identifier: 2]
   # alias Selecto.SQL.Params
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.Association
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.Json.Operation, as: JsonOperation
+  alias Selecto.Schema.Join
   alias Selecto.Types
 
   @doc """
@@ -98,25 +100,23 @@ defmodule Selecto.Builder.Subselect do
       raise ArgumentError, "per-parent collection limits require PostgreSQL or SQLite"
     end
 
-    cond do
-      subselect_config.format in [:json_agg, :array_agg] and
-          Selecto.DialectSupport.query_hook?(Map.get(selecto, :adapter), :render_collection_query) ->
-        build_dialect_collection_query(
-          selecto,
-          subselect_config,
-          source_alias,
-          target_table,
-          target_alias
-        )
-
-      true ->
-        do_build_aggregated_subselect(
-          selecto,
-          subselect_config,
-          source_alias,
-          target_table,
-          target_alias
-        )
+    if subselect_config.format in [:json_agg, :array_agg] and
+         Selecto.DialectSupport.query_hook?(Map.get(selecto, :adapter), :render_collection_query) do
+      build_dialect_collection_query(
+        selecto,
+        subselect_config,
+        source_alias,
+        target_table,
+        target_alias
+      )
+    else
+      do_build_aggregated_subselect(
+        selecto,
+        subselect_config,
+        source_alias,
+        target_table,
+        target_alias
+      )
     end
   end
 
@@ -607,7 +607,7 @@ defmodule Selecto.Builder.Subselect do
         association = bridge_join_through!(edge.association_id, edge.association)
 
         boundary =
-          Selecto.Schema.Join.association_boundary!(
+          Join.association_boundary!(
             edge.association_id,
             association,
             relation,
@@ -1153,7 +1153,7 @@ defmodule Selecto.Builder.Subselect do
     association =
       Map.merge(
         association,
-        Selecto.Schema.Join.association_boundary!(
+        Join.association_boundary!(
           association_id,
           association,
           source_relation,
@@ -1162,7 +1162,7 @@ defmodule Selecto.Builder.Subselect do
         )
       )
 
-    Selecto.Builder.Association.predicate(
+    Association.predicate(
       selecto,
       association,
       target_alias,

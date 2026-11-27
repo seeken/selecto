@@ -141,7 +141,7 @@ defmodule Selecto.Fields do
         if String.contains?(field_str, "_") do
           # Try camelCase version
           camel =
-            field_str |> String.split("_") |> Enum.map(&String.capitalize/1) |> Enum.join("")
+            field_str |> String.split("_") |> Enum.map_join("", &String.capitalize/1)
 
           snake_case =
             String.downcase(camel, :ascii)

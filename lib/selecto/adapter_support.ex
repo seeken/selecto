@@ -16,12 +16,10 @@ defmodule Selecto.AdapterSupport do
   def adapter_name(nil), do: nil
 
   def adapter_name(adapter) when is_atom(adapter) do
-    cond do
-      callback_available?(adapter, :name, 0) ->
-        adapter.name()
-
-      true ->
-        nil
+    if callback_available?(adapter, :name, 0) do
+      adapter.name()
+    else
+      nil
     end
   end
 

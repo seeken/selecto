@@ -30,6 +30,8 @@ defmodule Selecto.Advanced.ArrayOperations do
       |> Selecto.unnest("film.special_features", as: "feature")
   """
 
+  alias Selecto.Builder.ArrayOperations, as: ArrayBuilder
+
   defmodule Spec do
     @moduledoc """
     Specification for array operations in SELECT, WHERE, and other clauses.
@@ -344,7 +346,7 @@ defmodule Selecto.Advanced.ArrayOperations do
   end
 
   def to_sql(%Spec{} = spec, params_list, selecto) do
-    Selecto.Builder.ArrayOperations.build_array_sql(spec, params_list, selecto)
+    ArrayBuilder.build_array_sql(spec, params_list, selecto)
   end
 
   @doc """
