@@ -996,6 +996,7 @@ defmodule Selecto do
   `details.reason` with code `:rolled_back` and type `:transaction_rollback`.
   The default reason is `:rollback`.
   """
+  @spec rollback(t()) :: no_return()
   @spec rollback(t(), term()) :: no_return()
   defdelegate rollback(selecto, reason \\ :rollback), to: Selecto.Transaction
 
