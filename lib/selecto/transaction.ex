@@ -242,7 +242,7 @@ defmodule Selecto.Transaction do
     reason =
       case Process.get({@rollback, ref}) do
         %Error{} = explicit -> {@rollback, ref, explicit}
-        nil -> error
+        nil -> {@rollback, ref, error}
       end
 
     adapter.rollback(connection, reason)

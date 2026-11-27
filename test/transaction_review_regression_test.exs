@@ -262,6 +262,27 @@ defmodule Selecto.TransactionReviewRegressionTest do
     end
   end
 
+  test "a nested explicit typed rollback remains identical at its parent boundary", context do
+    reason = %Error{
+      code: :host_owned_atom,
+      type: :transaction_rollback,
+      message: nil,
+      details: %{reason: make_ref()}
+    }
+
+    assert {:error, ^reason} =
+             Selecto.transaction(context.engine, fn tx ->
+               Adapter.insert(tx.connection, 1)
+
+               assert {:error, ^reason} =
+                        Selecto.transaction(tx, fn nested -> Selecto.rollback(nested, reason) end)
+
+               :done
+             end)
+
+    assert Adapter.rows(context.store) == []
+  end
+
   test "rollback without an explicit reason uses the native rollback identity", context do
     assert {:error,
             %Error{code: :rolled_back, type: :transaction_rollback, details: %{reason: :rollback}}} =
