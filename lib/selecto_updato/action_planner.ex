@@ -914,7 +914,7 @@ defmodule SelectoUpdato.ActionPlanner do
   # planned from `filters: [%{field: "id", value: true}]` is refused like the
   # target `true`. IS NULL / NOT NULL filters carry no key value.
   defp key_filters(filters, primary_key, key_type) do
-    if Scalar.integer_type?(key_type) do
+    if Scalar.integer_key_type?(key_type) do
       filters
       |> Enum.reduce_while({:ok, []}, fn filter, {:ok, acc} ->
         case key_filter(filter, primary_key, key_type) do
@@ -1151,10 +1151,10 @@ defmodule SelectoUpdato.ActionPlanner do
       else: invalid_target_value(primary_key, value, "object_id")
   end
 
-  # An integer key is whatever the scalar type classifier treats as an integer
-  # type (int(11), bigint unsigned, int8, serial, hugeint, ...).
+  # An integer key is a type the scalar classifier's integer key predicate
+  # accepts (int(11), bigint unsigned, int8, serial, hugeint, id, ...).
   defp normalize_target_value(primary_key, key_type, value) do
-    if Scalar.integer_type?(key_type) do
+    if Scalar.integer_key_type?(key_type) do
       case integer_target(value) do
         {:ok, integer} -> {:ok, integer}
         :error -> invalid_target_value(primary_key, value, key_type)

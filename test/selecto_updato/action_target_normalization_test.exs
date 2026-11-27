@@ -246,6 +246,33 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
     end
   end
 
+  # Re-review: the key predicate takes exactly the contract's spellings and
+  # modifiers, and leaves the query-side class alone.
+  test "the integer key predicate follows the contract list and keeps query classes" do
+    alias SelectoUpdato.QueryEnforcement.Scalar
+
+    for type <- [:id, "id", "int(10) unsigned zerofill", "int64", "serial2", "INT SIGNED"] do
+      assert Scalar.integer_key_type?(type), "#{inspect(type)} is an integer key type"
+      domain = put_in(domain(), [:source, :columns, :id], %{type: type})
+
+      assert {:ok, %{target: 7}} =
+               SelectoUpdato.plan_domain_action(domain, %{action: "archive", target: "7"})
+
+      assert {:error, %{code: :invalid_action_target}} =
+               SelectoUpdato.plan_domain_action(domain, %{action: "archive", target: "007"})
+    end
+
+    for type <- ["int unsigned foo", "intx", "integer2", "serial16", "double", "uuid", nil] do
+      refute Scalar.integer_key_type?(type), "#{inspect(type)} is not an integer key type"
+    end
+
+    for type <- ["int64", "serial4", "hugeint", "bigint unsigned", "id"] do
+      assert Scalar.classify(type) == :identity
+    end
+
+    assert Scalar.classify("int8") == :numeric
+  end
+
   test "digit strings on non-integer keys stay strings" do
     for type <- ["varchar(20)", "text", "numeric", "character varying"] do
       domain = put_in(domain(), [:source, :columns, :id], %{type: type})

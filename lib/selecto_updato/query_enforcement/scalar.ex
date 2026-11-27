@@ -82,28 +82,32 @@ defmodule SelectoUpdato.QueryEnforcement.Scalar do
   @spec classify(String.t() | atom() | nil, backend()) :: :text | :numeric | :identity
   def classify(type, backend \\ :other), do: classify_declared(parse(type), backend, nil)
 
-  # Integer spellings outside the shared integer class: Ecto's `id`, `int64`,
-  # the `serial4`/`serial8` aliases and the DuckDB integer types. They are
-  # integer types for `integer_type?/1`; query enforcement keeps classing them
-  # by the shared corpus.
-  @integer_spellings ~w(id int64 serial4 serial8 hugeint utinyint usmallint uinteger ubigint
-                        uhugeint)
+  # The action-target contract's integer key spellings (spec 4.3.1). This is
+  # a separate flag: query enforcement keeps classing these names by the
+  # shared corpus (`type_classes.integer`), so `int64` or `hugeint` stays
+  # identity there.
+  @integer_key_spellings ~w(integer int int2 int4 int8 int64 smallint bigint tinyint mediumint
+                            serial serial2 serial4 serial8 smallserial bigserial id hugeint
+                            utinyint usmallint uinteger ubigint uhugeint)
+  @integer_key_modifiers ~w(signed unsigned zerofill)
 
   @doc """
-  Whether a declared type name is an integer type.
+  Whether a declared type name is an integer primary-key type for action
+  targets.
 
-  The name is parsed like `classify/2` (case, surrounding space and a `(n)`
-  group are ignored) and an `unsigned` modifier is dropped, so `int(11)`,
-  `BIGINT(20)` and `bigint unsigned` are integer types, as are the shared
-  integer class and the other integer spellings (`int64`, `serial4`,
-  `serial8`, DuckDB `hugeint` and the unsigned DuckDB types).
+  The name is parsed with the classifier's spelling rules (case, surrounding
+  space and a `(n)` group are ignored), and the modifiers `signed`,
+  `unsigned` and `zerofill` are dropped, so `int(11)`, `BIGINT(20)`,
+  `bigint unsigned` and `int(10) unsigned zerofill` are integer key types.
+  The base must be one of the contract's spellings. It does not change
+  `classify/2` or `column/2`.
   """
-  @spec integer_type?(String.t() | atom() | nil) :: boolean()
-  def integer_type?(type) do
+  @spec integer_key_type?(String.t() | atom() | nil) :: boolean()
+  def integer_key_type?(type) do
     case parse(type) do
       %{base: base, params: params} when is_binary(base) and is_list(params) ->
-        base = Regex.replace(~r/\s+unsigned\z/, base, "")
-        Map.has_key?(@integer, base) or base in @integer_spellings
+        [name | modifiers] = String.split(base, " ")
+        name in @integer_key_spellings and Enum.all?(modifiers, &(&1 in @integer_key_modifiers))
 
       _declared ->
         false

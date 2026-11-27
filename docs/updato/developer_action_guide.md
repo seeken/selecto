@@ -431,12 +431,16 @@ Bulk safety rules:
 
 When the primary key's declared column type is an integer type, the planner
 checks every target value (bare `7`, wrapped `%{id: 7}` and each element of
-`%{ids: [...]}`) before it builds a plan. An integer type is whatever the
-scalar type classifier (`SelectoUpdato.QueryEnforcement.Scalar.integer_type?/1`)
-treats as one: case, surrounding space, a `(n)` group and `unsigned` are
-ignored, so `:integer`, `:int`, `:bigint`, `"int(11)"`, `"bigint unsigned"`,
-`int2`/`int4`/`int8`, `int64`, `serial` types, `tinyint`, `mediumint` and the
-DuckDB integer types all count, each with the signed 64-bit range. The same
+`%{ids: [...]}`) before it builds a plan. An integer key type is one the
+classifier's key predicate (`SelectoUpdato.QueryEnforcement.Scalar.integer_key_type?/1`)
+accepts: case, surrounding space, a `(n)` group and the modifiers `signed`,
+`unsigned` and `zerofill` are ignored, and the base is one of `integer`, `int`,
+`int2`/`int4`/`int8`, `int64`, `smallint`, `bigint`, `tinyint`, `mediumint`,
+`serial`, `serial2`/`serial4`/`serial8`, `smallserial`, `bigserial`, `id` and
+the DuckDB `hugeint`, `utinyint`, `usmallint`, `uinteger`, `ubigint` and
+`uhugeint`, so `"int(11)"` and `"int(10) unsigned zerofill"` count. Every one
+has the signed 64-bit range. The predicate does not change how query
+enforcement classes these types. The same
 check applies to the target of an event-stream action and to the values of an
 intent's primary-key filters (`filters: [%{field: "id", value: "7"}]`, `{"id",
 :in, [...]}`), which refuse with `invalid_action_target` at

@@ -12,8 +12,9 @@
   `nil` refuses with `action_scope_mismatch` (it compiled to `IS NULL`, or was
   `invalid_action_target` when the key was absent); a `nil` bulk id is
   `invalid_action_target`. Certification cases D082-D083. An integer key is
-  any type the scalar classifier treats as an integer (`int`, `int(11)`,
-  `bigint unsigned`, `int8`, `serial`, `tinyint`, DuckDB `hugeint`, ...), and
+  one of the contract's integer key spellings, with case, a `(n)` group and
+  `signed`/`unsigned`/`zerofill` ignored (`int`, `int(11)`, `bigint unsigned`,
+  `int8`, `serial2`, `id`, DuckDB `hugeint`, ...; query classes unchanged), and
   the check also covers event-stream action targets (a missing row target is
   `action_scope_mismatch`) and intent primary-key filter values (spec 4.3.1).
 - Breaking: `Selecto.configure/3` returns tagged results; use `configure!/3`
