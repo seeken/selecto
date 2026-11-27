@@ -45,26 +45,24 @@ defmodule Selecto.Performance.QueryAnalyzer do
   end
 
   defp dispatch(selecto, callback, args, feature) do
-    adapter = Context.adapter(selecto)
+    Selecto.Transaction.public_operation(selecto, fn ->
+      adapter = Context.adapter(selecto)
 
-    cond do
-      is_nil(adapter) ->
-        {:error, Error.validation_error("Query analysis requires a configured adapter", %{})}
+      cond do
+        is_nil(adapter) ->
+          {:error, Error.validation_error("Query analysis requires a configured adapter", %{})}
 
-      not AdapterSupport.callback_available?(adapter, callback, length(args)) ->
-        {:error,
-         Error.validation_error("Adapter does not support the requested analysis", %{
-           adapter: AdapterSupport.adapter_name(adapter),
-           unsupported_feature: feature
-         })}
+        not AdapterSupport.callback_available?(adapter, callback, length(args)) ->
+          {:error,
+           Error.validation_error("Adapter does not support the requested analysis", %{
+             adapter: AdapterSupport.adapter_name(adapter),
+             unsupported_feature: feature
+           })}
 
-      true ->
-        apply(adapter, callback, args)
-    end
-  rescue
-    # An adapter that compiles without its own guard: a compile refusal
-    # (Selecto.Builder.ScopeRefusal) is a typed error.
-    refusal in Selecto.Builder.ScopeRefusal -> {:error, Error.from_reason(refusal)}
+        true ->
+          apply(adapter, callback, args)
+      end
+    end)
   end
 
   defp numeric_differences(left, right) do

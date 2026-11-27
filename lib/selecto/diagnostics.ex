@@ -59,6 +59,10 @@ defmodule Selecto.Diagnostics do
   end
 
   defp run_explain(selecto, opts) do
+    Selecto.Transaction.public_operation(selecto, fn -> do_run_explain(selecto, opts) end)
+  end
+
+  defp do_run_explain(selecto, opts) do
     to_sql_opts = Keyword.get(opts, :to_sql_opts, [])
 
     with {:ok, query_sql, params, explain_sql, rows, columns} <-
