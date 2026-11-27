@@ -1,6 +1,8 @@
 defmodule Selecto.ConfigureSchemaV2Test do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.WriteContract
+
   alias Selecto.Domain
   alias Selecto.Domain.SchemaV2
 
@@ -174,7 +176,7 @@ defmodule Selecto.ConfigureSchemaV2Test do
       assert Domain.domain_fingerprint(selecto.domain) == SchemaV2.fingerprint(document())
       assert selecto.set.required_filters == [{"region", "eu"}]
 
-      assert {:ok, contract} = Selecto.Domain.WriteContract.compile(selecto.domain)
+      assert {:ok, contract} = WriteContract.compile(selecto.domain)
       assert contract.scope.tenant.field == :org_id
       assert contract.scope.tenant.required
 

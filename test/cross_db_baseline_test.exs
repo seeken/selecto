@@ -3,7 +3,7 @@ Code.require_file("support/cross_db_live_adapters.exs", __DIR__)
 defmodule Selecto.CrossDBBaselineTest do
   use ExUnit.Case, async: false
 
-  alias Selecto.TestLiveAdapter.{MySQL, MariaDB}
+  alias Selecto.TestLiveAdapter.{MariaDB, MySQL}
 
   @moduletag :requires_db
   @moduletag timeout: 120_000

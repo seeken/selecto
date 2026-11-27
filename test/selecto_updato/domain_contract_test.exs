@@ -1,6 +1,9 @@
 defmodule SelectoUpdato.DomainContractTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.Examples
+  alias Selecto.Domain.Examples.Compatibility
+
   alias Selecto.Domain
   alias SelectoUpdato.DomainContract
 
@@ -92,7 +95,7 @@ defmodule SelectoUpdato.DomainContractTest do
   end
 
   test "builds portable write contracts for canonical ecosystem examples" do
-    expectations = Selecto.Domain.Examples.Compatibility.expectations()
+    expectations = Compatibility.expectations()
 
     for {name, domain} <- canonical_examples() do
       expected = Map.fetch!(expectations, name)
@@ -523,8 +526,8 @@ defmodule SelectoUpdato.DomainContractTest do
 
   defp canonical_examples do
     [
-      work_items: Selecto.Domain.Examples.work_items(),
-      camp_registrations: Selecto.Domain.Examples.camp_registrations()
+      work_items: Examples.work_items(),
+      camp_registrations: Examples.camp_registrations()
     ]
   end
 

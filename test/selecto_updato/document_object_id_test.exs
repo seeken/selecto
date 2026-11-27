@@ -1,6 +1,8 @@
 defmodule SelectoUpdato.DocumentObjectIdTest do
   use ExUnit.Case, async: false
 
+  alias Selecto.Write.Capabilities
+
   alias Selecto.Document.{Fixtures, ObjectId, ShapeRelease}
   alias Selecto.Write.{DocumentMutation, DocumentReceipt, Result}
   alias SelectoUpdato.{ActionExecutionAdapter, DocumentActionExample, PlannedOperation}
@@ -121,7 +123,7 @@ defmodule SelectoUpdato.DocumentObjectIdTest do
     assert [%{identity: %{value: child_identity}}] = mutation.mutations
     assert child_identity == object_id(@part_hex)
     assert "object_id" in mutation.shape_features
-    assert :document_object_id in Selecto.Write.Capabilities.requirements(command)
+    assert :document_object_id in Capabilities.requirements(command)
     assert result.metadata.receipt.target == object_id(@root_hex)
     assert [%{target: effect_target}] = result.metadata.committed_effects
     assert effect_target == object_id(@root_hex)
@@ -167,7 +169,7 @@ defmodule SelectoUpdato.DocumentObjectIdTest do
     assert command.metadata.document.shape_features == ["object_id"]
     assert command.metadata.document.identity.value == "wo-1"
     assert [%{identity: %{value: "part-1"}}] = command.metadata.document.mutations
-    assert :document_object_id in Selecto.Write.Capabilities.requirements(command)
+    assert :document_object_id in Capabilities.requirements(command)
   end
 
   test "preview preserves canonical tags and capability absence rejects before adapter dispatch" do

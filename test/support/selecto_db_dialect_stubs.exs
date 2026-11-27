@@ -1,12 +1,15 @@
 defmodule Selecto.TestDialect.PostgreSQL do
-  alias Selecto.Dialect.TextSearch.{Predicate, Rank}
+  alias Selecto.SQL.QualifiedIdentifier
+  alias Selecto.TestDialect.Json
+
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
-  alias Selecto.Dialect.Predicate.Comparison
   alias Selecto.Dialect.Hierarchy.Adjacency
+  alias Selecto.Dialect.Predicate.Comparison
   alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
-  alias Selecto.Dialect.Window.FrameBoundary
+  alias Selecto.Dialect.TextSearch.{Predicate, Rank}
   alias Selecto.Dialect.View.{Definition, Index, Refresh}
+  alias Selecto.Dialect.Window.FrameBoundary
 
   def render_computed_value(%Selecto.Dialect.ComputedValue{operation: :cast} = fragment, _selecto) do
     target =
@@ -46,22 +49,22 @@ defmodule Selecto.TestDialect.PostgreSQL do
   end
 
   def render_json_extraction(fragment, _selecto),
-    do: Selecto.TestDialect.Json.extraction(:postgresql, fragment)
+    do: Json.extraction(:postgresql, fragment)
 
   def render_json_contains(fragment, _selecto),
-    do: Selecto.TestDialect.Json.contains(:postgresql, fragment)
+    do: Json.contains(:postgresql, fragment)
 
   def render_json_key_exists(fragment, _selecto),
-    do: Selecto.TestDialect.Json.key_exists(:postgresql, fragment)
+    do: Json.key_exists(:postgresql, fragment)
 
   def render_json_array_contains(fragment, _selecto),
-    do: Selecto.TestDialect.Json.array_contains(:postgresql, fragment)
+    do: Json.array_contains(:postgresql, fragment)
 
   def render_json_array_contains_all(fragment, _selecto),
-    do: Selecto.TestDialect.Json.array_contains_all(:postgresql, fragment)
+    do: Json.array_contains_all(:postgresql, fragment)
 
   def render_json_operation(fragment, _selecto),
-    do: Selecto.TestDialect.Json.operation(:postgresql, fragment)
+    do: Json.operation(:postgresql, fragment)
 
   def render_comparison(%Comparison{} = comparison, _selecto) do
     operator =
@@ -332,7 +335,7 @@ defmodule Selecto.TestDialect.PostgreSQL do
      [
        create,
        " ",
-       Selecto.SQL.QualifiedIdentifier.quote!(
+       QualifiedIdentifier.quote!(
          definition.database_name,
          SelectoDBPostgreSQL.Adapter
        ),
@@ -350,7 +353,7 @@ defmodule Selecto.TestDialect.PostgreSQL do
        "REFRESH MATERIALIZED VIEW",
        concurrently,
        " ",
-       Selecto.SQL.QualifiedIdentifier.quote!(refresh.database_name, SelectoDBPostgreSQL.Adapter),
+       QualifiedIdentifier.quote!(refresh.database_name, SelectoDBPostgreSQL.Adapter),
        ";"
      ]}
   end
@@ -371,7 +374,7 @@ defmodule Selecto.TestDialect.PostgreSQL do
        " ",
        SelectoDBPostgreSQL.Adapter.quote_identifier(index.index_name),
        " ON ",
-       Selecto.SQL.QualifiedIdentifier.quote!(index.database_name, SelectoDBPostgreSQL.Adapter),
+       QualifiedIdentifier.quote!(index.database_name, SelectoDBPostgreSQL.Adapter),
        " (",
        columns,
        ");"
@@ -482,29 +485,33 @@ defmodule Selecto.TestDialect.PostgreSQL do
 end
 
 defmodule Selecto.TestDialect.MySQL do
+  alias Selecto.Builder.Sql.Helpers
+  alias Selecto.TestDialect.Collection
+  alias Selecto.TestDialect.Json
+
   alias Selecto.Dialect.TextSearch.{Predicate, Rank}
   alias Selecto.Dialect.Window.FrameBoundary
 
   def render_json_extraction(fragment, _selecto),
-    do: Selecto.TestDialect.Json.extraction(:mysql, fragment)
+    do: Json.extraction(:mysql, fragment)
 
   def render_json_contains(fragment, _selecto),
-    do: Selecto.TestDialect.Json.contains(:mysql, fragment)
+    do: Json.contains(:mysql, fragment)
 
   def render_json_key_exists(fragment, _selecto),
-    do: Selecto.TestDialect.Json.key_exists(:mysql, fragment)
+    do: Json.key_exists(:mysql, fragment)
 
   def render_json_array_contains(fragment, _selecto),
-    do: Selecto.TestDialect.Json.array_contains(:mysql, fragment)
+    do: Json.array_contains(:mysql, fragment)
 
   def render_json_array_contains_all(fragment, _selecto),
-    do: Selecto.TestDialect.Json.array_contains_all(:mysql, fragment)
+    do: Json.array_contains_all(:mysql, fragment)
 
   def render_json_operation(fragment, _selecto),
-    do: Selecto.TestDialect.Json.operation(:mysql, fragment)
+    do: Json.operation(:mysql, fragment)
 
   def render_collection_operation(fragment, _selecto),
-    do: Selecto.TestDialect.Collection.render(:mysql, fragment)
+    do: Collection.render(:mysql, fragment)
 
   def render_window_frame_boundary(%FrameBoundary{} = boundary, _selecto) do
     {:ok,
@@ -554,9 +561,9 @@ defmodule Selecto.TestDialect.MySQL do
         rank.fields
         |> Enum.map(fn field ->
           [
-            Selecto.Builder.Sql.Helpers.quote_identifier(selecto, "selecto_root"),
+            Helpers.quote_identifier(selecto, "selecto_root"),
             ".",
-            Selecto.Builder.Sql.Helpers.quote_identifier(selecto, field)
+            Helpers.quote_identifier(selecto, field)
           ]
         end)
         |> Enum.intersperse(", ")
@@ -570,7 +577,7 @@ defmodule Selecto.TestDialect.MySQL do
           {:param, rank.query},
           mode_sql(rank.mode),
           ") AS ",
-          Selecto.Builder.Sql.Helpers.force_quote_identifier(selecto, rank.alias)
+          Helpers.force_quote_identifier(selecto, rank.alias)
         ], %{}}}
     end
   end
@@ -589,28 +596,33 @@ defmodule Selecto.TestDialect.MySQL do
 end
 
 defmodule Selecto.TestDialect.SQLite do
+  alias Selecto.Builder.Sql.Helpers
+  alias Selecto.Runtime.Context
+  alias Selecto.TestDialect.Collection
+  alias Selecto.TestDialect.Json
+
   alias Selecto.Dialect.TextSearch.{Predicate, Rank}
 
   def render_json_extraction(fragment, _selecto),
-    do: Selecto.TestDialect.Json.extraction(:sqlite, fragment)
+    do: Json.extraction(:sqlite, fragment)
 
   def render_json_contains(fragment, _selecto),
-    do: Selecto.TestDialect.Json.contains(:sqlite, fragment)
+    do: Json.contains(:sqlite, fragment)
 
   def render_json_key_exists(fragment, _selecto),
-    do: Selecto.TestDialect.Json.key_exists(:sqlite, fragment)
+    do: Json.key_exists(:sqlite, fragment)
 
   def render_json_array_contains(fragment, _selecto),
-    do: Selecto.TestDialect.Json.array_contains(:sqlite, fragment)
+    do: Json.array_contains(:sqlite, fragment)
 
   def render_json_array_contains_all(fragment, _selecto),
-    do: Selecto.TestDialect.Json.array_contains_all(:sqlite, fragment)
+    do: Json.array_contains_all(:sqlite, fragment)
 
   def render_json_operation(fragment, _selecto),
-    do: Selecto.TestDialect.Json.operation(:sqlite, fragment)
+    do: Json.operation(:sqlite, fragment)
 
   def render_collection_operation(fragment, _selecto),
-    do: Selecto.TestDialect.Collection.render(:sqlite, fragment)
+    do: Collection.render(:sqlite, fragment)
 
   def render_text_search_predicate(%Predicate{} = predicate, selecto) do
     invalid =
@@ -669,17 +681,17 @@ defmodule Selecto.TestDialect.SQLite do
        {:custom_sql,
         [
           "bm25(",
-          Selecto.Builder.Sql.Helpers.quote_identifier(selecto, source),
+          Helpers.quote_identifier(selecto, source),
           weights,
           ") AS ",
-          Selecto.Builder.Sql.Helpers.force_quote_identifier(selecto, rank.alias)
+          Helpers.force_quote_identifier(selecto, rank.alias)
         ], %{}}}
     end
   end
 
   defp runtime_available?(selecto) do
     adapter = Map.get(selecto, :adapter)
-    connection = Selecto.Runtime.Context.connection(selecto)
+    connection = Context.connection(selecto)
 
     connection in [nil, [], %{}] or
       not Selecto.AdapterSupport.callback_available?(adapter, :fts5_available?, 1) or

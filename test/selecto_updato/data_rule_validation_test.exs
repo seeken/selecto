@@ -39,6 +39,8 @@ defmodule SelectoUpdato.DataRuleValidationTest do
   end
 
   defmodule PreparedRecordAdapter do
+    alias Selecto.Write.Authorization
+
     @behaviour Selecto.DB.Adapter
     @behaviour Selecto.DB.WriteAdapter
 
@@ -65,7 +67,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
 
     def execute_prepared_write(pid, prepare, _opts) do
       # A conforming adapter spends the governed preparation's authorization.
-      prepare = Selecto.Write.Authorization.governed_preparation(prepare)
+      prepare = Authorization.governed_preparation(prepare)
 
       loader = fn
         %Selecto.Write.RecordRequest{} = request ->

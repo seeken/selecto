@@ -1,4 +1,6 @@
 defmodule Selecto.HostComputedPolicyExactTest do
+  alias Selecto.Runtime.Context
+
   # Computed predicate bodies named by a host predicate and association
   # `where` policies are host scope: on an exact-compare adapter (MySQL,
   # MariaDB) their equality leaves compare by declared type (known text by
@@ -42,7 +44,7 @@ defmodule Selecto.HostComputedPolicyExactTest do
   defp compile(domain, adapter, fun) do
     {sql, params} =
       domain
-      |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+      |> Selecto.configure!(Context.new(adapter, :compile_only), validate: false)
       |> fun.()
       |> Selecto.to_sql()
 

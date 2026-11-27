@@ -1,5 +1,8 @@
 defmodule Selecto.ExactInstantTest do
   use ExUnit.Case, async: true
+
+  alias Selecto.SQL.Params
+
   alias Selecto.Builder.Sql.Where
 
   defmodule Dialect do
@@ -61,7 +64,7 @@ defmodule Selecto.ExactInstantTest do
       assert_received {:instant_fragment, fragment}
       assert fragment.operation == :lt and fragment.source_type == type
       assert fragment.value == {:param, "-0.000000001"}
-      {text, parameters} = Selecto.SQL.Params.finalize(sql, adapter: Adapter)
+      {text, parameters} = Params.finalize(sql, adapter: Adapter)
       assert text =~ field
       refute text =~ "-0.000000001"
       assert parameters == ["-0.000000001"]

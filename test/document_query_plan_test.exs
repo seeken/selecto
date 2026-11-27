@@ -1,5 +1,8 @@
 defmodule Selecto.DocumentQueryPlanTest do
   use ExUnit.Case, async: true
+
+  alias Selecto.Output.Formats
+
   alias Selecto.Document.Fixtures
   alias Selecto.Query.{CapabilityProfile, Cursor, Plan, Result, Runtime}
   @secret String.duplicate("x", 32)
@@ -148,9 +151,9 @@ defmodule Selecto.DocumentQueryPlanTest do
     raw = Result.to_raw(result)
 
     assert {:ok, [%{"due_at" => nil}, %{"due_at" => %Selecto.Document.Missing{}}]} =
-             Selecto.Output.Formats.transform(raw, :maps)
+             Formats.transform(raw, :maps)
 
-    assert {:ok, json} = Selecto.Output.Formats.transform(raw, :json)
+    assert {:ok, json} = Formats.transform(raw, :json)
     assert Jason.decode!(json) == [%{"due_at" => nil}, %{"due_at" => %{"$selecto" => "missing"}}]
   end
 

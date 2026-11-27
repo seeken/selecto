@@ -1,6 +1,8 @@
 defmodule Selecto.Config.OverlayDSLTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Config.Overlay
+
   def __query_member_cte__(_selecto), do: :ok
   def __query_member_subquery__(_selecto), do: :ok
 
@@ -388,8 +390,10 @@ defmodule Selecto.Config.OverlayDSLTest do
       defmodule TestQueryMembersOverlay do
         use Selecto.Config.OverlayDSL
 
+        alias Selecto.Config.OverlayDSLTest
+
         defcte :employee_pets do
-          query(&Selecto.Config.OverlayDSLTest.__query_member_cte__/1)
+          query(&OverlayDSLTest.__query_member_cte__/1)
           columns(["employee_id", "pet_name"])
           join(owner_key: :id, related_key: :employee_id, fields: :infer)
           capability("employee.pet_analytics")
@@ -403,7 +407,7 @@ defmodule Selecto.Config.OverlayDSLTest do
         end
 
         defsubquery :high_value_orders do
-          query(&Selecto.Config.OverlayDSLTest.__query_member_subquery__/1)
+          query(&OverlayDSLTest.__query_member_subquery__/1)
           type(:inner)
           on([%{left: "id", right: "customer_id"}])
         end
@@ -746,7 +750,7 @@ defmodule Selecto.Config.OverlayDSLTest do
       }
 
       # Merge with overlay
-      merged = Selecto.Config.Overlay.merge(base, TestOverlayIntegration.overlay())
+      merged = Overlay.merge(base, TestOverlayIntegration.overlay())
 
       # Verify merge results
       assert merged.source.columns.price.type == :decimal
@@ -784,7 +788,7 @@ defmodule Selecto.Config.OverlayDSLTest do
         filters: %{}
       }
 
-      merged = Selecto.Config.Overlay.merge(base, TestSourceAssociationIntegration.overlay())
+      merged = Overlay.merge(base, TestSourceAssociationIntegration.overlay())
 
       assert merged.source.associations.customer.queryable == :customer
 
@@ -822,7 +826,7 @@ defmodule Selecto.Config.OverlayDSLTest do
         filters: %{}
       }
 
-      merged = Selecto.Config.Overlay.merge(base, TestSchemaAssociationIntegration.overlay())
+      merged = Overlay.merge(base, TestSchemaAssociationIntegration.overlay())
 
       assert merged.schemas.bundle_parent_load.source_table == "loads"
       assert merged.schemas.bundle_parent_load.associations.customer.queryable == :customer

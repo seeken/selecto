@@ -17,8 +17,8 @@ defmodule Selecto.WriteProtocolTest do
 
   alias Selecto.Write.{RecordRequest, RecordState}
 
-  alias Selecto.Write.Graph.{Binding, Node, Row}
   alias Selecto.Domain.WriteContract
+  alias Selecto.Write.Graph.{Binding, Node, Row}
   alias SelectoUpdato.GovernedWrite
 
   defmodule WriteAdapter do
@@ -78,6 +78,8 @@ defmodule Selecto.WriteProtocolTest do
   end
 
   defmodule PreparedAdapter do
+    alias Selecto.Write.Authorization
+
     @behaviour Selecto.DB.Adapter
     @behaviour Selecto.DB.WriteAdapter
 
@@ -97,7 +99,7 @@ defmodule Selecto.WriteProtocolTest do
     def execute_prepared_write(pid, prepare_fun, opts) do
       execute_prepared_write_unsafe(
         pid,
-        Selecto.Write.Authorization.governed_preparation(prepare_fun),
+        Authorization.governed_preparation(prepare_fun),
         opts
       )
     end

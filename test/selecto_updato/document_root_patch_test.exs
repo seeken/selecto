@@ -1,5 +1,8 @@
 defmodule SelectoUpdato.DocumentRootPatchTest do
   use ExUnit.Case, async: false
+
+  alias Selecto.Write.Capabilities
+
   alias Selecto.Document.{Fixtures, Missing, ShapeRelease}
   alias Selecto.Write.{DocumentMutation, DocumentPostimage, DocumentReceipt, Result}
   alias SelectoUpdato.{ActionExecutionAdapter, DocumentActionExample}
@@ -131,7 +134,7 @@ defmodule SelectoUpdato.DocumentRootPatchTest do
              %{op: :unset, path: ["schedule", "due_at"]}
            ]
 
-    requirements = Selecto.Write.Capabilities.requirements(command)
+    requirements = Capabilities.requirements(command)
 
     for capability <- [:document_set, :document_unset, :document_postimage, {:returning, :update}],
         do: assert(capability in requirements)
@@ -271,7 +274,7 @@ defmodule SelectoUpdato.DocumentRootPatchTest do
     refute first.metadata.document.payload_digest == changed.metadata.document.payload_digest
     without = execute(returning(domain(), :none), intent())
     assert without.returning == :none
-    refute :document_postimage in Selecto.Write.Capabilities.requirements(without)
+    refute :document_postimage in Capabilities.requirements(without)
 
     fields = [
       %{"id" => "due_at", "type" => "string", "nullable" => true, "missing" => "preserve"}
@@ -392,7 +395,7 @@ defmodule SelectoUpdato.DocumentRootPatchTest do
   test "an unset-only action derives only the operations it uses and requires missing preservation" do
     unset = mutations(domain(), [%{op: :unset, field: :due_at}]) |> returning(:none)
     command = execute(unset, intent())
-    requirements = Selecto.Write.Capabilities.requirements(command)
+    requirements = Capabilities.requirements(command)
     assert :document_unset in requirements
     refute :document_set in requirements
     refute :document_update_element in requirements

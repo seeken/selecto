@@ -1,6 +1,10 @@
 defmodule Selecto.DomainTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.Sections
+  alias Selecto.Domain.WriteContract
+  alias Selecto.Rule.Legacy
+
   alias Selecto.Domain
 
   defmodule ComposeExtension do
@@ -171,7 +175,7 @@ defmodule Selecto.DomainTest do
     end
 
     test "exposes the finite known section vocabulary for documentation tooling" do
-      sections = Selecto.Domain.Sections.sections()
+      sections = Sections.sections()
 
       assert "components" in sections.canonical
       assert "co_domains" in sections.canonical
@@ -269,7 +273,7 @@ defmodule Selecto.DomainTest do
         |> MapSet.new()
 
       recognized_sections =
-        Selecto.Domain.Sections.sections()
+        Sections.sections()
         |> Map.values()
         |> List.flatten()
         |> MapSet.new()
@@ -401,10 +405,10 @@ defmodule Selecto.DomainTest do
                total: %{updatable: true}
              }
 
-      assert {:ok, contract} = Selecto.Domain.WriteContract.compile(domain)
-      assert Selecto.Domain.WriteContract.writable?(contract, :insert, :status)
-      assert Selecto.Domain.WriteContract.writable?(contract, :update, :total)
-      refute Selecto.Domain.WriteContract.writable?(contract, :insert, :id)
+      assert {:ok, contract} = WriteContract.compile(domain)
+      assert WriteContract.writable?(contract, :insert, :status)
+      assert WriteContract.writable?(contract, :update, :total)
+      refute WriteContract.writable?(contract, :insert, :id)
     end
 
     test "accepts a portable legacy format validator without crashing unsafe-term checks" do
@@ -417,10 +421,10 @@ defmodule Selecto.DomainTest do
         |> Map.put(:writes, %{operations: %{insert: %{enabled: true}}})
 
       assert {:ok, _normalized, _diagnostics} = Domain.validate(domain)
-      assert {:ok, _contract} = Selecto.Domain.WriteContract.compile(domain)
+      assert {:ok, _contract} = WriteContract.compile(domain)
 
       assert {:ok, %{"op" => "text.pattern"}} =
-               Selecto.Rule.Legacy.field_test({:format, ~r/[a-z]+/})
+               Legacy.field_test({:format, ~r/[a-z]+/})
     end
 
     test "normalizes colocated source association write policy into writes.relationships" do
@@ -491,7 +495,7 @@ defmodule Selecto.DomainTest do
       assert Enum.count(diagnostics.errors, &(&1.code == :duplicate_write_authoring)) == 2
 
       assert {:error, %Selecto.Write.Error{type: :invalid_domain}} =
-               Selecto.Domain.WriteContract.compile(domain)
+               WriteContract.compile(domain)
     end
 
     test "read-only columns and associations do not grant write authority" do
@@ -510,12 +514,12 @@ defmodule Selecto.DomainTest do
       refute Map.has_key?(normalized.writes, :fields)
       refute Map.has_key?(normalized.writes, :relationships)
 
-      assert {:ok, contract} = Selecto.Domain.WriteContract.compile(domain)
+      assert {:ok, contract} = WriteContract.compile(domain)
       refute contract.fields_declared?
-      refute Selecto.Domain.WriteContract.writable?(contract, :update, :status)
+      refute WriteContract.writable?(contract, :update, :status)
 
       assert {:error, %Selecto.Write.Error{type: :write_policy_missing}} =
-               Selecto.Domain.WriteContract.require_write_policy(contract, :update)
+               WriteContract.require_write_policy(contract, :update)
     end
 
     test "merges colocated policy with non-overlapping canonical write fields" do

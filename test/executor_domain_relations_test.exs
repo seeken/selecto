@@ -1,4 +1,7 @@
 defmodule Selecto.ExecutorDomainRelationsTest do
+  alias Selecto.Advanced.CTE
+  alias Selecto.Builder.Sql
+
   # The relations an adapter resolves before a read: an ad-hoc join's table and a
   # subquery join's tables count; a CTE an ad-hoc join reads does not.
   use ExUnit.Case, async: true
@@ -120,7 +123,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
 
   test "a body sees the statement CTEs emitted before it, in dependency order" do
     cte = fn name, deps ->
-      Selecto.Advanced.CTE.create_cte(
+      CTE.create_cte(
         name,
         fn -> configure("x", [:id]) |> Selecto.select(["id"]) end,
         dependencies: deps
@@ -131,14 +134,14 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     root = configure("products", [:id]) |> Selecto.with_ctes([a, b, c])
     names = &Enum.map(&1, fn spec -> spec.name end)
 
-    assert names.(Selecto.Builder.Sql.emitted_order(root.set.ctes)) == ["b", "c", "a"]
-    assert names.(Selecto.Builder.Sql.visible_ctes(root, a)) == ["b", "c"]
-    assert names.(Selecto.Builder.Sql.visible_ctes(root, b)) == []
+    assert names.(Sql.emitted_order(root.set.ctes)) == ["b", "c", "a"]
+    assert names.(Sql.visible_ctes(root, a)) == ["b", "c"]
+    assert names.(Sql.visible_ctes(root, b)) == []
   end
 
   test "a body's copy of a statement CTE emitted after it is emitted in the body" do
     spec =
-      Selecto.Advanced.CTE.create_cte("c2", fn ->
+      CTE.create_cte("c2", fn ->
         configure("products", [:id]) |> Selecto.select(["id"])
       end)
 
@@ -166,13 +169,13 @@ defmodule Selecto.ExecutorDomainRelationsTest do
 
   test "under WITH RECURSIVE a body still sees only the CTEs emitted before it" do
     plain = fn name ->
-      Selecto.Advanced.CTE.create_cte(name, fn ->
+      CTE.create_cte(name, fn ->
         configure("x", [:id]) |> Selecto.select(["id"])
       end)
     end
 
     walk =
-      Selecto.Advanced.CTE.create_recursive_cte("walk",
+      CTE.create_recursive_cte("walk",
         base_query: fn -> configure("x", [:id]) |> Selecto.select(["id"]) end,
         recursive_query: fn _ref -> configure("x", [:id]) |> Selecto.select(["id"]) end
       )
@@ -181,7 +184,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
     root = configure("products", [:id]) |> Selecto.with_ctes([cb, c2, walk])
 
     # MySQL shows no body a later CTE, even under WITH RECURSIVE.
-    assert Selecto.Builder.Sql.visible_ctes(root, cb) == []
+    assert Sql.visible_ctes(root, cb) == []
   end
 
   test "a values-backed schema's CTE is named by its rows" do
@@ -320,7 +323,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
 
   test "a list named like a relation read anywhere in the statement refuses" do
     lk =
-      Selecto.Advanced.CTE.create_cte("lk", fn ->
+      CTE.create_cte("lk", fn ->
         configure("products", [:id]) |> Selecto.select(["id"])
       end)
 
@@ -338,7 +341,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       |> Selecto.select(["id"])
     end
 
-    cb = &Selecto.Advanced.CTE.create_cte("cb", &1)
+    cb = &CTE.create_cte("cb", &1)
     root = configure("products", [:id])
 
     # A body reading the table lk, the statement's CTE lk defined after it.
@@ -350,7 +353,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
 
     # A recursive base reading the table lk.
     walk =
-      Selecto.Advanced.CTE.create_recursive_cte("walk",
+      CTE.create_recursive_cte("walk",
         base_query: subquery,
         recursive_query: fn _ref -> configure("x", [:id]) |> Selecto.select(["id"]) end
       )
@@ -371,7 +374,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
 
   test "one name defined twice with different lists refuses; identical copies do not" do
     c2 = fn filter ->
-      Selecto.Advanced.CTE.create_cte("c2", fn ->
+      CTE.create_cte("c2", fn ->
         configure("products", [:id]) |> Selecto.filter({"id", filter}) |> Selecto.select(["id"])
       end)
     end

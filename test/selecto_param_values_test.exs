@@ -1,6 +1,10 @@
 defmodule Selecto.ParamValuesTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Builder.TypedOperator
+  alias Selecto.Write.Batch
+  alias Selecto.Write.Command
+
   alias Selecto.SQL.ParamValues
 
   @mysql [decimal: :mysql, years: true, float_atoms: true]
@@ -158,7 +162,7 @@ defmodule Selecto.ParamValuesTest do
   test "text written to a :uuid field must read as a UUID" do
     command = fn value, metadata ->
       {:ok, command} =
-        Selecto.Write.Command.new(%{
+        Command.new(%{
           operation: :insert,
           relation: "p",
           assignments: [%{field: :uid, value: {:literal, value}}],
@@ -184,7 +188,7 @@ defmodule Selecto.ParamValuesTest do
                 details: %{reason: :parameter_unbindable, unsupported_feature: :uuid_text}
               }} = ParamValues.write_refusal(command.(value, types), rules, :mysql)
 
-      {:ok, batch} = Selecto.Write.Batch.new([command.(value, types)])
+      {:ok, batch} = Batch.new([command.(value, types)])
       assert {:error, %Selecto.Write.Error{}} = ParamValues.write_refusal(batch, rules, :mysql)
 
       # A graph row's command takes the field types of its node.
@@ -222,7 +226,7 @@ defmodule Selecto.ParamValuesTest do
 
     # A value from the write's context is checked as a literal is.
     {:ok, from_context} =
-      Selecto.Write.Command.new(%{
+      Command.new(%{
         operation: :insert,
         relation: "p",
         assignments: [%{field: :uid, value: {:context, :owner}}],
@@ -244,7 +248,7 @@ defmodule Selecto.ParamValuesTest do
 
   test "a write's first unbindable value refuses as a write error" do
     {:ok, command} =
-      Selecto.Write.Command.new(%{
+      Command.new(%{
         operation: :insert,
         relation: "p",
         assignments: [
@@ -352,13 +356,13 @@ defmodule Selecto.ParamValuesTest do
     host = ["SELECT 1 FROM p x WHERE x.price >= ", {:param, d}, " AND x.name LIKE ", {:param, d}]
     refute sql.({:exists, host}) =~ ~r/RANGE|EQ\(|NE\(/
 
-    assert Selecto.Builder.TypedOperator.operand(q, ">=", {:param, d}) == [
+    assert TypedOperator.operand(q, ">=", {:param, d}) == [
              "RANGE(",
              {:param, d},
              ")"
            ]
 
-    assert Selecto.Builder.TypedOperator.operand(q, "LIKE", {:param, d}) == {:param, d}
-    assert Selecto.Builder.TypedOperator.operand(query(), "=", {:param, d}) == {:param, d}
+    assert TypedOperator.operand(q, "LIKE", {:param, d}) == {:param, d}
+    assert TypedOperator.operand(query(), "=", {:param, d}) == {:param, d}
   end
 end

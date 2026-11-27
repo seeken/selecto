@@ -1,6 +1,8 @@
 defmodule SelectoUpdato.PortableCommandTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.WriteContract
+
   alias Selecto.Domain.Choices
   alias Selecto.Domain.Choices.Request
   alias Selecto.Write.{Command, Result}
@@ -451,7 +453,7 @@ defmodule SelectoUpdato.PortableCommandTest do
   end
 
   test "compile_flat ignores injected contracts and compiles from the operation domain" do
-    {:ok, foreign_contract} = Selecto.Domain.WriteContract.compile(tenant_domain())
+    {:ok, foreign_contract} = WriteContract.compile(tenant_domain())
 
     # A domain that declares no writes must fail even if a valid contract
     # from another domain is injected via opts.

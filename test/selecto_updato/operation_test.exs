@@ -25,7 +25,7 @@ defmodule SelectoUpdato.OperationTest do
     operation = Operation.new(%{})
 
     assert_raise FunctionClauseError, fn ->
-      apply(Operation, :filter_from_selecto, [operation, %{filters: [{"id", 1}]}])
+      Operation.filter_from_selecto(operation, %{filters: [{"id", 1}]})
     end
   end
 

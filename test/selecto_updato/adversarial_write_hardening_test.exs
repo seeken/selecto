@@ -1,4 +1,7 @@
 defmodule SelectoUpdato.AdversarialWriteHardeningTest do
+  alias Selecto.Domain.Choices
+  alias Selecto.Domain.Examples
+
   @moduledoc """
   Regression coverage for the write-path holes catalogued in the adversarial
   scenario plan (S2, S3, S9, S25, grant binding and data-rule bypass).
@@ -52,6 +55,9 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
   end
 
   defmodule PreparedGraphAdapter do
+    alias Selecto.Write.Authorization
+    alias Selecto.Write.Error, as: WriteError
+
     @behaviour Selecto.DB.Adapter
     @behaviour Selecto.DB.WriteAdapter
 
@@ -81,7 +87,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
     # The stored child row is a coupon line with a discount code.
     def execute_prepared_write(pid, prepare, _opts) do
       # A conforming adapter spends the governed preparation's authorization.
-      prepare = Selecto.Write.Authorization.governed_preparation(prepare)
+      prepare = Authorization.governed_preparation(prepare)
 
       loader = fn
         %RecordRequest{} = request ->
@@ -95,7 +101,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
            }}
 
         _request ->
-          {:error, Selecto.Write.Error.new(:unexpected_request, "unexpected request")}
+          {:error, WriteError.new(:unexpected_request, "unexpected request")}
       end
 
       with {:ok, %Graph{} = graph, _context} <- prepare.(loader) do
@@ -452,7 +458,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
     test "changing a choice-source option after the grant is issued is rejected" do
       assert {:ok, plan} =
                SelectoUpdato.plan_domain_action(
-                 Selecto.Domain.Examples.work_items(),
+                 Examples.work_items(),
                  %{action: :archive, target: 7}
                )
 
@@ -474,7 +480,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
       context = %{
         tenant_id: 9,
         choice_source_membership_resolver: fn _request ->
-          Selecto.Domain.Choices.valid(:grant_option_probe)
+          Choices.valid(:grant_option_probe)
         end,
         action_authorization: %{
           action: plan.action,

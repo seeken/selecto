@@ -1,6 +1,8 @@
 defmodule Selecto.ConfigurationAdapterTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Runtime.Context
+
   defmodule FakeAdapter do
     @behaviour Selecto.DB.Adapter
 
@@ -79,7 +81,7 @@ defmodule Selecto.ConfigurationAdapterTest do
 
   test "provider configuration preserves context and dispatches execution" do
     query =
-      Selecto.configure!(domain(), Selecto.Runtime.Context.new(FakeAdapter, nil),
+      Selecto.configure!(domain(), Context.new(FakeAdapter, nil),
         provider: FakeProvider,
         context: %{actor: "actor-secret"}
       )
@@ -94,9 +96,7 @@ defmodule Selecto.ConfigurationAdapterTest do
 
   test "unsupported optional provider callbacks return structured errors" do
     query =
-      Selecto.configure!(domain(), Selecto.Runtime.Context.new(FakeAdapter, nil),
-        provider: FakeProvider
-      )
+      Selecto.configure!(domain(), Context.new(FakeAdapter, nil), provider: FakeProvider)
 
     assert {:error, %Selecto.Error{type: :validation_error}} =
              Selecto.execute_with_metadata(query)
@@ -105,7 +105,7 @@ defmodule Selecto.ConfigurationAdapterTest do
   end
 
   test "provider configuration still validates ordinary options and provider modules" do
-    runtime = Selecto.Runtime.Context.new(FakeAdapter, nil)
+    runtime = Context.new(FakeAdapter, nil)
 
     assert_raise NimbleOptions.ValidationError, fn ->
       Selecto.configure!(domain(), runtime, provider: FakeProvider, validate: :invalid)
@@ -173,7 +173,7 @@ defmodule Selecto.ConfigurationAdapterTest do
 
   test "runtime inspection does not expose the opaque connection" do
     secret = "adapter-password-must-not-be-inspected"
-    runtime = Selecto.Runtime.Context.new(FakeAdapter, %{password: secret})
+    runtime = Context.new(FakeAdapter, %{password: secret})
     selecto = %Selecto{runtime: runtime, adapter: FakeAdapter, connection: %{password: secret}}
 
     refute inspect(runtime) =~ secret
@@ -190,7 +190,7 @@ defmodule Selecto.ConfigurationAdapterTest do
   end
 
   test "a tagged runtime context supplies its adapter without reconnecting" do
-    runtime = Selecto.Runtime.Context.new(FakeAdapter, :compile_only, %{purpose: :compile})
+    runtime = Context.new(FakeAdapter, :compile_only, %{purpose: :compile})
 
     selecto = Selecto.configure!(domain(), runtime, validate: false)
 
@@ -200,7 +200,7 @@ defmodule Selecto.ConfigurationAdapterTest do
   end
 
   test "an explicit adapter cannot disagree with a tagged runtime context" do
-    runtime = Selecto.Runtime.Context.new(FakeAdapter, :compile_only)
+    runtime = Context.new(FakeAdapter, :compile_only)
 
     assert_raise ArgumentError, ~r/does not match runtime context adapter/, fn ->
       Selecto.configure!(domain(), runtime, adapter: String, validate: false)

@@ -6,6 +6,8 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
   # A conforming adapter: the governed callbacks refuse a write without an
   # authorization for it, then record what the unsafe callbacks execute.
   defmodule ConformingAdapter do
+    alias Selecto.Write.Error, as: WriteError
+
     @behaviour Selecto.DB.Adapter
     @behaviour Selecto.DB.WriteAdapter
 
@@ -59,7 +61,7 @@ defmodule SelectoUpdato.GovernedWriteBoundaryTest do
     end
 
     def execute_prepared_write_unsafe({pid, _prepared?}, prepare_fun, _opts) do
-      loader = fn request -> {:error, Selecto.Write.Error.new(:unexpected, inspect(request))} end
+      loader = fn request -> {:error, WriteError.new(:unexpected, inspect(request))} end
 
       with {:ok, write, _context} <- prepare_fun.(loader) do
         send(pid, {:executed, write})

@@ -2,7 +2,7 @@ defmodule WindowFunctionsTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Window
-  alias Selecto.Window.{Spec, Frame}
+  alias Selecto.Window.{Frame, Spec}
 
   describe "Window function API" do
     setup do

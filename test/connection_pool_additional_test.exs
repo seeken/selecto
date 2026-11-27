@@ -1,12 +1,14 @@
 defmodule Selecto.ConnectionPoolAdditionalTest do
   use ExUnit.Case
 
+  alias Selecto.ConnectionPool.Runtime
+
   alias Selecto.ConnectionPool
 
   setup do
     # The pool runtime starts lazily; tests that register processes through
     # its registry need it running.
-    {:ok, _} = Selecto.ConnectionPool.Runtime.ensure_started()
+    {:ok, _} = Runtime.ensure_started()
     :ok
   end
 

@@ -1,6 +1,9 @@
 defmodule Selecto.WindowJsonRegressionTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Advanced.CTE
+  alias Selecto.Output.Formats
+
   defmodule EctoAdapterTag do
     use Ecto.Schema
 
@@ -602,7 +605,7 @@ defmodule Selecto.WindowJsonRegressionTest do
 
   test "with_ctes supports joins: [...] batch auto-join" do
     order_totals_cte =
-      Selecto.Advanced.CTE.create_cte(
+      CTE.create_cte(
         "order_totals",
         fn ->
           Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
@@ -612,7 +615,7 @@ defmodule Selecto.WindowJsonRegressionTest do
       )
 
     customer_spend_cte =
-      Selecto.Advanced.CTE.create_cte(
+      CTE.create_cte(
         "customer_spend",
         fn ->
           Selecto.configure!(order_domain_with_customer_join(), :mock_connection, validate: false)
@@ -911,16 +914,16 @@ defmodule Selecto.WindowJsonRegressionTest do
     aliases = ["6ee949dc-86f5-4ed2-bac8-078786d26fd2", "4e2455d1-28c3-4aa2-8189-6804f489f46e"]
 
     assert {:ok, [map_row]} =
-             Selecto.Output.Formats.transform({rows, columns, aliases}, :maps, [])
+             Formats.transform({rows, columns, aliases}, :maps, [])
 
     assert map_row["name"] == "Wireless Headphones"
     assert map_row["price"] == Decimal.new("79.99")
 
-    assert {:ok, json} = Selecto.Output.Formats.transform({rows, columns, aliases}, :json, [])
+    assert {:ok, json} = Formats.transform({rows, columns, aliases}, :json, [])
     assert json =~ "\"name\":\"Wireless Headphones\""
     assert json =~ "\"price\":\"79.99\""
 
-    assert {:ok, csv} = Selecto.Output.Formats.transform({rows, columns, aliases}, :csv, [])
+    assert {:ok, csv} = Formats.transform({rows, columns, aliases}, :csv, [])
     assert csv =~ "name,price"
     assert csv =~ "Wireless Headphones,79.99"
   end
@@ -931,7 +934,7 @@ defmodule Selecto.WindowJsonRegressionTest do
     aliases = ["6ee949dc-86f5-4ed2-bac8-078786d26fd2", "4e2455d1-28c3-4aa2-8189-6804f489f46e"]
 
     assert {:ok, stream} =
-             Selecto.Output.Formats.transform({rows, columns, aliases}, {:stream, :maps}, [])
+             Formats.transform({rows, columns, aliases}, {:stream, :maps}, [])
 
     maps = Enum.take(stream, 2)
 

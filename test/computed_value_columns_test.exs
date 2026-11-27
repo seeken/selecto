@@ -1,6 +1,9 @@
 defmodule Selecto.ComputedValueColumnsTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Builder.Sql.Select
+  alias Selecto.Domain.Contract.ComputedValues, as: ContractComputedValues
+
   alias Selecto.Domain.Contract.ComputedValues
 
   defmodule AlternateDialect do
@@ -122,23 +125,23 @@ defmodule Selecto.ComputedValueColumnsTest do
 
   test "a string literal under a cast keeps its inferred type, marked; a written one does not" do
     assert {:ok, ["cast", ["literal", "1.5", "decimal", "inferred"], "integer"]} =
-             Selecto.Domain.Contract.ComputedValues.normalize([
+             ContractComputedValues.normalize([
                "cast",
                ["literal", "1.5"],
                "integer"
              ])
 
     assert {:ok, ["cast", ["literal", "1.5", "decimal"], "integer"]} =
-             Selecto.Domain.Contract.ComputedValues.normalize([
+             ContractComputedValues.normalize([
                "cast",
                ["literal", "1.5", "decimal"],
                "integer"
              ])
 
     {:ok, once} =
-      Selecto.Domain.Contract.ComputedValues.normalize(["cast", ["literal", "1"], "integer"])
+      ContractComputedValues.normalize(["cast", ["literal", "1"], "integer"])
 
-    assert {:ok, ^once} = Selecto.Domain.Contract.ComputedValues.normalize(once)
+    assert {:ok, ^once} = ContractComputedValues.normalize(once)
   end
 
   test "case, divide, and json_text compile with bound values" do
@@ -199,7 +202,7 @@ defmodule Selecto.ComputedValueColumnsTest do
     assert "other" in params
 
     {outer, _, []} =
-      Selecto.Builder.Sql.Select.prep_selector(query, {:ref, "selecto_root.id"}, %{})
+      Select.prep_selector(query, {:ref, "selecto_root.id"}, %{})
 
     assert IO.iodata_to_binary(outer) == "__selecto_outer__.id"
   end

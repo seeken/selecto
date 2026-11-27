@@ -1,8 +1,8 @@
 defmodule Selecto.FieldResolverTest do
   use ExUnit.Case, async: true
 
-  alias Selecto.FieldResolver
   alias Selecto.Error
+  alias Selecto.FieldResolver
 
   setup do
     # Mock Selecto structure with source and joins
@@ -364,7 +364,7 @@ defmodule Selecto.FieldResolverTest do
     end
 
     test "returns true for ambiguous field", %{selecto: selecto} do
-      # Add another join with 'id' to create ambiguity  
+      # Add another join with 'id' to create ambiguity
       selecto =
         put_in(selecto.config.joins[:tags], %{
           fields: %{"tags.id" => %{type: :integer, alias: nil}}

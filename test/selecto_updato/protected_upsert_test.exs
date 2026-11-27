@@ -1,6 +1,8 @@
 defmodule SelectoUpdato.ProtectedUpsertTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.Choices
+
   alias Selecto.Write.{UpsertCandidateRequest, UpsertCandidateState}
   alias SelectoUpdato.PortableCommand
 
@@ -351,8 +353,8 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
         send(self(), {:membership, request})
 
         if request.value == allowed,
-          do: Selecto.Domain.Choices.valid(:member),
-          else: Selecto.Domain.Choices.invalid(:not_member)
+          do: Choices.valid(:member),
+          else: Choices.invalid(:not_member)
       end
 
       result =
@@ -383,8 +385,8 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
 
       if request.field == :name and request.value == "new" and request.record.secret == "private" and
            not Map.has_key?(request.record, "secret"),
-         do: Selecto.Domain.Choices.valid(:stored_dependency),
-         else: Selecto.Domain.Choices.invalid(:wrong_dependency)
+         do: Choices.valid(:stored_dependency),
+         else: Choices.invalid(:wrong_dependency)
     end
 
     operation =
@@ -410,7 +412,7 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
 
     resolver = fn %Selecto.Domain.Choices.Request{} = request ->
       send(self(), {:membership, request})
-      Selecto.Domain.Choices.invalid(:introduced_not_member)
+      Choices.invalid(:introduced_not_member)
     end
 
     assert {:error, %{type: :validation}} =
@@ -429,8 +431,8 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
       send(self(), {:membership, request})
 
       if request.record.secret == "generated",
-        do: Selecto.Domain.Choices.valid(:proved_default),
-        else: Selecto.Domain.Choices.invalid(:wrong_default)
+        do: Choices.valid(:proved_default),
+        else: Choices.invalid(:wrong_default)
     end
 
     operation = choice_operation(authored, %{id: 2, name: "new"}, resolver)
@@ -480,8 +482,8 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
       send(self(), {:membership, request})
 
       if request.value == "NEW",
-        do: Selecto.Domain.Choices.valid(:normalized_member),
-        else: Selecto.Domain.Choices.invalid(:not_member)
+        do: Choices.valid(:normalized_member),
+        else: Choices.invalid(:not_member)
     end
 
     operation = choice_operation(authored, %{id: 1, name: "new"}, resolver)

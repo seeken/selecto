@@ -3,8 +3,8 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
 
   alias Selecto.Domain.CompositionFixtures
   alias Selecto.Write.{CandidateRequest, CandidateState, Graph}
-  alias SelectoUpdato.Error
   alias SelectoUpdato.CandidateState, as: CandidateStateHelper
+  alias SelectoUpdato.Error
 
   defmodule RecordingAdapter do
     @behaviour Selecto.DB.Adapter
@@ -41,6 +41,8 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
   end
 
   defmodule PreparedRecordingAdapter do
+    alias Selecto.Write.Authorization
+
     @behaviour Selecto.DB.Adapter
     @behaviour Selecto.DB.WriteAdapter
 
@@ -71,7 +73,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
 
     def execute_prepared_write({pid, token}, prepare_fun, _opts) do
       # A conforming adapter spends the governed preparation's authorization.
-      prepare_fun = Selecto.Write.Authorization.governed_preparation(prepare_fun)
+      prepare_fun = Authorization.governed_preparation(prepare_fun)
 
       loader = fn
         %Selecto.Write.RecordRequest{} = request ->

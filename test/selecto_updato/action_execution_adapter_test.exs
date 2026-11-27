@@ -1,6 +1,9 @@
 defmodule SelectoUpdato.ActionExecutionAdapterTest do
   use ExUnit.Case, async: false
 
+  alias Selecto.Domain.Choices
+  alias Selecto.Domain.Examples
+
   alias SelectoUpdato.{ActionExecutionAdapter, ActionPlan, PlannedOperation}
 
   defmodule WriteAdapter do
@@ -253,7 +256,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "opaque planned builders fail closed outside the authorized adapter boundary" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -286,7 +289,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
              ActionExecutionAdapter.execute(BuilderAdapter, plan, %{tenant: %{tenant_id: 9}},
                capability_resolver: resolver,
                choice_source_membership_resolver: fn _request ->
-                 Selecto.Domain.Choices.valid(:action_transition)
+                 Choices.valid(:action_transition)
                end
              )
 
@@ -296,7 +299,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "preview authorization evidence cannot be replayed for execution" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -318,7 +321,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
 
   test "declared preconditions reach the adapter in the final mutation predicate" do
     domain =
-      Selecto.Domain.Examples.work_items()
+      Examples.work_items()
       |> put_in([:actions, :archive, :preconditions], [
         {:lte, :priority, 3},
         {:in, :owner_id, [7, 8]},
@@ -331,7 +334,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
              ActionExecutionAdapter.execute(BuilderAdapter, plan, %{tenant: %{tenant_id: 9}},
                capability_resolver: fn _request, _context, _opts -> :enabled end,
                choice_source_membership_resolver: fn _request ->
-                 Selecto.Domain.Choices.valid(:action_precondition)
+                 Choices.valid(:action_precondition)
                end
              )
 
@@ -345,7 +348,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   end
 
   test "a trusted context's required filters bound a planned action without voiding its grant" do
-    domain = Selecto.Domain.Examples.work_items()
+    domain = Examples.work_items()
     assert {:ok, plan} = SelectoUpdato.plan_domain_action(domain, %{action: :archive, target: 7})
     context = %{tenant: %{tenant_id: 9}, required_filters: [{"owner_id", 7}]}
 
@@ -353,7 +356,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
              ActionExecutionAdapter.execute(BuilderAdapter, plan, context,
                capability_resolver: fn _request, _context, _opts -> :enabled end,
                choice_source_membership_resolver: fn _request ->
-                 Selecto.Domain.Choices.valid(:action_precondition)
+                 Choices.valid(:action_precondition)
                end
              )
 
@@ -363,7 +366,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   end
 
   test "a grant issued under trusted required filters writes under those only" do
-    domain = Selecto.Domain.Examples.work_items()
+    domain = Examples.work_items()
     context = %{tenant: %{tenant_id: 9}, required_filters: [{"owner_id", 7}]}
 
     for swap <- [
@@ -380,7 +383,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
                  capability_resolver: fn _request, _context, _opts -> :enabled end,
                  swap_context: swap,
                  choice_source_membership_resolver: fn _request ->
-                   Selecto.Domain.Choices.valid(:action_precondition)
+                   Choices.valid(:action_precondition)
                  end
                ),
              inspect(swap)
@@ -396,7 +399,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
                capability_resolver: fn _request, _context, _opts -> :enabled end,
                swap_context: %{required_filters: [{:owner_id, 7}]},
                choice_source_membership_resolver: fn _request ->
-                 Selecto.Domain.Choices.valid(:action_precondition)
+                 Choices.valid(:action_precondition)
                end
              )
   end
@@ -408,14 +411,14 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
 
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
     assert %PlannedOperation{} = handle = plan.operation_builder
     refute Map.has_key?(handle, :action_policy)
 
-    assert_raise KeyError, fn -> apply(Map, :replace!, [handle, :action_policy, nil]) end
+    assert_raise KeyError, fn -> Map.replace!(handle, :action_policy, nil) end
 
     copied_token = %PlannedOperation{token: handle.token}
     mismatched_plan = %{plan | operation_builder: copied_token, target: 99}
@@ -687,7 +690,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "unconsumed action grants expire without relying on adapter cleanup" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -721,7 +724,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "authorized operation grants remain single-use under concurrent compilation" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -741,7 +744,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
     context = %{
       tenant_id: 9,
       choice_source_membership_resolver: fn _request ->
-        Selecto.Domain.Choices.valid(:concurrent_authorization_probe)
+        Choices.valid(:concurrent_authorization_probe)
       end,
       action_authorization: %{
         action: plan.action,
@@ -785,7 +788,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "authorization grants are bound to the exact sealed operation payload" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -803,7 +806,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
     context = %{
       tenant_id: 9,
       choice_source_membership_resolver: fn _request ->
-        Selecto.Domain.Choices.valid(:payload_binding_probe)
+        Choices.valid(:payload_binding_probe)
       end,
       action_authorization: %{
         action: plan.action,
@@ -832,7 +835,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "a grant consumed before callback-backed validation stays burned on later failure" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -869,7 +872,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
 
     context =
       Map.put(context, :choice_source_membership_resolver, fn _request ->
-        Selecto.Domain.Choices.valid(:burned_authorization_probe)
+        Choices.valid(:burned_authorization_probe)
       end)
 
     assert {:error,
@@ -893,7 +896,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
         ] do
       assert {:ok, plan} =
                SelectoUpdato.plan_domain_action(
-                 Selecto.Domain.Examples.work_items(),
+                 Examples.work_items(),
                  %{action: :archive, target: 7}
                )
 
@@ -905,7 +908,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
                  capability_resolver: Resolver,
                  choice_source_membership_resolver: fn _request ->
                    send(test_pid, :unauthorized_choice_resolver_called)
-                   Selecto.Domain.Choices.valid(:authorization_context_probe)
+                   Choices.valid(:authorization_context_probe)
                  end,
                  swap_context: swap_context
                )
@@ -920,7 +923,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "identity supplied through opts is propagated and bound to the grant" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -930,7 +933,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
                actor: %{id: "actor-a"},
                tenant: %{tenant_id: 9},
                choice_source_membership_resolver: fn _request ->
-                 Selecto.Domain.Choices.valid(:opts_authorization_context_probe)
+                 Choices.valid(:opts_authorization_context_probe)
                end
              )
 
@@ -947,7 +950,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
         ] do
       assert {:ok, plan} =
                SelectoUpdato.plan_domain_action(
-                 Selecto.Domain.Examples.work_items(),
+                 Examples.work_items(),
                  %{action: :archive, target: 7}
                )
 
@@ -957,7 +960,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
                ActionExecutionAdapter.execute(DuplicateIdentityAdapter, plan, context,
                  capability_resolver: Resolver,
                  choice_source_membership_resolver: fn _request ->
-                   Selecto.Domain.Choices.valid(:duplicate_identity_probe)
+                   Choices.valid(:duplicate_identity_probe)
                  end,
                  duplicate_identity: duplicate_identity
                )
@@ -992,7 +995,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
         ] do
       assert {:ok, plan} =
                SelectoUpdato.plan_domain_action(
-                 Selecto.Domain.Examples.work_items(),
+                 Examples.work_items(),
                  %{action: :archive, target: 7}
                )
 
@@ -1021,7 +1024,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "authorization service restart invalidates plans and grants" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7}
              )
 
@@ -1068,7 +1071,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   test "opaque planned operations expire fail closed" do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(
-               Selecto.Domain.Examples.work_items(),
+               Examples.work_items(),
                %{action: :archive, target: 7},
                planned_operation_ttl: 5
              )
@@ -1099,7 +1102,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
   end
 
   defp contract_only_plan(opts \\ []) do
-    action = get_in(Selecto.Domain.Examples.work_items(), [:actions, :archive])
+    action = get_in(Examples.work_items(), [:actions, :archive])
 
     action =
       if Keyword.has_key?(opts, :capability) do
@@ -1118,7 +1121,7 @@ defmodule SelectoUpdato.ActionExecutionAdapterTest do
         action
       end
 
-    domain = put_in(Selecto.Domain.Examples.work_items(), [:actions, :archive], action)
+    domain = put_in(Examples.work_items(), [:actions, :archive], action)
 
     {:ok, document, _diagnostics} =
       SelectoUpdato.DomainContract.json_document(domain,

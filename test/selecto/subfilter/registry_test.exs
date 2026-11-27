@@ -1,8 +1,8 @@
 defmodule Selecto.Subfilter.RegistryTest do
   use ExUnit.Case, async: true
 
-  alias Selecto.Subfilter.Registry
   alias Selecto.Subfilter.Error
+  alias Selecto.Subfilter.Registry
 
   defp film_domain_config do
     %{

@@ -8,6 +8,8 @@ defmodule SelectoUpdato.CapabilityProbeTransactionTest do
   alias Selecto.Write.{Command, UpsertCandidateRequest, UpsertCandidateState}
 
   defmodule SingleConnectionAdapter do
+    alias Selecto.Write.Authorization
+
     @moduledoc false
     # Models a pool of size one: the prepared write owns the only connection
     # while its preparation runs, so a capability probe through the pool
@@ -50,7 +52,7 @@ defmodule SelectoUpdato.CapabilityProbeTransactionTest do
     def execute_write(_connection, _command, _opts), do: raise("prepared path must be used")
 
     def execute_prepared_write(pid, prepare, _opts) do
-      prepare = Selecto.Write.Authorization.governed_preparation(prepare)
+      prepare = Authorization.governed_preparation(prepare)
 
       in_transaction(fn ->
         with {:ok, %Command{} = command, _context} <- prepare.(loader(pid)) do

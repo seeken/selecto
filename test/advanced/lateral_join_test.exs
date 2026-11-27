@@ -2,7 +2,7 @@ defmodule Selecto.Advanced.LateralJoinTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Advanced.LateralJoin
-  alias Selecto.Advanced.LateralJoin.{Spec, CorrelationError}
+  alias Selecto.Advanced.LateralJoin.{CorrelationError, Spec}
 
   describe "LATERAL join specification creation" do
     test "creates correlated subquery LATERAL join spec" do

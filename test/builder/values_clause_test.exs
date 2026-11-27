@@ -302,8 +302,8 @@ defmodule Selecto.Builder.ValuesClauseTest do
       sql_iodata = Builder.build_values_clause(spec)
       sql_string = IO.iodata_to_binary(sql_iodata)
 
-      expected_values = Enum.map(1..10, fn i -> "'value#{i}'" end) |> Enum.join(", ")
-      expected_columns = Enum.map(1..10, fn i -> "\"column#{i}\"" end) |> Enum.join(", ")
+      expected_values = Enum.map_join(1..10, ", ", fn i -> "'value#{i}'" end)
+      expected_columns = Enum.map_join(1..10, ", ", fn i -> "\"column#{i}\"" end)
       expected = "VALUES (#{expected_values}) AS values_table (#{expected_columns})"
 
       assert sql_string == expected

@@ -68,11 +68,15 @@ defmodule Mix.Tasks.Selecto.Functions.VerifyTest do
   end
 
   defmodule SuccessfulProvider do
-    def selecto, do: Mix.Tasks.Selecto.Functions.VerifyTest.Support.selecto(ResolvedAdapter)
+    alias Mix.Tasks.Selecto.Functions.VerifyTest.Support, as: VerifyTestSupport
+
+    def selecto, do: VerifyTestSupport.selecto(ResolvedAdapter)
   end
 
   defmodule FailingProvider do
-    def selecto, do: Mix.Tasks.Selecto.Functions.VerifyTest.Support.selecto(MissingAdapter)
+    alias Mix.Tasks.Selecto.Functions.VerifyTest.Support, as: VerifyTestSupport
+
+    def selecto, do: VerifyTestSupport.selecto(MissingAdapter)
   end
 
   setup do

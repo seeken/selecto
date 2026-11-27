@@ -1,6 +1,9 @@
 defmodule Selecto.ExecutorTest do
   use ExUnit.Case
 
+  alias Selecto.Performance.Hooks, as: PerformanceHooks
+  alias Selecto.Performance.QueryAnalyzer
+
   alias Selecto.Executor
   alias Selecto.Performance.Hooks
 
@@ -570,10 +573,10 @@ defmodule Selecto.ExecutorTest do
       assert typed.(Selecto.Livebook.run_shape("refused", refused))
     end)
 
-    assert typed.(Selecto.Performance.Hooks.with_hooks(refused, fn _context -> {:ok, :ran} end))
-    assert typed.(Selecto.Performance.QueryAnalyzer.analyze_query(refused))
-    assert typed.(Selecto.Performance.QueryAnalyzer.get_query_plan(refused))
-    assert typed.(Selecto.Performance.QueryAnalyzer.compare_queries(refused, refused))
+    assert typed.(PerformanceHooks.with_hooks(refused, fn _context -> {:ok, :ran} end))
+    assert typed.(QueryAnalyzer.analyze_query(refused))
+    assert typed.(QueryAnalyzer.get_query_plan(refused))
+    assert typed.(QueryAnalyzer.compare_queries(refused, refused))
   end
 
   test "count and projection sum drop an unpaginated ORDER BY from their derived table" do

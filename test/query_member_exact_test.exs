@@ -1,4 +1,6 @@
 defmodule Selecto.QueryMemberExactTest do
+  alias Selecto.Runtime.Context
+
   # A query member's GROUP BY and its pairing with the root are host
   # identity on exact-compare adapters (MySQL, MariaDB): every text or
   # unknown group key also groups by its utf8mb4 bytes (an aliased key
@@ -59,7 +61,7 @@ defmodule Selecto.QueryMemberExactTest do
 
   defp sql(adapter, cte, required \\ [{"org_key", "t1"}]) do
     domain(required)
-    |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+    |> Selecto.configure!(Context.new(adapter, :compile_only), validate: false)
     |> Selecto.with_cte(cte)
     |> Selecto.select(["id", "#{cte}.s"])
     |> Selecto.to_sql()

@@ -1,6 +1,9 @@
 defmodule SelectoUpdato.DocumentActionTest do
   use ExUnit.Case, async: false
 
+  alias Selecto.Document.Fixtures, as: DocumentFixtures
+  alias Selecto.Write.Capabilities
+
   alias Selecto.Write.{Command, DocumentMutation, DocumentReceipt, Result}
   alias SelectoUpdato.{ActionExecutionAdapter, DocumentActionExample, PlannedOperation}
 
@@ -132,7 +135,7 @@ defmodule SelectoUpdato.DocumentActionTest do
     assert mutation.identity == %{path: ["_id"], value: "wo-1"}
     assert mutation.tenant == %{path: ["tenant_id"], value: "tenant-a"}
     assert mutation.version == %{path: ["version"], expected: 1}
-    assert mutation.shape_digest == Selecto.Document.Fixtures.release()["digest"]
+    assert mutation.shape_digest == DocumentFixtures.release()["digest"]
     assert [%{patch: [%{op: :increment, path: ["reserved"], value: 2}]}] = mutation.mutations
     assert result.metadata.receipt.version == 2
     assert [%{name: "work_orders.part_reserved/v1"}] = result.metadata.committed_effects
@@ -197,7 +200,7 @@ defmodule SelectoUpdato.DocumentActionTest do
   end
 
   test "typed shape features require adapter support through ordinary action authorization" do
-    release = Selecto.Document.Fixtures.scalar_array_release()
+    release = DocumentFixtures.scalar_array_release()
 
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(DocumentActionExample.domain(release), intent())
@@ -217,7 +220,7 @@ defmodule SelectoUpdato.DocumentActionTest do
 
     assert_receive {:document_command, command}
     assert command.metadata.document.shape_features == ["scalar_array"]
-    assert :document_scalar_array in Selecto.Write.Capabilities.requirements(command)
+    assert :document_scalar_array in Capabilities.requirements(command)
   end
 
   test "feature-free releases retain the original persisted idempotency payload encoding" do
@@ -251,7 +254,7 @@ defmodule SelectoUpdato.DocumentActionTest do
   end
 
   test "owned object shape rules require support before an existing array action dispatches" do
-    release = Selecto.Document.Fixtures.object_relation_release()
+    release = DocumentFixtures.object_relation_release()
 
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(DocumentActionExample.domain(release), intent())
@@ -274,7 +277,7 @@ defmodule SelectoUpdato.DocumentActionTest do
 
     assert_receive {:document_command, command}
     assert command.metadata.document.shape_features == ["object_relation"]
-    assert :document_object_relation in Selecto.Write.Capabilities.requirements(command)
+    assert :document_object_relation in Capabilities.requirements(command)
     assert [%{op: :update_element}] = command.metadata.document.mutations
   end
 
@@ -313,7 +316,7 @@ defmodule SelectoUpdato.DocumentActionTest do
 
     assert_receive {:document_command, command}
     assert command.metadata.document.shape_features == ["object_relation", "scalar_array"]
-    requirements = Selecto.Write.Capabilities.requirements(command)
+    requirements = Capabilities.requirements(command)
     assert :document_object_relation in requirements
     assert :document_scalar_array in requirements
   end
@@ -354,7 +357,7 @@ defmodule SelectoUpdato.DocumentActionTest do
       put_in(DocumentActionExample.domain(), [:writes, :fields, :parts, :document_actions], [])
 
     assert {:error, _} = SelectoUpdato.plan_domain_action(domain, intent())
-    domain = DocumentActionExample.domain(Selecto.Document.Fixtures.shape())
+    domain = DocumentActionExample.domain(DocumentFixtures.shape())
     assert {:error, _} = SelectoUpdato.plan_domain_action(domain, intent())
   end
 

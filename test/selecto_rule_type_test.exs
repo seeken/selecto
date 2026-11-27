@@ -41,7 +41,7 @@ defmodule Selecto.Rule.TypeTest do
 
   test "numeric kind checks preserve the evaluator resource guard" do
     assert {:error, %{code: :evaluation_limit}} = check("decimal", Decimal.new("1e5000"))
-    assert {:error, %{code: :evaluation_limit}} = check("decimal", String.duplicate("1", 17000))
+    assert {:error, %{code: :evaluation_limit}} = check("decimal", String.duplicate("1", 17_000))
   end
 
   defp check(type, value) do

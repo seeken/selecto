@@ -1,5 +1,8 @@
 defmodule Selecto.DomainValidatorTest do
   use ExUnit.Case
+
+  alias Selecto.Schema.Join
+
   alias Selecto.Domain.Contract.Relations
   alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.DomainValidator
@@ -953,7 +956,7 @@ defmodule Selecto.DomainValidatorTest do
 
       assert :ok = DomainValidator.validate_domain(finite_domain)
 
-      joins = Selecto.Schema.Join.recurse_joins(finite_domain.source, finite_domain)
+      joins = Join.recurse_joins(finite_domain.source, finite_domain)
       assert map_size(joins) == 3
       assert Enum.count(joins, fn {_, join} -> join.join_path == [:comments] end) == 1
 

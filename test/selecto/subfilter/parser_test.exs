@@ -1,8 +1,8 @@
 defmodule Selecto.Subfilter.ParserTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Subfilter.{CompoundSpec, Error, FilterSpec, RelationshipPath, Spec}
   alias Selecto.Subfilter.Parser
-  alias Selecto.Subfilter.{Spec, RelationshipPath, FilterSpec, CompoundSpec, Error}
 
   describe "Selecto.Subfilter.Parser.parse/3" do
     test "parses a simple equality filter" do

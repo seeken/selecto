@@ -1,6 +1,8 @@
 defmodule Selecto.StreamTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Output.Formats
+
   defmodule StreamAdapter do
     def placeholder(_index), do: "?"
 
@@ -85,9 +87,7 @@ defmodule Selecto.StreamTest do
     {rows_stream, columns, aliases} = materialize_stream(stream)
 
     assert {:ok, maps_stream} =
-             Selecto.Output.Formats.transform({rows_stream, columns, aliases}, {:stream, :maps},
-               batch_size: 1
-             )
+             Formats.transform({rows_stream, columns, aliases}, {:stream, :maps}, batch_size: 1)
 
     assert Enum.to_list(maps_stream) == [
              %{"id" => 1, "name" => "Alpha"},
@@ -97,7 +97,7 @@ defmodule Selecto.StreamTest do
     rows_stream_json = Stream.map([[1, "Alpha"], [2, "Beta"]], & &1)
 
     assert {:ok, json_stream} =
-             Selecto.Output.Formats.transform(
+             Formats.transform(
                {rows_stream_json, columns, aliases},
                {:stream, :json},
                batch_size: 1,

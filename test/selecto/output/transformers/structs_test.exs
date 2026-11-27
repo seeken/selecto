@@ -1,8 +1,8 @@
 defmodule Selecto.Output.Transformers.StructsTest do
   use ExUnit.Case, async: true
 
-  alias Selecto.Output.Transformers.Structs
   alias Selecto.Error
+  alias Selecto.Output.Transformers.Structs
 
   # Test struct modules
   defmodule SimpleUser do

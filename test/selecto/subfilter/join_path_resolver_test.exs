@@ -1,10 +1,10 @@
 defmodule Selecto.Subfilter.JoinPathResolverTest do
   use ExUnit.Case, async: true
 
-  alias Selecto.Subfilter.Parser
+  alias Selecto.Subfilter.Error
   alias Selecto.Subfilter.JoinPathResolver
   alias Selecto.Subfilter.JoinPathResolver.JoinResolution
-  alias Selecto.Subfilter.Error
+  alias Selecto.Subfilter.Parser
 
   defp film_domain_config do
     %{

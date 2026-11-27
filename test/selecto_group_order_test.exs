@@ -1,6 +1,9 @@
 defmodule Selecto.GroupOrderTest do
   use ExUnit.Case
 
+  alias Selecto.Builder.Sql
+  alias Selecto.Performance.ComplexityAnalyzer
+
   defmodule NoRollupAdapter do
     def connect(connection), do: {:ok, connection}
     def supports?(:rollup), do: false
@@ -28,12 +31,12 @@ defmodule Selecto.GroupOrderTest do
     query = rollup_dispatch_query()
 
     assert {"SELECT '? $1', $1, $2", ["rolled"], ["first", "second"], [:dimension_join]} =
-             Selecto.Builder.Sql.build_with_joins(query, unique_projection_aliases: true)
+             Sql.build_with_joins(query, unique_projection_aliases: true)
 
     assert_received {:rollup_rendered, [rollup: ["region"]], [unique_projection_aliases: true]}
 
     assert {"SELECT '? $1', $1, $2", ["rolled"], ["first", "second"]} =
-             Selecto.Builder.Sql.build(query, [])
+             Sql.build(query, [])
   end
 
   test "the complexity analyzer reads a whole-query rollup's joins without a ROLLUP clause" do
@@ -42,14 +45,14 @@ defmodule Selecto.GroupOrderTest do
     # The adapter renders the statement itself (render_rollup/2) and has no
     # rollup_sql/1: the analyzer's components group on the dimensions.
     assert {:ok, %Selecto.Performance.ComplexityAnalyzer{}} =
-             Selecto.Performance.ComplexityAnalyzer.analyze(query)
+             ComplexityAnalyzer.analyze(query)
 
-    assert %{joins_in_order: _} = Selecto.Builder.Sql.benchmark_components(query)
+    assert %{joins_in_order: _} = Sql.benchmark_components(query)
   end
 
   test "whole-query rollup callback is skipped for ordinary grouping" do
     query = put_in(rollup_dispatch_query().set.group_by, ["region"])
-    assert {sql, _, []} = Selecto.Builder.Sql.build(query, [])
+    assert {sql, _, []} = Sql.build(query, [])
     assert sql =~ "group by selecto_root.region"
     refute_received {:rollup_rendered, _, _}
   end
@@ -57,7 +60,7 @@ defmodule Selecto.GroupOrderTest do
   test "strict query policy is validated before whole-query adapter dispatch" do
     query = rollup_dispatch_query(mode: :strict)
     query = put_in(query.set.filtered, [{:raw_sql_filter, "1 = 1"}])
-    assert_raise Selecto.PolicyViolation, fn -> Selecto.Builder.Sql.build(query, []) end
+    assert_raise Selecto.PolicyViolation, fn -> Sql.build(query, []) end
     refute_received {:rollup_rendered, _, _}
   end
 
@@ -131,7 +134,7 @@ defmodule Selecto.GroupOrderTest do
     # Verify params structure (should be empty for this query)
     assert is_list(params)
 
-    # Verify aliases structure  
+    # Verify aliases structure
     assert is_list(aliases)
     # count(*)
     assert length(aliases) == 1

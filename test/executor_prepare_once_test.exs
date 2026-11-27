@@ -1,4 +1,6 @@
 defmodule Selecto.ExecutorPrepareOnceTest do
+  alias Selecto.Builder.Provenance
+
   # Preparing a read costs one compile, and nothing that grows with the domain:
   # - the compile prepare_read needs (what the compile says of the text) is
   #   the statement execute/2 runs, compiled inside its compile span;
@@ -304,15 +306,15 @@ defmodule Selecto.ExecutorPrepareOnceTest do
     test "in the domain is found at configure" do
       query = query(Adapter)
       assert query.config.domain_text == false
-      refute Selecto.Builder.Provenance.config_text?(query)
+      refute Provenance.config_text?(query)
 
       texty = put_in(domain(), [:schemas, :categories, :source_table], "categories c")
       configured = Selecto.configure!(texty, nil, validate: false)
       assert configured.config.domain_text == true
-      assert Selecto.Builder.Provenance.config_text?(configured)
+      assert Provenance.config_text?(configured)
 
       # A domain replaced after configure is read itself, not the index.
-      assert Selecto.Builder.Provenance.config_text?(%{query | domain: texty})
+      assert Provenance.config_text?(%{query | domain: texty})
     end
   end
 end

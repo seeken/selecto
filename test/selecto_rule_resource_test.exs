@@ -117,7 +117,7 @@ defmodule Selecto.Rule.ResourceTest do
     assert %{disposition: :passed} = Evaluator.evaluate(contract, :candidate, %{subject: "a"})
 
     assert {:error, %{code: :evaluation_limit}} =
-             check(%{op: "text.length", exact: 17000}, String.duplicate("a", 17000))
+             check(%{op: "text.length", exact: 17_000}, String.duplicate("a", 17_000))
   end
 
   test "normalization and a false condition cannot conceal an oversized authored subject" do
@@ -137,12 +137,12 @@ defmodule Selecto.Rule.ResourceTest do
              values: %{subject: original},
              outcomes: [%{code: :evaluation_limit}]
            } =
-             Evaluator.evaluate(contract, :candidate, %{subject: String.duplicate(" ", 17000)})
+             Evaluator.evaluate(contract, :candidate, %{subject: String.duplicate(" ", 17_000)})
 
-    assert byte_size(original) == 17000
+    assert byte_size(original) == 17_000
 
     assert {:error, %{code: :evaluation_limit}} =
-             Evaluator.normalize([%{"op" => "text.trim"}], String.duplicate(" ", 17000))
+             Evaluator.normalize([%{"op" => "text.trim"}], String.duplicate(" ", 17_000))
   end
 
   test "bounded ASCII trim includes vertical tab and form feed without trimming Unicode spaces" do
@@ -157,7 +157,7 @@ defmodule Selecto.Rule.ResourceTest do
     expensive = %{op: "all", rules: List.duplicate(pattern("a*"), 100)}
 
     for {test, subject, condition} <- [
-          {%{op: "presence.required"}, String.duplicate(" ", 17000),
+          {%{op: "presence.required"}, String.duplicate(" ", 17_000),
            %{op: "value.eq", value: "never"}},
           {%{op: "any", rules: [%{op: "presence.required"}, expensive]},
            String.duplicate("a", 4096), nil},

@@ -542,8 +542,8 @@ defmodule Selecto.Builder.JoinComprehensiveTest do
     end
 
     test "handles complex realistic filtering scenario", %{config: config} do
-      # Simulate a complex query: (name = "John" OR email = "john@example.com") 
-      # AND (posts contain "elixir" OR tags contain "programming") 
+      # Simulate a complex query: (name = "John" OR email = "john@example.com")
+      # AND (posts contain "elixir" OR tags contain "programming")
       # AND comments exist
       filters = [
         {:and,
@@ -604,7 +604,7 @@ defmodule Selecto.Builder.JoinComprehensiveTest do
 
       # Joins needed for selection
       select_joins = [:posts, :tags]
-      # Joins needed for filtering  
+      # Joins needed for filtering
       filter_joins = [:comments, :posts]
 
       # Combined required joins

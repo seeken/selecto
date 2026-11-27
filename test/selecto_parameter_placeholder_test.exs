@@ -1,6 +1,9 @@
 defmodule Selecto.ParameterPlaceholderTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Performance.ComplexityAnalyzer
+
   alias Selecto.SQL.Params
 
   defmodule ExternalTypedAdapter do
@@ -345,7 +348,7 @@ defmodule Selecto.ParameterPlaceholderTest do
         unsupported_feature: :collection
       })
 
-    refusal = catch_error(Selecto.Builder.ScopeRefusal.unsupported!(error))
+    refusal = catch_error(ScopeRefusal.unsupported!(error))
     assert %Selecto.Builder.ScopeRefusal{reason: :unsupported_feature} = refusal
 
     assert %Selecto.Error{type: :validation_error, details: details} =
@@ -355,7 +358,7 @@ defmodule Selecto.ParameterPlaceholderTest do
     assert details.unsupported_feature == :collection
 
     # A lateral the adapter cannot render refuses as every lateral refusal does.
-    lateral = catch_error(Selecto.Builder.ScopeRefusal.lateral!(error))
+    lateral = catch_error(ScopeRefusal.lateral!(error))
 
     assert %Selecto.Error{type: :query_enforcement, details: %{reason: :lateral_unsupported}} =
              Selecto.Error.from_reason(lateral)
@@ -434,7 +437,7 @@ defmodule Selecto.ParameterPlaceholderTest do
       |> Selecto.select(["id"])
 
     assert {:ok, %Selecto.Performance.ComplexityAnalyzer{}} =
-             Selecto.Performance.ComplexityAnalyzer.analyze(query)
+             ComplexityAnalyzer.analyze(query)
 
     assert_raise Selecto.Builder.ScopeRefusal, fn -> Selecto.to_sql(query) end
   end

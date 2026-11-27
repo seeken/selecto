@@ -1,6 +1,9 @@
 defmodule Selecto.Write.DocumentMutationTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Document.Canonical
+  alias Selecto.Document.Fixtures, as: DocumentFixtures
+
   alias Selecto.Write.{Capabilities, Command, DocumentMutation, DocumentReceipt}
 
   defp mutation do
@@ -136,7 +139,7 @@ defmodule Selecto.Write.DocumentMutationTest do
   end
 
   test "root patch ObjectId values require the feature even when all selectors remain strings" do
-    value = Selecto.Document.Fixtures.object_id(8)
+    value = DocumentFixtures.object_id(8)
     patch = root_patch([%{op: :set, path: ["customer_id"], value: value}])
     assert {:error, _} = DocumentMutation.validate(patch)
     patch = %{patch | shape_features: ["object_id"]}
@@ -144,7 +147,7 @@ defmodule Selecto.Write.DocumentMutationTest do
     assert :document_object_id in DocumentMutation.capabilities(patch)
 
     assert {:ok, bytes} = DocumentMutation.scalar_value_bytes(value)
-    assert bytes == byte_size(Selecto.Document.Canonical.encode(value))
+    assert bytes == byte_size(Canonical.encode(value))
 
     for invalid <- [
           Map.put(value, "extra", true),
