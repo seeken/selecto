@@ -477,10 +477,7 @@ defmodule Selecto.Builder.Sql do
          index when not is_nil(index) <-
            Enum.find_index(selecto.set.selected, fn item ->
              expression =
-               case item do
-                 {:field, expression, _alias} -> expression
-                 expression -> expression
-               end
+               selected_expression(item)
 
              expression == {:grouping, dimensions}
            end) do
@@ -517,7 +514,7 @@ defmodule Selecto.Builder.Sql do
                 rollup_literal_order_sql(selecto, order_spec, index)
               end)
 
-            if rollup_order_parts == "", do: {"", []}, else: {rollup_order_parts, []}
+            finalized_rollup_order(rollup_order_parts)
         end
 
       true ->
@@ -696,16 +693,7 @@ defmodule Selecto.Builder.Sql do
       {[], pagination_iodata}
     else
       limit_iodata =
-        case limit_value do
-          nil ->
-            if not is_nil(offset_value) and
-                 Selecto.AdapterSupport.adapter_name(adapter) == :sqlite,
-               do: [prefix, "limit -1"],
-               else: []
-
-          value ->
-            [prefix, "limit ", Integer.to_string(value)]
-        end
+        limit_section(limit_value, offset_value, adapter, prefix)
 
       offset_iodata =
         case offset_value do
@@ -2170,5 +2158,29 @@ defmodule Selecto.Builder.Sql do
       end)
 
     ["SELECT ", Enum.intersperse(columns, ", ")]
+  end
+
+  defp selected_expression(item) do
+    case item do
+      {:field, expression, _alias} -> expression
+      expression -> expression
+    end
+  end
+
+  defp finalized_rollup_order(rollup_order_parts) do
+    if rollup_order_parts == "", do: {"", []}, else: {rollup_order_parts, []}
+  end
+
+  defp limit_section(limit_value, offset_value, adapter, prefix) do
+    case limit_value do
+      nil ->
+        if not is_nil(offset_value) and
+             Selecto.AdapterSupport.adapter_name(adapter) == :sqlite,
+           do: [prefix, "limit -1"],
+           else: []
+
+      value ->
+        [prefix, "limit ", Integer.to_string(value)]
+    end
   end
 end

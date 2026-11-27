@@ -141,60 +141,21 @@ defmodule Selecto.QueryMembers do
         fn _base_query ->
           result = query_builder.()
 
-          if match?(%Selecto{}, result) do
-            :ok =
-              Selecto.Policy.ensure_nested_query_allowed!(
-                selecto,
-                result,
-                :laterals,
-                member_name
-              )
-
-            result
-          else
-            raise ArgumentError,
-                  "Named lateral '#{member_name}' query function must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_lateral_result!(result, selecto, member_name)
         end
 
       query_builder when is_function(query_builder, 1) ->
         fn base_query ->
           result = query_builder.(base_query)
 
-          if match?(%Selecto{}, result) do
-            :ok =
-              Selecto.Policy.ensure_nested_query_allowed!(
-                selecto,
-                result,
-                :laterals,
-                member_name
-              )
-
-            result
-          else
-            raise ArgumentError,
-                  "Named lateral '#{member_name}' query function must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_lateral_result!(result, selecto, member_name)
         end
 
       query_builder when is_function(query_builder, 2) ->
         fn base_query ->
           result = query_builder.(selecto, base_query)
 
-          if match?(%Selecto{}, result) do
-            :ok =
-              Selecto.Policy.ensure_nested_query_allowed!(
-                selecto,
-                result,
-                :laterals,
-                member_name
-              )
-
-            result
-          else
-            raise ArgumentError,
-                  "Named lateral '#{member_name}' query function must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_lateral_result!(result, selecto, member_name)
         end
 
       nil ->
@@ -272,26 +233,14 @@ defmodule Selecto.QueryMembers do
         fn ->
           result = query_builder.()
 
-          if match?(%Selecto{}, result) do
-            :ok = Selecto.Policy.ensure_nested_query_allowed!(selecto, result, kind, member_name)
-            result
-          else
-            raise ArgumentError,
-                  "Named #{kind_label(kind)} '#{member_name}' query builder must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_query_builder_result!(result, selecto, kind, member_name)
         end
 
       query_builder when is_function(query_builder, 1) ->
         fn ->
           result = query_builder.(selecto)
 
-          if match?(%Selecto{}, result) do
-            :ok = Selecto.Policy.ensure_nested_query_allowed!(selecto, result, kind, member_name)
-            result
-          else
-            raise ArgumentError,
-                  "Named #{kind_label(kind)} '#{member_name}' query builder must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_query_builder_result!(result, selecto, kind, member_name)
         end
 
       nil ->
@@ -311,30 +260,14 @@ defmodule Selecto.QueryMembers do
         fn ->
           result = query_builder.()
 
-          if match?(%Selecto{}, result) do
-            :ok =
-              Selecto.Policy.ensure_nested_query_allowed!(selecto, result, :ctes, member_name)
-
-            result
-          else
-            raise ArgumentError,
-                  "Named CTE '#{member_name}' base_query must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_base_query_result!(result, selecto, member_name)
         end
 
       query_builder when is_function(query_builder, 1) ->
         fn ->
           result = query_builder.(selecto)
 
-          if match?(%Selecto{}, result) do
-            :ok =
-              Selecto.Policy.ensure_nested_query_allowed!(selecto, result, :ctes, member_name)
-
-            result
-          else
-            raise ArgumentError,
-                  "Named CTE '#{member_name}' base_query must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_base_query_result!(result, selecto, member_name)
         end
 
       invalid ->
@@ -350,30 +283,14 @@ defmodule Selecto.QueryMembers do
         fn cte_ref ->
           result = query_builder.(cte_ref)
 
-          if match?(%Selecto{}, result) do
-            :ok =
-              Selecto.Policy.ensure_nested_query_allowed!(selecto, result, :ctes, member_name)
-
-            result
-          else
-            raise ArgumentError,
-                  "Named CTE '#{member_name}' recursive_query must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_recursive_query_result!(result, selecto, member_name)
         end
 
       query_builder when is_function(query_builder, 2) ->
         fn cte_ref ->
           result = query_builder.(selecto, cte_ref)
 
-          if match?(%Selecto{}, result) do
-            :ok =
-              Selecto.Policy.ensure_nested_query_allowed!(selecto, result, :ctes, member_name)
-
-            result
-          else
-            raise ArgumentError,
-                  "Named CTE '#{member_name}' recursive_query must return a Selecto struct. Got: #{inspect(result)}"
-          end
+          validate_recursive_query_result!(result, selecto, member_name)
         end
 
       invalid ->
@@ -599,4 +516,55 @@ defmodule Selecto.QueryMembers do
   end
 
   defp normalize_cte_join_key(key), do: key
+
+  defp validate_lateral_result!(result, selecto, member_name) do
+    if match?(%Selecto{}, result) do
+      :ok =
+        Selecto.Policy.ensure_nested_query_allowed!(
+          selecto,
+          result,
+          :laterals,
+          member_name
+        )
+
+      result
+    else
+      raise ArgumentError,
+            "Named lateral '#{member_name}' query function must return a Selecto struct. Got: #{inspect(result)}"
+    end
+  end
+
+  defp validate_query_builder_result!(result, selecto, kind, member_name) do
+    if match?(%Selecto{}, result) do
+      :ok = Selecto.Policy.ensure_nested_query_allowed!(selecto, result, kind, member_name)
+      result
+    else
+      raise ArgumentError,
+            "Named #{kind_label(kind)} '#{member_name}' query builder must return a Selecto struct. Got: #{inspect(result)}"
+    end
+  end
+
+  defp validate_base_query_result!(result, selecto, member_name) do
+    if match?(%Selecto{}, result) do
+      :ok =
+        Selecto.Policy.ensure_nested_query_allowed!(selecto, result, :ctes, member_name)
+
+      result
+    else
+      raise ArgumentError,
+            "Named CTE '#{member_name}' base_query must return a Selecto struct. Got: #{inspect(result)}"
+    end
+  end
+
+  defp validate_recursive_query_result!(result, selecto, member_name) do
+    if match?(%Selecto{}, result) do
+      :ok =
+        Selecto.Policy.ensure_nested_query_allowed!(selecto, result, :ctes, member_name)
+
+      result
+    else
+      raise ArgumentError,
+            "Named CTE '#{member_name}' recursive_query must return a Selecto struct. Got: #{inspect(result)}"
+    end
+  end
 end

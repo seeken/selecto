@@ -677,15 +677,7 @@ defmodule Selecto.Executor do
       compile = compile_read(prepared, execution?)
       {marked?, nodes} = provenance(compile, prepared)
 
-      if nodes > @max_filter_nodes do
-        {:error,
-         Selecto.Error.validation_error("Filters are beyond the size Selecto will compile", %{
-           reason: :filter_too_large,
-           limit: @max_filter_nodes
-         })}
-      else
-        {:ok, record_mark(prepared, marked?), if(execution?, do: compile)}
-      end
+      prepared_read_result(prepared, execution?, compile, marked?, nodes)
     end
   end
 
@@ -706,7 +698,7 @@ defmodule Selecto.Executor do
     {{sql, aliases, params, joins_in_order}, marked?, nodes} =
       if execution? do
         Selecto.Telemetry.span([:compile], %{}, fn ->
-          Provenance.capture(fn -> Selecto.gen_sql_with_joins(selecto, []) end)
+          capture_execution_read(selecto)
         end)
       else
         Provenance.capture(fn ->
@@ -1329,33 +1321,7 @@ defmodule Selecto.Executor do
         end
 
       # Apply output format transformation if specified
-      case result do
-        {:ok, {rows, columns, aliases}} ->
-          format = Keyword.get(opts, :format, :raw)
-          format_options = Keyword.get(opts, :format_options, [])
-
-          case Selecto.Telemetry.span([:transform], %{}, fn ->
-                 Formats.transform(
-                   {rows, columns, aliases},
-                   format,
-                   format_options
-                 )
-               end) do
-            {:ok, transformed_result} ->
-              {:ok, transformed_result}
-
-            {:error, transform_error} ->
-              {:error,
-               Selecto.Error.transformation_error("Output format transformation failed", %{
-                 format: format,
-                 options: format_options,
-                 error: transform_error
-               })}
-          end
-
-        error_result ->
-          error_result
-      end
+      transform_output_result(result, opts)
     end
   end
 
@@ -1370,38 +1336,7 @@ defmodule Selecto.Executor do
     if opts[:analyze_complexity] == false do
       {:ok, nil}
     else
-      case compile(selecto, Keyword.fetch!(hook_options, :gen_sql_opts), prepared) do
-        {:ok, compiled, nil} ->
-          # Set operations do not resolve joins while compiling.
-          with :ok <- analyze_query_complexity(selecto, opts, query_id, compiled.sql) do
-            {:ok, compiled}
-          end
-
-        {:ok, compiled, joins_in_order} ->
-          analysis =
-            ComplexityAnalyzer.analyze_resolved(
-              selecto,
-              joins_in_order,
-              opts
-            )
-
-          with :ok <- complexity_outcome(analysis, query_id, compiled.sql) do
-            {:ok, compiled}
-          end
-
-        {:raised, %Selecto.Builder.ScopeRefusal{} = refusal, _stacktrace} ->
-          # A scope comparison the adapter's storage cannot make exact is a
-          # typed refusal, never a raise.
-          {:error, Selecto.Error.from_reason(refusal)}
-
-        {:raised, exception, stacktrace} ->
-          # A query the check rejects is rejected even when it cannot compile,
-          # as when the check ran before compiling; otherwise the compile
-          # error is raised as before.
-          with :ok <- analyze_query_complexity(selecto, opts, query_id, nil) do
-            reraise exception, stacktrace
-          end
-      end
+      check_compiled_query(selecto, hook_options, prepared, opts, query_id)
     end
   end
 
@@ -1452,9 +1387,7 @@ defmodule Selecto.Executor do
     case analysis_result do
       {:ok, analysis} ->
         Enum.each(analysis.warnings, fn warning ->
-          if ComplexityWarnings.log?(sql, warning) do
-            Logger.warning("[Selecto] Query complexity: #{warning}")
-          end
+          log_complexity_warning(sql, warning)
         end)
 
         :telemetry.execute(
@@ -2368,4 +2301,95 @@ defmodule Selecto.Executor do
   defp infer_error_type(reason) when is_exception(reason), do: reason.__struct__
   defp infer_error_type(reason) when is_atom(reason), do: reason
   defp infer_error_type(_reason), do: :unknown
+
+  defp prepared_read_result(prepared, execution?, compile, marked?, nodes) do
+    if nodes > @max_filter_nodes do
+      {:error,
+       Selecto.Error.validation_error("Filters are beyond the size Selecto will compile", %{
+         reason: :filter_too_large,
+         limit: @max_filter_nodes
+       })}
+    else
+      {:ok, record_mark(prepared, marked?), if(execution?, do: compile)}
+    end
+  end
+
+  defp transform_output_result(result, opts) do
+    case result do
+      {:ok, {rows, columns, aliases}} ->
+        format = Keyword.get(opts, :format, :raw)
+        format_options = Keyword.get(opts, :format_options, [])
+
+        transform_rows(rows, columns, aliases, format, format_options)
+
+      error_result ->
+        error_result
+    end
+  end
+
+  defp check_compiled_query(selecto, hook_options, prepared, opts, query_id) do
+    case compile(selecto, Keyword.fetch!(hook_options, :gen_sql_opts), prepared) do
+      {:ok, compiled, nil} ->
+        # Set operations do not resolve joins while compiling.
+        with :ok <- analyze_query_complexity(selecto, opts, query_id, compiled.sql) do
+          {:ok, compiled}
+        end
+
+      {:ok, compiled, joins_in_order} ->
+        analysis =
+          ComplexityAnalyzer.analyze_resolved(
+            selecto,
+            joins_in_order,
+            opts
+          )
+
+        with :ok <- complexity_outcome(analysis, query_id, compiled.sql) do
+          {:ok, compiled}
+        end
+
+      {:raised, %Selecto.Builder.ScopeRefusal{} = refusal, _stacktrace} ->
+        # A scope comparison the adapter's storage cannot make exact is a
+        # typed refusal, never a raise.
+        {:error, Selecto.Error.from_reason(refusal)}
+
+      {:raised, exception, stacktrace} ->
+        # A query the check rejects is rejected even when it cannot compile,
+        # as when the check ran before compiling; otherwise the compile
+        # error is raised as before.
+        with :ok <- analyze_query_complexity(selecto, opts, query_id, nil) do
+          reraise exception, stacktrace
+        end
+    end
+  end
+
+  defp log_complexity_warning(sql, warning) do
+    if ComplexityWarnings.log?(sql, warning) do
+      Logger.warning("[Selecto] Query complexity: #{warning}")
+    end
+  end
+
+  defp capture_execution_read(selecto) do
+    Provenance.capture(fn -> Selecto.gen_sql_with_joins(selecto, []) end)
+  end
+
+  defp transform_rows(rows, columns, aliases, format, format_options) do
+    case Selecto.Telemetry.span([:transform], %{}, fn ->
+           Formats.transform(
+             {rows, columns, aliases},
+             format,
+             format_options
+           )
+         end) do
+      {:ok, transformed_result} ->
+        {:ok, transformed_result}
+
+      {:error, transform_error} ->
+        {:error,
+         Selecto.Error.transformation_error("Output format transformation failed", %{
+           format: format,
+           options: format_options,
+           error: transform_error
+         })}
+    end
+  end
 end

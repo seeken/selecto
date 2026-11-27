@@ -148,17 +148,7 @@ defmodule Selecto.Builder.RawCte do
          {:ok, rest} <- optional(rest, "materialized", d),
          {:ok, rest} <- body(rest, d),
          {:ok, rest} <- skip(rest, d) do
-      case rest do
-        "" ->
-          {:ok, [{name, quoted?} | entries]}
-
-        "," <> more ->
-          with {:ok, more} <- skip(more, d),
-               do: definitions(more, [{name, quoted?} | entries], d)
-
-        _other ->
-          :error
-      end
+      continue_definitions(rest, name, quoted?, entries, d)
     end
   end
 
@@ -408,4 +398,18 @@ defmodule Selecto.Builder.RawCte do
        do: dollar_tag(rest, <<tag::binary, c>>)
 
   defp dollar_tag(_rest, _tag), do: :none
+
+  defp continue_definitions(rest, name, quoted?, entries, d) do
+    case rest do
+      "" ->
+        {:ok, [{name, quoted?} | entries]}
+
+      "," <> more ->
+        with {:ok, more} <- skip(more, d),
+             do: definitions(more, [{name, quoted?} | entries], d)
+
+      _other ->
+        :error
+    end
+  end
 end

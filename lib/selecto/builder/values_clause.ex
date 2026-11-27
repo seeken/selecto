@@ -208,10 +208,7 @@ defmodule Selecto.Builder.ValuesClause do
     ordered_values =
       columns
       |> Enum.map(fn column ->
-        case Enum.find(row, fn {key, _value} -> to_string(key) == to_string(column) end) do
-          nil -> nil
-          {_key, value} -> value
-        end
+        map_column_value(row, column)
       end)
 
     build_select_row_from_list(ordered_values, columns)
@@ -335,5 +332,12 @@ defmodule Selecto.Builder.ValuesClause do
       |> Enum.map(fn {_key, value} -> value end)
 
     build_parameterized_row_from_list(sorted_values, param_index)
+  end
+
+  defp map_column_value(row, column) do
+    case Enum.find(row, fn {key, _value} -> to_string(key) == to_string(column) end) do
+      nil -> nil
+      {_key, value} -> value
+    end
   end
 end

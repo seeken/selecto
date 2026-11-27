@@ -275,26 +275,14 @@ defmodule Selecto.FieldResolver do
             qualified_name = "#{join_name}:#{parameter_sig}.#{field_name}"
 
             # Check if field exists in the join
-            case get_field_from_join(join_config, field_name) do
-              {:ok, field_type} ->
-                source_join = existing_atom(join_name) || join_name
-
-                {:ok,
-                 %{
-                   name: field_name,
-                   qualified_name: qualified_name,
-                   source_join: source_join,
-                   type: field_type,
-                   alias: nil,
-                   table_alias: join_name,
-                   parameters: validated_params,
-                   parameter_signature: parameter_sig,
-                   field: field_name
-                 }}
-
-              {:error, reason} ->
-                {:error, Error.field_resolution_error(reason, qualified_name, %{})}
-            end
+            resolve_parameterized_join_field(
+              join_config,
+              field_name,
+              join_name,
+              qualified_name,
+              validated_params,
+              parameter_sig
+            )
 
           {:error, reason} ->
             {:error,
@@ -320,31 +308,7 @@ defmodule Selecto.FieldResolver do
 
           :not_cte ->
             # Check if the join exists
-            case lookup_join_config(selecto.config.joins, join_name) do
-              {:ok, join_key, join_info} ->
-                available_join_fields =
-                  join_info
-                  |> Map.get(:fields, %{})
-                  |> Map.keys()
-
-                {:error,
-                 Error.field_resolution_error(
-                   "Field '#{field_name}' not found in join '#{join_name}'",
-                   qualified_name,
-                   %{available_fields_in_join: available_join_fields, join_key: join_key}
-                 )}
-
-              :error ->
-                available_joins = Map.keys(selecto.config.joins)
-                available_ctes = get_cte_names(selecto)
-
-                {:error,
-                 Error.field_resolution_error(
-                   "Join '#{join_name}' not found",
-                   qualified_name,
-                   %{available_joins: available_joins, available_ctes: available_ctes}
-                 )}
-            end
+            missing_qualified_field(selecto, join_name, field_name, qualified_name)
 
           {:error, error} ->
             {:error, error}
@@ -554,20 +518,7 @@ defmodule Selecto.FieldResolver do
       # Look up schema by join source
       schema_name = normalize_join_source(Map.get(join_config, :source))
 
-      if schema_name do
-        schema = get_in(selecto.domain, [:schemas, schema_name])
-
-        if is_map(schema) and Map.get(schema, :columns) do
-          # Convert schema columns to field format
-          Enum.into(Map.get(schema, :columns), %{}, fn {col_name, col_config} ->
-            {col_name, col_config}
-          end)
-        else
-          infer_cte_join_fields(join_name, join_config)
-        end
-      else
-        infer_cte_join_fields(join_name, join_config)
-      end
+      schema_join_fields(selecto, schema_name, join_name, join_config)
     end
   end
 
@@ -651,15 +602,7 @@ defmodule Selecto.FieldResolver do
       cte_name = Map.get(cte_spec, :name)
       columns = normalize_cte_columns(Map.get(cte_spec, :columns))
 
-      if is_binary(cte_name) and columns != [] do
-        Enum.map(columns, fn col ->
-          field_name = to_string(col)
-          qualified_name = "#{cte_name}.#{field_name}"
-          {qualified_name, build_cte_field_info(cte_name, field_name, :any)}
-        end)
-      else
-        []
-      end
+      declared_cte_fields(cte_name, columns)
     end)
     |> Enum.into(%{})
   end
@@ -678,16 +621,7 @@ defmodule Selecto.FieldResolver do
             {:ok, build_cte_field_info(cte_name, field_name, :any)}
 
           _ ->
-            if field_name in declared_columns do
-              {:ok, build_cte_field_info(cte_name, field_name, :any)}
-            else
-              {:error,
-               Error.field_resolution_error(
-                 "Field '#{field_name}' not found in CTE '#{cte_name}'",
-                 qualified_name,
-                 %{available_fields_in_cte: declared_columns}
-               )}
-            end
+            resolve_declared_cte_field(field_name, declared_columns, cte_name, qualified_name)
         end
     end
   end
@@ -800,10 +734,7 @@ defmodule Selecto.FieldResolver do
             field_config = Map.get(fields, key)
 
             field_type =
-              case field_config do
-                %{type: type} -> type
-                _ -> :string
-              end
+              join_field_type(field_config)
 
             {:ok, field_type}
         end
@@ -835,4 +766,115 @@ defmodule Selecto.FieldResolver do
   end
 
   defp existing_atom(_value), do: nil
+
+  defp resolve_parameterized_join_field(
+         join_config,
+         field_name,
+         join_name,
+         qualified_name,
+         validated_params,
+         parameter_sig
+       ) do
+    case get_field_from_join(join_config, field_name) do
+      {:ok, field_type} ->
+        source_join = existing_atom(join_name) || join_name
+
+        {:ok,
+         %{
+           name: field_name,
+           qualified_name: qualified_name,
+           source_join: source_join,
+           type: field_type,
+           alias: nil,
+           table_alias: join_name,
+           parameters: validated_params,
+           parameter_signature: parameter_sig,
+           field: field_name
+         }}
+
+      {:error, reason} ->
+        {:error, Error.field_resolution_error(reason, qualified_name, %{})}
+    end
+  end
+
+  defp missing_qualified_field(selecto, join_name, field_name, qualified_name) do
+    case lookup_join_config(selecto.config.joins, join_name) do
+      {:ok, join_key, join_info} ->
+        available_join_fields =
+          join_info
+          |> Map.get(:fields, %{})
+          |> Map.keys()
+
+        {:error,
+         Error.field_resolution_error(
+           "Field '#{field_name}' not found in join '#{join_name}'",
+           qualified_name,
+           %{available_fields_in_join: available_join_fields, join_key: join_key}
+         )}
+
+      :error ->
+        available_joins = Map.keys(selecto.config.joins)
+        available_ctes = get_cte_names(selecto)
+
+        {:error,
+         Error.field_resolution_error(
+           "Join '#{join_name}' not found",
+           qualified_name,
+           %{available_joins: available_joins, available_ctes: available_ctes}
+         )}
+    end
+  end
+
+  defp schema_join_fields(selecto, schema_name, join_name, join_config) do
+    if schema_name do
+      schema = get_in(selecto.domain, [:schemas, schema_name])
+
+      schema_column_fields(schema, join_name, join_config)
+    else
+      infer_cte_join_fields(join_name, join_config)
+    end
+  end
+
+  defp declared_cte_fields(cte_name, columns) do
+    if is_binary(cte_name) and columns != [] do
+      Enum.map(columns, fn col ->
+        field_name = to_string(col)
+        qualified_name = "#{cte_name}.#{field_name}"
+        {qualified_name, build_cte_field_info(cte_name, field_name, :any)}
+      end)
+    else
+      []
+    end
+  end
+
+  defp resolve_declared_cte_field(field_name, declared_columns, cte_name, qualified_name) do
+    if field_name in declared_columns do
+      {:ok, build_cte_field_info(cte_name, field_name, :any)}
+    else
+      {:error,
+       Error.field_resolution_error(
+         "Field '#{field_name}' not found in CTE '#{cte_name}'",
+         qualified_name,
+         %{available_fields_in_cte: declared_columns}
+       )}
+    end
+  end
+
+  defp join_field_type(field_config) do
+    case field_config do
+      %{type: type} -> type
+      _ -> :string
+    end
+  end
+
+  defp schema_column_fields(schema, join_name, join_config) do
+    if is_map(schema) and Map.get(schema, :columns) do
+      # Convert schema columns to field format
+      Enum.into(Map.get(schema, :columns), %{}, fn {col_name, col_config} ->
+        {col_name, col_config}
+      end)
+    else
+      infer_cte_join_fields(join_name, join_config)
+    end
+  end
 end

@@ -62,14 +62,7 @@ defmodule Selecto.Builder.OwnerKey do
             joins: %{}
           }
 
-          unless Selecto.ComputedOwnerKeys.errors(domain) == [] do
-            ScopeRefusal.unsupported!(
-              Selecto.Error.validation_error("invalid computed owner key", %{
-                code: :invalid_domain
-              }),
-              :invalid_domain
-            )
-          end
+          validate_computed_owner!(domain)
 
           local =
             Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
@@ -106,4 +99,15 @@ defmodule Selecto.Builder.OwnerKey do
       )
 
   def rename(value, _, _), do: value
+
+  defp validate_computed_owner!(domain) do
+    unless Selecto.ComputedOwnerKeys.errors(domain) == [] do
+      ScopeRefusal.unsupported!(
+        Selecto.Error.validation_error("invalid computed owner key", %{
+          code: :invalid_domain
+        }),
+        :invalid_domain
+      )
+    end
+  end
 end

@@ -108,7 +108,7 @@ defmodule Selecto.Builder.TypedOperator do
         |> Map.get(:config, %{})
         |> Map.get(:joins, %{})
         |> Enum.find_value(fn {name, join} ->
-          if to_string(name) == to_string(alias), do: Map.get(join, :source)
+          matching_join_source(name, alias, join)
         end)
       end
 
@@ -401,4 +401,8 @@ defmodule Selecto.Builder.TypedOperator do
 
   defp column_name(conf, field),
     do: conf |> Map.get(:field) |> Kernel.||(field) |> to_string()
+
+  defp matching_join_source(name, alias, join) do
+    if to_string(name) == to_string(alias), do: Map.get(join, :source)
+  end
 end

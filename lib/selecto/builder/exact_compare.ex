@@ -165,15 +165,7 @@ defmodule Selecto.Builder.ExactCompare do
 
     cond do
       Map.get(set, :identity_text_bytes) == true ->
-        case found do
-          {:ok, column_types} ->
-            if Enum.any?(column_types, &String.starts_with?(&1, "varchar")),
-              do: :duck_text,
-              else: :plain
-
-          :error ->
-            :plain
-        end
+        identity_text_storage_kind(found)
 
       Map.get(set, :zone_independent_timestamps) == true ->
         case found do
@@ -197,20 +189,7 @@ defmodule Selecto.Builder.ExactCompare do
     case storage_types(selecto, table, column) do
       {:ok, types} ->
         Enum.each(types, fn type ->
-          case numeric_kind(type) do
-            nil ->
-              :ok
-
-            kind ->
-              Enum.each(List.wrap(values), fn value ->
-                unless exact_literal?(kind, value),
-                  do:
-                    refuse(
-                      :identity_value,
-                      "a scope literal is not exactly representable in the column's #{type} storage"
-                    )
-              end)
-          end
+          validate_exact_literals!(type, values)
         end)
 
       :error ->
@@ -1140,7 +1119,7 @@ defmodule Selecto.Builder.ExactCompare do
   defp column_spec(relation, name) when is_map(relation) do
     case get(relation, :columns) do
       columns when is_map(columns) ->
-        Enum.find_value(columns, fn {field, spec} -> if to_string(field) == name, do: spec end)
+        find_column_spec(columns, name)
 
       _ ->
         nil
@@ -1215,4 +1194,41 @@ defmodule Selecto.Builder.ExactCompare do
 
   defp get(map, key) when is_map(map), do: Map.get(map, key, Map.get(map, Atom.to_string(key)))
   defp get(_map, _key), do: nil
+
+  defp identity_text_storage_kind(found) do
+    case found do
+      {:ok, column_types} ->
+        if Enum.any?(column_types, &String.starts_with?(&1, "varchar")),
+          do: :duck_text,
+          else: :plain
+
+      :error ->
+        :plain
+    end
+  end
+
+  defp validate_exact_literals!(type, values) do
+    case numeric_kind(type) do
+      nil ->
+        :ok
+
+      kind ->
+        validate_storage_values!(values, kind, type)
+    end
+  end
+
+  defp find_column_spec(columns, name) do
+    Enum.find_value(columns, fn {field, spec} -> if to_string(field) == name, do: spec end)
+  end
+
+  defp validate_storage_values!(values, kind, type) do
+    Enum.each(List.wrap(values), fn value ->
+      unless exact_literal?(kind, value),
+        do:
+          refuse(
+            :identity_value,
+            "a scope literal is not exactly representable in the column's #{type} storage"
+          )
+    end)
+  end
 end

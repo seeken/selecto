@@ -91,36 +91,7 @@ defmodule Selecto.FieldResolver.ParameterizedParser do
       param_definitions
       |> Enum.with_index()
       |> Enum.map(fn {definition, index} ->
-        case Enum.at(provided_params, index) do
-          nil ->
-            # Use default value if provided
-            default_value = Map.get(definition, :default)
-            required = Map.get(definition, :required, false)
-
-            case {default_value, required} do
-              {nil, true} ->
-                throw(
-                  {:error,
-                   "Required parameter '#{definition.name}' missing at position #{index + 1}"}
-                )
-
-              {default_value, _} ->
-                %{name: definition.name, value: default_value, type: definition.type}
-            end
-
-          {provided_type, provided_value} ->
-            expected_type = definition.type
-
-            case validate_parameter_type(provided_type, provided_value, expected_type) do
-              {:ok, validated_value} ->
-                %{name: definition.name, value: validated_value, type: expected_type}
-
-              {:error, reason} ->
-                throw(
-                  {:error, "Parameter '#{definition.name}' at position #{index + 1}: #{reason}"}
-                )
-            end
-        end
+        validate_parameter_definition(provided_params, index, definition)
       end)
 
     {:ok, validated_params}
@@ -256,13 +227,7 @@ defmodule Selecto.FieldResolver.ParameterizedParser do
 
       # String can be parsed as boolean
       {:string, :boolean} ->
-        case String.downcase(provided_value) do
-          "true" -> {:ok, true}
-          "false" -> {:ok, false}
-          "1" -> {:ok, true}
-          "0" -> {:ok, false}
-          _ -> {:error, "Cannot parse '#{provided_value}' as boolean"}
-        end
+        parse_boolean_parameter(provided_value)
 
       # Type mismatch
       _ ->
@@ -274,5 +239,45 @@ defmodule Selecto.FieldResolver.ParameterizedParser do
     {:ok, String.to_existing_atom(value)}
   rescue
     ArgumentError -> {:error, "Cannot convert '#{value}' to an existing atom"}
+  end
+
+  defp validate_parameter_definition(provided_params, index, definition) do
+    case Enum.at(provided_params, index) do
+      nil ->
+        # Use default value if provided
+        default_value = Map.get(definition, :default)
+        required = Map.get(definition, :required, false)
+
+        case {default_value, required} do
+          {nil, true} ->
+            throw(
+              {:error, "Required parameter '#{definition.name}' missing at position #{index + 1}"}
+            )
+
+          {default_value, _} ->
+            %{name: definition.name, value: default_value, type: definition.type}
+        end
+
+      {provided_type, provided_value} ->
+        expected_type = definition.type
+
+        case validate_parameter_type(provided_type, provided_value, expected_type) do
+          {:ok, validated_value} ->
+            %{name: definition.name, value: validated_value, type: expected_type}
+
+          {:error, reason} ->
+            throw({:error, "Parameter '#{definition.name}' at position #{index + 1}: #{reason}"})
+        end
+    end
+  end
+
+  defp parse_boolean_parameter(provided_value) do
+    case String.downcase(provided_value) do
+      "true" -> {:ok, true}
+      "false" -> {:ok, false}
+      "1" -> {:ok, true}
+      "0" -> {:ok, false}
+      _ -> {:error, "Cannot parse '#{provided_value}' as boolean"}
+    end
   end
 end
