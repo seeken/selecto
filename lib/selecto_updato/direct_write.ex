@@ -6,6 +6,10 @@ defmodule SelectoUpdato.DirectWrite do
   the physical source and grants. This bridge never dispatches raw commands.
   Trusted tenant context and captured queries are supplied through host options,
   not inferred from submitted command data.
+
+  Execution functions accept a configured engine, return `Selecto.Error` on
+  refusal, and honor its transaction process and lifetime. Pure import/build
+  functions retain compiler diagnostics without executing an engine operation.
   """
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.WriteContract, as: DomainWriteContract
@@ -33,6 +37,12 @@ defmodule SelectoUpdato.DirectWrite do
 
   @doc "Executes a creation-only nested graph after adapter-owned relationship inference."
   def execute_graph(domain, %Selecto{} = target, values, opts \\ []) do
+    Selecto.Transaction.public_operation(target, fn ->
+      do_execute_graph(domain, target, values, opts)
+    end)
+  end
+
+  defp do_execute_graph(domain, target, values, opts) do
     with true <- is_map(domain) and not is_struct(domain),
          true <- valid_keys?(domain) and valid_keys?(values),
          true <- is_list(opts) and Keyword.keyword?(opts),
@@ -73,15 +83,25 @@ defmodule SelectoUpdato.DirectWrite do
   end
 
   def execute(domain, target, command, opts \\ []) do
+    Selecto.Transaction.public_operation(target, fn ->
+      do_execute(domain, target, command, opts)
+    end)
+  end
+
+  defp do_execute(domain, target, command, opts) do
     with {:ok, operation} <- build(domain, command, opts) do
       SelectoUpdato.execute(operation, target)
     end
   end
 
-  def execute_batch(domain, target, commands, opts \\ [])
+  def execute_batch(domain, target, commands, opts \\ []) do
+    Selecto.Transaction.public_operation(target, fn ->
+      do_execute_batch(domain, target, commands, opts)
+    end)
+  end
 
-  def execute_batch(domain, target, commands, opts)
-      when is_list(commands) and length(commands) in 1..64 do
+  defp do_execute_batch(domain, target, commands, opts)
+       when is_list(commands) and length(commands) in 1..64 do
     commands
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {command, index}, {:ok, operations} ->
@@ -96,7 +116,7 @@ defmodule SelectoUpdato.DirectWrite do
     end
   end
 
-  def execute_batch(_domain, _target, _commands, _opts), do: invalid()
+  defp do_execute_batch(_domain, _target, _commands, _opts), do: invalid()
 
   def build(domain, command, opts \\ []) do
     with true <- is_map(command) and Enum.all?(Map.keys(command), &(&1 in @keys)),

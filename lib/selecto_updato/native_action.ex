@@ -4,6 +4,9 @@ defmodule SelectoUpdato.NativeAction do
   again through the native action boundary. The built-in adapter supports flat
   governed writes; collection and event-stream actions require an explicitly
   supplied host `:action_execution_adapter`.
+
+  `execute/2` and `preview/2` return `Selecto.Error` on refusal and honor the
+  bound engine's transaction process and lifetime, as `SelectoUpdato` does.
   """
   alias SelectoUpdato.{ActionExecutionAdapter, Error, Operation}
 
@@ -20,6 +23,10 @@ defmodule SelectoUpdato.NativeAction do
   def execute(action, opts), do: dispatch(action, opts, :execute)
 
   defp dispatch(%__MODULE__{} = action, opts, phase) do
+    Selecto.Transaction.public_operation(action.engine, fn -> do_dispatch(action, opts, phase) end)
+  end
+
+  defp do_dispatch(action, opts, phase) do
     with {:ok, context} <- bound_context(action.engine, opts),
          {:ok, plan} <-
            SelectoUpdato.plan_domain_action(

@@ -128,7 +128,30 @@ defmodule Selecto.Transaction do
     result
   end
 
+  def observe(
+        %Selecto{runtime: %Context{metadata: %{transaction_scope: {owner, ref}}}},
+        {:error, reason} = result
+      )
+      when owner == self() do
+    observe_scope(ref, Error.normalize(reason))
+    result
+  end
+
   def observe(_selecto, result), do: result
+
+  # Application entry points normalize refusals; adapter protocol ports can
+  # retain their diagnostics while observe/2 records a normalized copy.
+  @doc false
+  def public_operation(selecto, callback) do
+    result = with :ok <- validate_scope(selecto), do: callback.()
+    Error.public_result(selecto, result)
+  rescue
+    error in Error ->
+      Error.public_result(selecto, {:error, error})
+
+    error in Selecto.Builder.ScopeRefusal ->
+      Error.public_result(selecto, {:error, Error.from_reason(error)})
+  end
 
   defp observe_scope(ref, error) do
     scopes = Process.get(@scope_stack, [])

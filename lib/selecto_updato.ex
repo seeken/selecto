@@ -189,18 +189,7 @@ defmodule SelectoUpdato do
         _ -> if is_map(operation), do: Map.get(operation, :engine), else: nil
       end
 
-    write_result(engine, callback)
-  end
-
-  defp write_result(engine, callback) do
-    result = with :ok <- Selecto.Transaction.validate_scope(engine), do: callback.()
-    Selecto.Error.public_result(engine, result)
-  rescue
-    error in Selecto.Error ->
-      Selecto.Error.public_result(engine, {:error, error})
-
-    error in Selecto.Builder.ScopeRefusal ->
-      Selecto.Error.public_result(engine, {:error, Selecto.Error.from_reason(error)})
+    Selecto.Transaction.public_operation(engine, callback)
   end
 
   defp do_preview(%Operation{engine: %Selecto{} = engine} = operation),

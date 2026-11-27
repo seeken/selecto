@@ -49,6 +49,10 @@ defmodule Selecto.SelectionShape do
   """
   @spec execute_shape(Selecto.t(), keyword()) :: {:ok, list()} | {:error, Selecto.Error.t()}
   def execute_shape(selecto, opts \\ []) do
+    Selecto.Transaction.public_operation(selecto, fn -> do_execute_shape(selecto, opts) end)
+  end
+
+  defp do_execute_shape(selecto, opts) do
     case Map.get(selecto.set, :selection_shape) do
       nil ->
         {:error,

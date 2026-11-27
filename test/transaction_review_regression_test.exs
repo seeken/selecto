@@ -328,6 +328,80 @@ defmodule Selecto.TransactionReviewRegressionTest do
     assert {:docs_v1, _, :elixir, _, :hidden, _, _} = Code.fetch_docs(Selecto.Executor)
   end
 
+  for route <- [
+        :native_action_execute,
+        :native_action_preview,
+        :selection_shape,
+        :direct_write,
+        :direct_batch,
+        :direct_graph
+      ] do
+    @route route
+
+    test "public #{route} refusals poison only their own transaction", context do
+      route = @route
+      assert {:error, %Error{} = expected} = route(route, context.engine)
+      assert expected.code == route_code(route)
+
+      assert {:error, ^expected} =
+               Selecto.transaction(context.engine, fn tx ->
+                 Adapter.insert(tx.connection, 1)
+                 assert {:error, ^expected} = route(route, tx)
+                 :done
+               end)
+
+      assert Adapter.rows(context.store) == []
+
+      assert {:ok, :done} =
+               Selecto.transaction(context.engine, fn tx ->
+                 Adapter.insert(tx.connection, 2)
+                 assert {:error, ^expected} = route(route, context.engine)
+                 :done
+               end)
+
+      assert Adapter.rows(context.store) == [2]
+    end
+
+    test "public #{route} refuses stale and foreign transaction engines", context do
+      route = @route
+
+      assert {:ok, escaped} =
+               Selecto.transaction(context.engine, fn tx ->
+                 task =
+                   Task.async(fn ->
+                     assert {:error, %Error{code: :stale_transaction}} = route(route, tx)
+                   end)
+
+                 Task.await(task)
+                 tx
+               end)
+
+      assert {:error, %Error{code: :stale_transaction}} = route(route, escaped)
+    end
+  end
+
+  defp route_code(route) when route in [:native_action_execute, :native_action_preview],
+    do: :invalid_action_intent
+
+  defp route_code(:selection_shape), do: :validation_error
+  defp route_code(:direct_write), do: :write_relation_mismatch
+  defp route_code(route) when route in [:direct_batch, :direct_graph], do: :invalid_write
+
+  defp route(:native_action_execute, engine),
+    do: SelectoUpdato.NativeAction.execute(Selecto.action(engine, :unknown), [])
+
+  defp route(:native_action_preview, engine),
+    do: SelectoUpdato.NativeAction.preview(Selecto.action(engine, :unknown), [])
+
+  defp route(:selection_shape, engine), do: Selecto.SelectionShape.execute_shape(engine)
+  defp route(:direct_write, engine), do: SelectoUpdato.DirectWrite.execute(%{}, engine, %{})
+
+  defp route(:direct_batch, engine),
+    do: SelectoUpdato.DirectWrite.execute_batch(%{}, engine, :invalid)
+
+  defp route(:direct_graph, engine),
+    do: SelectoUpdato.DirectWrite.execute_graph(:invalid, engine, %{})
+
   defp engine(store) do
     domain = %{
       name: "Review regression",
