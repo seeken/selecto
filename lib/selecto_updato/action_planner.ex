@@ -26,6 +26,11 @@ defmodule SelectoUpdato.ActionPlanner do
   @int64_min -9_223_372_036_854_775_808
   @int64_max 9_223_372_036_854_775_807
   @int64_digits 19
+  # A float-form number (a native float or a Decimal) is an integer key only
+  # within +/-(2^53 - 1): beyond it a float-based JSON reader may already have
+  # rounded the submitted number to a neighbouring row id.
+  @float_safe_max 9_007_199_254_740_991
+  @float_safe_digits 16
 
   @doc """
   Plans a domain action without executing it.
@@ -1048,34 +1053,36 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp normalize_target_value(_primary_key, _key_type, value), do: {:ok, value}
 
-  # An integer key value is a finite integral number or a canonical base-10
-  # string, inside the signed 64-bit range. Booleans, other strings, lists and
-  # maps never are, whatever the database would coerce them to.
+  # An integer key value is an integer or a canonical base-10 string inside the
+  # signed 64-bit range, or an integral float-form number inside +/-(2^53 - 1).
+  # Booleans, other strings, lists and maps never are, whatever the database
+  # would coerce them to.
   defp integer_target(value) when is_integer(value), do: int64(value)
 
   defp integer_target(value) when is_float(value) do
     integer = trunc(value)
-    if integer == value, do: int64(integer), else: :error
+    if integer == value, do: float_safe(integer), else: :error
   end
 
   # The HTTP host decodes fractional and exponent JSON numbers as exact
-  # Decimals. Their magnitude is checked from the digits before any
-  # conversion, so a large exponent never expands.
+  # Decimals; they are float-form numbers, bounded like floats. Their
+  # magnitude is checked from the digits before any conversion, so a large
+  # exponent never expands.
   defp integer_target(%Decimal{coef: coef, exp: exp, sign: sign}) when is_integer(coef) do
     cond do
       coef == 0 ->
         {:ok, 0}
 
       exp >= 0 ->
-        if decimal_digits(coef) + exp > @int64_digits,
+        if decimal_digits(coef) + exp > @float_safe_digits,
           do: :error,
-          else: int64(sign * coef * Integer.pow(10, exp))
+          else: float_safe(sign * coef * Integer.pow(10, exp))
 
       -exp > decimal_digits(coef) ->
         :error
 
       rem(coef, Integer.pow(10, -exp)) == 0 ->
-        int64(sign * div(coef, Integer.pow(10, -exp)))
+        float_safe(sign * div(coef, Integer.pow(10, -exp)))
 
       true ->
         :error
@@ -1092,6 +1099,11 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp int64(integer) when integer >= @int64_min and integer <= @int64_max, do: {:ok, integer}
   defp int64(_integer), do: :error
+
+  defp float_safe(integer) when integer >= -@float_safe_max and integer <= @float_safe_max,
+    do: {:ok, integer}
+
+  defp float_safe(_integer), do: :error
 
   defp decimal_digits(coef), do: coef |> Integer.digits() |> length()
 

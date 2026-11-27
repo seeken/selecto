@@ -8,6 +8,7 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
 
   @max 9_223_372_036_854_775_807
   @min -9_223_372_036_854_775_808
+  @safe 9_007_199_254_740_991
 
   @accepted [
     {"integer", "archive", 42, [42]},
@@ -35,6 +36,7 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
     {"underflow_string", "archive", "-9223372036854775809", :invalid_action_target},
     {"overflow_number", "archive", 9_223_372_036_854_775_808, :invalid_action_target},
     {"exponent_number", "archive", 1.0e20, :invalid_action_target},
+    {"unsafe_float", "archive", 9_007_199_254_740_992.0, :invalid_action_target},
     {"boolean_true", "archive", true, :invalid_action_target},
     {"boolean_false_wrapped", "archive", %{id: false}, :invalid_action_target},
     {"array_wrapped", "archive", %{id: [7]}, :invalid_action_target},
@@ -110,14 +112,48 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
     end
   end
 
+  test "float-form JSON numbers are bounded to 2^53 - 1; digits-only numbers keep 64 bits" do
+    for {json, expected} <- [
+          {"9007199254740992.0", :invalid_action_target},
+          {"9.007199254740992e15", :invalid_action_target},
+          {"-9007199254740992.0", :invalid_action_target},
+          # Read as a float this rounds to ...992; it must not act on that row.
+          {"9007199254740993.0", :invalid_action_target},
+          {"9223372036854775807.0", :invalid_action_target},
+          {"9007199254740991.0", {:ok, @safe}},
+          {"-9.007199254740991e15", {:ok, -@safe}},
+          {"9007199254740992", {:ok, 9_007_199_254_740_992}},
+          {"9007199254740993", {:ok, 9_007_199_254_740_993}},
+          {"-9007199254740993", {:ok, -9_007_199_254_740_993}}
+        ] do
+      body = ~s({"action":"archive","target":#{json}})
+      assert_planned(Jason.decode!(body), expected)
+      assert_planned(Jason.decode!(body, floats: :decimals), expected)
+
+      assert_planned(
+        %{action: "bulk_archive", target: %{ids: [1, Jason.decode!(json)]}},
+        bulk_expected(expected)
+      )
+    end
+
+    assert_planned(%{action: "archive", target: 9_007_199_254_740_991.0}, {:ok, @safe})
+    assert_planned(%{action: "archive", target: -9_007_199_254_740_991.0}, {:ok, -@safe})
+    assert_planned(%{action: "archive", target: 9_007_199_254_740_992.0}, :invalid_action_target)
+    assert_planned(%{action: "archive", target: -9_007_199_254_740_992.0}, :invalid_action_target)
+    assert_planned(%{action: "archive", target: %{id: 1.0e16}}, :invalid_action_target)
+  end
+
   test "exact decimal targets are integral and bounded without expanding the exponent" do
     for {decimal, expected} <- [
           {Decimal.new("2.000"), {:ok, 2}},
           {Decimal.new("-5E0"), {:ok, -5}},
           {%Decimal{coef: 0, exp: 1_000_000_000_000_000_000}, {:ok, 0}},
-          {Decimal.new("9.223372036854775807E18"), {:ok, @max}},
-          {Decimal.new("-9.223372036854775808E18"), {:ok, @min}},
-          {Decimal.new("9.223372036854775808E18"), :invalid_action_target},
+          {Decimal.new("9.007199254740991E15"), {:ok, @safe}},
+          {Decimal.new("-9007199254740991.0"), {:ok, -@safe}},
+          {Decimal.new("9007199254740992.0"), :invalid_action_target},
+          {Decimal.new("-9.007199254740992E15"), :invalid_action_target},
+          {Decimal.new("9.223372036854775807E18"), :invalid_action_target},
+          {Decimal.new("-9.223372036854775808E18"), :invalid_action_target},
           {%Decimal{coef: 1, exp: 1_000_000_000_000_000_000}, :invalid_action_target},
           {%Decimal{coef: 1, exp: -1_000_000_000_000_000_000}, :invalid_action_target},
           {Decimal.new("1.5"), :invalid_action_target},
@@ -195,6 +231,9 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
   defp assert_planned(intent, code) when is_atom(code) do
     assert {:error, %{code: ^code}} = SelectoUpdato.plan_domain_action(domain(), intent)
   end
+
+  defp bulk_expected({:ok, id}), do: {:ok, %{ids: [1, id]}}
+  defp bulk_expected(code), do: code
 
   defp plan(action, target),
     do: SelectoUpdato.plan_domain_action(domain(), %{action: action, target: target})

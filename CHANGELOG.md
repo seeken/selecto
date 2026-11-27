@@ -1,9 +1,11 @@
 ## 0.6.0 alpha — unified engine errors and configuration (unreleased)
 
 - Breaking: domain action targets for an integer primary key are checked at
-  planning. A finite integral number or canonical base-10 string in the signed
-  64-bit range normalizes to the integer in the plan's target, key filter and
-  bulk duplicate check (`[2, "2"]` is a duplicate); booleans, fractions,
+  planning. An integer or canonical base-10 string in the signed 64-bit range,
+  or an integral float or `Decimal` within +/-(2^53 - 1), normalizes to the
+  integer in the plan's target, key filter and bulk duplicate check
+  (`[2, "2"]` is a duplicate); float-form numbers beyond 2^53 - 1, booleans,
+  fractions,
   non-canonical strings, out-of-range values, lists and maps refuse with
   `invalid_action_target` before any SQL. They used to reach the database,
   which decided (a boolean can bind as 1). A wrapped target whose key is missing or

@@ -433,11 +433,15 @@ When the primary key's declared column type is `:integer`, `:bigint` or
 `:smallint`, the planner checks every target value (bare `7`, wrapped
 `%{id: 7}` and each element of `%{ids: [...]}`) before it builds a plan:
 
-- a finite integral number (`7`, `2.0`, or an exact `Decimal` such as the
-  HTTP host decodes) or a canonical base-10 string (`"7"`, `"-5"`, `"0"`)
-  inside the signed 64-bit range normalizes to the integer;
+- an integer or a canonical base-10 string (`"7"`, `"-5"`, `"0"`) inside the
+  signed 64-bit range normalizes to the integer;
+- an integral float-form number (`2.0`, or an exact `Decimal` such as the HTTP
+  host decodes for JSON numbers with a fraction or exponent part) normalizes to
+  the integer only inside -(2^53 - 1) through 2^53 - 1. Beyond that a
+  float-based JSON reader may already have rounded it to a neighbouring row id,
+  so `9007199254740992.0` and `9.007199254740992e15` are refused;
 - booleans, fractions, non-canonical strings (`"01"`, `"+1"`, `" 1"`, `"1e3"`),
-  values outside the 64-bit range, lists and maps refuse with
+  values outside those ranges, lists and maps refuse with
   `invalid_action_target`, before any SQL runs;
 - a missing or `nil` row target, including `%{id: nil}`, refuses with
   `action_scope_mismatch`; a `nil` element of `ids` is `invalid_action_target`.
