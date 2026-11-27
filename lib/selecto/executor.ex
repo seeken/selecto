@@ -71,6 +71,13 @@ defmodule Selecto.Executor do
   end
 
   defp do_execute(selecto, opts) do
+    # Transaction reads must neither consume committed snapshots from the shared
+    # cache nor publish rows that can still be rolled back.
+    opts =
+      if match?(%{metadata: %{transaction_scope: _}}, selecto.runtime),
+        do: Keyword.put(opts, :cache, false),
+        else: opts
+
     start_time = System.monotonic_time(:millisecond)
     query_id = query_id()
 

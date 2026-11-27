@@ -76,7 +76,10 @@ checks this before public I/O. Native Postgrex/DBConnection cancellation release
 or discards the driver connection before reuse; lazy streams require adapter
 support and own their cursor while enumerated. Halt streams through normal
 Enumerable control flow so teardown runs. The host retains connection/pool
-ownership. No async facade or process-global driver settings are introduced.
+ownership. Transaction reads bypass the shared result cache even when
+`cache: true` is requested: they see their own writes and cannot publish
+uncommitted rows to later reads. No async facade or process-global driver
+settings are introduced.
 
 Projection/filter composition, required/tenant predicates, exact native values,
 canonical JSON/export bytes, write grants and command snapshots keep their
