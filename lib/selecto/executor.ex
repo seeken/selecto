@@ -1290,14 +1290,20 @@ defmodule Selecto.Executor do
     query_id = query_id()
 
     with :ok <- check_query_complexity(selecto, opts, query_id) do
-      with_timeout_protection(
-        selecto,
-        opts,
-        query_id,
-        start_time,
-        Hooks.snapshot_hooks(),
-        work
-      )
+      if transaction_engine?(selecto) do
+        with_adapter_timeout(opts, query_id, start_time, fn deadline ->
+          with_execution_deadline(deadline, work)
+        end)
+      else
+        with_timeout_protection(
+          selecto,
+          opts,
+          query_id,
+          start_time,
+          Hooks.snapshot_hooks(),
+          work
+        )
+      end
     end
   end
 
@@ -1492,9 +1498,10 @@ defmodule Selecto.Executor do
     end
   end
 
-  # Run the execution work in the calling process when the adapter enforces
-  # the timeout itself (`supports?(:execute_timeout)`), so the result is not
-  # copied out of a task. The outcome matches with_timeout_protection/5: work
+  # Run execution in the calling process for transaction ownership, or when
+  # the adapter enforces the timeout itself (`supports?(:execute_timeout)`).
+  # Cooperative adapter/driver deadlines bound blocking work; the elapsed-time check normalizes
+  # the result after it returns. The outcome matches with_timeout_protection/6: work
   # that does not finish within the timeout yields the same timeout error
   # however it ends, an exit or throw the same connection error, and an
   # exception is raised again.
@@ -1529,8 +1536,27 @@ defmodule Selecto.Executor do
   end
 
   defp run_in_caller?(selecto, opts, hook_snapshot) do
-    !opts[:cache] and Hooks.empty_snapshot?(hook_snapshot) and
-      adapter_enforces_timeout?(runtime_adapter(selecto))
+    transaction_engine?(selecto) or
+      (!opts[:cache] and Hooks.empty_snapshot?(hook_snapshot) and
+         adapter_enforces_timeout?(runtime_adapter(selecto)))
+  end
+
+  # Transaction engines and their hooks belong to the callback process. A
+  # timeout task cannot borrow that ownership, even when the adapter normally
+  # uses the task path. Keep passing the remaining deadline to the adapter.
+  defp transaction_engine?(selecto),
+    do: match?(%{metadata: %{transaction_scope: _}}, selecto.runtime)
+
+  defp with_execution_deadline(deadline, work) do
+    previous = Process.put(@task_deadline, deadline)
+
+    try do
+      work.()
+    after
+      if is_nil(previous),
+        do: Process.delete(@task_deadline),
+        else: Process.put(@task_deadline, previous)
+    end
   end
 
   defp adapter_enforces_timeout?(adapter) do

@@ -94,6 +94,12 @@ keeps precedence. Transaction reads bypass the shared result cache even when
 uncommitted rows to later reads. No async facade or process-global driver
 settings are introduced.
 
+Transaction reads and registered execution hooks run in the owning callback
+process, including metadata and aggregate reads. Selecto passes the remaining
+deadline to the adapter and checks elapsed time on return. Prompt interruption
+requires adapter/driver timeout support; adapters without it do not gain a hard
+timeout from a separate task that cannot own the transaction.
+
 Projection/filter composition, required/tenant predicates, exact native values,
 canonical JSON/export bytes, write grants and command snapshots keep their
 existing contracts. This migration does not remove importer copying.
