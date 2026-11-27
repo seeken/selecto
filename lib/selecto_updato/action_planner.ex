@@ -1001,10 +1001,7 @@ defmodule SelectoUpdato.ActionPlanner do
         {:ok, integer}
 
       {"integer", string} when is_binary(string) ->
-        case Integer.parse(string) do
-          {integer, ""} -> {:ok, integer}
-          _other -> invalid_target_value(primary_key, value, field_type)
-        end
+        normalize_integer_target(string, primary_key, value, field_type)
 
       {_type, value} ->
         {:ok, value}
@@ -1537,6 +1534,13 @@ defmodule SelectoUpdato.ActionPlanner do
       |> Map.new()
     else
       %{}
+    end
+  end
+
+  defp normalize_integer_target(string, primary_key, value, field_type) do
+    case Integer.parse(string) do
+      {integer, ""} -> {:ok, integer}
+      _other -> invalid_target_value(primary_key, value, field_type)
     end
   end
 end

@@ -727,32 +727,7 @@ defmodule SelectoUpdato.RuleValidation do
         end
 
       {provider, request} when is_function(provider, 1) and not is_nil(request) ->
-        case provider.(request) do
-          {:ok,
-           %RecordState{
-             values: values,
-             complete?: true,
-             protection: protection
-           }}
-          when protection in [:locked, :serializable]
-          when is_map(values) ->
-            {:ok, Map.merge(stringify_keys(values), submitted)}
-
-          {:ok, %RecordState{}} ->
-            {:error,
-             Error.new(:validation, "protected record state is incomplete",
-               details: %{code: :record_state_unavailable}
-             )}
-
-          {:error, %Selecto.Write.Error{} = error} ->
-            {:error, Error.new(error.type, error.message, details: error.details)}
-
-          _ ->
-            {:error,
-             Error.new(:validation, "protected record state provider failed",
-               details: %{code: :record_state_unavailable}
-             )}
-        end
+        materialize_record_state(provider, request, submitted)
 
       _ ->
         {:error,
@@ -1089,6 +1064,35 @@ defmodule SelectoUpdato.RuleValidation do
       case accept(result) do
         {:error, error} -> {:halt, {:error, error}}
       end
+    end
+  end
+
+  defp materialize_record_state(provider, request, submitted) do
+    case provider.(request) do
+      {:ok,
+       %RecordState{
+         values: values,
+         complete?: true,
+         protection: protection
+       }}
+      when protection in [:locked, :serializable]
+      when is_map(values) ->
+        {:ok, Map.merge(stringify_keys(values), submitted)}
+
+      {:ok, %RecordState{}} ->
+        {:error,
+         Error.new(:validation, "protected record state is incomplete",
+           details: %{code: :record_state_unavailable}
+         )}
+
+      {:error, %Selecto.Write.Error{} = error} ->
+        {:error, Error.new(error.type, error.message, details: error.details)}
+
+      _ ->
+        {:error,
+         Error.new(:validation, "protected record state provider failed",
+           details: %{code: :record_state_unavailable}
+         )}
     end
   end
 end

@@ -592,7 +592,7 @@ defmodule SelectoUpdato.ActionAuthorization do
       not is_map(authorization) ->
         authorization_error(:missing_action_authorization)
 
-      is_nil(grant) or map_value(authorization, :authorization_grant) != grant ->
+      plan_grant_mismatch?(grant, authorization) ->
         authorization_error(:action_authorization_mismatch)
 
       normalize_status(map_value(authorization, :status)) != :enabled ->
@@ -830,4 +830,8 @@ defmodule SelectoUpdato.ActionAuthorization do
        do: to_string(left) == to_string(right)
 
   defp same_identifier?(left, right), do: left == right
+
+  defp plan_grant_mismatch?(grant, authorization) do
+    is_nil(grant) or map_value(authorization, :authorization_grant) != grant
+  end
 end

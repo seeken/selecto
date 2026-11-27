@@ -141,17 +141,16 @@ defmodule SelectoUpdato.DirectWrite do
       not field_list?(Map.get(command, "returning", [])) ->
         invalid()
 
-      not is_nil(command["conflict_target"]) and not field_list?(command["conflict_target"]) ->
+      invalid_conflict_target?(command) ->
         invalid()
 
-      not is_nil(command["upsert_update_fields"]) and
-          not field_list?(command["upsert_update_fields"]) ->
+      invalid_upsert_update_fields?(command) ->
         invalid()
 
-      type == :delete and command["assignments"] != %{} ->
+      invalid_delete_assignments?(type, command) ->
         invalid()
 
-      type in [:insert, :upsert] and command["predicate"] != nil ->
+      invalid_insert_predicate?(type, command) ->
         invalid()
 
       type != :upsert and command["conflict_target"] not in [nil, []] ->
@@ -206,27 +205,7 @@ defmodule SelectoUpdato.DirectWrite do
       end
 
     base =
-      case type do
-        :insert ->
-          SelectoUpdato.insert(base, command["assignments"])
-
-        :update ->
-          SelectoUpdato.update(base, command["assignments"])
-
-        :delete ->
-          SelectoUpdato.delete(base)
-
-        :upsert ->
-          base = SelectoUpdato.upsert(base, command["assignments"])
-
-          case command["conflict_target"] do
-            fields when is_list(fields) and fields != [] ->
-              SelectoUpdato.conflict_target(base, fields)
-
-            _ ->
-              base
-          end
-      end
+      build_typed_operation(type, base, command)
 
     returning = Map.get(command, "returning", [])
 
@@ -259,21 +238,7 @@ defmodule SelectoUpdato.DirectWrite do
       tenant = Core.map_value(scope, :tenant) || %{}
       declared_field = Core.map_value(tenant, :field) || Core.map_value(tenant, :tenant_field)
 
-      if is_map(writes) and is_map(scope) and is_map(tenant) and
-           (is_atom(field) or is_binary(field)) and
-           (is_nil(declared_field) or
-              ((is_atom(declared_field) or is_binary(declared_field)) and
-                 to_string(declared_field) == to_string(field))) do
-        tenant =
-          tenant
-          |> Map.put(:required, true)
-          |> Map.put(:field, field)
-          |> Map.put(:satisfied_by, [:trusted_context])
-
-        {:ok, put_in(domain, [:writes, :scope], Map.put(scope, :tenant, tenant))}
-      else
-        invalid()
-      end
+      apply_query_tenant(writes, scope, tenant, field, declared_field, domain)
     else
       {:ok, domain}
     end
@@ -292,9 +257,7 @@ defmodule SelectoUpdato.DirectWrite do
 
     Enum.reduce_while(values, :ok, fn {field, value}, :ok ->
       spec =
-        Enum.find_value(relationships, fn {name, spec} ->
-          if to_string(name) == to_string(field), do: spec
-        end)
+        graph_field_spec(relationships, field)
 
       result =
         validate_graph_value(spec, value, field, fields, depth)
@@ -310,9 +273,7 @@ defmodule SelectoUpdato.DirectWrite do
 
     Enum.reduce_while(values, {:ok, %{}}, fn {field, value}, {:ok, normalized} ->
       spec =
-        Enum.find_value(relationships, fn {name, spec} ->
-          if to_string(name) == to_string(field), do: spec
-        end)
+        graph_field_spec(relationships, field)
 
       result =
         normalize_graph_value(spec, value)
@@ -509,5 +470,74 @@ defmodule SelectoUpdato.DirectWrite do
       true ->
         native_map(value)
     end
+  end
+
+  defp invalid_conflict_target?(command) do
+    not is_nil(command["conflict_target"]) and not field_list?(command["conflict_target"])
+  end
+
+  defp invalid_upsert_update_fields?(command) do
+    not is_nil(command["upsert_update_fields"]) and
+      not field_list?(command["upsert_update_fields"])
+  end
+
+  defp build_typed_operation(type, base, command) do
+    case type do
+      :insert ->
+        SelectoUpdato.insert(base, command["assignments"])
+
+      :update ->
+        SelectoUpdato.update(base, command["assignments"])
+
+      :delete ->
+        SelectoUpdato.delete(base)
+
+      :upsert ->
+        base = SelectoUpdato.upsert(base, command["assignments"])
+
+        case command["conflict_target"] do
+          fields when is_list(fields) and fields != [] ->
+            SelectoUpdato.conflict_target(base, fields)
+
+          _ ->
+            base
+        end
+    end
+  end
+
+  defp apply_query_tenant(writes, scope, tenant, field, declared_field, domain) do
+    if write_scope_maps?(writes, scope, tenant) and
+         (is_atom(field) or is_binary(field)) and
+         (is_nil(declared_field) or
+            ((is_atom(declared_field) or is_binary(declared_field)) and
+               to_string(declared_field) == to_string(field))) do
+      tenant =
+        tenant
+        |> Map.put(:required, true)
+        |> Map.put(:field, field)
+        |> Map.put(:satisfied_by, [:trusted_context])
+
+      {:ok, put_in(domain, [:writes, :scope], Map.put(scope, :tenant, tenant))}
+    else
+      invalid()
+    end
+  end
+
+  defp graph_field_spec(relationships, field) do
+    Enum.find_value(relationships, fn {name, spec} ->
+      if to_string(name) == to_string(field), do: spec
+    end)
+  end
+
+  defp invalid_delete_assignments?(type, command) do
+    type == :delete and command["assignments"] != %{}
+  end
+
+  defp invalid_insert_predicate?(type, command) do
+    type in [:insert, :upsert] and command["predicate"] != nil
+  end
+
+  defp write_scope_maps?(writes, scope, tenant) do
+    is_map(writes) and is_map(scope) and is_map(tenant)
   end
 end

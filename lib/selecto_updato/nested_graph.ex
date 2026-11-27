@@ -298,14 +298,7 @@ defmodule SelectoUpdato.NestedGraph do
        ) do
     if Keyword.get(opts, :native_rule_candidate?, false) do
       normalized =
-        Enum.zip(entries, rows)
-        |> Enum.map(fn {entry, row} ->
-          values =
-            normalized_child_assignments(row)
-
-          attrs = Map.new(entry.attrs, fn {field, value} -> {to_string(field), value} end)
-          %{entry | attrs: Map.merge(attrs, values)}
-        end)
+        normalized_candidate_entries(entries, rows)
 
       with {:ok, validated} <-
              SelectoUpdato.RuleValidation.validate_nested_collection(
@@ -701,22 +694,21 @@ defmodule SelectoUpdato.NestedGraph do
           type: :write_relation_mismatch
         )
 
-      representation == :link_delta and
-          ownership not in [:shared_association, :join_association] ->
+      invalid_link_ownership?(representation, ownership) ->
         relationship_error(
           "link_delta requires shared or join association policy",
           relationship,
           path
         )
 
-      representation != :link_delta and ownership != :composition ->
+      invalid_composition_ownership?(representation, ownership) ->
         relationship_error(
           "nested create, update, and delete require composition ownership",
           relationship,
           path
         )
 
-      allowed_modes != [] and representation not in allowed_modes ->
+      undeclared_mutation_mode?(allowed_modes, representation) ->
         relationship_error(
           "mutation representation is not allowed for nested relationship",
           relationship,
@@ -725,7 +717,7 @@ defmodule SelectoUpdato.NestedGraph do
           allowed_modes: allowed_modes
         )
 
-      not is_nil(required_operation) and required_operation not in allowed_operations ->
+      missing_relationship_operation?(required_operation, allowed_operations) ->
         relationship_error("operation is not allowed for nested relationship", relationship, path,
           type: :write_operation_not_enabled,
           operation: required_operation,
@@ -850,37 +842,7 @@ defmodule SelectoUpdato.NestedGraph do
     explicit = normalize_mutation_mode(explicit_value)
 
     inferred =
-      cond do
-        explicit ->
-          explicit
-
-        delta_payload?(value) and :delta in declared ->
-          :delta
-
-        link_delta_payload?(value) ->
-          :link_delta
-
-        cardinality == :one and :replace_one in declared ->
-          :replace_one
-
-        is_list(value) and parent_operation == :insert and :append_only in declared ->
-          :append_only
-
-        is_list(value) and :full_set in declared ->
-          :full_set
-
-        is_list(value) and :append_only in declared ->
-          :append_only
-
-        declared != [] ->
-          List.first(declared)
-
-        parent_operation == :insert ->
-          :append_only
-
-        true ->
-          :full_set
-      end
+      inferred_representation(explicit, value, declared, cardinality, parent_operation)
 
     cond do
       explicit_authored? and is_nil(explicit) ->
@@ -1056,7 +1018,7 @@ defmodule SelectoUpdato.NestedGraph do
       not is_integer(min) or min < 0 ->
         {:error, graph_error("nested relationship min_items is invalid", path, %{actual: min})}
 
-      not is_nil(max) and (not is_integer(max) or max < min) ->
+      invalid_max_items?(max, min) ->
         {:error, graph_error("nested relationship max_items is invalid", path, %{actual: max})}
 
       length(entries) < min ->
@@ -1192,12 +1154,7 @@ defmodule SelectoUpdato.NestedGraph do
       if is_nil(client_field) do
         nil
       else
-        Enum.find(entries, fn entry ->
-          (entry.operation == :create or
-             (entry.operation == :auto and
-                is_nil(entry_identity_token(entry, identity_fields)))) and
-            is_nil(entry.client_identity)
-        end)
+        missing_client_identity(entries, identity_fields)
       end
 
     missing_link_identity =
@@ -2072,5 +2029,92 @@ defmodule SelectoUpdato.NestedGraph do
         {:error, _error} = error -> {:halt, error}
       end
     end)
+  end
+
+  defp inferred_representation(explicit, value, declared, cardinality, parent_operation) do
+    cond do
+      explicit ->
+        explicit
+
+      delta_payload?(value) and :delta in declared ->
+        :delta
+
+      link_delta_payload?(value) ->
+        :link_delta
+
+      cardinality == :one and :replace_one in declared ->
+        :replace_one
+
+      insert_append_only?(value, parent_operation, declared) ->
+        :append_only
+
+      full_set_payload?(value, declared) ->
+        :full_set
+
+      append_only_payload?(value, declared) ->
+        :append_only
+
+      declared != [] ->
+        List.first(declared)
+
+      parent_operation == :insert ->
+        :append_only
+
+      true ->
+        :full_set
+    end
+  end
+
+  defp insert_append_only?(value, parent_operation, declared) do
+    is_list(value) and parent_operation == :insert and :append_only in declared
+  end
+
+  defp full_set_payload?(value, declared) do
+    is_list(value) and :full_set in declared
+  end
+
+  defp append_only_payload?(value, declared) do
+    is_list(value) and :append_only in declared
+  end
+
+  defp invalid_max_items?(max, min) do
+    not is_nil(max) and (not is_integer(max) or max < min)
+  end
+
+  defp missing_client_identity(entries, identity_fields) do
+    Enum.find(entries, fn entry ->
+      (entry.operation == :create or
+         (entry.operation == :auto and
+            is_nil(entry_identity_token(entry, identity_fields)))) and
+        is_nil(entry.client_identity)
+    end)
+  end
+
+  defp normalized_candidate_entries(entries, rows) do
+    Enum.zip(entries, rows)
+    |> Enum.map(fn {entry, row} ->
+      values =
+        normalized_child_assignments(row)
+
+      attrs = Map.new(entry.attrs, fn {field, value} -> {to_string(field), value} end)
+      %{entry | attrs: Map.merge(attrs, values)}
+    end)
+  end
+
+  defp invalid_link_ownership?(representation, ownership) do
+    representation == :link_delta and
+      ownership not in [:shared_association, :join_association]
+  end
+
+  defp invalid_composition_ownership?(representation, ownership) do
+    representation != :link_delta and ownership != :composition
+  end
+
+  defp undeclared_mutation_mode?(allowed_modes, representation) do
+    allowed_modes != [] and representation not in allowed_modes
+  end
+
+  defp missing_relationship_operation?(required_operation, allowed_operations) do
+    not is_nil(required_operation) and required_operation not in allowed_operations
   end
 end

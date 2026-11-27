@@ -666,7 +666,7 @@ defmodule SelectoUpdato.PortableCommand do
           policy
         )
 
-      is_nil(expected_grant) or map_value(authorization, :authorization_grant) != expected_grant ->
+      authorization_grant_mismatch?(expected_grant, authorization) ->
         action_authorization_error(
           :action_authorization_mismatch,
           "Planned action authorization does not match this builder",
@@ -708,8 +708,7 @@ defmodule SelectoUpdato.PortableCommand do
           policy
         )
 
-      execution_phase in [:preview, :execute] and
-          normalize_phase(map_value(authorization, :phase)) != execution_phase ->
+      authorization_phase_mismatch?(execution_phase, authorization) ->
         action_authorization_error(
           :action_authorization_phase_mismatch,
           "Planned action authorization cannot be reused for another phase",
@@ -1518,61 +1517,24 @@ defmodule SelectoUpdato.PortableCommand do
         field_id = field_id(field)
 
         value =
-          if Mutation.expression?(value),
-            do: value,
-            else: Domain.normalize_field_value(updato_operation.domain, field_id, value)
+          normalize_assignment_value(value, updato_operation, field_id)
 
-        if operation == :insert and
-             (tenant_field?(field_id, tenant_field) or
-                governed_fill?(contract, updato_operation, field_id, value, context)) do
-          case Mutation.assignment(value, operation, contract, field_id) do
-            {:ok, value} -> {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
-            error -> {:halt, error}
-          end
-        else
-          case field_write_denial(contract, operation, field_id) do
-            nil ->
-              case Mutation.assignment(value, operation, contract, field_id) do
-                {:ok, value} -> {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
-                error -> {:halt, error}
-              end
-
-            :unknown ->
-              {:halt,
-               {:error,
-                Error.new(:unknown_field, "field is not declared on the write source",
-                  details: %{field: field, operation: operation}
-                )}}
-
-            reason ->
-              {:halt,
-               {:error,
-                Error.new(:write_field_not_writable, "field is not writable for this operation",
-                  details: %{field: field, operation: operation, reason: reason}
-                )}}
-          end
-        end
+        assignment_value_step(
+          operation,
+          tenant_field,
+          field_id,
+          contract,
+          {updato_operation, context},
+          value,
+          assignments,
+          field
+        )
       end)
       |> case do
         {:ok, assignments} ->
           assignments = Enum.reverse(assignments)
 
-          case {operation, tenant_field, context[:tenant_id]} do
-            {:insert, field, tenant_id} when not is_nil(field) and not is_nil(tenant_id) ->
-              ensure_tenant_assignment(assignments, field, tenant_id)
-
-            {:update, field, tenant_id} when not is_nil(field) and not is_nil(tenant_id) ->
-              ensure_update_tenant_assignment(assignments, field, tenant_id)
-
-            {:insert, field, _tenant_id} when not is_nil(field) ->
-              {:error,
-               Error.new(:missing_tenant_scope, "insert requires trusted tenant context",
-                 details: %{field: field}
-               )}
-
-            _ ->
-              {:ok, assignments}
-          end
+          assignment_tenant_result(operation, tenant_field, context, assignments)
 
         error ->
           error
@@ -1725,18 +1687,7 @@ defmodule SelectoUpdato.PortableCommand do
       predicates =
         if is_nil(query_predicate), do: predicates, else: predicates ++ [query_predicate]
 
-      if predicates == [] do
-        {:error,
-         Error.new(
-           :missing_predicate,
-           "update and delete operations require a domain-governed filter"
-         )}
-      else
-        case predicates ++ write_once_guards(operation, contract) do
-          [predicate] -> {:ok, predicate}
-          predicates -> {:ok, {:and, predicates}}
-        end
-      end
+      predicate_result(predicates, operation, contract)
     end
   end
 
@@ -1770,18 +1721,7 @@ defmodule SelectoUpdato.PortableCommand do
          )}
 
       tenant_id ->
-        with :ok <- verify_tenant_filters(filters, field, tenant_id) do
-          # Admitting equality and IN conjuncts are intersected into the bound
-          # tenant.
-          filters =
-            Enum.reject(filters, fn
-              {filter_field, _value} -> tenant_field?(filter_field, field)
-              {filter_field, _comparator, _value} -> tenant_field?(filter_field, field)
-              _filter -> false
-            end)
-
-          {:ok, filters ++ [{field, tenant_id}]}
-        end
+        tenant_bound_filters(filters, field, tenant_id)
     end
   end
 
@@ -1849,10 +1789,7 @@ defmodule SelectoUpdato.PortableCommand do
 
       {field, comparator, value} = filter, {:ok, predicates}
       when is_atom(field) or is_binary(field) ->
-        case compile_comparison_filter(field, comparator, value) do
-          {:ok, predicate} -> {:cont, {:ok, [predicate | predicates]}}
-          :error -> {:halt, invalid_filter(filter)}
-        end
+        comparison_filter_step(field, comparator, value, filter, predicates)
 
       filter, _acc ->
         {:halt, invalid_filter(filter)}
@@ -1933,11 +1870,7 @@ defmodule SelectoUpdato.PortableCommand do
              {:ok, predicates} <- compile_filters(filters) do
           predicates = if query_predicate, do: predicates ++ [query_predicate], else: predicates
 
-          case predicates do
-            [] -> {:ok, nil}
-            [predicate] -> admission(backend, predicate, contract)
-            predicates -> admission(backend, {:and, predicates}, contract)
-          end
+          insert_admission_result(predicates, backend, contract)
         end
     end
   end
@@ -2448,13 +2381,15 @@ defmodule SelectoUpdato.PortableCommand do
         associations
         |> Enum.sort_by(fn {name, _association} -> to_string(name) end)
         |> Enum.reduce_while({:ok, []}, fn {_name, association}, {:ok, guards} ->
-          case association_reference(association, schemas, declared, root, assignments) do
-            nil ->
-              {:cont, {:ok, guards}}
-
-            reference ->
-              association_guard_step(reference, operation, contract, context, guards)
-          end
+          association_reference_step(
+            association,
+            schemas,
+            declared,
+            root,
+            assignments,
+            {operation, contract, context},
+            guards
+          )
         end)
         |> case do
           {:ok, guards} -> {:ok, Enum.reverse(guards)}
@@ -2594,9 +2529,7 @@ defmodule SelectoUpdato.PortableCommand do
         schema
 
       _missing ->
-        Enum.find_value(schemas, fn {key, schema} ->
-          if to_string(key) == to_string(queryable) and is_map(schema), do: schema
-        end)
+        association_target_fallback(schemas, queryable)
     end
   end
 
@@ -2764,7 +2697,7 @@ defmodule SelectoUpdato.PortableCommand do
 
         %{contract | scope: scope}
 
-      is_map(scope_tenant) and tenant_field?(scope_tenant[:field], declared) ->
+      same_declared_scope?(scope_tenant, declared) ->
         contract
 
       is_map(scope_tenant) ->
@@ -2918,7 +2851,7 @@ defmodule SelectoUpdato.PortableCommand do
     assignment = Enum.find(assignments, &(field_id(&1.field) == field))
 
     cond do
-      type == :update and is_nil(assignment) ->
+      missing_update_assignment?(type, assignment) ->
         {:ok, assignments}
 
       is_nil(values) ->
@@ -2930,7 +2863,7 @@ defmodule SelectoUpdato.PortableCommand do
       is_nil(assignment) ->
         site_scope_missing(field)
 
-      match?({:literal, _}, assignment.value) and elem(assignment.value, 1) in values ->
+      valid_pinned_assignment?(assignment, values) ->
         {:ok, assignments}
 
       true ->
@@ -3244,6 +3177,167 @@ defmodule SelectoUpdato.PortableCommand do
 
       _several ->
         :undeclared
+    end
+  end
+
+  defp assignment_permission_step(contract, operation, field_id, value, assignments, field) do
+    case field_write_denial(contract, operation, field_id) do
+      nil ->
+        case Mutation.assignment(value, operation, contract, field_id) do
+          {:ok, value} -> {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
+          error -> {:halt, error}
+        end
+
+      :unknown ->
+        {:halt,
+         {:error,
+          Error.new(:unknown_field, "field is not declared on the write source",
+            details: %{field: field, operation: operation}
+          )}}
+
+      reason ->
+        {:halt,
+         {:error,
+          Error.new(:write_field_not_writable, "field is not writable for this operation",
+            details: %{field: field, operation: operation, reason: reason}
+          )}}
+    end
+  end
+
+  defp assignment_value_step(
+         operation,
+         tenant_field,
+         field_id,
+         contract,
+         {updato_operation, context},
+         value,
+         assignments,
+         field
+       ) do
+    if operation == :insert and
+         (tenant_field?(field_id, tenant_field) or
+            governed_fill?(contract, updato_operation, field_id, value, context)) do
+      case Mutation.assignment(value, operation, contract, field_id) do
+        {:ok, value} -> {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
+        error -> {:halt, error}
+      end
+    else
+      assignment_permission_step(contract, operation, field_id, value, assignments, field)
+    end
+  end
+
+  defp assignment_tenant_result(operation, tenant_field, context, assignments) do
+    case {operation, tenant_field, context[:tenant_id]} do
+      {:insert, field, tenant_id} when not is_nil(field) and not is_nil(tenant_id) ->
+        ensure_tenant_assignment(assignments, field, tenant_id)
+
+      {:update, field, tenant_id} when not is_nil(field) and not is_nil(tenant_id) ->
+        ensure_update_tenant_assignment(assignments, field, tenant_id)
+
+      {:insert, field, _tenant_id} when not is_nil(field) ->
+        {:error,
+         Error.new(:missing_tenant_scope, "insert requires trusted tenant context",
+           details: %{field: field}
+         )}
+
+      _ ->
+        {:ok, assignments}
+    end
+  end
+
+  defp predicate_result(predicates, operation, contract) do
+    if predicates == [] do
+      {:error,
+       Error.new(
+         :missing_predicate,
+         "update and delete operations require a domain-governed filter"
+       )}
+    else
+      case predicates ++ write_once_guards(operation, contract) do
+        [predicate] -> {:ok, predicate}
+        predicates -> {:ok, {:and, predicates}}
+      end
+    end
+  end
+
+  defp tenant_bound_filters(filters, field, tenant_id) do
+    with :ok <- verify_tenant_filters(filters, field, tenant_id) do
+      # Admitting equality and IN conjuncts are intersected into the bound
+      # tenant.
+      filters =
+        Enum.reject(filters, fn
+          {filter_field, _value} -> tenant_field?(filter_field, field)
+          {filter_field, _comparator, _value} -> tenant_field?(filter_field, field)
+          _filter -> false
+        end)
+
+      {:ok, filters ++ [{field, tenant_id}]}
+    end
+  end
+
+  defp comparison_filter_step(field, comparator, value, filter, predicates) do
+    case compile_comparison_filter(field, comparator, value) do
+      {:ok, predicate} -> {:cont, {:ok, [predicate | predicates]}}
+      :error -> {:halt, invalid_filter(filter)}
+    end
+  end
+
+  defp association_reference_step(
+         association,
+         schemas,
+         declared,
+         root,
+         assignments,
+         {operation, contract, context},
+         guards
+       ) do
+    case association_reference(association, schemas, declared, root, assignments) do
+      nil ->
+        {:cont, {:ok, guards}}
+
+      reference ->
+        association_guard_step(reference, operation, contract, context, guards)
+    end
+  end
+
+  defp association_target_fallback(schemas, queryable) do
+    Enum.find_value(schemas, fn {key, schema} ->
+      if to_string(key) == to_string(queryable) and is_map(schema), do: schema
+    end)
+  end
+
+  defp same_declared_scope?(scope_tenant, declared) do
+    is_map(scope_tenant) and tenant_field?(scope_tenant[:field], declared)
+  end
+
+  defp valid_pinned_assignment?(assignment, values) do
+    match?({:literal, _}, assignment.value) and elem(assignment.value, 1) in values
+  end
+
+  defp missing_update_assignment?(type, assignment) do
+    type == :update and is_nil(assignment)
+  end
+
+  defp authorization_grant_mismatch?(expected_grant, authorization) do
+    is_nil(expected_grant) or map_value(authorization, :authorization_grant) != expected_grant
+  end
+
+  defp authorization_phase_mismatch?(execution_phase, authorization) do
+    execution_phase in [:preview, :execute] and
+      normalize_phase(map_value(authorization, :phase)) != execution_phase
+  end
+
+  defp normalize_assignment_value(value, updato_operation, field_id) do
+    if Mutation.expression?(value),
+      do: value,
+      else: Domain.normalize_field_value(updato_operation.domain, field_id, value)
+  end
+
+  defp insert_admission_result(predicates, backend, contract) do
+    case predicates do
+      [] -> {:ok, nil}
+      [predicate] -> admission(backend, predicate, contract)
+      predicates -> admission(backend, {:and, predicates}, contract)
     end
   end
 end
