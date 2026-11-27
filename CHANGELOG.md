@@ -1,5 +1,15 @@
 ## 0.6.0 alpha — unified engine errors and configuration (unreleased)
 
+- Breaking: domain action targets for an integer primary key are checked at
+  planning. A finite integral number or canonical base-10 string in the signed
+  64-bit range normalizes to the integer in the plan's target, key filter and
+  bulk duplicate check (`[2, "2"]` is a duplicate); booleans, fractions,
+  non-canonical strings, out-of-range values, lists and maps refuse with
+  `invalid_action_target` before any SQL. They used to reach the database,
+  which decided (a boolean can bind as 1). A wrapped target whose key is missing or
+  `nil` refuses with `action_scope_mismatch` (it compiled to `IS NULL`, or was
+  `invalid_action_target` when the key was absent); a `nil` bulk id is
+  `invalid_action_target`. Certification cases D082-D083.
 - Breaking: `Selecto.configure/3` returns tagged results; use `configure!/3`
   where construction should raise. Registered configuration has the same pair.
 - Add `Selecto.Domain.load_json/1` using the closed canonical JSON parser.

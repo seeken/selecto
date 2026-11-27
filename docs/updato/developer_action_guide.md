@@ -427,6 +427,25 @@ Bulk safety rules:
 - avoid destructive bulk actions unless confirmation is explicit
 - require the adapter to roll back if affected rows differ from selected rows
 
+### Integer Primary-Key Targets
+
+When the primary key's declared column type is `:integer`, `:bigint` or
+`:smallint`, the planner checks every target value (bare `7`, wrapped
+`%{id: 7}` and each element of `%{ids: [...]}`) before it builds a plan:
+
+- a finite integral number (`7`, `2.0`, or an exact `Decimal` such as the
+  HTTP host decodes) or a canonical base-10 string (`"7"`, `"-5"`, `"0"`)
+  inside the signed 64-bit range normalizes to the integer;
+- booleans, fractions, non-canonical strings (`"01"`, `"+1"`, `" 1"`, `"1e3"`),
+  values outside the 64-bit range, lists and maps refuse with
+  `invalid_action_target`, before any SQL runs;
+- a missing or `nil` row target, including `%{id: nil}`, refuses with
+  `action_scope_mismatch`; a `nil` element of `ids` is `invalid_action_target`.
+
+The plan's `target`, its primary-key filter and bulk duplicate detection use the
+normalized integers, so `%{ids: [2, "2"]}` is a duplicate. String and object-id
+keys keep their submitted values. Send integers beyond 2^53 as strings.
+
 ## Execution
 
 Simple direct writes can use the core pipeline:
