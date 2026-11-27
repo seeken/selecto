@@ -1,9 +1,14 @@
 defmodule Selecto.Configuration do
   @moduledoc """
-  Domain configuration and initialization for Selecto.
+  Low-level domain configuration and initialization used by `Selecto`.
 
-  This module handles the setup and configuration of Selecto instances,
-  including domain validation, connection pooling, and adapter initialization.
+  Application code should use `Selecto.configure/3` for tagged results or
+  `Selecto.configure!/3` for raising construction. This implementation module
+  returns a raw `%Selecto{}` and raises during validation or initialization;
+  it does not provide the facade's public error normalization.
+
+  This module handles domain validation, connection pooling, and adapter
+  initialization for the public configuration facade.
   """
 
   alias Selecto.Builder.GeneratedName
@@ -18,7 +23,11 @@ defmodule Selecto.Configuration do
   alias Selecto.Schema.Join
 
   @doc """
-  Generate a Selecto structure from a domain configuration and connection input.
+  Build a raw Selecto structure for the public configuration facade.
+
+  This lower-level entrypoint raises on validation and initialization failures.
+  Application code should use `Selecto.configure/3` or `Selecto.configure!/3`
+  instead; those functions define the public tagged-result and raising contracts.
 
   ## Parameters
 
@@ -38,7 +47,10 @@ defmodule Selecto.Configuration do
     wrap `GROUP BY ROLLUP ... ORDER BY` queries in a compatibility subquery;
     `:auto` delegates version-specific behavior to the configured adapter.
 
-  ## Examples
+  ## Implementation examples
+
+  These examples call the raw implementation directly. Application callers
+  should normally use the `Selecto` facade described above.
 
       # Basic usage (validation enabled by default)
       selecto =

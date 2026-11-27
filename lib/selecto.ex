@@ -940,7 +940,11 @@ defmodule Selecto do
 
     if Code.ensure_loaded?(module) and function_exported?(module, function, length(args)),
       do: apply(module, function, args),
-      else: raise(ArgumentError, "this operation requires a compatible selecto_updato package")
+      else:
+        raise(
+          ArgumentError,
+          "this operation requires the SelectoUpdato modules bundled with selecto"
+        )
   end
 
   @doc """
