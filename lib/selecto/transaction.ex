@@ -44,7 +44,7 @@ defmodule Selecto.Transaction do
                 :erlang.raise(host_kind, host_reason, host_stack)
 
               nil ->
-                :erlang.raise(kind, reason, __STACKTRACE__)
+                adapter_failure(kind, reason, __STACKTRACE__, ref)
             end
         after
           Process.delete({@callback_failure, ref})
@@ -60,6 +60,15 @@ defmodule Selecto.Transaction do
 
     result
   end
+
+  # Pool checkout can raise before the callback starts; a lost connection can
+  # also raise after it returns. Recorded callback failures take precedence in
+  # the catch above, even when the host raised this same driver exception.
+  defp adapter_failure(:error, %DBConnection.ConnectionError{} = reason, _stack, ref),
+    do: finish_result({:error, reason}, ref)
+
+  defp adapter_failure(kind, reason, stack, _ref),
+    do: :erlang.raise(kind, reason, stack)
 
   @spec validate_scope(Selecto.t()) :: :ok | {:error, Error.t()}
   def validate_scope(%Selecto{runtime: %Context{metadata: metadata}}) do

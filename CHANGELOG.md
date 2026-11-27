@@ -11,6 +11,9 @@
   observed failed engine operation does. Host callback exception/throw/exit
   identity propagates after adapter rollback; commit outcomes are never replayed.
 - Transaction engines are confined to their callback process and lifetime.
+- Raised DBConnection transaction checkout failures return a sanitized typed
+  refusal. A raised connection failure after callback completion reports
+  `:commit_outcome_unknown`; host-raised driver exceptions retain their identity.
 - Canonical wire codes, details and export encodings retain their prior mapping.
   The native `:missing_tenant_scope` code also identifies the legacy read wire
   spelling `:tenant_scope_missing`, which remains in `details.code`.

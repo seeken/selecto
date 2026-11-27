@@ -94,6 +94,20 @@ defmodule Selecto.TransactionRedesignTest do
     def transaction(_store, _callback, _opts), do: {:ok, :invalid_transaction_result}
   end
 
+  defmodule RaisedConnectionAdapter do
+    def connect(store), do: Adapter.connect(store)
+    def supports?(feature), do: Adapter.supports?(feature)
+    def rollback(connection, reason), do: Adapter.rollback(connection, reason)
+
+    def transaction(store, callback, opts) do
+      if Keyword.fetch!(opts, :failure_phase) == :after_callback do
+        {:ok, _value} = Adapter.transaction(store, callback, opts)
+      end
+
+      raise Keyword.fetch!(opts, :failure)
+    end
+  end
+
   setup do
     store = start_supervised!({Agent, fn -> %{rows: [], events: []} end})
     %{store: store, engine: engine(store)}
@@ -284,6 +298,69 @@ defmodule Selecto.TransactionRedesignTest do
 
     assert Agent.get(context.store, & &1) ==
              %{rows: [%{id: 1}], events: [:begin, :commit]}
+  end
+
+  test "a raised pool checkout failure is a safe refusal before the callback", context do
+    failure = %DBConnection.ConnectionError{message: "private SQL and connection credentials"}
+
+    assert {:error, %Error{code: :connection_error, type: :connection_error} = error} =
+             context.store
+             |> engine(RaisedConnectionAdapter)
+             |> Selecto.transaction(fn _tx -> flunk("checkout must precede the callback") end,
+               failure_phase: :before_callback,
+               failure: failure
+             )
+
+    refute inspect(error) =~ failure.message
+    assert Agent.get(context.store, & &1) == %{rows: [], events: []}
+    assert {:ok, :reused} = Selecto.transaction(context.engine, fn _tx -> :reused end)
+  end
+
+  test "a raised lost commit response is unknown and is never replayed", context do
+    failure = %DBConnection.ConnectionError{message: "private lost commit response"}
+
+    assert {:error, %Error{code: :commit_outcome_unknown, type: :connection_error} = error} =
+             context.store
+             |> engine(RaisedConnectionAdapter)
+             |> Selecto.transaction(
+               fn tx ->
+                 Adapter.insert(tx.connection, %{id: 1})
+                 :done
+               end,
+               failure_phase: :after_callback,
+               failure: failure
+             )
+
+    refute inspect(error) =~ failure.message
+    assert Agent.get(context.store, & &1) == %{rows: [%{id: 1}], events: [:begin, :commit]}
+  end
+
+  test "a host-raised driver exception retains its identity after rollback", context do
+    failure = %DBConnection.ConnectionError{message: "host-owned failure"}
+
+    assert assert_raise(DBConnection.ConnectionError, fn ->
+             Selecto.transaction(context.engine, fn tx ->
+               Adapter.insert(tx.connection, %{id: 1})
+               raise failure
+             end)
+           end) == failure
+
+    assert Agent.get(context.store, & &1) == %{rows: [], events: [:begin, :rollback]}
+  end
+
+  test "unexpected adapter exceptions retain their identity", context do
+    failure = %HostFailureError{message: "adapter programmer failure", marker: make_ref()}
+
+    assert assert_raise(HostFailureError, fn ->
+             context.store
+             |> engine(RaisedConnectionAdapter)
+             |> Selecto.transaction(fn _tx -> :never end,
+               failure_phase: :before_callback,
+               failure: failure
+             )
+           end) == failure
+
+    assert Agent.get(context.store, & &1) == %{rows: [], events: []}
   end
 
   test "an invalid adapter transaction result still has the public code-bearing identity",
