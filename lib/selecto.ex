@@ -975,11 +975,14 @@ defmodule Selecto do
   Run a callback on an adapter-owned transaction connection.
 
   A returned callback value is opaque, including an error tuple. Use
-  `rollback/2` to abort explicitly. A failed public engine operation marks the
-  transaction failed even when ignored, and is rolled back before return.
+  `rollback/2` to abort explicitly. A failed public operation on this transaction's
+  engine marks its own scope failed even when ignored; a failed nested transaction
+  also marks its parent. Unrelated engines and configuration refusals do not mark
+  this scope. Rollback completes before return.
   Host exceptions, throws and exits propagate after rollback. The scoped engine
-  belongs to this callback process and cannot be reused outside its lifetime.
-  A failed or uncertain COMMIT is never retried.
+  and its streams belong to this callback process and lifetime; streams check
+  that scope when enumeration starts or resumes. A failed or uncertain COMMIT
+  is never retried.
   """
   @spec transaction(t(), (t() -> term()), keyword()) ::
           {:ok, term()} | {:error, Selecto.Error.t()}

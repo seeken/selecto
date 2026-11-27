@@ -62,17 +62,26 @@ end)
 ```
 
 `{:error, value}` returned by a callback alone is an ordinary callback value:
-it commits and returns `{:ok, {:error, value}}`. A failed public engine operation
-inside the callback marks the transaction failed, even if its error was ignored;
-that transaction rolls back and returns its first typed refusal. Host raises,
+it commits and returns `{:ok, {:error, value}}`. A failed public operation on the
+transaction engine marks its own scope failed, even if its error was ignored;
+that transaction rolls back and returns its first typed refusal. A failed nested
+transaction also marks its parent. Failures on unrelated engines and refusals
+from configuration do not mark the transaction. Host raises,
 throws and exits propagate unchanged after rollback. Commit is attempted once;
 a timeout or connection loss does not cause a write to be replayed. If the
 callback completed but the connection or timeout prevented a commit response,
 the native code is `:commit_outcome_unknown`; the established wire type/details
 remain unchanged. An explicit adapter unknown code is retained.
 
-Use the transaction engine only in its callback process and lifetime. Selecto
-checks this before public I/O. Native Postgrex/DBConnection cancellation releases
+`Selecto.rollback(tx)` uses the default reason `:rollback`. A typed
+`Selecto.Error` reason returns unchanged; other host terms return in
+`details.reason`, with code `:rolled_back` and type `:transaction_rollback`.
+These native host reasons are not a canonical wire payload.
+
+Use the transaction engine and its streams only in its callback process and
+lifetime. Selecto checks this before public I/O and whenever stream enumeration
+starts or resumes. A typed stream failure marks that stream's transaction scope
+before it is re-raised, so rescuing the exception cannot commit earlier writes. Native Postgrex/DBConnection cancellation releases
 or discards the driver connection before reuse; lazy streams require adapter
 support and own their cursor while enumerated. Halt streams through normal
 Enumerable control flow so teardown runs. The host retains connection/pool
