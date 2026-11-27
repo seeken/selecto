@@ -85,7 +85,11 @@ before it is re-raised, so rescuing the exception cannot commit earlier writes. 
 or discards the driver connection before reuse; lazy streams require adapter
 support and own their cursor while enumerated. Halt streams through normal
 Enumerable control flow so teardown runs. The host retains connection/pool
-ownership. Transaction reads bypass the shared result cache even when
+ownership. A transaction scope synchronously halts its outstanding suspended
+streams before commit or rollback. Their finalizers run in the owning process;
+escaped continuations remain refused and cannot reset a later query's guards.
+A cleanup failure triggers rollback; an existing callback failure or refusal
+keeps precedence. Transaction reads bypass the shared result cache even when
 `cache: true` is requested: they see their own writes and cannot publish
 uncommitted rows to later reads. No async facade or process-global driver
 settings are introduced.

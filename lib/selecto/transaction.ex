@@ -8,6 +8,8 @@ defmodule Selecto.Transaction do
   @callback_value :selecto_callback_result
   @callback_failure :selecto_callback_failure
   @rollback :selecto_explicit_rollback
+  @streams :selecto_transaction_streams
+  @teardown :selecto_transaction_teardown
 
   @spec run(Selecto.t(), (Selecto.t() -> term()), keyword()) ::
           {:ok, term()} | {:error, Error.t()}
@@ -88,7 +90,7 @@ defmodule Selecto.Transaction do
         :ok
 
       {owner, ref} when owner == self() ->
-        if active_scope?(ref),
+        if active_scope?(ref) and not Process.get({@teardown, ref}, false),
           do: :ok,
           else: stale_scope()
 
@@ -192,6 +194,79 @@ defmodule Selecto.Transaction do
 
   def scope_stream(_selecto, result), do: result
 
+  @doc false
+  def suspend_stream(
+        %Selecto{runtime: %Context{metadata: metadata}},
+        lease,
+        continuation,
+        accumulator
+      ) do
+    {owner, ref} = Map.fetch!(metadata, :transaction_scope)
+    true = owner == self()
+    key = {@streams, ref}
+    # A resumed cursor retains its acquisition position, so native guards
+    # restore in reverse acquisition order during teardown.
+    streams = Process.get(key, [])
+    suspended = {lease, continuation, accumulator}
+
+    streams =
+      if List.keymember?(streams, lease, 0),
+        do: List.keyreplace(streams, lease, 0, suspended),
+        else: [suspended | streams]
+
+    Process.put(key, streams)
+    :ok
+  end
+
+  @doc false
+  def complete_stream(%Selecto{runtime: %Context{metadata: metadata}}, lease) do
+    {owner, ref} = Map.fetch!(metadata, :transaction_scope)
+    true = owner == self()
+    key = {@streams, ref}
+
+    case Process.get(key, []) |> List.keydelete(lease, 0) do
+      [] -> Process.delete(key)
+      remaining -> Process.put(key, remaining)
+    end
+
+    :ok
+  end
+
+  defp close_streams(ref) do
+    Process.put({@teardown, ref}, true)
+    # Remove ownership before invoking finalizers: even a failing finalizer
+    # is attempted once, and the remaining resources are still closed.
+    streams = Process.delete({@streams, ref}) || []
+
+    Enum.reduce(streams, nil, fn {_lease, continuation, accumulator}, first_failure ->
+      try do
+        continuation.({:halt, accumulator})
+        first_failure
+      catch
+        kind, reason -> first_failure || {:failed, kind, reason, __STACKTRACE__}
+      end
+    end)
+  end
+
+  defp finish_streams(ref, outcome) do
+    primary_failure? =
+      case outcome do
+        {:returned, _value} ->
+          Enum.any?(Process.get(@scope_stack, []), fn
+            {^ref, %Error{}} -> true
+            _frame -> false
+          end)
+
+        _failure ->
+          true
+      end
+
+    case close_streams(ref) do
+      nil -> outcome
+      cleanup_failure -> if primary_failure?, do: outcome, else: cleanup_failure
+    end
+  end
+
   defp active_scope?(ref),
     do: Enum.any?(Process.get(@scope_stack, []), fn {active, _error} -> active == ref end)
 
@@ -232,6 +307,8 @@ defmodule Selecto.Transaction do
           kind, reason -> {:failed, kind, reason, __STACKTRACE__}
         end
 
+      outcome = finish_streams(ref, outcome)
+
       case outcome do
         {:returned, value} ->
           case Process.get(@scope_stack, []) do
@@ -251,6 +328,8 @@ defmodule Selecto.Transaction do
           adapter.rollback(connection, {@callback_failure, ref, kind, reason, stack})
       end
     after
+      Process.delete({@streams, ref})
+      Process.delete({@teardown, ref})
       # Retain failures recorded on outer engines while the inner frame ran.
       remaining =
         Enum.reject(Process.get(@scope_stack, []), fn {active, _error} -> active == ref end)

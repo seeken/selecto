@@ -981,8 +981,9 @@ defmodule Selecto do
   this scope. Rollback completes before return.
   Host exceptions, throws and exits propagate after rollback. The scoped engine
   and its streams belong to this callback process and lifetime; streams check
-  that scope when enumeration starts or resumes. A failed or uncertain COMMIT
-  is never retried.
+  that scope when enumeration starts or resumes. Outstanding suspended streams
+  are halted in the owning process before commit or rollback. A failed or
+  uncertain COMMIT is never retried.
   """
   @spec transaction(t(), (t() -> term()), keyword()) ::
           {:ok, term()} | {:error, Selecto.Error.t()}
@@ -1397,6 +1398,9 @@ defmodule Selecto do
     (a parameter the driver cannot encode, a server error, a timeout) raises
     `Selecto.Error`, whose `type`, `message` and `details` are those of
     the `Selecto.Error` the non-stream entry points return for the same failure.
+  - On a transaction engine, enumeration and resumed continuations stay within
+    that engine's process and lifetime. Any suspended native resource is halted
+    before the scope commits or rolls back.
   """
   @spec execute_stream(Selecto.Types.t(), keyword()) :: Selecto.Types.safe_execute_stream_result()
   def execute_stream(selecto, opts \\ []) do
