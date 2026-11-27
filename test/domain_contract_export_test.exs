@@ -2,7 +2,9 @@ defmodule Selecto.DomainContractExportTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Domain
+  alias Selecto.Domain.ContractExport
   alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.Sections
 
   defp relation(table) do
     %{
@@ -229,7 +231,7 @@ defmodule Selecto.DomainContractExportTest do
       "co_domains" => %{"sites" => %{"search" => %{"rank" => 0}}}
     }
 
-    flagged = Selecto.Domain.ContractExport.flags(nested)
+    flagged = ContractExport.flags(nested)
     assert flagged["writes"]["scope"]["tenant"] == %{"required" => true, "field" => "site_id"}
     lines = flagged["writes"]["relationships"]["lines"]
     assert lines["writable"] == true
@@ -305,7 +307,7 @@ defmodule Selecto.DomainContractExportTest do
     keys = Domain.contract_keys()
 
     assert keys.top_level ==
-             Selecto.Domain.Sections.sections() |> Map.values() |> List.flatten() |> Enum.sort()
+             Sections.sections() |> Map.values() |> List.flatten() |> Enum.sort()
 
     for key <- ~w(associations jsonb_schemas require_tenant tenant_required domain_data events
                   json_schemas source writes),

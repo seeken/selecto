@@ -1,6 +1,8 @@
 defmodule SelectoUpdato.Multi do
   @moduledoc false
 
+  alias Selecto.Domain.WriteContract, as: DomainWriteContract
+  alias Selecto.Write.Batch
   alias SelectoUpdato.{Error, GovernedWrite, Operation, PortableCommand}
 
   defstruct operations: []
@@ -87,7 +89,7 @@ defmodule SelectoUpdato.Multi do
 
         with {:ok, commands, context} <-
                compile_operations(operations, selecto, prepared_opts, true),
-             {:ok, batch} <- Selecto.Write.Batch.new(commands) do
+             {:ok, batch} <- Batch.new(commands) do
           GovernedWrite.prepared(batch, context)
         else
           {:error, %Error{} = error} ->
@@ -112,7 +114,7 @@ defmodule SelectoUpdato.Multi do
     else
       with {:ok, commands, context} <-
              compile_operations(operations, selecto, compile_opts, false),
-           {:ok, batch} <- Selecto.Write.Batch.new(commands) do
+           {:ok, batch} <- Batch.new(commands) do
         GovernedWrite.execute(selecto, batch, Keyword.put(opts, :context, context))
       end
     end
@@ -233,7 +235,7 @@ defmodule SelectoUpdato.Multi do
 
   defp native_storage_rules?(operation, opts) do
     Keyword.get(opts, :storage_backend) == :sqlite and
-      case Selecto.Domain.WriteContract.compile(operation.domain) do
+      case DomainWriteContract.compile(operation.domain) do
         {:ok, contract} ->
           SelectoUpdato.RuleValidation.requires_storage_candidate?(operation.type, contract)
 

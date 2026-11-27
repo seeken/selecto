@@ -1,5 +1,7 @@
 defmodule Selecto.DomainValidatorTest do
   use ExUnit.Case
+  alias Selecto.Domain.Contract.Relations
+  alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.DomainValidator
   alias Selecto.DomainValidator.ValidationError
   alias Selecto.ViewPublisher
@@ -8,7 +10,7 @@ defmodule Selecto.DomainValidatorTest do
     relation = %{primary_key: [:order_id, "product_id"], fields: [:order_id, :product_id]}
 
     validate = fn relation ->
-      Selecto.Domain.Contract.Relations.validate_relation_primary_key(
+      Relations.validate_relation_primary_key(
         [],
         :order_detail,
         relation,
@@ -25,7 +27,7 @@ defmodule Selecto.DomainValidatorTest do
       schemas: %{details: relation}
     }
 
-    assert Selecto.Domain.Values.foreign_keys(domain) == {%{}, []}
+    assert DomainValues.foreign_keys(domain) == {%{}, []}
 
     assert [%{code: :primary_key_not_found}] = validate.(%{relation | fields: [:order_id]})
 

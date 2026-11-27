@@ -9,10 +9,12 @@ defmodule Selecto.Builder.Subselect do
 
   import Selecto.Builder.Sql.Helpers, only: [quote_identifier: 2]
   # alias Selecto.SQL.Params
-  alias Selecto.Types
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.Json.Operation, as: JsonOperation
+  alias Selecto.Types
 
   @doc """
   Build subselect clauses for the SELECT portion of the query.
@@ -685,7 +687,7 @@ defmodule Selecto.Builder.Subselect do
   defp unwrap_dialect_fragment!({:ok, iodata}), do: {iodata, []}
 
   defp unwrap_dialect_fragment!({:error, %Selecto.Error{} = error}),
-    do: Selecto.Builder.ScopeRefusal.unsupported!(error)
+    do: ScopeRefusal.unsupported!(error)
 
   defp unwrap_dialect_fragment!({:error, reason}),
     do: raise(ArgumentError, "unsupported subselect dialect fragment: #{inspect(reason)}")
@@ -1602,10 +1604,10 @@ defmodule Selecto.Builder.Subselect do
           field_name = adapter_quote_identifier(selecto, to_string(field))
           value_param = {:param, value}
 
-          Selecto.Builder.ExactCompare.eq(
+          ExactCompare.eq(
             [target_alias, ".", field_name],
             value_param,
-            Selecto.Builder.ExactCompare.column?(selecto, to_string(field))
+            ExactCompare.column?(selecto, to_string(field))
           )
       end)
 

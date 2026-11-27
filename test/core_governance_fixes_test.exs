@@ -1,6 +1,8 @@
 defmodule Selecto.CoreGovernanceFixesTest do
   use ExUnit.Case, async: false
 
+  alias Selecto.Runtime.Context, as: RuntimeContext
+
   defp relation(table, columns, associations \\ %{}) do
     %{
       source_table: table,
@@ -15,7 +17,7 @@ defmodule Selecto.CoreGovernanceFixesTest do
   setup do
     {:ok, conn} = SelectoDBSQLite.Adapter.connect(database: ":memory:")
     on_exit(fn -> SelectoDBSQLite.Adapter.disconnect(conn) end)
-    Process.put(:fix_conn, Selecto.Runtime.Context.new(SelectoDBSQLite.Adapter, conn))
+    Process.put(:fix_conn, RuntimeContext.new(SelectoDBSQLite.Adapter, conn))
     :ok
   end
 

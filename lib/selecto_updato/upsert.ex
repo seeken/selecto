@@ -3,9 +3,10 @@ defmodule SelectoUpdato.Upsert do
   Upsert (insert or update on conflict) operation building for SelectoUpdato.
   """
 
-  alias SelectoUpdato.Operation
+  alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias SelectoUpdato.Error
   alias SelectoUpdato.KeyNormalizer
+  alias SelectoUpdato.Operation
   alias SelectoUpdato.WriteContract
 
   @doc """
@@ -182,8 +183,8 @@ defmodule SelectoUpdato.Upsert do
   defp normalize_requested_conflict_target(_target, _domain), do: {:error, :unknown_field}
 
   defp normalize_field_ref(field, domain) when is_atom(field) or is_binary(field) do
-    source = Selecto.Domain.Contract.Shared.Core.map_value(domain, :source)
-    columns = Selecto.Domain.Contract.Shared.Core.map_value(source, :columns) || %{}
+    source = ContractCore.map_value(domain, :source)
+    columns = ContractCore.map_value(source, :columns) || %{}
     columns = if is_map(columns), do: columns, else: %{}
     declared = Enum.find(Map.keys(columns), &(to_string(&1) == to_string(field)))
 

@@ -1,5 +1,7 @@
 defmodule SelectoUpdato.MutationTest do
   use ExUnit.Case, async: true
+  alias Selecto.Domain.WriteContract, as: DomainWriteContract
+  alias Selecto.Write.Capabilities
   alias SelectoUpdato.{Mutation, PortableCommand}
 
   test "root expressions preserve native intent and require adapter support" do
@@ -23,7 +25,7 @@ defmodule SelectoUpdato.MutationTest do
     assert :mutation_expressions in command.required_capabilities
 
     assert {:error, %{type: :write_capability_missing}} =
-             Selecto.Write.Capabilities.require(%{protocol_version: 1, update: true}, command)
+             Capabilities.require(%{protocol_version: 1, update: true}, command)
   end
 
   test "string domain upsert targets preserve unfamiliar declared field names without atoms" do
@@ -103,7 +105,7 @@ defmodule SelectoUpdato.MutationTest do
         }
       })
 
-    {:ok, contract} = Selecto.Domain.WriteContract.compile(authored)
+    {:ok, contract} = DomainWriteContract.compile(authored)
 
     assignment = %{
       field: "quantity",

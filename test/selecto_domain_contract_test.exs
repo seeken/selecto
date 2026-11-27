@@ -4,6 +4,8 @@ defmodule Selecto.DomainContractTest do
   alias Selecto.Domain
   alias Selecto.Domain.Contract
   alias Selecto.Domain.ContractVerification
+  alias Selecto.Domain.Examples
+  alias Selecto.Domain.Examples.Compatibility, as: ExampleCompatibility
   alias Selecto.DomainValidator
 
   describe "validate/1" do
@@ -107,15 +109,13 @@ defmodule Selecto.DomainContractTest do
 
     test "builds stable canonical compatibility artifacts" do
       assert {:ok, artifacts} =
-               Selecto.Domain.Examples.Compatibility.query_contract_artifacts(
-                 generated_at: "2026-05-18T00:00:00Z"
-               )
+               ExampleCompatibility.query_contract_artifacts(generated_at: "2026-05-18T00:00:00Z")
 
-      expectations = Selecto.Domain.Examples.Compatibility.expectations()
+      expectations = ExampleCompatibility.expectations()
 
       for {domain_id, artifact} <- artifacts do
         expected = Map.fetch!(expectations, domain_id)
-        summary = Selecto.Domain.Examples.Compatibility.query_summary(artifact)
+        summary = ExampleCompatibility.query_summary(artifact)
 
         assert artifact["domain_id"] == Atom.to_string(domain_id)
         assert artifact["generated_at"] == "2026-05-18T00:00:00Z"
@@ -126,7 +126,7 @@ defmodule Selecto.DomainContractTest do
         assert summary.published_view_ids == expected.published_view_ids
       end
 
-      assert :ok = Selecto.Domain.Examples.Compatibility.check()
+      assert :ok = ExampleCompatibility.check()
     end
 
     test "reports missing required sections as structured diagnostics" do
@@ -2820,8 +2820,8 @@ defmodule Selecto.DomainContractTest do
 
   defp canonical_examples do
     [
-      work_items: Selecto.Domain.Examples.work_items(),
-      camp_registrations: Selecto.Domain.Examples.camp_registrations()
+      work_items: Examples.work_items(),
+      camp_registrations: Examples.camp_registrations()
     ]
   end
 

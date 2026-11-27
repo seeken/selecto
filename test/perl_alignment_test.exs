@@ -1,6 +1,8 @@
 defmodule Selecto.PerlAlignmentTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.Shorthand.Computed
+
   defp domain do
     %{
       name: "Alignment",
@@ -35,7 +37,7 @@ defmodule Selecto.PerlAlignmentTest do
       shorthand = %{kind: :bucket, field: "id", buckets: [%{label: "a", min: bound}]}
 
       {_, errors} =
-        Selecto.Domain.Shorthand.Computed.expand(
+        Computed.expand(
           put_in(domain(), [:source, :columns, :band], %{type: :string, computed: shorthand})
         )
 
@@ -46,7 +48,7 @@ defmodule Selecto.PerlAlignmentTest do
       shorthand = %{kind: :bucket, field: "id", buckets: [%{label: "a", min: bound}]}
 
       {_, errors} =
-        Selecto.Domain.Shorthand.Computed.expand(
+        Computed.expand(
           put_in(domain(), [:source, :columns, :band], %{type: :string, computed: shorthand})
         )
 

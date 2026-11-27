@@ -1,6 +1,8 @@
 defmodule Selecto.AnalyticsCatchupTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Analytics.Unit
+
   defp library do
     %{
       query_library: %{
@@ -58,9 +60,9 @@ defmodule Selecto.AnalyticsCatchupTest do
               kind: :ratio,
               numerator: %{kind: :currency, code: "USD"},
               denominator: %{kind: :count}
-            }} = Selecto.Analytics.Unit.normalize_unit(unit)
+            }} = Unit.normalize_unit(unit)
 
-    assert {:error, _} = Selecto.Analytics.Unit.normalize_unit(Map.put(unit, "unknown", true))
+    assert {:error, _} = Unit.normalize_unit(Map.put(unit, "unknown", true))
   end
 
   test "ratios require numeric public operands and cannot fan out owners" do

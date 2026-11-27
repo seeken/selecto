@@ -1,6 +1,8 @@
 defmodule Selecto.AssociationCatchupTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Runtime.Context, as: RuntimeContext
+
   defp relation(table, columns, associations \\ %{}) do
     %{
       source_table: table,
@@ -69,7 +71,7 @@ defmodule Selecto.AssociationCatchupTest do
     assert {:ok, _, _} = Selecto.Domain.validate(domain)
 
     query =
-      Selecto.configure!(domain, Selecto.Runtime.Context.new(SelectoDBSQLite.Adapter, conn),
+      Selecto.configure!(domain, RuntimeContext.new(SelectoDBSQLite.Adapter, conn),
         adapter: SelectoDBSQLite.Adapter
       )
       |> Selecto.select(["id", "total"])

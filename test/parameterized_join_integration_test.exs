@@ -2,6 +2,7 @@ defmodule Selecto.ParameterizedJoinIntegrationTest do
   use ExUnit.Case
 
   alias Selecto.Schema.ParameterizedJoin
+  alias Selecto.SQL.Params
 
   describe "process_parameterized_join/6" do
     setup do
@@ -400,6 +401,6 @@ defmodule Selecto.ParameterizedJoinIntegrationTest do
   end
 
   defp finalize_condition(condition) do
-    Selecto.SQL.Params.finalize(condition, adapter: SelectoDBPostgreSQL.Adapter)
+    Params.finalize(condition, adapter: SelectoDBPostgreSQL.Adapter)
   end
 end

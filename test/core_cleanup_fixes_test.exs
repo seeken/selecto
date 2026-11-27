@@ -1,6 +1,10 @@
 defmodule Selecto.CoreCleanupFixesTest do
   use ExUnit.Case, async: false
 
+  alias Selecto.Builder.OwnerKey
+  alias Selecto.Domain.Compose
+  alias Selecto.Runtime.Context, as: RuntimeContext
+
   defp relation(table, columns, associations \\ %{}) do
     %{
       source_table: table,
@@ -15,7 +19,7 @@ defmodule Selecto.CoreCleanupFixesTest do
   setup do
     {:ok, conn} = SelectoDBSQLite.Adapter.connect(database: ":memory:")
     on_exit(fn -> SelectoDBSQLite.Adapter.disconnect(conn) end)
-    Process.put(:fix_conn, Selecto.Runtime.Context.new(SelectoDBSQLite.Adapter, conn))
+    Process.put(:fix_conn, RuntimeContext.new(SelectoDBSQLite.Adapter, conn))
     :ok
   end
 
@@ -42,7 +46,7 @@ defmodule Selecto.CoreCleanupFixesTest do
     end
 
     assert {:ok, %{domain: %{name: "Composed"}}, _} =
-             Selecto.Domain.Compose.compose(%{name: "Base"}, [%{name: "Composed"}], fun)
+             Compose.compose(%{name: "Base"}, [%{name: "Composed"}], fun)
 
     assert_receive {:normalized, %{name: "Base"}}
     assert_receive {:normalized, %{name: "Composed"}}
@@ -73,7 +77,7 @@ defmodule Selecto.CoreCleanupFixesTest do
     try do
       # The normal SQL builder installs the shared read-clock compile context.
       Selecto.ReadClock.with_context(q, fn ->
-        for _ <- 1..4, do: Selecto.Builder.OwnerKey.sql(q, :selecto_root, :key)
+        for _ <- 1..4, do: OwnerKey.sql(q, :selecto_root, :key)
       end)
 
       :cprof.pause()
@@ -87,7 +91,7 @@ defmodule Selecto.CoreCleanupFixesTest do
         )
 
       assert_raise Selecto.Builder.ScopeRefusal, fn ->
-        Selecto.Builder.OwnerKey.sql(bad, :selecto_root, :key)
+        OwnerKey.sql(bad, :selecto_root, :key)
       end
     after
       :cprof.stop()

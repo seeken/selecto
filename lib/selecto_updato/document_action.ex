@@ -9,6 +9,7 @@ defmodule SelectoUpdato.DocumentAction do
   only after the usual caller authorization and scope checks have succeeded.
   """
 
+  alias Selecto.Document.ObjectId
   alias Selecto.Document.ShapeRelease
   alias Selecto.Write.DocumentMutation
   alias SelectoUpdato.{ActionPlan, Error, Operation}
@@ -226,7 +227,7 @@ defmodule SelectoUpdato.DocumentAction do
     end
   end
 
-  defp identity_value?("object_id", value), do: Selecto.Document.ObjectId.valid?(value)
+  defp identity_value?("object_id", value), do: ObjectId.valid?(value)
   defp identity_value?("string", value), do: is_binary(value) and value != ""
   defp identity_value?("integer", value), do: is_integer(value)
   defp identity_value?(_type, _value), do: false

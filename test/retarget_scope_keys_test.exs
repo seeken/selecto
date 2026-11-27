@@ -3,6 +3,7 @@ defmodule Selecto.RetargetScopeKeysTest do
   # target row by its primary key AND those keys: ids repeat across scopes.
   use ExUnit.Case, async: true
 
+  alias Selecto.Runtime.Context, as: RuntimeContext
   alias SelectoDBSQLite.Adapter
 
   # The retarget scope-key fixture (intprobe4). Accounts and regions are
@@ -139,7 +140,7 @@ defmodule Selecto.RetargetScopeKeysTest do
         &Map.drop(&1, [:source_scope_key, :target_scope_key])
       )
 
-    context = Selecto.Runtime.Context.new(Adapter, :compile_only)
+    context = RuntimeContext.new(Adapter, :compile_only)
 
     {sql, _params} =
       domain

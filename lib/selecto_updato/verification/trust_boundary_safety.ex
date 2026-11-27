@@ -9,6 +9,7 @@ defmodule SelectoUpdato.Verification.TrustBoundarySafety do
   command or trusted adapter invocation is authorized.
   """
 
+  alias Selecto.Domain.Examples
   alias Selecto.Verification.BoundedModel
 
   @spec verify() :: BoundedModel.report()
@@ -104,7 +105,7 @@ defmodule SelectoUpdato.Verification.TrustBoundarySafety do
   defp action_state(case_name, mode) do
     {:ok, plan} =
       SelectoUpdato.plan_domain_action(
-        Selecto.Domain.Examples.work_items(),
+        Examples.work_items(),
         %{action: :archive, target: 7}
       )
 
@@ -141,7 +142,7 @@ defmodule SelectoUpdato.Verification.TrustBoundarySafety do
 
   defp provenance_state(:modified_contract_only_plan = case_name) do
     {:ok, document, _diagnostics} =
-      SelectoUpdato.DomainContract.json_document(Selecto.Domain.Examples.work_items(),
+      SelectoUpdato.DomainContract.json_document(Examples.work_items(),
         generated_at: "2026-08-12T00:00:00Z"
       )
 

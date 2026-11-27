@@ -2,6 +2,7 @@ defmodule Selecto.RetargetTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Retarget
+  alias Selecto.Runtime.Context, as: RuntimeContext
 
   defp relation(table, primary_key, columns, associations \\ %{}) do
     %{
@@ -64,7 +65,7 @@ defmodule Selecto.RetargetTest do
   defp configure(domain \\ domain()) do
     Selecto.configure!(
       domain,
-      Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only)
+      RuntimeContext.new(SelectoDBPostgreSQL.Adapter, :compile_only)
     )
   end
 

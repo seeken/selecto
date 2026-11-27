@@ -1,5 +1,6 @@
 defmodule Selecto.AssociationFieldInequalityTest do
   use ExUnit.Case, async: false
+  alias Selecto.Builder.Association
   alias SelectoDBSQLite.Adapter
 
   test "flat joins and collections exclude self rows and preserve type and tenant boundaries" do
@@ -49,7 +50,7 @@ defmodule Selecto.AssociationFieldInequalityTest do
 
     for other <- ["missing", "legs.parent_id", "parent_id) OR TRUE"] do
       assert_raise ArgumentError, fn ->
-        Selecto.Builder.Association.policy_conditions(
+        Association.policy_conditions(
           selecto,
           "child",
           %{id: {:ne, {:field, other}}},
@@ -65,7 +66,7 @@ defmodule Selecto.AssociationFieldInequalityTest do
       })
 
     assert_raise ArgumentError, fn ->
-      Selecto.Builder.Association.policy_conditions(
+      Association.policy_conditions(
         selecto,
         "child",
         %{id: {:ne, {:field, :parent_id}}},

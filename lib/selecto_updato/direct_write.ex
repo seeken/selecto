@@ -7,8 +7,9 @@ defmodule SelectoUpdato.DirectWrite do
   Trusted tenant context and captured queries are supplied through host options,
   not inferred from submitted command data.
   """
-  alias SelectoUpdato.{Error, PortableCommand}
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.WriteContract, as: DomainWriteContract
+  alias SelectoUpdato.{Error, PortableCommand}
 
   @keys ~w(operation relation assignments predicate returning conflict_target upsert_update_fields)
 
@@ -20,7 +21,7 @@ defmodule SelectoUpdato.DirectWrite do
   def import_domain(domain) when is_map(domain) and not is_struct(domain) do
     with true <- valid_keys?(domain),
          domain = native_domain(domain),
-         {:ok, _} <- Selecto.Domain.WriteContract.compile(domain) do
+         {:ok, _} <- DomainWriteContract.compile(domain) do
       {:ok, domain}
     else
       {:error, error} -> {:error, Error.new(error.type, error.message, details: error.details)}

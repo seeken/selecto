@@ -7,6 +7,7 @@ defmodule Selecto.Builder.SetOperations do
   """
 
   alias Selecto.Builder.Sql
+  alias Selecto.SQL.Params
 
   @doc """
   Build SQL for set operations in the query.
@@ -84,8 +85,8 @@ defmodule Selecto.Builder.SetOperations do
     # are rebound as its params, and one it does not bind refuses, as for any
     # nested query (Selecto.SQL.Params.rebind_finalized/3): left as text, it
     # would bind the statement's earlier values.
-    {sql, params} = Selecto.SQL.Params.finalize(iodata, adapter: selecto.adapter)
-    {Selecto.SQL.Params.rebind_finalized(sql, params, selecto.adapter), params}
+    {sql, params} = Params.finalize(iodata, adapter: selecto.adapter)
+    {Params.rebind_finalized(sql, params, selecto.adapter), params}
   end
 
   # SQLite compound terms must be SELECT statements. Derived tables preserve

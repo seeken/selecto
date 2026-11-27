@@ -1,6 +1,7 @@
 defmodule Selecto.SQLiteSetOperationsTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Builder.SetOperations
   alias SelectoDBSQLite.Adapter
 
   setup do
@@ -65,7 +66,7 @@ defmodule Selecto.SQLiteSetOperationsTest do
     assert rows(result) == [[3]]
     assert {_sql, params} = Selecto.to_sql(result)
     assert params == [1, 2, 2, 3, 3, 4, 4]
-    assert Selecto.Builder.SetOperations.extract_set_operation_params(result) == params
+    assert SetOperations.extract_set_operation_params(result) == params
   end
 
   test "nested right operands retain their compound query", %{query: query} do

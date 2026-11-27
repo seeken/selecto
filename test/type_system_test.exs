@@ -1,6 +1,7 @@
 defmodule Selecto.TypeSystemTest do
   use ExUnit.Case
 
+  alias Selecto.Domain.Projector
   alias Selecto.TypeSystem
 
   defp domain do
@@ -130,7 +131,7 @@ defmodule Selecto.TypeSystemTest do
 
   test "query contracts preserve sortable microsecond temporal types" do
     surface =
-      Selecto.Domain.Projector.query_contract_field_surface(
+      Projector.query_contract_field_surface(
         %{},
         "published_at_usec",
         :source,

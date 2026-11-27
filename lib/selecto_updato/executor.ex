@@ -1,6 +1,9 @@
 defmodule SelectoUpdato.Executor do
   @moduledoc false
 
+  alias Selecto.Domain.WriteContract, as: DomainWriteContract
+  alias Selecto.Write.SharedContract
+  alias Selecto.Write.UniqueKeys
   alias SelectoUpdato.{Error, GovernedWrite, Operation, PortableCommand}
 
   @execute_event [:selecto_updato, :execute]
@@ -12,7 +15,7 @@ defmodule SelectoUpdato.Executor do
 
   def execute(%Operation{} = operation, %Selecto{} = selecto, opts) do
     with :ok <-
-           Selecto.Write.SharedContract.preflight(
+           SharedContract.preflight(
              operation,
              Selecto.AdapterSupport.adapter_name(selecto.adapter)
            ) do
@@ -126,7 +129,7 @@ defmodule SelectoUpdato.Executor do
       {:ok, envelope(result, operation, opts)}
     else
       {:error, %Selecto.Write.Error{} = error} ->
-        {:error, from_write_error(Selecto.Write.UniqueKeys.normalize(error, operation.domain))}
+        {:error, from_write_error(UniqueKeys.normalize(error, operation.domain))}
 
       {:error, %Error{} = error} ->
         {:error, error}
@@ -207,7 +210,7 @@ defmodule SelectoUpdato.Executor do
 
     required_native =
       native and
-        case Selecto.Domain.WriteContract.compile(operation.domain) do
+        case DomainWriteContract.compile(operation.domain) do
           {:ok, contract} ->
             SelectoUpdato.NestedGraph.nested?(operation) or
               SelectoUpdato.RuleValidation.requires_storage_candidate?(operation.type, contract)
@@ -278,7 +281,7 @@ defmodule SelectoUpdato.Executor do
   end
 
   defp required_domain_rules?(domain, operation) do
-    case Selecto.Domain.WriteContract.compile(domain) do
+    case DomainWriteContract.compile(domain) do
       {:ok, contract} ->
         SelectoUpdato.RuleValidation.requires_storage_candidate?(operation, contract) or
           Enum.any?(contract.relationships, fn {_name, relationship} ->

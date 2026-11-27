@@ -1,6 +1,7 @@
 defmodule SelectoUpdato.ActionPlannerTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.Examples
   alias SelectoUpdato.{ActionPlan, DomainContract, Operation, PlannedOperation}
 
   test "plans an updato action into a scoped update operation" do
@@ -60,7 +61,7 @@ defmodule SelectoUpdato.ActionPlannerTest do
 
   test "plans canonical ecosystem actions without host execution" do
     assert {:ok, %ActionPlan{} = work_item_plan} =
-             SelectoUpdato.plan_domain_action(Selecto.Domain.Examples.work_items(), %{
+             SelectoUpdato.plan_domain_action(Examples.work_items(), %{
                action: :archive,
                target: %{id: 42},
                inputs: %{reason: "completed"}
@@ -73,7 +74,7 @@ defmodule SelectoUpdato.ActionPlannerTest do
     assert work_item_plan.inputs["reason"] == "completed"
 
     assert {:ok, %ActionPlan{} = camp_plan} =
-             SelectoUpdato.plan_domain_action(Selecto.Domain.Examples.camp_registrations(), %{
+             SelectoUpdato.plan_domain_action(Examples.camp_registrations(), %{
                action: :check_in_camper,
                target: %{id: 7},
                inputs: %{

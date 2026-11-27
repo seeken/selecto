@@ -1,6 +1,8 @@
 defmodule Selecto.QueryMemberDataTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.QueryMembers.Data
+
   defp relation(table, columns) do
     %{
       source_table: table,
@@ -96,11 +98,11 @@ defmodule Selecto.QueryMemberDataTest do
     ordinary = put_in(domain().query_members.ctes.order_totals, [:join, :owner_key], identifier)
 
     assert_raise ArgumentError, ~r/255-byte runtime limit/, fn ->
-      Selecto.QueryMembers.Data.to_runtime(base, :ctes, "orders", ordinary)
+      Data.to_runtime(base, :ctes, "orders", ordinary)
     end
 
     recursive =
-      Selecto.QueryMembers.Data.to_runtime(
+      Data.to_runtime(
         base,
         :ctes,
         identifier,
@@ -155,7 +157,7 @@ defmodule Selecto.QueryMemberDataTest do
     parent = Selecto.configure!(domain(), :compile_only, mode: :strict)
 
     spec =
-      Selecto.QueryMembers.Data.to_runtime(
+      Data.to_runtime(
         parent,
         :laterals,
         "latest_order",
@@ -186,7 +188,7 @@ defmodule Selecto.QueryMemberDataTest do
       )
 
     restricted_spec =
-      Selecto.QueryMembers.Data.to_runtime(
+      Data.to_runtime(
         restricted_parent,
         :laterals,
         "latest_order",
@@ -203,7 +205,7 @@ defmodule Selecto.QueryMemberDataTest do
     invalid_parent = %{parent | domain: put_in(parent.domain, [:schemas, :order], invalid_schema)}
 
     spec =
-      Selecto.QueryMembers.Data.to_runtime(
+      Data.to_runtime(
         invalid_parent,
         :laterals,
         "latest_order",

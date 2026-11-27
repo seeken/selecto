@@ -1,17 +1,20 @@
 defmodule SelectoUpdato.PortableCommand do
   @moduledoc false
 
-  alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Builder.ExactCompare
   alias Selecto.Domain
+  alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.Domain.WriteContract
+  alias Selecto.Write.SharedContract
   alias Selecto.Write.{Command, RecordRequest}
 
   alias SelectoUpdato.{
     ActionAuthorization,
     ChoiceMembership,
     Error,
-    NestedGraph,
     Mutation,
+    NestedGraph,
     Operation,
     PlannedOperation,
     QueryEnforcement,
@@ -27,7 +30,7 @@ defmodule SelectoUpdato.PortableCommand do
   def compile(%Operation{} = operation, opts) when is_list(opts) do
     result =
       with :ok <-
-             Selecto.Write.SharedContract.preflight(
+             SharedContract.preflight(
                operation,
                Keyword.get(opts, :storage_backend)
              ) do
@@ -35,7 +38,7 @@ defmodule SelectoUpdato.PortableCommand do
           {:ok, _contract, true} ->
             if map_size(Selecto.HostBindings.fields(operation.domain)) > 0,
               do:
-                Selecto.Write.SharedContract.error(
+                SharedContract.error(
                   :unsupported_feature,
                   "nested host-bound writes are unsupported"
                 ),
@@ -112,7 +115,7 @@ defmodule SelectoUpdato.PortableCommand do
     native_constraints = RuleValidation.native_constraints(operation.type, contract)
 
     with :ok <-
-           Selecto.Write.SharedContract.preflight(operation, Keyword.get(opts, :storage_backend)),
+           SharedContract.preflight(operation, Keyword.get(opts, :storage_backend)),
          :ok <- ensure_trusted_filters_applied(operation, opts),
          :ok <- ensure_write_policy(contract, operation.type),
          :ok <- ensure_supported_operation(contract, operation.type),
@@ -571,7 +574,7 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   defp validate_values_foreign_keys(domain, assignments, relation) do
-    {foreign_keys, _errors} = Selecto.Domain.Values.foreign_keys(domain)
+    {foreign_keys, _errors} = DomainValues.foreign_keys(domain)
 
     Enum.reduce_while(assignments, :ok, fn %{field: field, value: assignment}, _acc ->
       case {Map.get(foreign_keys, field_id(field)), assignment} do
@@ -2134,7 +2137,7 @@ defmodule SelectoUpdato.PortableCommand do
     fields =
       (List.wrap(map_value(operation.domain, :required_filters)) ++
          Keyword.get(operation.opts || [], :trusted_required_filters, []) ++ List.wrap(evidence))
-      |> Enum.flat_map(&Selecto.Builder.ExactCompare.comparison_fields/1)
+      |> Enum.flat_map(&ExactCompare.comparison_fields/1)
       |> Enum.map(&(&1 |> String.split(".") |> List.last()))
 
     case Enum.uniq(Map.get(metadata, :tenant_fields, []) ++ fields) do
@@ -2151,7 +2154,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp guard_tenant(domain, tenant_field, tenant_id) do
     guard = %{tenant_field: tenant_field, tenant_value: tenant_id}
 
-    case Selecto.Builder.ExactCompare.text_column?(domain, tenant_field) do
+    case ExactCompare.text_column?(domain, tenant_field) do
       true -> guard
       mode -> Map.put(guard, :tenant_exact, mode)
     end

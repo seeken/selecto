@@ -1,8 +1,10 @@
 defmodule SelectoUpdato.Verification.NestedCompositionSafetyTest do
   use ExUnit.Case, async: true
 
+  alias SelectoUpdato.Verification.NestedCompositionSafety
+
   test "all finite general-composition states satisfy the declared invariants" do
-    report = SelectoUpdato.Verification.NestedCompositionSafety.verify()
+    report = NestedCompositionSafety.verify()
 
     assert report.proved?
     assert report.proof_level == :bounded_exhaustive

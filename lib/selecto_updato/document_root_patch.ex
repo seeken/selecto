@@ -1,6 +1,7 @@
 defmodule SelectoUpdato.DocumentRootPatch do
   @moduledoc false
   alias Selecto.Document.{Path, ShapeRelease}
+  alias Selecto.Query.Plan, as: QueryPlan
   alias Selecto.Write.DocumentMutation
   alias SelectoUpdato.Error
 
@@ -60,7 +61,7 @@ defmodule SelectoUpdato.DocumentRootPatch do
   defp resolve_value(_, _, _, _), do: invalid(:unsupported_document_mutations)
 
   defp typed?(field, nil), do: field["nullable"] == true
-  defp typed?(field, submitted), do: Selecto.Query.Plan.typed?(field["type"], submitted)
+  defp typed?(field, submitted), do: QueryPlan.typed?(field["type"], submitted)
 
   defp returning(returning, _release, _root) when returning in [nil, :none, "none"], do: :ok
 

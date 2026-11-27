@@ -1,5 +1,7 @@
 defmodule SelectoUpdato.ActionGrantEarlyRefusalTest do
   use ExUnit.Case, async: false
+  alias Selecto.Domain.Choices
+  alias Selecto.Domain.Examples
   alias SelectoUpdato.{ActionAuthorization, CapabilityDecision, Error, PortableCommand}
 
   test "early phase and evidence refusals invalidate authority before returning" do
@@ -73,7 +75,7 @@ defmodule SelectoUpdato.ActionGrantEarlyRefusalTest do
   end
 
   test "contract-only phase refusal also burns the genuine plan grant" do
-    domain = Selecto.Domain.Examples.work_items()
+    domain = Examples.work_items()
 
     {:ok, document, _} =
       SelectoUpdato.DomainContract.json_document(domain,
@@ -140,7 +142,7 @@ defmodule SelectoUpdato.ActionGrantEarlyRefusalTest do
   defp authorized_operation do
     {:ok, plan} =
       SelectoUpdato.plan_domain_action(
-        Selecto.Domain.Examples.work_items(),
+        Examples.work_items(),
         %{action: :archive, target: 7}
       )
 
@@ -165,7 +167,7 @@ defmodule SelectoUpdato.ActionGrantEarlyRefusalTest do
       })
       |> Map.put(:choice_source_membership_resolver, fn _ ->
         send(test_pid, :choice_callback_called)
-        Selecto.Domain.Choices.valid(:early_refusal_control)
+        Choices.valid(:early_refusal_control)
       end)
 
     {authorized.operation_builder, context}

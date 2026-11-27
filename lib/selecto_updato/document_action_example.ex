@@ -6,8 +6,10 @@ defmodule SelectoUpdato.DocumentActionExample do
   is not generated from inference. Applications author and review their own policy.
   """
 
+  alias Selecto.Document.Fixtures
+
   @doc "An explicit ObjectId identity variant; the original domain authoring remains unchanged."
-  def object_id_domain(release \\ Selecto.Document.Fixtures.object_id_release()) do
+  def object_id_domain(release \\ Fixtures.object_id_release()) do
     release
     |> domain()
     |> put_in([:source, :columns, :id, :type], :object_id)
@@ -15,7 +17,7 @@ defmodule SelectoUpdato.DocumentActionExample do
   end
 
   @doc "Explicit scalar patch policy with a selected, replayable postimage."
-  def patch_domain(release \\ Selecto.Document.Fixtures.patch_release()) do
+  def patch_domain(release \\ Fixtures.patch_release()) do
     domain =
       if release["shape"]["fields"]["id"]["type"] == "object_id",
         do: object_id_domain(release),
@@ -78,7 +80,7 @@ defmodule SelectoUpdato.DocumentActionExample do
     |> put_in([:actions, :revise_work_order], action)
   end
 
-  def domain(release \\ Selecto.Document.Fixtures.release()) do
+  def domain(release \\ Fixtures.release()) do
     %{
       name: "Document Work Orders",
       source: %{

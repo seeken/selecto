@@ -1,13 +1,14 @@
 defmodule SelectoUpdato.ExampleDomainsWriteTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Domain.Choices
   alias Selecto.Domain.Examples
   alias Selecto.Write.Command
   alias SelectoUpdato.PortableCommand
 
   @member [choice_source_membership_resolver: &__MODULE__.member/1]
 
-  def member(_request), do: Selecto.Domain.Choices.valid(:example_member)
+  def member(_request), do: Choices.valid(:example_member)
 
   test "work_items reassigns an owner inside the trusted tenant" do
     operation =

@@ -1,6 +1,8 @@
 defmodule Selecto.CoDomainComputedEligibilityTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Runtime.Context, as: RuntimeContext
+
   defp domain do
     %{
       schema_version: 1,
@@ -114,7 +116,7 @@ defmodule Selecto.CoDomainComputedEligibilityTest do
         ] do
       query =
         nested
-        |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only))
+        |> Selecto.configure!(RuntimeContext.new(adapter, :compile_only))
         |> Selecto.select(["id", "nested_eligibility"])
         |> Selecto.filter({"nested_eligibility", true})
 

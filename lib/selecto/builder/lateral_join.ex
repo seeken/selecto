@@ -6,9 +6,12 @@ defmodule Selecto.Builder.LateralJoin do
   adapter-selected lateral/table-function join syntax.
   """
 
+  alias Selecto.AdapterSupport
   alias Selecto.Advanced.LateralJoin.Spec
   alias Selecto.Builder.Provenance
-  alias Selecto.AdapterSupport
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql
+  alias Selecto.Builder.Sql.Select
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
   alias Selecto.Error
@@ -119,7 +122,7 @@ defmodule Selecto.Builder.LateralJoin do
             unsupported_feature: :json_table
           })
 
-        Selecto.Builder.ScopeRefusal.lateral!(error)
+        ScopeRefusal.lateral!(error)
 
       spec.join_type not in [:inner, :left] ->
         error =
@@ -130,7 +133,7 @@ defmodule Selecto.Builder.LateralJoin do
             unsupported_feature: :json_table
           })
 
-        Selecto.Builder.ScopeRefusal.lateral!(error)
+        ScopeRefusal.lateral!(error)
 
       true ->
         {function_sql, params} = build_table_function_sql(spec.table_function)
@@ -152,7 +155,7 @@ defmodule Selecto.Builder.LateralJoin do
             unsupported_feature: :json_rowset
           })
 
-        Selecto.Builder.ScopeRefusal.lateral!(error)
+        ScopeRefusal.lateral!(error)
 
       spec.join_type not in [:inner, :left] ->
         error =
@@ -163,7 +166,7 @@ defmodule Selecto.Builder.LateralJoin do
             unsupported_feature: :json_rowset
           })
 
-        Selecto.Builder.ScopeRefusal.lateral!(error)
+        ScopeRefusal.lateral!(error)
 
       true ->
         {function_sql, params} = build_table_function_sql(spec.table_function)
@@ -208,7 +211,7 @@ defmodule Selecto.Builder.LateralJoin do
       # The adapter cannot render this LATERAL shape: refused typed through
       # every execute entry point (Selecto.Builder.ScopeRefusal).
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.lateral!(error)
+        ScopeRefusal.lateral!(error)
 
       {:error, reason} ->
         raise Selecto.Builder.ScopeRefusal,
@@ -255,10 +258,10 @@ defmodule Selecto.Builder.LateralJoin do
   # a quoted output alias would shift every parameter; refuse it as invalid
   # input before any SQL is produced.
   defp validate_lateral_projection_aliases!(subquery) do
-    {_iodata, aliases} = Selecto.Builder.Sql.build_iodata(subquery, [])
+    {_iodata, aliases} = Sql.build_iodata(subquery, [])
 
     if Enum.any?(aliases, &(is_binary(&1) and String.contains?(&1, "?"))) do
-      Selecto.Builder.ScopeRefusal.lateral!(
+      ScopeRefusal.lateral!(
         Error.validation_error("Lateral output aliases cannot contain '?'", %{
           unsupported_feature: :lateral_projection_alias
         })
@@ -273,7 +276,7 @@ defmodule Selecto.Builder.LateralJoin do
         else: names
 
     if length(keys) != length(Enum.uniq(keys)) do
-      Selecto.Builder.ScopeRefusal.lateral!(
+      ScopeRefusal.lateral!(
         Error.validation_error("Lateral output aliases must be unique; use explicit aliases", %{
           unsupported_feature: :lateral_projection_alias,
           aliases: names
@@ -326,7 +329,7 @@ defmodule Selecto.Builder.LateralJoin do
   end
 
   defp name_lateral_selector(selector, position),
-    do: {:field, selector, Selecto.Builder.Sql.projection_alias(position)}
+    do: {:field, selector, Sql.projection_alias(position)}
 
   defp function_projection_name(name),
     do: name |> to_string() |> String.split(".") |> List.last() |> String.downcase()
@@ -349,7 +352,7 @@ defmodule Selecto.Builder.LateralJoin do
         {sql, []}
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.lateral!(error)
+        ScopeRefusal.lateral!(error)
 
       {:error, reason} ->
         raise Selecto.Builder.ScopeRefusal,
@@ -409,7 +412,7 @@ defmodule Selecto.Builder.LateralJoin do
   end
 
   defp build_table_function_sql({:udf_table, function_id, args}, %Selecto{} = selecto) do
-    Selecto.Builder.Sql.Select.build_udf(selecto, function_id, args, :lateral)
+    Select.build_udf(selecto, function_id, args, :lateral)
   end
 
   # Build function arguments with parameter binding
@@ -498,7 +501,7 @@ defmodule Selecto.Builder.LateralJoin do
       # The adapter cannot render this join shape: refused typed through every
       # execute entry point (Selecto.Builder.ScopeRefusal).
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.lateral!(error)
+        ScopeRefusal.lateral!(error)
 
       {:error, reason} ->
         raise Selecto.Builder.ScopeRefusal,

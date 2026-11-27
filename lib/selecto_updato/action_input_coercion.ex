@@ -9,6 +9,8 @@ defmodule SelectoUpdato.ActionInputCoercion do
   intent payloads into planned input values.
   """
 
+  alias Selecto.Document.ObjectId
+
   import SelectoUpdato.ActionPlanner.Support
 
   @doc """
@@ -104,7 +106,7 @@ defmodule SelectoUpdato.ActionInputCoercion do
   end
 
   defp normalize_object_id_value(value, path) do
-    if Selecto.Document.ObjectId.valid?(value) do
+    if ObjectId.valid?(value) do
       {:ok, value}
     else
       {:error,

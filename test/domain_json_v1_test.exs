@@ -2,6 +2,7 @@ defmodule Selecto.DomainJsonV1Test do
   use ExUnit.Case, async: true
 
   alias Selecto.Domain
+  alias Selecto.Domain.Sections
 
   defp relation(table) do
     %{
@@ -66,7 +67,7 @@ defmodule Selecto.DomainJsonV1Test do
         do: assert(keys[table] == Enum.sort(keys[table]))
 
     assert keys.top_level ==
-             Selecto.Domain.Sections.sections() |> Map.values() |> List.flatten() |> Enum.sort()
+             Sections.sections() |> Map.values() |> List.flatten() |> Enum.sort()
   end
 
   test "the JSON v1 parser admits exactly the tables" do

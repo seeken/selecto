@@ -9,10 +9,12 @@ defmodule SelectoUpdato.ActionPlanner do
   operation builder.
   """
 
+  alias Selecto.Document.ObjectId
   alias Selecto.Domain
   alias Selecto.Domain.ActionPreconditions
-  alias SelectoUpdato.{ActionPlan, ActionTemplate, DomainContract, Operation, PlannedOperation}
+  alias Selecto.Rule.Contract, as: RuleContract
   alias SelectoUpdato.{ActionInputCoercion, CollectionPatch, RuleValidation}
+  alias SelectoUpdato.{ActionPlan, ActionTemplate, DomainContract, Operation, PlannedOperation}
 
   import SelectoUpdato.ActionPlanner.Support
 
@@ -339,7 +341,7 @@ defmodule SelectoUpdato.ActionPlanner do
       |> map_get(:rules, %{})
       |> authored_rule_contract()
 
-    case Selecto.Rule.Contract.compile(%{
+    case RuleContract.compile(%{
            source: map_get(contract, :source, %{}),
            schemas: %{},
            actions: map_get(contract, :actions, []),
@@ -1027,7 +1029,7 @@ defmodule SelectoUpdato.ActionPlanner do
 
     case {field_type, value} do
       {"object_id", value} ->
-        if Selecto.Document.ObjectId.valid?(value),
+        if ObjectId.valid?(value),
           do: {:ok, value},
           else: invalid_target_value(primary_key, value, field_type)
 

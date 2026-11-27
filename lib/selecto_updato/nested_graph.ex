@@ -7,9 +7,14 @@ defmodule SelectoUpdato.NestedGraph do
   command compiler. This module never emits SQL or inspects an adapter.
   """
 
+  alias Selecto.Builder.ExactCompare
+  alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Domain.WriteContract
-  alias Selecto.Write.{Command, Graph}
+  alias Selecto.Rule.Contract, as: RuleContract
+  alias Selecto.Rule.Evaluator
+  alias Selecto.Rule.Legacy
   alias Selecto.Write.Graph.{Binding, Node, Row}
+  alias Selecto.Write.{Command, Graph}
   alias SelectoUpdato.{DomainInput, Error, Operation, PortableCommand, QueryEnforcement}
 
   @max_nesting_depth 32
@@ -534,13 +539,13 @@ defmodule SelectoUpdato.NestedGraph do
 
     fields =
       source
-      |> Selecto.Domain.Contract.Shared.Core.relation_fields()
+      |> ContractCore.relation_fields()
       |> Enum.map(&to_string/1)
       |> MapSet.new()
 
     unbound =
       filters
-      |> Enum.flat_map(&Selecto.Builder.ExactCompare.comparison_fields/1)
+      |> Enum.flat_map(&ExactCompare.comparison_fields/1)
       |> Enum.map(&(&1 |> String.split(".") |> List.last()))
       |> Enum.reject(&MapSet.member?(fields, &1))
       |> Enum.uniq()
@@ -1331,11 +1336,11 @@ defmodule SelectoUpdato.NestedGraph do
   defp validate_number_field_entries(entries, rule, field, spec, path) do
     identity_fields = value(spec, :identity_fields, []) |> List.wrap()
 
-    tests_result = Selecto.Rule.Legacy.input_test(rule)
+    tests_result = Legacy.input_test(rule)
 
     case tests_result do
       {:ok, test} ->
-        with {:ok, compiled} <- Selecto.Rule.Contract.compile_test(test) do
+        with {:ok, compiled} <- RuleContract.compile_test(test) do
           entries
           |> Enum.with_index()
           |> Enum.reject(fn {entry, _index} -> entry.operation in [:delete, :unlink] end)
@@ -1368,7 +1373,7 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp evaluate_nested_field_test(compiled, authored, field, path) do
-    case Selecto.Rule.Evaluator.evaluate_test(compiled, authored) do
+    case Evaluator.evaluate_test(compiled, authored) do
       :passed ->
         :ok
 
@@ -1411,9 +1416,9 @@ defmodule SelectoUpdato.NestedGraph do
         paths: Enum.map(fields, &[&1])
       }
 
-      with {:ok, compiled} <- Selecto.Rule.Contract.compile_test(test),
+      with {:ok, compiled} <- RuleContract.compile_test(test),
            :passed <-
-             Selecto.Rule.Evaluator.evaluate_test(
+             Evaluator.evaluate_test(
                compiled,
                Enum.map(candidates, fn {_values, entry, _index} -> entry.attrs end)
              ) do
@@ -1526,8 +1531,8 @@ defmodule SelectoUpdato.NestedGraph do
       |> Enum.reject(&(&1.operation in [:delete, :unlink]))
       |> Enum.map(& &1.attrs)
 
-    with {:ok, compiled} <- Selecto.Rule.Contract.compile_test(test),
-         :passed <- Selecto.Rule.Evaluator.evaluate_test(compiled, values) do
+    with {:ok, compiled} <- RuleContract.compile_test(test),
+         :passed <- Evaluator.evaluate_test(compiled, values) do
       :ok
     else
       {:failed, details} ->

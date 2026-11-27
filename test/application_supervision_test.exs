@@ -1,6 +1,9 @@
 defmodule Selecto.ApplicationSupervisionTest do
   use ExUnit.Case, async: false
 
+  alias Selecto.ConnectionPool.Runtime
+  alias Selecto.Performance.QueryCache
+
   test "application boots the core runtime supervisor" do
     assert is_pid(Process.whereis(Selecto.Supervisor))
     assert is_pid(Process.whereis(Selecto.TaskSupervisor))
@@ -12,12 +15,12 @@ defmodule Selecto.ApplicationSupervisionTest do
 
     refute is_pid(Process.whereis(Selecto.ConnectionPool.Runtime))
 
-    assert {:ok, runtime_pid} = Selecto.ConnectionPool.Runtime.ensure_started()
+    assert {:ok, runtime_pid} = Runtime.ensure_started()
     assert Process.whereis(Selecto.ConnectionPool.Runtime) == runtime_pid
 
     :ok =
       Task.async(fn ->
-        {:ok, _} = Selecto.ConnectionPool.Runtime.ensure_started()
+        {:ok, _} = Runtime.ensure_started()
         :ok
       end)
       |> Task.await()
@@ -33,7 +36,7 @@ defmodule Selecto.ApplicationSupervisionTest do
     results =
       1..200
       |> Task.async_stream(
-        fn _item -> Selecto.ConnectionPool.Runtime.ensure_started() end,
+        fn _item -> Runtime.ensure_started() end,
         max_concurrency: 200,
         timeout: 10_000
       )
@@ -54,17 +57,17 @@ defmodule Selecto.ApplicationSupervisionTest do
     if is_pid(Process.whereis(Selecto.Performance.QueryCache)) do
       :ok
     else
-      assert Selecto.Performance.QueryCache.stats() == %{status: :not_started}
+      assert QueryCache.stats() == %{status: :not_started}
     end
 
-    assert {:ok, cache_pid} = Selecto.Performance.QueryCache.ensure_started()
+    assert {:ok, cache_pid} = QueryCache.ensure_started()
     assert is_pid(cache_pid)
 
-    assert :miss == Selecto.Performance.QueryCache.get("lazy-start-probe")
-    assert :ok == Selecto.Performance.QueryCache.put("lazy-start-probe", %{value: 1})
-    assert {:ok, %{value: 1}} = Selecto.Performance.QueryCache.get("lazy-start-probe")
+    assert :miss == QueryCache.get("lazy-start-probe")
+    assert :ok == QueryCache.put("lazy-start-probe", %{value: 1})
+    assert {:ok, %{value: 1}} = QueryCache.get("lazy-start-probe")
   after
-    Selecto.Performance.QueryCache.clear()
+    QueryCache.clear()
     detach_query_cache()
   end
 

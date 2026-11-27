@@ -8,6 +8,7 @@ defmodule SelectoUpdato.Verification.ActionSafety do
   decisions.
   """
 
+  alias Selecto.Domain.Examples
   alias Selecto.Verification.BoundedModel
   alias SelectoUpdato.{CapabilityDecision, PlannedOperation}
 
@@ -21,7 +22,7 @@ defmodule SelectoUpdato.Verification.ActionSafety do
   def verify do
     {:ok, plan} =
       SelectoUpdato.plan_domain_action(
-        Selecto.Domain.Examples.work_items(),
+        Examples.work_items(),
         %{action: "archive", target: 7}
       )
 

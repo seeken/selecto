@@ -1,6 +1,8 @@
 defmodule Selecto.ScopedJoinTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Builder.Subselect
+
   test "adds the association tenant scope to a direct join" do
     query =
       scoped_domain()
@@ -576,7 +578,7 @@ defmodule Selecto.ScopedJoinTest do
 
     for outer_alias <- ["j_link", "j_link_2"] do
       {:ok, correlation} =
-        Selecto.Builder.Subselect.resolve_join_condition_with_path(
+        Subselect.resolve_join_condition_with_path(
           configured,
           :leaf_items,
           outer_alias,

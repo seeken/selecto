@@ -1,6 +1,8 @@
 defmodule Selecto.Phase1IntegrationTest do
   use ExUnit.Case
 
+  alias Selecto.Builder.Sql.Hierarchy
+
   test "core CTE modules are available" do
     assert Code.ensure_loaded?(Selecto.Builder.CteSql)
     assert Code.ensure_loaded?(Selecto.Builder.Sql.Hierarchy)
@@ -12,7 +14,7 @@ defmodule Selecto.Phase1IntegrationTest do
     selecto = %{adapter: SelectoDBPostgreSQL.Adapter}
 
     {adj_sql, adj_params} =
-      Selecto.Builder.Sql.Hierarchy.build_adjacency_list_cte(selecto, :test, %{
+      Hierarchy.build_adjacency_list_cte(selecto, :test, %{
         source: "tbl",
         my_key: :id,
         parent_field: :parent_id

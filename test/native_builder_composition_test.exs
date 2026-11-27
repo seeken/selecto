@@ -1,6 +1,7 @@
 defmodule Selecto.NativeBuilderCompositionTest do
   use ExUnit.Case, async: true
   alias Selecto.Expr, as: X
+  alias Selecto.Runtime.Context, as: RuntimeContext
   alias SelectoDBSQLite.Adapter
 
   defp domain do
@@ -27,7 +28,7 @@ defmodule Selecto.NativeBuilderCompositionTest do
 
   defp base,
     do:
-      Selecto.configure!(domain(), Selecto.Runtime.Context.new(Adapter, :not_connected),
+      Selecto.configure!(domain(), RuntimeContext.new(Adapter, :not_connected),
         adapter: Adapter,
         validate: false
       )
@@ -165,7 +166,7 @@ defmodule Selecto.NativeBuilderCompositionTest do
     configured =
       domain()
       |> Map.put(:required_selected, ["name"])
-      |> Selecto.configure!(Selecto.Runtime.Context.new(Adapter, :not_connected),
+      |> Selecto.configure!(RuntimeContext.new(Adapter, :not_connected),
         adapter: Adapter,
         validate: false
       )

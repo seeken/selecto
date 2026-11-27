@@ -9,6 +9,7 @@ defmodule SelectoUpdato.Verification.TenantNonInterferenceSafety do
   """
 
   alias Selecto.Verification.BoundedModel
+  alias Selecto.Write.Batch
   alias Selecto.Write.{Command, Graph}
 
   @surfaces [:flat, :nested, :batch]
@@ -157,7 +158,7 @@ defmodule SelectoUpdato.Verification.TenantNonInterferenceSafety do
     end)
     |> case do
       {:ok, commands, context} ->
-        case Selecto.Write.Batch.new(commands) do
+        case Batch.new(commands) do
           {:ok, batch} -> {:ok, batch, context}
           {:error, error} -> {:error, error}
         end

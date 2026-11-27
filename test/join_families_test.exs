@@ -4,6 +4,8 @@ defmodule Selecto.JoinFamiliesTest do
   # adjacency-list hierarchy) and the ones it removed.
   use ExUnit.Case, async: true
 
+  alias Selecto.Runtime.Context, as: RuntimeContext
+
   defp relation(table, columns, associations \\ %{}) do
     %{
       source_table: table,
@@ -52,7 +54,7 @@ defmodule Selecto.JoinFamiliesTest do
 
   defp compile(domain, adapter \\ SelectoDBPostgreSQL.Adapter, fields \\ ["id", "customer.name"]) do
     domain
-    |> Selecto.configure!(Selecto.Runtime.Context.new(adapter, :compile_only), validate: false)
+    |> Selecto.configure!(RuntimeContext.new(adapter, :compile_only), validate: false)
     |> Selecto.with_tenant(7)
     |> Selecto.select(fields)
     |> Selecto.to_sql()
@@ -183,7 +185,7 @@ defmodule Selecto.JoinFamiliesTest do
           through_where: %{kind: "topic"}
         })
         |> Selecto.configure!(
-          Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
+          RuntimeContext.new(SelectoDBPostgreSQL.Adapter, :compile_only),
           validate: false
         )
         |> Selecto.with_tenant(7)
@@ -208,7 +210,7 @@ defmodule Selecto.JoinFamiliesTest do
       assert_raise ArgumentError, ~r/needs a join table and join_keys/, fn ->
         Selecto.configure!(
           domain,
-          Selecto.Runtime.Context.new(SelectoDBPostgreSQL.Adapter, :compile_only),
+          RuntimeContext.new(SelectoDBPostgreSQL.Adapter, :compile_only),
           validate: false
         )
       end

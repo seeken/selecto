@@ -1,6 +1,9 @@
 defmodule Selecto.NestedSubselectPathTest do
   use ExUnit.Case, async: true
 
+  alias Selecto.Builder.Subselect
+  alias Selecto.SQL.Params
+
   test "nested JSON follows both suffix edges and each immediate tenant declaration" do
     {sql, []} = domain() |> nested_query() |> Selecto.to_sql()
 
@@ -146,12 +149,12 @@ defmodule Selecto.NestedSubselectPathTest do
     }
 
     {clauses, []} =
-      Selecto.Builder.Subselect.build_subselect_clauses(%{
+      Subselect.build_subselect_clauses(%{
         query
         | set: Map.put(query.set, :subselected, [parent])
       })
 
-    {sql, []} = Selecto.SQL.Params.finalize(clauses, adapter: query.adapter)
+    {sql, []} = Params.finalize(clauses, adapter: query.adapter)
     assert sql =~ ~s(sub_parents_children."parent_id" = sub_parents."id")
     assert sql =~ ~s(sub_parents_children."tenant_id" = sub_parents."organization_id")
   end

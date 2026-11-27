@@ -4,6 +4,7 @@ defmodule Selecto.BuilderProvenanceTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Builder.Provenance
+  alias Selecto.Builder.Sql
 
   defp domain(extra \\ %{}) do
     Map.merge(
@@ -36,7 +37,7 @@ defmodule Selecto.BuilderProvenanceTest do
 
   defp marked?(selecto) do
     {_sql, marked?, _nodes} =
-      Provenance.capture(fn -> Selecto.Builder.Sql.build(selecto, []) end)
+      Provenance.capture(fn -> Sql.build(selecto, []) end)
 
     marked? or Provenance.config_text?(selecto)
   end

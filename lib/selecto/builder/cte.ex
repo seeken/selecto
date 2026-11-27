@@ -12,7 +12,10 @@ defmodule Selecto.Builder.CteSql do
   """
 
   alias Selecto.Advanced.CTE.Spec
+  alias Selecto.Builder.Provenance
   alias Selecto.Builder.Sql
+  alias Selecto.Builder.Sql.Helpers
+  alias Selecto.SQL.Params
 
   @doc """
   Build WITH clause SQL from a list of CTE specifications.
@@ -129,7 +132,7 @@ defmodule Selecto.Builder.CteSql do
     {sql_iodata, params} = rebound_body(sql_iodata, selecto_query.adapter)
 
     # Build CTE definition
-    cte_name = Selecto.Builder.Sql.Helpers.list_identifier(selecto_query.adapter, spec.name)
+    cte_name = Helpers.list_identifier(selecto_query.adapter, spec.name)
 
     cte_definition =
       case spec.columns do
@@ -167,7 +170,7 @@ defmodule Selecto.Builder.CteSql do
       rebound_body(recursive_sql_iodata, recursive_selecto.adapter)
 
     # Build recursive CTE definition
-    cte_name = Selecto.Builder.Sql.Helpers.list_identifier(base_selecto.adapter, spec.name)
+    cte_name = Helpers.list_identifier(base_selecto.adapter, spec.name)
 
     cte_definition =
       case columns do
@@ -205,8 +208,8 @@ defmodule Selecto.Builder.CteSql do
   # nested query (Selecto.SQL.Params.rebind_finalized/3): left as text, it
   # would bind the statement's earlier values.
   defp rebound_body(iodata, adapter) do
-    {sql, params} = Selecto.SQL.Params.finalize(iodata, adapter: adapter)
-    {Selecto.SQL.Params.rebind_finalized(sql, params, adapter), params}
+    {sql, params} = Params.finalize(iodata, adapter: adapter)
+    {Params.rebind_finalized(sql, params, adapter), params}
   end
 
   @depth_column "selecto_depth"
@@ -332,7 +335,7 @@ defmodule Selecto.Builder.CteSql do
       cte_definition
     else
       cte_definition = IO.iodata_to_binary(cte_definition)
-      Selecto.SQL.Params.rebind_finalized(cte_definition, params, adapter)
+      Params.rebind_finalized(cte_definition, params, adapter)
     end
   end
 
@@ -355,5 +358,5 @@ defmodule Selecto.Builder.CteSql do
 
   defp rewrite_cte_root_alias(other, _cte_name), do: other
 
-  defp cte_root_alias(cte_name), do: "cte_#{Selecto.Builder.Provenance.reference(cte_name)}"
+  defp cte_root_alias(cte_name), do: "cte_#{Provenance.reference(cte_name)}"
 end
