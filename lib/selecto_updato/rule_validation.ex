@@ -974,39 +974,13 @@ defmodule SelectoUpdato.RuleValidation do
 
   defp evaluate_legacy_validators(validators, value, path) do
     Enum.reduce_while(validators, :ok, fn validator, :ok ->
-      case Legacy.field_test(validator) do
-        {:ok, test} ->
-          case Evaluator.evaluate_test(test, value) do
-            :passed -> {:cont, :ok}
-            result -> {:halt, {:error, write_error(path, result)}}
-          end
-
-        :unsupported ->
-          {:halt,
-           {:error,
-            Error.new(:validation, "write field validator is unsupported",
-              details: %{code: :unsupported_write_rule, path: path, validator: inspect(validator)}
-            )}}
-      end
+      evaluate_legacy_validator(validator, value, path)
     end)
   end
 
   defp evaluate_inline_tests(tests, value, path) do
     Enum.reduce_while(tests, :ok, fn test, :ok ->
-      case Contract.compile_test(test) do
-        {:ok, compiled} ->
-          case Evaluator.evaluate_test(compiled, value) do
-            :passed -> {:cont, :ok}
-            result -> {:halt, {:error, action_input_error(path, result)}}
-          end
-
-        {:error, error} ->
-          {:halt,
-           {:error,
-            action_input_error(:invalid_action_input_rule, path, "Action input rule is invalid.",
-              rule_error: error
-            )}}
-      end
+      evaluate_inline_test(test, value, path)
     end)
   end
 
@@ -1071,4 +1045,38 @@ defmodule SelectoUpdato.RuleValidation do
   defp disposition_code(:pending), do: :required_data_rule_pending
   defp disposition_code(:failed), do: :data_rule_failed
   defp disposition_code(_disposition), do: :data_rule_error
+
+  defp evaluate_legacy_validator(validator, value, path) do
+    case Legacy.field_test(validator) do
+      {:ok, test} ->
+        case Evaluator.evaluate_test(test, value) do
+          :passed -> {:cont, :ok}
+          result -> {:halt, {:error, write_error(path, result)}}
+        end
+
+      :unsupported ->
+        {:halt,
+         {:error,
+          Error.new(:validation, "write field validator is unsupported",
+            details: %{code: :unsupported_write_rule, path: path, validator: inspect(validator)}
+          )}}
+    end
+  end
+
+  defp evaluate_inline_test(test, value, path) do
+    case Contract.compile_test(test) do
+      {:ok, compiled} ->
+        case Evaluator.evaluate_test(compiled, value) do
+          :passed -> {:cont, :ok}
+          result -> {:halt, {:error, action_input_error(path, result)}}
+        end
+
+      {:error, error} ->
+        {:halt,
+         {:error,
+          action_input_error(:invalid_action_input_rule, path, "Action input rule is invalid.",
+            rule_error: error
+          )}}
+    end
+  end
 end

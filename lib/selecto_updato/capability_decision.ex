@@ -81,12 +81,11 @@ defmodule SelectoUpdato.CapabilityDecision do
 
   defp classify(input) do
     # Code.ensure_loaded?/1 handles a cold VM where the module is not loaded
-    # yet, and apply/3 avoids compile-time references that would fail a
-    # warnings-as-errors build against selecto revisions lacking the kernel.
+    # yet; dispatch through the module variable keeps this a runtime call.
     kernel = Selecto.Capabilities
 
     if Code.ensure_loaded?(kernel) and function_exported?(kernel, :parse_decision, 1) do
-      apply(kernel, :parse_decision, [input])
+      kernel.parse_decision(input)
     else
       legacy_parse_decision(input)
     end

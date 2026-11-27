@@ -207,16 +207,12 @@ defmodule SelectoUpdato.DocumentAction do
 
     with true <- is_map(child) and child["identity_path"] == mutation.identity.path,
          identity_field when is_map(identity_field) <-
-           Enum.find_value(child["fields"], fn {_id, field} ->
-             if field["path"] == mutation.identity.path, do: field
-           end),
+           find_identity_field(child, mutation),
          true <- identity_value?(identity_field["type"], mutation.identity.value),
          true <-
            is_list(allowed_actions) and Enum.any?(allowed_actions, &(to_string(&1) == action)),
          field when is_map(field) <-
-           Enum.find_value(child["fields"], fn {_id, field} ->
-             if field["path"] == patch.path, do: field
-           end),
+           find_patch_field(child, patch),
          true <-
            field["type"] == "integer" and field["required"] == true and
              field["nullable"] == false and field["server_managed"] != true,
@@ -278,4 +274,16 @@ defmodule SelectoUpdato.DocumentAction do
        Error.new(:invalid_operation, "Document action does not satisfy its governed contract",
          details: %{code: code}
        )}
+
+  defp find_identity_field(child, mutation) do
+    Enum.find_value(child["fields"], fn {_id, field} ->
+      if field["path"] == mutation.identity.path, do: field
+    end)
+  end
+
+  defp find_patch_field(child, patch) do
+    Enum.find_value(child["fields"], fn {_id, field} ->
+      if field["path"] == patch.path, do: field
+    end)
+  end
 end

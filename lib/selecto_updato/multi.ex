@@ -87,17 +87,7 @@ defmodule SelectoUpdato.Multi do
           )
           |> Keyword.put(:require_protected_record_state, true)
 
-        with {:ok, commands, context} <-
-               compile_operations(operations, selecto, prepared_opts, true),
-             {:ok, batch} <- Batch.new(commands) do
-          GovernedWrite.prepared(batch, context)
-        else
-          {:error, %Error{} = error} ->
-            {:error, Selecto.Write.Error.new(error.type, error.message, details: error.details)}
-
-          other ->
-            other
-        end
+        prepare_batch(operations, selecto, prepared_opts)
       end
 
       Selecto.Write.execute_prepared(
@@ -267,6 +257,20 @@ defmodule SelectoUpdato.Multi do
          Error.new(type, "Atomic write batch has conflicting trusted context",
            details: %{code: :batch_context_conflict, keys: keys}
          )}
+    end
+  end
+
+  defp prepare_batch(operations, selecto, prepared_opts) do
+    with {:ok, commands, context} <-
+           compile_operations(operations, selecto, prepared_opts, true),
+         {:ok, batch} <- Batch.new(commands) do
+      GovernedWrite.prepared(batch, context)
+    else
+      {:error, %Error{} = error} ->
+        {:error, Selecto.Write.Error.new(error.type, error.message, details: error.details)}
+
+      other ->
+        other
     end
   end
 end

@@ -72,18 +72,18 @@ defmodule Mix.Tasks.Selecto.Functions.Verify do
     result =
       cond do
         function_exported?(provider, :selecto, 0) ->
-          apply(provider, :selecto, [])
+          provider.selecto()
 
         function_exported?(provider, :domain, 0) and
             function_exported?(provider, :connection, 0) ->
           options =
             if function_exported?(provider, :configure_options, 0),
-              do: apply(provider, :configure_options, []),
+              do: provider.configure_options(),
               else: []
 
           Selecto.configure!(
-            apply(provider, :domain, []),
-            apply(provider, :connection, []),
+            provider.domain(),
+            provider.connection(),
             options
           )
 

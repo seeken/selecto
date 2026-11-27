@@ -14,6 +14,15 @@ defmodule Mix.Tasks.Selecto.Verify do
   with unbounded theorem proving.
   """
 
+  alias Selecto.Verification.{
+    ContractSafety,
+    GovernedQueryComposition,
+    QuerySafety,
+    WriteAuthorityNonEscalation,
+    WriteCapabilitySafety,
+    WriteRegistrySafety
+  }
+
   @impl Mix.Task
   def run(args) do
     {opts, rest, invalid} = OptionParser.parse(args, strict: [output: :string])
@@ -23,12 +32,12 @@ defmodule Mix.Tasks.Selecto.Verify do
     end
 
     reports = [
-      Selecto.Verification.QuerySafety.verify(),
-      Selecto.Verification.ContractSafety.verify(),
-      Selecto.Verification.WriteRegistrySafety.verify(),
-      Selecto.Verification.WriteCapabilitySafety.verify(),
-      Selecto.Verification.GovernedQueryComposition.verify(),
-      Selecto.Verification.WriteAuthorityNonEscalation.verify()
+      QuerySafety.verify(),
+      ContractSafety.verify(),
+      WriteRegistrySafety.verify(),
+      WriteCapabilitySafety.verify(),
+      GovernedQueryComposition.verify(),
+      WriteAuthorityNonEscalation.verify()
     ]
 
     artifact = artifact(reports)

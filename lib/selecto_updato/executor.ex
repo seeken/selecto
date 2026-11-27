@@ -187,21 +187,7 @@ defmodule SelectoUpdato.Executor do
         Keyword.drop(opts, [:candidate_state_provider, :authorization])
       )
     else
-      if PortableCommand.requires_prepared_record_state?(operation) do
-        {:error,
-         Error.new(
-           :unsupported_operation,
-           "required upsert data rules need an adapter-owned protected branch strategy",
-           details: %{code: :upsert_rule_strategy_unsupported}
-         )}
-      else
-        with {:ok, command, context} <- PortableCommand.compile(operation, compile_opts) do
-          write_opts =
-            opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
-
-          GovernedWrite.execute(selecto, command, write_opts)
-        end
-      end
+      execute_unprepared(operation, selecto, compile_opts, opts)
     end
   end
 
@@ -423,12 +409,34 @@ defmodule SelectoUpdato.Executor do
       %{operation_kind: List.last(event)},
       fn ->
         :telemetry.span(event, %{operation: operation.type}, fn ->
-          case fun.() do
-            {:ok, result} -> {{:ok, result}, %{status: :ok}}
-            {:error, error} -> {{:error, error}, %{status: :error}}
-          end
+          telemetry_result(fun)
         end)
       end
     )
+  end
+
+  defp telemetry_result(fun) do
+    case fun.() do
+      {:ok, result} -> {{:ok, result}, %{status: :ok}}
+      {:error, error} -> {{:error, error}, %{status: :error}}
+    end
+  end
+
+  defp execute_unprepared(operation, selecto, compile_opts, opts) do
+    if PortableCommand.requires_prepared_record_state?(operation) do
+      {:error,
+       Error.new(
+         :unsupported_operation,
+         "required upsert data rules need an adapter-owned protected branch strategy",
+         details: %{code: :upsert_rule_strategy_unsupported}
+       )}
+    else
+      with {:ok, command, context} <- PortableCommand.compile(operation, compile_opts) do
+        write_opts =
+          opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
+
+        GovernedWrite.execute(selecto, command, write_opts)
+      end
+    end
   end
 end

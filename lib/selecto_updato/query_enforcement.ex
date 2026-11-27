@@ -222,15 +222,7 @@ defmodule SelectoUpdato.QueryEnforcement do
   # by its declared domain type is `:unverified` and decides nothing in
   # process.
   def candidate_columns(%Operation{domain: domain} = operation, opts) do
-    backend =
-      case Keyword.get(
-             opts,
-             :storage_backend,
-             Map.get(operation.query_enforcement || %{}, :storage_backend)
-           ) do
-        backend when backend in [:mysql, :mariadb] -> :mysql_family
-        _ -> :other
-      end
+    backend = candidate_backend(operation, opts)
 
     source = map_value(domain, :source) || %{}
 
@@ -257,6 +249,17 @@ defmodule SelectoUpdato.QueryEnforcement do
           {field, Scalar.column(Map.get(declared, field), trust: :unverified, backend: backend)}
       end
     end)
+  end
+
+  defp candidate_backend(operation, opts) do
+    case Keyword.get(
+           opts,
+           :storage_backend,
+           Map.get(operation.query_enforcement || %{}, :storage_backend)
+         ) do
+      backend when backend in [:mysql, :mariadb] -> :mysql_family
+      _ -> :other
+    end
   end
 
   @spec metadata(Operation.t(), term() | nil) :: map() | nil

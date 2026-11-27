@@ -64,19 +64,10 @@ defmodule SelectoUpdato.Verification.NestedGraphSafety do
   end
 
   defp valid_states_compile_atomic_graphs(state) do
-    if not valid_state?(state) do
-      :ok
+    if valid_state?(state) do
+      validate_atomic_result(state.result)
     else
-      case state.result do
-        {:ok, %Graph{atomic?: true} = graph, %{tenant_id: "tenant-a"}} ->
-          case Graph.validate(graph) do
-            :ok -> :ok
-            error -> {:error, %{invalid_graph: error}}
-          end
-
-        other ->
-          {:error, %{expected_atomic_graph: other}}
-      end
+      :ok
     end
   end
 
@@ -242,5 +233,18 @@ defmodule SelectoUpdato.Verification.NestedGraphSafety do
         relationships: %{}
       }
     }
+  end
+
+  defp validate_atomic_result(result) do
+    case result do
+      {:ok, %Graph{atomic?: true} = graph, %{tenant_id: "tenant-a"}} ->
+        case Graph.validate(graph) do
+          :ok -> :ok
+          error -> {:error, %{invalid_graph: error}}
+        end
+
+      other ->
+        {:error, %{expected_atomic_graph: other}}
+    end
   end
 end

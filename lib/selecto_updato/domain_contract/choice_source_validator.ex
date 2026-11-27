@@ -86,18 +86,7 @@ defmodule SelectoUpdato.DomainContract.ChoiceSourceValidator do
     |> Enum.flat_map(fn {field_id, raw_value} ->
       field_id = to_string(field_id)
 
-      case Map.get(field_configs, field_id) do
-        nil ->
-          []
-
-        field ->
-          if blank_choice_value?(raw_value) do
-            []
-          else
-            value = coerce_choice_value(raw_value, map_value(field, :type))
-            choice_source_validation_error(domain, field_id, value, field, request_attrs, path)
-          end
-      end
+      field_choice_errors(domain, field_configs, field_id, raw_value, request_attrs, path)
     end)
   end
 
@@ -196,4 +185,19 @@ defmodule SelectoUpdato.DomainContract.ChoiceSourceValidator do
 
   defp map_value(map, key, default) when is_map(map), do: Map.get(map, key, default)
   defp map_value(_map, _key, default), do: default
+
+  defp field_choice_errors(domain, field_configs, field_id, raw_value, request_attrs, path) do
+    case Map.get(field_configs, field_id) do
+      nil ->
+        []
+
+      field ->
+        if blank_choice_value?(raw_value) do
+          []
+        else
+          value = coerce_choice_value(raw_value, map_value(field, :type))
+          choice_source_validation_error(domain, field_id, value, field, request_attrs, path)
+        end
+    end
+  end
 end

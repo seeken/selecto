@@ -667,9 +667,7 @@ defmodule Selecto.TestDialect.SQLite do
   end
 
   def render_text_search_rank(%Rank{} = rank, selecto) do
-    unless Enum.all?(rank.weights, &is_number/1) do
-      {:error, Selecto.Error.validation_error("weights must contain only numbers", %{})}
-    else
+    if Enum.all?(rank.weights, &is_number/1) do
       source = selecto.domain.source.source_table
 
       weights =
@@ -686,6 +684,8 @@ defmodule Selecto.TestDialect.SQLite do
           ") AS ",
           Helpers.force_quote_identifier(selecto, rank.alias)
         ], %{}}}
+    else
+      {:error, Selecto.Error.validation_error("weights must contain only numbers", %{})}
     end
   end
 

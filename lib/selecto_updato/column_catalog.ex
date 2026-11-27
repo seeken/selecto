@@ -86,10 +86,7 @@ defmodule SelectoUpdato.ColumnCatalog do
       tables ->
         metadata =
           Enum.reduce(tables, existing, fn table, acc ->
-            case cached_lookup(selecto, table) do
-              columns when map_size(columns) > 0 -> Map.put(acc, table, columns)
-              _ -> acc
-            end
+            put_cached_columns(acc, selecto, table)
           end)
 
         Keyword.put(opts, :column_metadata, metadata)
@@ -214,4 +211,11 @@ defmodule SelectoUpdato.ColumnCatalog do
     do: Map.get(map, key, Map.get(map, Atom.to_string(key)))
 
   defp map_value(_map, _key), do: nil
+
+  defp put_cached_columns(acc, selecto, table) do
+    case cached_lookup(selecto, table) do
+      columns when map_size(columns) > 0 -> Map.put(acc, table, columns)
+      _ -> acc
+    end
+  end
 end

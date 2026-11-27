@@ -155,10 +155,7 @@ defmodule SelectoUpdato.Mutation do
 
     if valid_size do
       Enum.reduce_while(args, {:ok, [], [], count}, fn value, {:ok, asts, categories, next} ->
-        case parse(value, operation, fields, types, target, depth + 1, next) do
-          {:ok, ast, type, nodes} -> {:cont, {:ok, asts ++ [ast], categories ++ [type], nodes}}
-          error -> {:halt, error}
-        end
+        parse_operand(value, {operation, fields, types, target, depth}, next, asts, categories)
       end)
       |> case do
         {:ok, asts, categories, nodes} ->
@@ -220,4 +217,11 @@ defmodule SelectoUpdato.Mutation do
 
   defp invalid(message),
     do: {:error, Error.new(:invalid_write, message, details: %{code: :invalid_write})}
+
+  defp parse_operand(value, {operation, fields, types, target, depth}, next, asts, categories) do
+    case parse(value, operation, fields, types, target, depth + 1, next) do
+      {:ok, ast, type, nodes} -> {:cont, {:ok, asts ++ [ast], categories ++ [type], nodes}}
+      error -> {:halt, error}
+    end
+  end
 end

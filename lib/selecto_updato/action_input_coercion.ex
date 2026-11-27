@@ -172,10 +172,7 @@ defmodule SelectoUpdato.ActionInputCoercion do
       value
       |> Enum.with_index()
       |> Enum.reduce_while({:ok, []}, fn {entry, index}, {:ok, acc} ->
-        case normalize_collection_entry(input_spec, entry, path ++ [index], opts) do
-          {:ok, normalized} -> {:cont, {:ok, acc ++ [normalized]}}
-          {:error, error} -> {:halt, {:error, error}}
-        end
+        normalize_collection_step(input_spec, entry, path, index, opts, acc)
       end)
       |> then(fn
         {:ok, entries} -> validate_collection_uniqueness(input_spec, entries, path)
@@ -456,5 +453,12 @@ defmodule SelectoUpdato.ActionInputCoercion do
         :error -> acc
       end
     end)
+  end
+
+  defp normalize_collection_step(input_spec, entry, path, index, opts, acc) do
+    case normalize_collection_entry(input_spec, entry, path ++ [index], opts) do
+      {:ok, normalized} -> {:cont, {:ok, acc ++ [normalized]}}
+      {:error, error} -> {:halt, {:error, error}}
+    end
   end
 end

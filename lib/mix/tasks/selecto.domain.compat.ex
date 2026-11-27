@@ -12,9 +12,11 @@ defmodule Mix.Tasks.Selecto.Domain.Compat do
       mix selecto.domain.compat
   """
 
+  alias Selecto.Domain.Examples.Compatibility
+
   @impl Mix.Task
   def run(_args) do
-    case Selecto.Domain.Examples.Compatibility.check() do
+    case Compatibility.check() do
       :ok ->
         Mix.shell().info("Selecto domain compatibility check passed")
 
