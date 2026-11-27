@@ -85,9 +85,12 @@ defmodule Selecto.PolicyTest do
   end
 
   test "strict mode requires validation" do
-    assert_raise PolicyViolation, ~r/requires domain validation/, fn ->
-      Selecto.configure!(domain(), :mock_connection, mode: :strict, validate: false)
-    end
+    error =
+      assert_raise Selecto.Error, ~r/requires domain validation/, fn ->
+        Selecto.configure!(domain(), :mock_connection, mode: :strict, validate: false)
+      end
+
+    assert %{code: "validation_required", type: :validation_error} = error
   end
 
   test "strict mode rejects query-authored SQL eagerly and at the compiler boundary" do
@@ -163,9 +166,12 @@ defmodule Selecto.PolicyTest do
   end
 
   test "domain_sql can prohibit even trusted SQL declared by the domain" do
-    assert_raise PolicyViolation, ~r/domain_sql: :forbid/, fn ->
-      Selecto.configure!(domain(), :mock_connection, mode: :strict, domain_sql: :forbid)
-    end
+    error =
+      assert_raise Selecto.Error, ~r/domain_sql: :forbid/, fn ->
+        Selecto.configure!(domain(), :mock_connection, mode: :strict, domain_sql: :forbid)
+      end
+
+    assert %{code: :domain_sql_forbidden, type: :validation_error} = error
 
     domain_without_sql = Map.delete(domain(), :custom_columns)
 
