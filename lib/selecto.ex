@@ -893,7 +893,7 @@ defmodule Selecto do
       with :ok <- Selecto.Transaction.validate_scope(selecto),
            do: Selecto.SelectionShape.execute_shape(selecto, opts)
 
-    Selecto.Error.public_result(result)
+    Selecto.Error.public_result(selecto, result)
   end
 
   @doc """
@@ -1277,7 +1277,7 @@ defmodule Selecto do
         Selecto.Executor.execute(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
       end
 
-    Selecto.Error.public_result(result)
+    Selecto.Error.public_result(selecto, result)
   end
 
   @doc """
@@ -1322,7 +1322,7 @@ defmodule Selecto do
         )
       end
 
-    Selecto.Error.public_result(result)
+    Selecto.Error.public_result(selecto, result)
   end
 
   @doc """
@@ -1344,7 +1344,7 @@ defmodule Selecto do
         )
       end
 
-    Selecto.Error.public_result(result)
+    Selecto.Error.public_result(selecto, result)
   end
 
   @doc "Execute a database-side sum over one named projection of a governed query."
@@ -1362,7 +1362,7 @@ defmodule Selecto do
         )
       end
 
-    Selecto.Error.public_result(result)
+    Selecto.Error.public_result(selecto, result)
   end
 
   @doc """
@@ -1401,7 +1401,8 @@ defmodule Selecto do
         )
       end
 
-    Selecto.Error.public_result(result)
+    result = Selecto.Transaction.scope_stream(selecto, result)
+    Selecto.Error.public_result(selecto, result)
   end
 
   @doc """
@@ -1435,7 +1436,7 @@ defmodule Selecto do
         Selecto.Executor.execute_one(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
       end
 
-    Selecto.Error.public_result(result)
+    Selecto.Error.public_result(selecto, result)
   end
 
   @doc """

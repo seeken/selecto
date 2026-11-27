@@ -117,13 +117,15 @@ defmodule Selecto.Error do
   end
 
   @doc false
-  def public_result({:error, reason}) do
-    result = {:error, normalize(reason)}
-    Selecto.Transaction.observe(result)
+  def public_result({:error, reason}), do: {:error, normalize(reason)}
+  def public_result(result), do: result
+
+  @doc false
+  def public_result(engine, result) do
+    result = public_result(result)
+    Selecto.Transaction.observe(engine, result)
     result
   end
-
-  def public_result(result), do: result
 
   # Bound only untrusted external diagnostics, independently from their code.
   # Already admitted engine errors keep their established wire payloads.

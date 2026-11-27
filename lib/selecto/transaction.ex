@@ -17,7 +17,11 @@ defmodule Selecto.Transaction do
         do_run(selecto, callback, opts)
       end
 
-    observe(result)
+    observe(selecto, result)
+  catch
+    kind, reason ->
+      observe(selecto, {:error, nested_failure(reason)})
+      :erlang.raise(kind, reason, __STACKTRACE__)
   end
 
   defp do_run(selecto, callback, opts) do
@@ -93,7 +97,7 @@ defmodule Selecto.Transaction do
     case {Map.get(metadata, :transaction_scope), Process.get(@scope_stack, [])} do
       {{owner, ref}, [{ref, _error} | _rest]} when owner == self() ->
         error = Error.normalize(reason)
-        observe({:error, error})
+        observe_scope(ref, error)
         throw({@rollback, ref, error})
 
       _ ->
@@ -104,19 +108,49 @@ defmodule Selecto.Transaction do
   def rollback(_selecto, _reason),
     do: raise(ArgumentError, "rollback requires this process's active transaction engine")
 
-  # Called at public result boundaries, in the caller's process. Keeping the
-  # first refusal makes an ignored failure abort the transaction at its boundary.
-  @spec observe(term()) :: term()
-  def observe({:error, %Error{} = error} = result) do
-    case Process.get(@scope_stack, []) do
-      [{ref, nil} | rest] -> Process.put(@scope_stack, [{ref, error} | rest])
-      _ -> :ok
-    end
-
+  # Only an engine carrying this process's active scope can poison that scope.
+  # A call on an outer engine during a nested callback marks the outer frame.
+  @spec observe(term(), term()) :: term()
+  def observe(
+        %Selecto{runtime: %Context{metadata: %{transaction_scope: {owner, ref}}}},
+        {:error, %Error{} = error} = result
+      )
+      when owner == self() do
+    observe_scope(ref, error)
     result
   end
 
-  def observe(result), do: result
+  def observe(_selecto, result), do: result
+
+  defp observe_scope(ref, error) do
+    scopes = Process.get(@scope_stack, [])
+
+    Process.put(
+      @scope_stack,
+      Enum.map(scopes, fn
+        {^ref, nil} -> {ref, error}
+        frame -> frame
+      end)
+    )
+  end
+
+  defp nested_failure(%Error{} = reason), do: reason
+
+  defp nested_failure(_reason),
+    do: Error.new(:transaction_rollback, "Nested transaction failed", code: :transaction_rollback)
+
+  @doc false
+  def scope_stream(selecto, {:ok, enumerable}) do
+    case selecto do
+      %Selecto{runtime: %Context{metadata: %{transaction_scope: _scope}}} ->
+        {:ok, %Selecto.Transaction.Stream{selecto: selecto, enumerable: enumerable}}
+
+      _ ->
+        {:ok, enumerable}
+    end
+  end
+
+  def scope_stream(_selecto, result), do: result
 
   defp active_scope?(ref),
     do: Enum.any?(Process.get(@scope_stack, []), fn {active, _error} -> active == ref end)
@@ -177,9 +211,13 @@ defmodule Selecto.Transaction do
           adapter.rollback(connection, {@callback_failure, ref, kind, reason, stack})
       end
     after
-      if previous == [],
+      # Retain failures recorded on outer engines while the inner frame ran.
+      remaining =
+        Enum.reject(Process.get(@scope_stack, []), fn {active, _error} -> active == ref end)
+
+      if remaining == [],
         do: Process.delete(@scope_stack),
-        else: Process.put(@scope_stack, previous)
+        else: Process.put(@scope_stack, remaining)
     end
   end
 
@@ -194,6 +232,9 @@ defmodule Selecto.Transaction do
 
   defp finish_result({:error, {@callback_failure, ref, kind, reason, stack}}, ref),
     do: :erlang.raise(kind, reason, stack)
+
+  defp finish_result({:error, :rollback}, _ref),
+    do: {:error, Error.new(:transaction_rollback, "Transaction rolled back")}
 
   defp finish_result({:error, reason}, ref) do
     error = Error.normalize(reason)
