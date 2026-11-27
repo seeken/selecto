@@ -32,7 +32,7 @@ defmodule Selecto.Builder.Subselect do
   def build_subselect_clauses(selecto, source_alias) do
     subselects = Selecto.Subselect.get_subselect_configs(selecto)
 
-    if length(subselects) > 0 do
+    if subselects != [] do
       {clauses, all_params} =
         Enum.map(subselects, &build_single_subselect(selecto, &1, source_alias))
         |> Enum.unzip()

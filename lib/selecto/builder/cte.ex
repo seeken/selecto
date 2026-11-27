@@ -22,7 +22,7 @@ defmodule Selecto.Builder.CteSql do
   """
   def build_with_clause(ctes, adapter \\ nil)
 
-  def build_with_clause(ctes, adapter) when is_list(ctes) and length(ctes) > 0 do
+  def build_with_clause(ctes, adapter) when is_list(ctes) and ctes != [] do
     {structured_ctes, raw_ctes, invalid_entries} = partition_ctes(ctes)
 
     if invalid_entries != [] do

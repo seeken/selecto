@@ -252,7 +252,7 @@ defmodule Selecto.Config.Overlay do
   defp merge_redact_fields(base, overlay) do
     overlay_redact = get_in(overlay, [:redact_fields]) || []
 
-    if length(overlay_redact) > 0 do
+    if overlay_redact != [] do
       base
       |> update_in([:source, :redact_fields], fn base_redact ->
         base_redact = base_redact || []

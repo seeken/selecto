@@ -11,18 +11,19 @@ defmodule Selecto.Domain do
 
   use Selecto.Domain.Constants
 
-  alias Selecto.Domain.Diagnostics
-  alias Selecto.Domain.Sections
-  alias Selecto.Domain.Shared.Map, as: MapHelpers
-  alias Selecto.Domain.Shorthand
-  alias Selecto.Domain.Inspector
-  alias Selecto.Domain.Projector
-  alias Selecto.Domain.SchemaV2
+  alias Selecto.Analytics.Unit
   alias Selecto.Domain.Compose
   alias Selecto.Domain.CompositionContract
   alias Selecto.Domain.ConsumerProjectionRelease
+  alias Selecto.Domain.Diagnostics
+  alias Selecto.Domain.Inspector
+  alias Selecto.Domain.JsonRuntime
+  alias Selecto.Domain.Projector
+  alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.Sections
+  alias Selecto.Domain.Shared.Map, as: MapHelpers
+  alias Selecto.Domain.Shorthand
   alias Selecto.Domain.Values
-  alias Selecto.Analytics.Unit
 
   @current_schema_version 1
   @map_sections [
@@ -356,7 +357,7 @@ defmodule Selecto.Domain do
   def load_json(json) when is_binary(json) do
     with {:ok, document} <- Jason.decode(json),
          {:ok, _normalized, _diagnostics} <- validate_json(document) do
-      {:ok, Selecto.Domain.JsonRuntime.from_document(document)}
+      {:ok, JsonRuntime.from_document(document)}
     else
       {:error, %Jason.DecodeError{}} ->
         {:error,

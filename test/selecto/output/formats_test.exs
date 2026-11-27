@@ -121,7 +121,7 @@ defmodule Selecto.Output.FormatsTest do
       formats = Formats.available_formats()
 
       assert is_list(formats)
-      assert length(formats) > 0
+      assert formats != []
 
       # Check that basic formats are included
       format_types = Enum.map(formats, & &1.format)

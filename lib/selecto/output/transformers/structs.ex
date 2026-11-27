@@ -416,7 +416,7 @@ defmodule Selecto.Output.Transformers.Structs do
             end
           end)
 
-        if length(missing_keys) > 0 do
+        if missing_keys != [] do
           {:error, "Missing required struct fields: #{inspect(missing_keys)}"}
         else
           :ok

@@ -138,7 +138,7 @@ defmodule Selecto.Subselect do
   @spec has_subselects?(Types.t()) :: boolean()
   def has_subselects?(selecto) do
     subselects = Map.get(selecto.set, :subselected, [])
-    length(subselects) > 0
+    subselects != []
   end
 
   @doc """

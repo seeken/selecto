@@ -239,8 +239,8 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
 
   # Check for missing filters (potential full table scans)
   defp check_missing_filters(analysis, selecto) do
-    has_filters = length(selecto.set.filtered) > 0
-    has_grouping = length(selecto.set.group_by) > 0
+    has_filters = selecto.set.filtered != []
+    has_grouping = selecto.set.group_by != []
 
     # If no filters and no grouping, this might be a full table scan
     if !has_filters && !has_grouping do
@@ -268,7 +268,7 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
   defp check_post_retarget_complexity(analysis, selecto) do
     post_retarget_filters = Map.get(selecto.set, :post_retarget_filters, [])
 
-    if length(post_retarget_filters) > 0 do
+    if post_retarget_filters != [] do
       %{
         analysis
         | score: analysis.score + 10,
@@ -317,9 +317,9 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
     # Determine if we should block
     should_block =
       cond do
-        length(analysis.blocking_issues) > 0 -> true
+        analysis.blocking_issues != [] -> true
         analysis.score > max_score -> true
-        block_on_warnings && length(analysis.warnings) > 0 -> true
+        block_on_warnings && analysis.warnings != [] -> true
         true -> false
       end
 
@@ -341,7 +341,7 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
     if should_block do
       # Add score to blocking issues if over limit
       analysis =
-        if analysis.score > max_score && length(analysis.blocking_issues) == 0 do
+        if analysis.score > max_score && analysis.blocking_issues == [] do
           %{
             analysis
             | blocking_issues:
@@ -463,7 +463,7 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
     ]
 
     lines =
-      if length(analysis.blocking_issues) > 0 do
+      if analysis.blocking_issues != [] do
         lines ++
           ["  Blocking Issues:"] ++
           Enum.map(analysis.blocking_issues, fn issue -> "    - #{issue}" end)
@@ -472,7 +472,7 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
       end
 
     lines =
-      if length(analysis.warnings) > 0 do
+      if analysis.warnings != [] do
         lines ++
           ["  Warnings:"] ++
           Enum.map(analysis.warnings, fn warning -> "    - #{warning}" end)
@@ -481,7 +481,7 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
       end
 
     lines =
-      if length(analysis.recommendations) > 0 do
+      if analysis.recommendations != [] do
         lines ++
           ["  Recommendations:"] ++
           Enum.map(analysis.recommendations, fn rec -> "    - #{rec}" end)

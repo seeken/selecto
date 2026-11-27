@@ -237,7 +237,7 @@ defmodule Selecto.Performance.ComplexityAnalyzerTest do
 
       # Without block_on_warnings, should pass with warning
       assert {:ok, analysis} = ComplexityAnalyzer.analyze(selecto)
-      assert length(analysis.warnings) > 0
+      assert analysis.warnings != []
 
       # With block_on_warnings, should be blocked
       assert {:error, :too_complex, _analysis} =
