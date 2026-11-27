@@ -261,6 +261,78 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
     end
   end
 
+  # Review finding: intent filters on the primary key made a row-scope plan
+  # with the value unchecked (`filters: [%{field: "id", value: true}]`).
+  describe "intent primary-key filters" do
+    test "are refused when their value is not an integer key value" do
+      refused = [
+        %{action: "archive", filters: [%{field: "id", value: true}]},
+        %{"action" => "archive", "filters" => [%{"field" => "id", "value" => true}]},
+        %{action: "archive", filters: [%{field: :id, comparator: "eq", value: "1.5"}]},
+        %{action: "archive", filters: [%{field: "id", value: nil}]},
+        %{action: "archive", filters: [{"id", "01"}]},
+        %{action: "archive", filters: [{:id, :eq, 9_007_199_254_740_992.0}]},
+        %{action: "bulk_archive", filters: [{"id", :in, [1, true]}]},
+        %{action: "bulk_archive", filters: [{"id", "in", ["2", nil]}]},
+        %{action: "bulk_archive", filters: [%{field: "id", op: "gt", value: "abc"}]},
+        %{action: "bulk_archive", filters: [{"id", {:in, [1, "x"]}}]},
+        %{action: "bulk_archive", filters: [{"id", [1, false]}]}
+      ]
+
+      for intent <- refused do
+        assert {:error, %{code: :invalid_action_target, path: [:intent, :filters]}} =
+                 SelectoUpdato.plan_domain_action(domain(), intent),
+               "planned #{inspect(intent)}"
+      end
+    end
+
+    test "carry normalized integers into the plan" do
+      assert {:ok, plan} =
+               SelectoUpdato.plan_domain_action(domain(), %{
+                 "action" => "archive",
+                 "filters" => [%{"field" => "id", "value" => "7"}]
+               })
+
+      assert plan.scope == "row"
+      assert hd(plan.filters) == {"id", 7}
+      assert hd(plan.operation_intent.filters) == %{field: "id", comparator: "eq", value: 7}
+
+      assert {:ok, %{filters: [{"id", :in, [3, 2]} | _]}} =
+               SelectoUpdato.plan_domain_action(domain(), %{
+                 action: "bulk_archive",
+                 filters: [{"id", :in, ["3", 2.0]}]
+               })
+
+      assert {:ok, %{filters: [{"id", {:in, [1]}} | _]}} =
+               SelectoUpdato.plan_domain_action(domain(), %{
+                 action: "bulk_archive",
+                 filters: [{"id", {:in, ["1"]}}]
+               })
+
+      assert {:ok, %{filters: [{"id", :is_null, nil} | _]}} =
+               SelectoUpdato.plan_domain_action(domain(), %{
+                 action: "bulk_archive",
+                 filters: [{"id", :is_null, nil}]
+               })
+    end
+
+    test "on other fields and non-integer keys keep their values" do
+      assert {:ok, %{filters: [{"state", true} | _]}} =
+               SelectoUpdato.plan_domain_action(domain(), %{
+                 action: "bulk_archive",
+                 filters: [%{field: "state", value: true}]
+               })
+
+      domain = put_in(domain(), [:source, :columns, :id], %{type: :string})
+
+      assert {:ok, %{filters: [{"id", "007"} | _]}} =
+               SelectoUpdato.plan_domain_action(domain, %{
+                 action: "archive",
+                 filters: [%{field: "id", value: "007"}]
+               })
+    end
+  end
+
   defp assert_planned(intent, {:ok, target}) do
     assert {:ok, plan} = SelectoUpdato.plan_domain_action(domain(), intent)
     assert plan.target == target

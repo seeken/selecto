@@ -871,11 +871,95 @@ defmodule SelectoUpdato.ActionPlanner do
   end
 
   defp action_filters(contract, intent) do
+    primary_key = primary_key(contract)
+    key_type = primary_key_type(contract, primary_key)
+
     with {:ok, explicit_filters} <- normalize_filters(map_get(intent, :filters, [])),
-         {:ok, target, target_filters} <- target_filters(contract, map_get(intent, :target)) do
+         {:ok, explicit_filters} <- key_filters(explicit_filters, primary_key, key_type),
+         {:ok, target, target_filters} <-
+           target_filters(map_get(intent, :target), primary_key, key_type) do
       {:ok, put_intent_target(intent, target), explicit_filters ++ target_filters}
     end
   end
+
+  # An intent filter on the primary key is a target value too: each value it
+  # compares the key with goes through the target normalizer, so a row scope
+  # planned from `filters: [%{field: "id", value: true}]` is refused like the
+  # target `true`. IS NULL / NOT NULL filters carry no key value.
+  defp key_filters(filters, primary_key, key_type) do
+    if Scalar.integer_type?(key_type) do
+      filters
+      |> Enum.reduce_while({:ok, []}, fn filter, {:ok, acc} ->
+        case key_filter(filter, primary_key, key_type) do
+          {:ok, filter} -> {:cont, {:ok, [filter | acc]}}
+          {:error, error} -> {:halt, {:error, error}}
+        end
+      end)
+      |> case do
+        {:ok, filters} -> {:ok, Enum.reverse(filters)}
+        {:error, error} -> {:error, error}
+      end
+    else
+      {:ok, filters}
+    end
+  end
+
+  defp key_filter({primary_key, value}, primary_key, key_type) do
+    with {:ok, value} <- key_filter_operand(value, primary_key, key_type) do
+      {:ok, {primary_key, value}}
+    end
+  end
+
+  defp key_filter({primary_key, comparator, value} = filter, primary_key, key_type) do
+    if comparator in [:is_null, "is_null", :not_null, "not_null"] and is_nil(value) do
+      {:ok, filter}
+    else
+      with {:ok, value} <- key_filter_operand(value, primary_key, key_type) do
+        {:ok, {primary_key, comparator, value}}
+      end
+    end
+  end
+
+  defp key_filter(filter, _primary_key, _key_type), do: {:ok, filter}
+
+  # A list is a membership; a Selecto operator expression ({:in, list},
+  # {:>, value}, {:between, low, high}) keeps its operator and has its
+  # operands normalized; a bare atom (:not_null) carries no value.
+  defp key_filter_operand(values, primary_key, key_type) when is_list(values) do
+    values
+    |> normalize_target_values(primary_key, key_type)
+    |> filter_error_path()
+  end
+
+  defp key_filter_operand(expression, primary_key, key_type)
+       when is_tuple(expression) and tuple_size(expression) > 1 do
+    [operator | operands] = Tuple.to_list(expression)
+
+    operands
+    |> Enum.reduce_while({:ok, []}, fn operand, {:ok, acc} ->
+      case key_filter_operand(operand, primary_key, key_type) do
+        {:ok, operand} -> {:cont, {:ok, [operand | acc]}}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+    |> case do
+      {:ok, operands} -> {:ok, List.to_tuple([operator | Enum.reverse(operands)])}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp key_filter_operand(operator, _primary_key, _key_type)
+       when operator in [:not_null, :not_nil],
+       do: {:ok, operator}
+
+  defp key_filter_operand(value, primary_key, key_type) do
+    primary_key
+    |> normalize_target_value(key_type, value)
+    |> filter_error_path()
+  end
+
+  defp filter_error_path({:error, error}), do: {:error, %{error | path: [:intent, :filters]}}
+  defp filter_error_path(ok), do: ok
 
   defp normalize_filters(nil), do: {:ok, []}
 
@@ -936,12 +1020,9 @@ defmodule SelectoUpdato.ActionPlanner do
   # key's declared type, plus the primary-key filter built from it. Bare,
   # wrapped and bulk targets all pass through normalize_target_value/3, so the
   # plan, its filter and bulk duplicate detection see the same values.
-  defp target_filters(_contract, nil), do: {:ok, nil, []}
+  defp target_filters(nil, _primary_key, _key_type), do: {:ok, nil, []}
 
-  defp target_filters(contract, target) do
-    primary_key = primary_key(contract)
-    key_type = primary_key_type(contract, primary_key)
-
+  defp target_filters(target, primary_key, key_type) do
     case target_ids(target) do
       {:ok, ids} ->
         with {:ok, ids} <- normalize_target_ids(ids, primary_key, key_type) do
