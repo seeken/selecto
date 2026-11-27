@@ -3,8 +3,8 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.WriteContract
-  alias SelectoUpdato.{Error, Operation}
   alias SelectoUpdato.ColumnCatalog
+  alias SelectoUpdato.{Error, Operation}
   alias SelectoUpdato.QueryEnforcement.Scalar
 
   @comparison_operators [:eq, :neq, :gt, :gte, :lt, :lte]

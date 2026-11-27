@@ -6,8 +6,7 @@ defmodule SelectoUpdato.PortableCommand do
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.Domain.WriteContract
-  alias Selecto.Write.SharedContract
-  alias Selecto.Write.{Command, RecordRequest}
+  alias Selecto.Write.{Command, RecordRequest, SharedContract}
 
   alias SelectoUpdato.{
     ActionAuthorization,
@@ -74,9 +73,8 @@ defmodule SelectoUpdato.PortableCommand do
 
   def requires_prepared_record_state?(%Operation{type: operation, domain: domain})
       when operation in [:update, :upsert] do
-    with {:ok, contract} <- WriteContract.compile(domain) do
-      RuleValidation.requires_record_state?(operation, contract)
-    else
+    case WriteContract.compile(domain) do
+      {:ok, contract} -> RuleValidation.requires_record_state?(operation, contract)
       _ -> false
     end
   end
@@ -874,9 +872,8 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp validate_operation_identifiers(%Operation{} = operation, contract) do
     with :ok <- validate_assignment_identifiers(operation),
-         :ok <- validate_filter_identifiers(operation.filters || [], contract),
-         :ok <- validate_returning_identifiers(operation.returning, contract) do
-      :ok
+         :ok <- validate_filter_identifiers(operation.filters || [], contract) do
+      validate_returning_identifiers(operation.returning, contract)
     end
   end
 
@@ -898,16 +895,14 @@ defmodule SelectoUpdato.PortableCommand do
         _filter -> []
       end)
 
-    with :ok <- validate_unique_identifiers(fields, :filter),
-         :ok <- validate_declared_fields(fields, contract, :filter) do
-      :ok
+    with :ok <- validate_unique_identifiers(fields, :filter) do
+      validate_declared_fields(fields, contract, :filter)
     end
   end
 
   defp validate_returning_identifiers(fields, contract) when is_list(fields) do
-    with :ok <- validate_unique_identifiers(fields, :returning),
-         :ok <- validate_declared_fields(fields, contract, :returning) do
-      :ok
+    with :ok <- validate_unique_identifiers(fields, :returning) do
+      validate_declared_fields(fields, contract, :returning)
     end
   end
 
@@ -1022,9 +1017,8 @@ defmodule SelectoUpdato.PortableCommand do
         :ok
 
       tenant_id ->
-        with :ok <- verify_tenant_filters(operation.filters || [], field, tenant_id),
-             :ok <- verify_tenant_assignment(operation, field, tenant_id) do
-          :ok
+        with :ok <- verify_tenant_filters(operation.filters || [], field, tenant_id) do
+          verify_tenant_assignment(operation, field, tenant_id)
         end
     end
   end

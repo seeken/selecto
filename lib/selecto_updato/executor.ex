@@ -368,9 +368,10 @@ defmodule SelectoUpdato.Executor do
 
       selecto.adapter.preview_prepared_write(selecto.connection, prepare, opts)
     else
-      with {:ok, command, context} <- PortableCommand.compile(operation, compile_opts),
-           write_opts =
-             opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context) do
+      with {:ok, command, context} <- PortableCommand.compile(operation, compile_opts) do
+        write_opts =
+          opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
+
         Selecto.Write.preview(selecto, command, write_opts)
       end
     end

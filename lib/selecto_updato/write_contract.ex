@@ -496,10 +496,9 @@ defmodule SelectoUpdato.WriteContract do
     canonical_hooks =
       if is_map(writes), do: Map.get(writes, :hooks, Map.get(writes, "hooks")), else: nil
 
-    cond do
-      is_map(canonical_hooks) -> canonical_hooks
-      true -> Map.get(domain, :hooks, Map.get(domain, "hooks", %{}))
-    end
+    if is_map(canonical_hooks),
+      do: canonical_hooks,
+      else: Map.get(domain, :hooks, Map.get(domain, "hooks", %{}))
   end
 
   defp normalize_operation_spec(spec, domain, operation) when is_map(spec) do
@@ -678,28 +677,32 @@ defmodule SelectoUpdato.WriteContract do
 
     if is_map(operations) do
       Enum.reduce(operations, errors, fn {operation_name, spec}, acc ->
-        op = normalize_operation_name(operation_name)
-
-        cond do
-          is_nil(op) or op not in @known_operations ->
-            [{[:writes, :operations, operation_name], "is not a supported operation"} | acc]
-
-          not is_map(spec) ->
-            [{[:writes, :operations, op], "must be a map"} | acc]
-
-          true ->
-            acc
-            |> validate_unknown_keys([:writes, :operations, op], spec, @known_operation_keys)
-            |> validate_boolean_field([:writes, :operations, op], spec, :enabled)
-            |> validate_boolean_field([:writes, :operations, op], spec, :bulk)
-            |> validate_boolean_field([:writes, :operations, op], spec, :require_filter)
-            |> validate_expected_cardinality([:writes, :operations, op], spec)
-            |> validate_returning([:writes, :operations, op], spec)
-            |> validate_conflict_targets([:writes, :operations, op], op, spec, domain)
-        end
+        validate_operation_shape({operation_name, spec}, acc, domain)
       end)
     else
       [{[:writes, :operations], "must be a map"} | errors]
+    end
+  end
+
+  defp validate_operation_shape({operation_name, spec}, acc, domain) do
+    op = normalize_operation_name(operation_name)
+
+    cond do
+      is_nil(op) or op not in @known_operations ->
+        [{[:writes, :operations, operation_name], "is not a supported operation"} | acc]
+
+      not is_map(spec) ->
+        [{[:writes, :operations, op], "must be a map"} | acc]
+
+      true ->
+        acc
+        |> validate_unknown_keys([:writes, :operations, op], spec, @known_operation_keys)
+        |> validate_boolean_field([:writes, :operations, op], spec, :enabled)
+        |> validate_boolean_field([:writes, :operations, op], spec, :bulk)
+        |> validate_boolean_field([:writes, :operations, op], spec, :require_filter)
+        |> validate_expected_cardinality([:writes, :operations, op], spec)
+        |> validate_returning([:writes, :operations, op], spec)
+        |> validate_conflict_targets([:writes, :operations, op], op, spec, domain)
     end
   end
 
@@ -709,32 +712,36 @@ defmodule SelectoUpdato.WriteContract do
 
     if is_map(fields) do
       Enum.reduce(fields, errors, fn {field_name, spec}, acc ->
-        field = normalize_known_field(field_name, known)
-
-        cond do
-          is_nil(field) ->
-            [{[:writes, :fields, field_name], "is not a known field"} | acc]
-
-          not is_map(spec) ->
-            [{[:writes, :fields, field], "must be a map"} | acc]
-
-          true ->
-            acc
-            |> validate_unknown_keys([:writes, :fields, field], spec, @known_field_keys)
-            |> validate_boolean_field([:writes, :fields, field], spec, :insertable)
-            |> validate_boolean_field([:writes, :fields, field], spec, :updatable)
-            |> validate_boolean_field([:writes, :fields, field], spec, :immutable)
-            |> validate_boolean_field([:writes, :fields, field], spec, :write_once)
-            |> validate_boolean_field([:writes, :fields, field], spec, :server_managed)
-            |> validate_operation_list([:writes, :fields, field], spec, :required_on)
-            |> validate_operation_list([:writes, :fields, field], spec, :forbidden_on)
-            |> validate_validators_list([:writes, :fields, field], spec)
-            |> validate_field_validator_forms([:writes, :fields, field], spec, known)
-            |> validate_server_managed([:writes, :fields, field], spec)
-        end
+        validate_field_shape({field_name, spec}, acc, known)
       end)
     else
       [{[:writes, :fields], "must be a map"} | errors]
+    end
+  end
+
+  defp validate_field_shape({field_name, spec}, acc, known) do
+    field = normalize_known_field(field_name, known)
+
+    cond do
+      is_nil(field) ->
+        [{[:writes, :fields, field_name], "is not a known field"} | acc]
+
+      not is_map(spec) ->
+        [{[:writes, :fields, field], "must be a map"} | acc]
+
+      true ->
+        acc
+        |> validate_unknown_keys([:writes, :fields, field], spec, @known_field_keys)
+        |> validate_boolean_field([:writes, :fields, field], spec, :insertable)
+        |> validate_boolean_field([:writes, :fields, field], spec, :updatable)
+        |> validate_boolean_field([:writes, :fields, field], spec, :immutable)
+        |> validate_boolean_field([:writes, :fields, field], spec, :write_once)
+        |> validate_boolean_field([:writes, :fields, field], spec, :server_managed)
+        |> validate_operation_list([:writes, :fields, field], spec, :required_on)
+        |> validate_operation_list([:writes, :fields, field], spec, :forbidden_on)
+        |> validate_validators_list([:writes, :fields, field], spec)
+        |> validate_field_validator_forms([:writes, :fields, field], spec, known)
+        |> validate_server_managed([:writes, :fields, field], spec)
     end
   end
 
@@ -745,40 +752,44 @@ defmodule SelectoUpdato.WriteContract do
 
     if is_map(relationships) do
       Enum.reduce(relationships, errors, fn {relationship_name, spec}, acc ->
-        rel = normalize_key_name(relationship_name)
-
-        cond do
-          is_nil(rel) or (known_relationships != [] and rel not in known_relationships) ->
-            [{[:writes, :relationships, relationship_name], "is not a known relationship"} | acc]
-
-          not is_map(spec) ->
-            [{[:writes, :relationships, rel], "must be a map"} | acc]
-
-          true ->
-            acc
-            |> validate_unknown_keys(
-              [:writes, :relationships, rel],
-              spec,
-              @known_relationship_keys
-            )
-            |> validate_boolean_field([:writes, :relationships, rel], spec, :enabled)
-            |> validate_boolean_field([:writes, :relationships, rel], spec, :writable)
-            |> validate_boolean_field([:writes, :relationships, rel], spec, :required)
-            |> validate_boolean_field([:writes, :relationships, rel], spec, :delete_missing)
-            |> validate_integer_field([:writes, :relationships, rel], spec, :min_items)
-            |> validate_integer_field([:writes, :relationships, rel], spec, :max_items)
-            |> validate_relationship_cardinality([:writes, :relationships, rel], spec)
-            |> validate_allowed_ops([:writes, :relationships, rel], spec)
-            |> validate_relationship_ownership([:writes, :relationships, rel], spec)
-            |> validate_relationship_strategy([:writes, :relationships, rel], spec)
-            |> validate_nested_domain([:writes, :relationships, rel], spec, known)
-            |> validate_foreign_key([:writes, :relationships, rel], spec, known)
-            |> validate_unique_by([:writes, :relationships, rel], spec, known)
-            |> validate_item_bounds([:writes, :relationships, rel], spec)
-        end
+        validate_relationship_shape({relationship_name, spec}, acc, known_relationships, known)
       end)
     else
       [{[:writes, :relationships], "must be a map"} | errors]
+    end
+  end
+
+  defp validate_relationship_shape({relationship_name, spec}, acc, known_relationships, known) do
+    rel = normalize_key_name(relationship_name)
+
+    cond do
+      is_nil(rel) or (known_relationships != [] and rel not in known_relationships) ->
+        [{[:writes, :relationships, relationship_name], "is not a known relationship"} | acc]
+
+      not is_map(spec) ->
+        [{[:writes, :relationships, rel], "must be a map"} | acc]
+
+      true ->
+        acc
+        |> validate_unknown_keys(
+          [:writes, :relationships, rel],
+          spec,
+          @known_relationship_keys
+        )
+        |> validate_boolean_field([:writes, :relationships, rel], spec, :enabled)
+        |> validate_boolean_field([:writes, :relationships, rel], spec, :writable)
+        |> validate_boolean_field([:writes, :relationships, rel], spec, :required)
+        |> validate_boolean_field([:writes, :relationships, rel], spec, :delete_missing)
+        |> validate_integer_field([:writes, :relationships, rel], spec, :min_items)
+        |> validate_integer_field([:writes, :relationships, rel], spec, :max_items)
+        |> validate_relationship_cardinality([:writes, :relationships, rel], spec)
+        |> validate_allowed_ops([:writes, :relationships, rel], spec)
+        |> validate_relationship_ownership([:writes, :relationships, rel], spec)
+        |> validate_relationship_strategy([:writes, :relationships, rel], spec)
+        |> validate_nested_domain([:writes, :relationships, rel], spec, known)
+        |> validate_foreign_key([:writes, :relationships, rel], spec, known)
+        |> validate_unique_by([:writes, :relationships, rel], spec, known)
+        |> validate_item_bounds([:writes, :relationships, rel], spec)
     end
   end
 
@@ -796,12 +807,16 @@ defmodule SelectoUpdato.WriteContract do
         known_fields = known_fields(domain)
 
         Enum.reduce(validations, errors, fn rule, acc ->
-          if valid_constraint_rule?(rule, known_fields) do
-            acc
-          else
-            [{[:writes, :validations, rule], "is not a supported validation rule"} | acc]
-          end
+          validate_validation_shape(rule, acc, known_fields)
         end)
+    end
+  end
+
+  defp validate_validation_shape(rule, acc, known_fields) do
+    if valid_constraint_rule?(rule, known_fields) do
+      acc
+    else
+      [{[:writes, :validations, rule], "is not a supported validation rule"} | acc]
     end
   end
 
@@ -823,12 +838,16 @@ defmodule SelectoUpdato.WriteContract do
         known_relationships = known_relationship_names(domain)
 
         Enum.reduce(constraints, errors, fn rule, acc ->
-          if valid_constraint_rule?(rule, known_fields, known_relationships) do
-            acc
-          else
-            [{[:writes, :constraints, rule], "is not a supported constraint rule"} | acc]
-          end
+          validate_constraint_shape(rule, acc, known_fields, known_relationships)
         end)
+    end
+  end
+
+  defp validate_constraint_shape(rule, acc, known_fields, known_relationships) do
+    if valid_constraint_rule?(rule, known_fields, known_relationships) do
+      acc
+    else
+      [{[:writes, :constraints, rule], "is not a supported constraint rule"} | acc]
     end
   end
 
@@ -847,31 +866,23 @@ defmodule SelectoUpdato.WriteContract do
         known_fields = known_fields(domain)
 
         Enum.reduce(transitions, errors, fn {field_name, rules}, acc ->
-          field = normalize_known_field(field_name, known_fields)
-
-          cond do
-            is_nil(field) ->
-              [{[:writes, :transitions, field_name], "is not a known field"} | acc]
-
-            not is_map(rules) ->
-              [{[:writes, :transitions, field], "must be a map"} | acc]
-
-            true ->
-              Enum.reduce(rules, acc, fn {from_value, targets}, rules_acc ->
-                cond do
-                  is_list(targets) ->
-                    rules_acc
-
-                  true ->
-                    [
-                      {[:writes, :transitions, field, from_value],
-                       "must map to a list of target states"}
-                      | rules_acc
-                    ]
-                end
-              end)
-          end
+          validate_transition_shape({field_name, rules}, acc, known_fields)
         end)
+    end
+  end
+
+  defp validate_transition_shape({field_name, rules}, acc, known_fields) do
+    field = normalize_known_field(field_name, known_fields)
+
+    cond do
+      is_nil(field) ->
+        [{[:writes, :transitions, field_name], "is not a known field"} | acc]
+
+      not is_map(rules) ->
+        [{[:writes, :transitions, field], "must be a map"} | acc]
+
+      true ->
+        Enum.reduce(rules, acc, &validate_transition_target(&1, &2, field))
     end
   end
 
@@ -962,28 +973,23 @@ defmodule SelectoUpdato.WriteContract do
 
       true ->
         Enum.reduce(hooks, errors, fn {hook_type, hook_refs}, acc ->
-          normalized = normalize_hook_type(hook_type)
-
-          cond do
-            is_nil(normalized) ->
-              [{[:writes, :hooks, hook_type], "is not a supported lifecycle hook"} | acc]
-
-            not is_list(hook_refs) ->
-              [{[:writes, :hooks, normalized], "must be a list"} | acc]
-
-            true ->
-              Enum.reduce(hook_refs, acc, fn hook_ref, hook_acc ->
-                if valid_hook_ref?(hook_ref, normalized) do
-                  hook_acc
-                else
-                  [
-                    {[:writes, :hooks, normalized, hook_ref], "is not a supported hook reference"}
-                    | hook_acc
-                  ]
-                end
-              end)
-          end
+          validate_hook_shape({hook_type, hook_refs}, acc)
         end)
+    end
+  end
+
+  defp validate_hook_shape({hook_type, hook_refs}, acc) do
+    normalized = normalize_hook_type(hook_type)
+
+    cond do
+      is_nil(normalized) ->
+        [{[:writes, :hooks, hook_type], "is not a supported lifecycle hook"} | acc]
+
+      not is_list(hook_refs) ->
+        [{[:writes, :hooks, normalized], "must be a list"} | acc]
+
+      true ->
+        Enum.reduce(hook_refs, acc, &validate_hook_reference(&1, &2, normalized))
     end
   end
 
@@ -1612,4 +1618,26 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   defp normalize_known_field(_, _), do: nil
+
+  defp validate_transition_target({from_value, targets}, rules_acc, field) do
+    if is_list(targets) do
+      rules_acc
+    else
+      [
+        {[:writes, :transitions, field, from_value], "must map to a list of target states"}
+        | rules_acc
+      ]
+    end
+  end
+
+  defp validate_hook_reference(hook_ref, hook_acc, normalized) do
+    if valid_hook_ref?(hook_ref, normalized) do
+      hook_acc
+    else
+      [
+        {[:writes, :hooks, normalized, hook_ref], "is not a supported hook reference"}
+        | hook_acc
+      ]
+    end
+  end
 end

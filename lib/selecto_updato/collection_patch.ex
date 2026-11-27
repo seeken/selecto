@@ -17,14 +17,7 @@ defmodule SelectoUpdato.CollectionPatch do
   def normalize_patches(contract, execution, input_specs, inputs) do
     case map_get(execution, :collection_patches, %{}) do
       patches when is_map(patches) ->
-        patches
-        |> sorted_entries()
-        |> Enum.reduce_while({:ok, %{}}, fn {patch_id, patch_spec}, {:ok, acc} ->
-          case normalize_patch(contract, patch_id, patch_spec, input_specs, inputs) do
-            {:ok, id, patch} -> {:cont, {:ok, Map.put(acc, id, patch)}}
-            {:error, error} -> {:halt, {:error, error}}
-          end
-        end)
+        normalize_patch_entries(patches, contract, input_specs, inputs)
 
       nil ->
         {:ok, %{}}
@@ -344,5 +337,16 @@ defmodule SelectoUpdato.CollectionPatch do
       end
 
     ["op", id(map_get(patch, :identity, "id")), "client_id"] ++ order_fields
+  end
+
+  defp normalize_patch_entries(patches, contract, input_specs, inputs) do
+    patches
+    |> sorted_entries()
+    |> Enum.reduce_while({:ok, %{}}, fn {patch_id, patch_spec}, {:ok, acc} ->
+      case normalize_patch(contract, patch_id, patch_spec, input_specs, inputs) do
+        {:ok, id, patch} -> {:cont, {:ok, Map.put(acc, id, patch)}}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
   end
 end

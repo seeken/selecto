@@ -13,8 +13,8 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Rule.Evaluator
   alias Selecto.Rule.Legacy
-  alias Selecto.Write.Graph.{Binding, Node, Row}
   alias Selecto.Write.{Command, Graph}
+  alias Selecto.Write.Graph.{Binding, Node, Row}
   alias SelectoUpdato.{DomainInput, Error, Operation, PortableCommand, QueryEnforcement}
 
   @max_nesting_depth 32
@@ -387,27 +387,30 @@ defmodule SelectoUpdato.NestedGraph do
                parent_key: parent_key,
                child_key: child_key
              }),
-           {:ok, command, _context} <- PortableCommand.compile_flat(child_operation, child_opts),
-           command = ensure_returning(command, identity_fields),
-           command = ensure_returning_for_nested(command, child_domain, nested_payload),
-           binding = %Binding{
-             field: child_key,
-             from_node: parent_node,
-             from_row: parent_row,
-             from_field: parent_key
-           },
-           row = %Row{
-             id: row_id,
-             path: row_path,
-             command: command,
-             bindings: [binding],
-             metadata: %{
-               identity: identity_values(attrs, identity_fields),
-               client_identity: Map.get(entry, :client_identity),
-               semantic_operation:
-                 effective_semantic_operation(semantic_operation, command.operation)
-             }
-           } do
+           {:ok, command, _context} <- PortableCommand.compile_flat(child_operation, child_opts) do
+        command = ensure_returning(command, identity_fields)
+        command = ensure_returning_for_nested(command, child_domain, nested_payload)
+
+        binding = %Binding{
+          field: child_key,
+          from_node: parent_node,
+          from_row: parent_row,
+          from_field: parent_key
+        }
+
+        row = %Row{
+          id: row_id,
+          path: row_path,
+          command: command,
+          bindings: [binding],
+          metadata: %{
+            identity: identity_values(attrs, identity_fields),
+            client_identity: Map.get(entry, :client_identity),
+            semantic_operation:
+              effective_semantic_operation(semantic_operation, command.operation)
+          }
+        }
+
         nested_row = {row_id, row_path, child_operation.type, nested_payload, command}
         {:cont, {:ok, rows ++ [{row, nested_row}]}}
       else
@@ -1264,16 +1267,14 @@ defmodule SelectoUpdato.NestedGraph do
       policy when is_map(policy) ->
         with :ok <- validate_relationship_validation_keys(policy, path),
              :ok <- validate_field_rules(entries, value(policy, :field_rules, []), spec, path),
-             :ok <- validate_unique_fields(entries, value(policy, :unique_fields, []), spec, path),
-             :ok <-
-               validate_aggregate_rules(
-                 entries,
-                 value(policy, :aggregate_rules, []),
-                 representation,
-                 spec,
-                 path
-               ) do
-          :ok
+             :ok <- validate_unique_fields(entries, value(policy, :unique_fields, []), spec, path) do
+          validate_aggregate_rules(
+            entries,
+            value(policy, :aggregate_rules, []),
+            representation,
+            spec,
+            path
+          )
         end
 
       policy ->
@@ -1899,12 +1900,10 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp path_id(path) do
-    path
-    |> Enum.map(fn
+    Enum.map_join(path, "/", fn
       index when is_integer(index) -> Integer.to_string(index)
       segment -> to_string(segment)
     end)
-    |> Enum.join("/")
   end
 
   defp normalize_path_segment(segment) when is_atom(segment) or is_binary(segment), do: segment

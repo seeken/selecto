@@ -13,6 +13,18 @@ defmodule Mix.Tasks.SelectoUpdato.Verify do
   Exit status is non-zero if any suite produces a counterexample.
   """
 
+  alias SelectoUpdato.Verification.{
+    ActionSafety,
+    AuthorizationLifecycleSafety,
+    MultiAtomicitySafety,
+    NestedCompositionSafety,
+    NestedGraphSafety,
+    PortableCommandSafety,
+    TenantNonInterferenceSafety,
+    TrustBoundarySafety,
+    WriteSafety
+  }
+
   @impl Mix.Task
   def run(args) do
     {opts, rest, invalid} = OptionParser.parse(args, strict: [output: :string])
@@ -22,15 +34,15 @@ defmodule Mix.Tasks.SelectoUpdato.Verify do
     end
 
     reports = [
-      SelectoUpdato.Verification.WriteSafety.verify(),
-      SelectoUpdato.Verification.PortableCommandSafety.verify(),
-      SelectoUpdato.Verification.NestedGraphSafety.verify(),
-      SelectoUpdato.Verification.NestedCompositionSafety.verify(),
-      SelectoUpdato.Verification.ActionSafety.verify(),
-      SelectoUpdato.Verification.TrustBoundarySafety.verify(),
-      SelectoUpdato.Verification.AuthorizationLifecycleSafety.verify(),
-      SelectoUpdato.Verification.TenantNonInterferenceSafety.verify(),
-      SelectoUpdato.Verification.MultiAtomicitySafety.verify()
+      WriteSafety.verify(),
+      PortableCommandSafety.verify(),
+      NestedGraphSafety.verify(),
+      NestedCompositionSafety.verify(),
+      ActionSafety.verify(),
+      TrustBoundarySafety.verify(),
+      AuthorizationLifecycleSafety.verify(),
+      TenantNonInterferenceSafety.verify(),
+      MultiAtomicitySafety.verify()
     ]
 
     artifact = artifact(reports)

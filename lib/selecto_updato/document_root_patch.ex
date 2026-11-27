@@ -12,12 +12,7 @@ defmodule SelectoUpdato.DocumentRootPatch do
 
     with true <- is_list(mutations) and length(mutations) in 1..8,
          :ok <- returning(plan.returning, release, root) do
-      Enum.reduce_while(mutations, {:ok, []}, fn authored, {:ok, acc} ->
-        case resolve_field(authored, plan, operation, release, root) do
-          {:ok, mutation} -> {:cont, {:ok, acc ++ [mutation]}}
-          {:error, _} = error -> {:halt, error}
-        end
-      end)
+      resolve_mutations(mutations, plan, operation, release, root)
     else
       {:error, _} = error -> error
       _ -> invalid(:unsupported_document_mutations)
@@ -69,12 +64,7 @@ defmodule SelectoUpdato.DocumentRootPatch do
     with {:ok, ids} <- identifiers(fields),
          true <- Enum.uniq(ids) == ids,
          true <-
-           Enum.all?(ids, fn id ->
-             case ShapeRelease.field(release, root, id) do
-               {:ok, field} -> field["type"] in @types
-               _ -> false
-             end
-           end) do
+           Enum.all?(ids, &returning_field?(&1, release, root)) do
       :ok
     else
       _ -> invalid(:invalid_document_postimage)
@@ -111,11 +101,7 @@ defmodule SelectoUpdato.DocumentRootPatch do
           [array | acc]
 
         {_id, %{"kind" => "object"} = relation}, acc ->
-          Enum.reduce(relation["fields"], acc, fn {_id, field}, paths ->
-            if field["server_managed"] == true,
-              do: [relation["path"] ++ field["path"] | paths],
-              else: paths
-          end)
+          protected_object_paths(relation, acc)
 
         _, acc ->
           acc
@@ -173,4 +159,28 @@ defmodule SelectoUpdato.DocumentRootPatch do
        Error.new(:invalid_action_plan, "Invalid governed document root patch",
          details: %{code: code}
        )}
+
+  defp resolve_mutations(mutations, plan, operation, release, root) do
+    Enum.reduce_while(mutations, {:ok, []}, fn authored, {:ok, acc} ->
+      case resolve_field(authored, plan, operation, release, root) do
+        {:ok, mutation} -> {:cont, {:ok, acc ++ [mutation]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp returning_field?(id, release, root) do
+    case ShapeRelease.field(release, root, id) do
+      {:ok, field} -> field["type"] in @types
+      _ -> false
+    end
+  end
+
+  defp protected_object_paths(relation, acc) do
+    Enum.reduce(relation["fields"], acc, fn {_id, field}, paths ->
+      if field["server_managed"] == true,
+        do: [relation["path"] ++ field["path"] | paths],
+        else: paths
+    end)
+  end
 end
