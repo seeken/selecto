@@ -188,10 +188,7 @@ defmodule Selecto.Config.Overlay do
     if map_size(overlay_json_schemas) > 0 do
       Enum.reduce(overlay_json_schemas, base, fn {column_name, schema}, acc ->
         # Update the column configuration with the JSON schema
-        update_in(acc, [:source, :columns, column_name], fn column_config ->
-          column_config = column_config || %{}
-          Map.put(column_config, :schema, schema)
-        end)
+        put_json_schema(acc, column_name, schema)
       end)
     else
       base
@@ -273,8 +270,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_query_members) and map_size(overlay_query_members) > 0 do
       update_in(base, [:query_members], fn base_query_members ->
-        base_query_members = if is_map(base_query_members), do: base_query_members, else: %{}
-        deep_merge(base_query_members, overlay_query_members)
+        merge_overlay_map(base_query_members, overlay_query_members)
       end)
     else
       base
@@ -290,8 +286,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_schemas) and map_size(overlay_schemas) > 0 do
       update_in(base, [:schemas], fn base_schemas ->
-        base_schemas = if is_map(base_schemas), do: base_schemas, else: %{}
-        deep_merge(base_schemas, overlay_schemas)
+        merge_overlay_map(base_schemas, overlay_schemas)
       end)
     else
       base
@@ -307,8 +302,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_joins) and map_size(overlay_joins) > 0 do
       update_in(base, [:joins], fn base_joins ->
-        base_joins = if is_map(base_joins), do: base_joins, else: %{}
-        deep_merge(base_joins, overlay_joins)
+        merge_overlay_map(base_joins, overlay_joins)
       end)
     else
       base
@@ -324,10 +318,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_source_associations) and map_size(overlay_source_associations) > 0 do
       update_in(base, [:source, :associations], fn base_source_associations ->
-        base_source_associations =
-          if is_map(base_source_associations), do: base_source_associations, else: %{}
-
-        deep_merge(base_source_associations, overlay_source_associations)
+        merge_overlay_map(base_source_associations, overlay_source_associations)
       end)
     else
       base
@@ -343,10 +334,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_source_relationships) and map_size(overlay_source_relationships) > 0 do
       update_in(base, [:source_relationships], fn base_source_relationships ->
-        base_source_relationships =
-          if is_map(base_source_relationships), do: base_source_relationships, else: %{}
-
-        deep_merge(base_source_relationships, overlay_source_relationships)
+        merge_overlay_map(base_source_relationships, overlay_source_relationships)
       end)
     else
       base
@@ -362,8 +350,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_choice_sources) and map_size(overlay_choice_sources) > 0 do
       update_in(base, [:choice_sources], fn base_choice_sources ->
-        base_choice_sources = if is_map(base_choice_sources), do: base_choice_sources, else: %{}
-        deep_merge(base_choice_sources, overlay_choice_sources)
+        merge_overlay_map(base_choice_sources, overlay_choice_sources)
       end)
     else
       base
@@ -380,8 +367,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_writes) and map_size(overlay_writes) > 0 do
       update_in(base, [:writes], fn base_writes ->
-        base_writes = if is_map(base_writes), do: base_writes, else: %{}
-        deep_merge(base_writes, overlay_writes)
+        merge_overlay_map(base_writes, overlay_writes)
       end)
     else
       base
@@ -394,8 +380,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_actions) and map_size(overlay_actions) > 0 do
       update_in(base, [:actions], fn base_actions ->
-        base_actions = if is_map(base_actions), do: base_actions, else: %{}
-        deep_merge(base_actions, overlay_actions)
+        merge_overlay_map(base_actions, overlay_actions)
       end)
     else
       base
@@ -408,8 +393,7 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_capabilities) and map_size(overlay_capabilities) > 0 do
       update_in(base, [:capabilities], fn base_capabilities ->
-        base_capabilities = if is_map(base_capabilities), do: base_capabilities, else: %{}
-        deep_merge(base_capabilities, overlay_capabilities)
+        merge_overlay_map(base_capabilities, overlay_capabilities)
       end)
     else
       base
@@ -461,4 +445,16 @@ defmodule Selecto.Config.Overlay do
   end
 
   defp deep_merge(_map1, map2), do: map2
+
+  defp merge_overlay_map(base_value, overlay_value) do
+    base_value = if is_map(base_value), do: base_value, else: %{}
+    deep_merge(base_value, overlay_value)
+  end
+
+  defp put_json_schema(acc, column_name, schema) do
+    update_in(acc, [:source, :columns, column_name], fn column_config ->
+      column_config = column_config || %{}
+      Map.put(column_config, :schema, schema)
+    end)
+  end
 end

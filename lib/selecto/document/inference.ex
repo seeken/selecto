@@ -67,24 +67,7 @@ defmodule Selecto.Document.Inference do
         {:error, :value_collection_not_supported}
 
       true ->
-        bounds = Map.merge(@defaults, Map.new(Keyword.take(opts, Map.keys(@defaults))))
-        exclusions = Keyword.get(opts, :excluded_paths, [])
-
-        valid_bounds =
-          Enum.all?(bounds, fn {key, value} ->
-            is_integer(value) and value > 0 and value <= @ceilings[key]
-          end)
-
-        valid_exclusions =
-          is_list(exclusions) and length(exclusions) <= 128 and
-            Enum.all?(exclusions, &match?({:ok, _}, Path.parse(&1, allow_each: true)))
-
-        cond do
-          not valid_bounds -> {:error, :invalid_inference_bounds}
-          bounds.max_report_bytes < 1024 -> {:error, :report_budget_too_small}
-          not valid_exclusions -> {:error, :invalid_excluded_paths}
-          true -> {:ok, bounds, Enum.sort(Enum.uniq(exclusions))}
-        end
+        inference_bounds(opts)
     end
   end
 
@@ -109,18 +92,7 @@ defmodule Selecto.Document.Inference do
       documents
       |> Stream.take(bounds.max_documents)
       |> Enum.reduce_while(state, fn document, state ->
-        cond do
-          state.seen >= bounds.max_documents ->
-            {:halt, warn(state, "max_documents")}
-
-          expired?(state) ->
-            {:halt, warn(state, "timeout")}
-
-          true ->
-            state = %{state | seen: state.seen + 1}
-            next = inspect_document(document, state)
-            if next.stop, do: {:halt, next}, else: {:cont, next}
-        end
+        sample_document(document, state, bounds)
       end)
 
     result =
@@ -139,53 +111,7 @@ defmodule Selecto.Document.Inference do
 
     case json_size(document, remaining, 0, state.deadline) do
       {:ok, bytes} ->
-        local = %{paths: %{}, warnings: MapSet.new(), seen_fields: 0}
-        local = walk_object(document, [], local, state)
-        paths = merge_paths(state.paths, local.paths, state.bounds.max_fields)
-        all_warnings = MapSet.union(state.warnings, local.warnings)
-
-        all_warnings =
-          if map_size(paths) < map_size(Map.merge(state.paths, local.paths)),
-            do: MapSet.put(all_warnings, "max_fields"),
-            else: all_warnings
-
-        signature =
-          local.paths
-          |> Enum.map(fn {path, info} ->
-            %{"path" => path, "types" => info.types |> Map.keys() |> Enum.sort()}
-          end)
-          |> Enum.sort_by(&Canonical.encode/1)
-
-        flavor_id = Canonical.digest(signature)
-
-        {flavors, all_warnings} =
-          cond do
-            Map.has_key?(state.flavors, flavor_id) ->
-              {Map.update!(state.flavors, flavor_id, &%{&1 | count: &1.count + 1}), all_warnings}
-
-            map_size(state.flavors) < state.bounds.max_flavors ->
-              {Map.put(state.flavors, flavor_id, %{count: 1, signature: signature}), all_warnings}
-
-            true ->
-              retained =
-                state.flavors
-                |> Map.put(flavor_id, %{count: 1, signature: signature})
-                |> Enum.sort()
-                |> Enum.take(state.bounds.max_flavors)
-                |> Map.new()
-
-              {retained, MapSet.put(all_warnings, "max_flavors")}
-          end
-
-        %{
-          state
-          | sampled: state.sampled + 1,
-            bytes: state.bytes + bytes,
-            inspected_bytes: state.inspected_bytes + bytes,
-            paths: paths,
-            flavors: flavors,
-            warnings: all_warnings
-        }
+        record_document(document, state, bytes)
 
       {:error, :bytes} ->
         state = %{state | inspected_bytes: state.inspected_bytes + remaining}
@@ -324,24 +250,7 @@ defmodule Selecto.Document.Inference do
         document
         |> Enum.sort_by(fn {key, _} -> key end)
         |> Enum.reduce_while(local, fn {key, value}, local ->
-          path = parent ++ [key]
-
-          cond do
-            excluded?(path, state.exclusions) ->
-              {:cont, local}
-
-            not Path.safe_key?(key) ->
-              {:cont, local_warn(local, "unsafe_field_name")}
-
-            local.seen_fields >= state.bounds.max_fields and not Map.has_key?(local.paths, path) ->
-              {:halt, local_warn(local, "max_fields")}
-
-            expired?(state) ->
-              {:halt, local_warn(local, "timeout")}
-
-            true ->
-              {:cont, walk_value(value, path, local, state)}
-          end
+          walk_field(key, value, parent, local, state)
         end)
     end
   end
@@ -379,20 +288,7 @@ defmodule Selecto.Document.Inference do
       if(values == [], do: local, else: local_warn(local, "max_depth"))
     else
       Enum.reduce_while(sample, local, fn value, local ->
-        cond do
-          excluded?(array_path, state.exclusions) ->
-            {:halt, local}
-
-          local.seen_fields >= state.bounds.max_fields and
-              not Map.has_key?(local.paths, array_path) ->
-            {:halt, local_warn(local, "max_fields")}
-
-          expired?(state) ->
-            {:halt, local_warn(local, "timeout")}
-
-          true ->
-            {:cont, walk_value(value, array_path, local, state)}
-        end
+        walk_array_element(value, array_path, local, state)
       end)
     end
   end
@@ -538,4 +434,132 @@ defmodule Selecto.Document.Inference do
   defp type(v) when is_binary(v), do: "string"
   defp type(v) when is_list(v), do: "array"
   defp type(v) when is_map(v), do: "object"
+
+  defp inference_bounds(opts) do
+    bounds = Map.merge(@defaults, Map.new(Keyword.take(opts, Map.keys(@defaults))))
+    exclusions = Keyword.get(opts, :excluded_paths, [])
+
+    valid_bounds =
+      Enum.all?(bounds, fn {key, value} ->
+        is_integer(value) and value > 0 and value <= @ceilings[key]
+      end)
+
+    valid_exclusions =
+      valid_exclusions?(exclusions)
+
+    cond do
+      not valid_bounds -> {:error, :invalid_inference_bounds}
+      bounds.max_report_bytes < 1024 -> {:error, :report_budget_too_small}
+      not valid_exclusions -> {:error, :invalid_excluded_paths}
+      true -> {:ok, bounds, Enum.sort(Enum.uniq(exclusions))}
+    end
+  end
+
+  defp valid_exclusions?(exclusions) do
+    is_list(exclusions) and length(exclusions) <= 128 and
+      Enum.all?(exclusions, &match?({:ok, _}, Path.parse(&1, allow_each: true)))
+  end
+
+  defp sample_document(document, state, bounds) do
+    cond do
+      state.seen >= bounds.max_documents ->
+        {:halt, warn(state, "max_documents")}
+
+      expired?(state) ->
+        {:halt, warn(state, "timeout")}
+
+      true ->
+        state = %{state | seen: state.seen + 1}
+        next = inspect_document(document, state)
+        if next.stop, do: {:halt, next}, else: {:cont, next}
+    end
+  end
+
+  defp record_document(document, state, bytes) do
+    local = %{paths: %{}, warnings: MapSet.new(), seen_fields: 0}
+    local = walk_object(document, [], local, state)
+    paths = merge_paths(state.paths, local.paths, state.bounds.max_fields)
+    all_warnings = MapSet.union(state.warnings, local.warnings)
+
+    all_warnings =
+      if map_size(paths) < map_size(Map.merge(state.paths, local.paths)),
+        do: MapSet.put(all_warnings, "max_fields"),
+        else: all_warnings
+
+    signature =
+      local.paths
+      |> Enum.map(fn {path, info} ->
+        %{"path" => path, "types" => info.types |> Map.keys() |> Enum.sort()}
+      end)
+      |> Enum.sort_by(&Canonical.encode/1)
+
+    flavor_id = Canonical.digest(signature)
+
+    {flavors, all_warnings} =
+      cond do
+        Map.has_key?(state.flavors, flavor_id) ->
+          {Map.update!(state.flavors, flavor_id, &%{&1 | count: &1.count + 1}), all_warnings}
+
+        map_size(state.flavors) < state.bounds.max_flavors ->
+          {Map.put(state.flavors, flavor_id, %{count: 1, signature: signature}), all_warnings}
+
+        true ->
+          retained =
+            state.flavors
+            |> Map.put(flavor_id, %{count: 1, signature: signature})
+            |> Enum.sort()
+            |> Enum.take(state.bounds.max_flavors)
+            |> Map.new()
+
+          {retained, MapSet.put(all_warnings, "max_flavors")}
+      end
+
+    %{
+      state
+      | sampled: state.sampled + 1,
+        bytes: state.bytes + bytes,
+        inspected_bytes: state.inspected_bytes + bytes,
+        paths: paths,
+        flavors: flavors,
+        warnings: all_warnings
+    }
+  end
+
+  defp walk_field(key, value, parent, local, state) do
+    path = parent ++ [key]
+
+    cond do
+      excluded?(path, state.exclusions) ->
+        {:cont, local}
+
+      not Path.safe_key?(key) ->
+        {:cont, local_warn(local, "unsafe_field_name")}
+
+      local.seen_fields >= state.bounds.max_fields and not Map.has_key?(local.paths, path) ->
+        {:halt, local_warn(local, "max_fields")}
+
+      expired?(state) ->
+        {:halt, local_warn(local, "timeout")}
+
+      true ->
+        {:cont, walk_value(value, path, local, state)}
+    end
+  end
+
+  defp walk_array_element(value, array_path, local, state) do
+    cond do
+      excluded?(array_path, state.exclusions) ->
+        {:halt, local}
+
+      local.seen_fields >= state.bounds.max_fields and
+          not Map.has_key?(local.paths, array_path) ->
+        {:halt, local_warn(local, "max_fields")}
+
+      expired?(state) ->
+        {:halt, local_warn(local, "timeout")}
+
+      true ->
+        {:cont, walk_value(value, array_path, local, state)}
+    end
+  end
 end

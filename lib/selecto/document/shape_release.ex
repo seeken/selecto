@@ -226,18 +226,7 @@ defmodule Selecto.Document.ShapeRelease do
     errors = if errors == [], do: check_physical_paths(shape, relations), else: errors
 
     if errors == [] and release["status"] == "approved" do
-      approval = release["approval"]
-
-      errors ++
-        error_unless(
-          is_map(approval) and map_size(approval) == 1 and
-            is_binary(approval["approved_by"]) and byte_size(approval["approved_by"]) in 1..128,
-          "invalid approval metadata"
-        ) ++
-        error_unless(
-          release["digest"] == Canonical.digest(Map.delete(release, "digest")),
-          "release digest mismatch"
-        )
+      check_approval(release, errors)
     else
       errors
     end
@@ -447,8 +436,7 @@ defmodule Selecto.Document.ShapeRelease do
       ) ++
       error_unless(variants["unknown_policy"] == "reject", "V1 unknown variants must be rejected") ++
       error_unless(
-        is_map(discriminator) and discriminator["required"] == true and
-          discriminator["nullable"] == false and discriminator["type"] == "string",
+        variant_discriminator?(discriminator),
         "variant discriminator must be a required non-null string field"
       )
   end
@@ -496,11 +484,7 @@ defmodule Selecto.Document.ShapeRelease do
     fields = rel["fields"]
 
     array_field =
-      if is_map(shape["fields"]),
-        do:
-          Enum.find_value(shape["fields"], fn {_, field} ->
-            if is_map(field) and field["path"] == rel["path"], do: field
-          end)
+      array_shape_field(shape, rel)
 
     check_keys(
       rel,
@@ -525,11 +509,7 @@ defmodule Selecto.Document.ShapeRelease do
       ) ++
       check_fields(fields, "child #{safe_label(id)}") ++
       error_unless(
-        is_list(rel["path"]) and is_map(fields) and
-          Enum.all?(fields, fn {_, field} ->
-            is_map(field) and is_list(field["path"]) and
-              length(rel["path"]) + 1 + length(field["path"]) <= 32
-          end),
+        array_paths_bounded?(rel, fields),
         "combined child paths must fit the 32-step document path bound"
       ) ++
       check_identity_field(fields, rel["identity_path"], "child identity") ++
@@ -548,11 +528,7 @@ defmodule Selecto.Document.ShapeRelease do
     shape_fields = shape["fields"]
 
     object_field =
-      if is_map(shape_fields),
-        do:
-          Enum.find_value(shape_fields, fn {_, field} ->
-            if is_map(field) and field["path"] == rel["path"], do: field
-          end)
+      object_shape_field(shape_fields, rel)
 
     check_keys(
       rel,
@@ -575,28 +551,17 @@ defmodule Selecto.Document.ShapeRelease do
         "owned object cardinality must be zero_or_one"
       ) ++
       error_unless(
-        is_map(shape_fields) and
-          Enum.any?(shape_fields, fn {_, field} ->
-            is_map(field) and field["path"] == source["identity_path"] and
-              field["type"] in ["string", "object_id"]
-          end),
+        reviewed_parent_identity?(shape_fields, source),
         "owned object parent identity must be a reviewed string or object_id"
       ) ++
       check_fields(fields, "object #{safe_label(id)}") ++
       error_unless(
-        is_list(rel["path"]) and is_map(fields) and
-          Enum.all?(fields, fn {_, field} ->
-            is_map(field) and is_list(field["path"]) and
-              length(rel["path"]) + length(field["path"]) <= 32
-          end),
+        object_paths_bounded?(rel, fields),
         "combined owned object paths must fit the 32-step document path bound"
       ) ++
       check_access_patterns(rel["access_patterns"], if(is_map(parent), do: parent["fields"])) ++
       error_unless(
-        is_map(parent) and is_map(parent["access_patterns"]) and is_map(rel["access_patterns"]) and
-          Enum.all?(rel["access_patterns"], fn {name, pattern} ->
-            parent["access_patterns"][name] == pattern
-          end),
+        reuses_parent_patterns?(parent, rel),
         "owned object access patterns must exactly reuse named parent index requirements"
       )
   end
@@ -617,35 +582,7 @@ defmodule Selecto.Document.ShapeRelease do
        when is_map(patterns) and not is_struct(patterns) and map_size(patterns) in 1..16 and
               is_list(fields) do
     Enum.flat_map(patterns, fn {id, pattern} ->
-      if is_map(pattern) do
-        expected_keys =
-          cond do
-            Map.has_key?(pattern, "key_schema") ->
-              ~w(consistent_read filter_fields index key_schema keys max_evaluated_items max_pages)
-
-            Map.has_key?(pattern, "collection_schema") ->
-              ~w(collection_schema filter_fields index keys max_documents max_pages)
-
-            true ->
-              ~w(index keys)
-          end
-
-        check_keys(pattern, expected_keys, "access pattern") ++
-          error_unless(
-            Path.safe_key?(id) and Path.safe_key?(pattern["index"]),
-            "invalid access pattern/index id"
-          ) ++
-          error_unless(
-            is_list(pattern["keys"]) and length(pattern["keys"]) in 1..16 and
-              length(Enum.uniq(pattern["keys"])) == length(pattern["keys"]) and
-              Enum.all?(pattern["keys"], &(&1 in fields)),
-            "access pattern keys must name distinct published fields"
-          ) ++
-          check_key_access_pattern(pattern, fields) ++
-          check_collection_access_pattern(pattern, fields)
-      else
-        ["access pattern must be a map"]
-      end
+      check_access_pattern(id, pattern, fields)
     end)
   end
 
@@ -666,10 +603,7 @@ defmodule Selecto.Document.ShapeRelease do
         "consistent_read must be strong or eventual"
       ) ++
       error_unless(
-        is_list(pattern["filter_fields"]) and
-          length(pattern["filter_fields"]) <= 16 and
-          Enum.uniq(pattern["filter_fields"]) == pattern["filter_fields"] and
-          Enum.all?(pattern["filter_fields"], &(&1 in fields and &1 not in [partition, sort])),
+        key_filter_fields?(pattern, fields, partition, sort),
         "filter_fields must be distinct non-key published fields"
       ) ++
       error_unless(
@@ -700,14 +634,11 @@ defmodule Selecto.Document.ShapeRelease do
       error_unless(tenant in fields, "collection tenant must name a published field") ++
       error_unless(identity in fields, "collection identity must name a published field") ++
       error_unless(
-        is_list(order) and length(order) in 1..4 and Enum.uniq(order) == order and
-          Enum.all?(order, &(&1 in fields)) and List.last(order) == identity,
+        collection_identity_order?(order, fields, identity),
         "collection order must end in identity"
       ) ++
       error_unless(
-        is_list(pattern["filter_fields"]) and length(pattern["filter_fields"]) <= 16 and
-          Enum.uniq(pattern["filter_fields"]) == pattern["filter_fields"] and
-          Enum.all?(pattern["filter_fields"], &(&1 in fields and &1 != tenant)),
+        collection_filter_fields?(pattern, fields, tenant),
         "collection filter_fields must be distinct published non-tenant fields"
       ) ++
       error_unless(
@@ -809,37 +740,7 @@ defmodule Selecto.Document.ShapeRelease do
             []
 
           elements when is_list(elements) ->
-            # Take one over the bound so no validation traverses an unbounded array.
-            bounded = Enum.take(elements, rel["max_elements"] + 1)
-
-            if length(bounded) > rel["max_elements"] do
-              ["#{id}: fan-out bound exceeded"]
-            else
-              identity_field =
-                Enum.find_value(rel["fields"], fn {_, f} ->
-                  if f["path"] == rel["identity_path"], do: f
-                end)
-
-              identities =
-                Enum.map(
-                  bounded,
-                  &Numeric.normalize(
-                    release,
-                    identity_field,
-                    Path.fetch(&1, rel["identity_path"])
-                  )
-                )
-
-              error_unless(
-                length(Enum.uniq(identities)) == length(identities),
-                "#{id}: duplicate element identity"
-              ) ++
-                Enum.flat_map(bounded, fn element ->
-                  if is_map(element) and not is_struct(element),
-                    do: validate_values(rel["fields"], element, id, release),
-                    else: ["#{id}: child element must be an object"]
-                end)
-            end
+            validate_array_children(elements, rel, id, release)
 
           _ ->
             ["#{id}: child path must be an array"]
@@ -895,4 +796,171 @@ defmodule Selecto.Document.ShapeRelease do
   defp safe_label(_), do: "invalid"
   defp error_unless(true, _), do: []
   defp error_unless(_, message), do: [message]
+
+  defp check_approval(release, errors) do
+    approval = release["approval"]
+
+    errors ++
+      error_unless(
+        is_map(approval) and map_size(approval) == 1 and
+          is_binary(approval["approved_by"]) and byte_size(approval["approved_by"]) in 1..128,
+        "invalid approval metadata"
+      ) ++
+      error_unless(
+        release["digest"] == Canonical.digest(Map.delete(release, "digest")),
+        "release digest mismatch"
+      )
+  end
+
+  defp variant_discriminator?(discriminator) do
+    is_map(discriminator) and discriminator["required"] == true and
+      discriminator["nullable"] == false and discriminator["type"] == "string"
+  end
+
+  defp array_shape_field(shape, rel) do
+    if is_map(shape["fields"]),
+      do:
+        Enum.find_value(shape["fields"], fn {_, field} ->
+          declared_relation_field(field, rel)
+        end)
+  end
+
+  defp object_shape_field(shape_fields, rel) do
+    if is_map(shape_fields),
+      do:
+        Enum.find_value(shape_fields, fn {_, field} ->
+          declared_relation_field(field, rel)
+        end)
+  end
+
+  defp array_paths_bounded?(rel, fields) do
+    is_list(rel["path"]) and is_map(fields) and
+      Enum.all?(fields, fn {_, field} ->
+        is_map(field) and is_list(field["path"]) and
+          length(rel["path"]) + 1 + length(field["path"]) <= 32
+      end)
+  end
+
+  defp object_paths_bounded?(rel, fields) do
+    is_list(rel["path"]) and is_map(fields) and
+      Enum.all?(fields, fn {_, field} ->
+        is_map(field) and is_list(field["path"]) and
+          length(rel["path"]) + length(field["path"]) <= 32
+      end)
+  end
+
+  defp reviewed_parent_identity?(shape_fields, source) do
+    is_map(shape_fields) and
+      Enum.any?(shape_fields, fn {_, field} ->
+        is_map(field) and field["path"] == source["identity_path"] and
+          field["type"] in ["string", "object_id"]
+      end)
+  end
+
+  defp reuses_parent_patterns?(parent, rel) do
+    is_map(parent) and is_map(parent["access_patterns"]) and is_map(rel["access_patterns"]) and
+      Enum.all?(rel["access_patterns"], fn {name, pattern} ->
+        parent["access_patterns"][name] == pattern
+      end)
+  end
+
+  defp check_access_pattern(id, pattern, fields) do
+    if is_map(pattern) do
+      expected_keys =
+        access_pattern_keys(pattern)
+
+      check_keys(pattern, expected_keys, "access pattern") ++
+        error_unless(
+          Path.safe_key?(id) and Path.safe_key?(pattern["index"]),
+          "invalid access pattern/index id"
+        ) ++
+        error_unless(
+          published_pattern_keys?(pattern, fields),
+          "access pattern keys must name distinct published fields"
+        ) ++
+        check_key_access_pattern(pattern, fields) ++
+        check_collection_access_pattern(pattern, fields)
+    else
+      ["access pattern must be a map"]
+    end
+  end
+
+  defp access_pattern_keys(pattern) do
+    cond do
+      Map.has_key?(pattern, "key_schema") ->
+        ~w(consistent_read filter_fields index key_schema keys max_evaluated_items max_pages)
+
+      Map.has_key?(pattern, "collection_schema") ->
+        ~w(collection_schema filter_fields index keys max_documents max_pages)
+
+      true ->
+        ~w(index keys)
+    end
+  end
+
+  defp published_pattern_keys?(pattern, fields) do
+    is_list(pattern["keys"]) and length(pattern["keys"]) in 1..16 and
+      length(Enum.uniq(pattern["keys"])) == length(pattern["keys"]) and
+      Enum.all?(pattern["keys"], &(&1 in fields))
+  end
+
+  defp key_filter_fields?(pattern, fields, partition, sort) do
+    is_list(pattern["filter_fields"]) and
+      length(pattern["filter_fields"]) <= 16 and
+      Enum.uniq(pattern["filter_fields"]) == pattern["filter_fields"] and
+      Enum.all?(pattern["filter_fields"], &(&1 in fields and &1 not in [partition, sort]))
+  end
+
+  defp collection_filter_fields?(pattern, fields, tenant) do
+    is_list(pattern["filter_fields"]) and length(pattern["filter_fields"]) <= 16 and
+      Enum.uniq(pattern["filter_fields"]) == pattern["filter_fields"] and
+      Enum.all?(pattern["filter_fields"], &(&1 in fields and &1 != tenant))
+  end
+
+  defp collection_identity_order?(order, fields, identity) do
+    is_list(order) and length(order) in 1..4 and Enum.uniq(order) == order and
+      Enum.all?(order, &(&1 in fields)) and List.last(order) == identity
+  end
+
+  defp validate_array_children(elements, rel, id, release) do
+    # Take one over the bound so no validation traverses an unbounded array.
+    bounded = Enum.take(elements, rel["max_elements"] + 1)
+
+    if length(bounded) > rel["max_elements"] do
+      ["#{id}: fan-out bound exceeded"]
+    else
+      validate_bounded_children(bounded, rel, id, release)
+    end
+  end
+
+  defp validate_bounded_children(bounded, rel, id, release) do
+    identity_field =
+      Enum.find_value(rel["fields"], fn {_, f} ->
+        if f["path"] == rel["identity_path"], do: f
+      end)
+
+    identities =
+      Enum.map(
+        bounded,
+        &Numeric.normalize(
+          release,
+          identity_field,
+          Path.fetch(&1, rel["identity_path"])
+        )
+      )
+
+    error_unless(
+      length(Enum.uniq(identities)) == length(identities),
+      "#{id}: duplicate element identity"
+    ) ++
+      Enum.flat_map(bounded, fn element ->
+        if is_map(element) and not is_struct(element),
+          do: validate_values(rel["fields"], element, id, release),
+          else: ["#{id}: child element must be an object"]
+      end)
+  end
+
+  defp declared_relation_field(field, rel) do
+    if is_map(field) and field["path"] == rel["path"], do: field
+  end
 end
