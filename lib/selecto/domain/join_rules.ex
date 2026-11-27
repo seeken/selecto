@@ -47,8 +47,8 @@ defmodule Selecto.Domain.JoinRules do
   }
 
   # Keys of the removed native forms, refused wherever they still appear.
-  @self_join_keys ~w(self_key target_key condition_type)
-  @full_outer_keys ~w(left_key right_key condition_type)
+  @self_join_keys [:self_key, :target_key, :condition_type]
+  @full_outer_keys [:left_key, :right_key, :condition_type]
 
   @doc false
   # The shared and native join type names Selecto renders.
@@ -146,7 +146,7 @@ defmodule Selecto.Domain.JoinRules do
         Enum.join(@shared_types ++ @native_types, ", ")
 
   defp refuse_keys(config, keys, kind, type) do
-    case Enum.filter(keys, &present?(config, String.to_atom(&1))) do
+    case Enum.filter(keys, &present?(config, &1)) do
       [] ->
         {:ok, put_type(config, type)}
 

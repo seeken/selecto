@@ -936,7 +936,7 @@ defmodule Selecto do
   def action(%Selecto{} = selecto, name), do: updato_call(:action, [selecto, name])
 
   defp updato_call(function, args) do
-    module = Module.concat([SelectoUpdato])
+    module = SelectoUpdato
 
     if Code.ensure_loaded?(module) and function_exported?(module, function, length(args)),
       do: apply(module, function, args),
