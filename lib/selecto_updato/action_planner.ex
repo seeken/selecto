@@ -68,7 +68,7 @@ defmodule SelectoUpdato.ActionPlanner do
         plan_updato_action(input, contract, action, runtime, intent, diagnostics, opts)
 
       "event_stream" ->
-        plan_event_stream_action(action, runtime, intent, diagnostics, opts)
+        plan_event_stream_action(contract, action, runtime, intent, diagnostics, opts)
 
       other ->
         {:error,
@@ -166,10 +166,11 @@ defmodule SelectoUpdato.ActionPlanner do
     end
   end
 
-  defp plan_event_stream_action(action, runtime, intent, diagnostics, opts) do
+  defp plan_event_stream_action(contract, action, runtime, intent, diagnostics, opts) do
     execution = Map.fetch!(runtime, :execution)
 
-    with {:ok, []} <- declared_action_preconditions(action) do
+    with {:ok, []} <- declared_action_preconditions(action),
+         {:ok, target} <- event_stream_target(contract, action, intent) do
       plan = %ActionPlan{
         action: id(map_get(action, :id)),
         type: map_get(action, :type),
@@ -199,7 +200,7 @@ defmodule SelectoUpdato.ActionPlanner do
         execution_case: Map.get(runtime, :execution_case),
         collection_patches: %{},
         collection_operations: %{},
-        target: map_get(intent, :target),
+        target: target,
         filters: [],
         changes: %{},
         returning: nil,
@@ -577,6 +578,32 @@ defmodule SelectoUpdato.ActionPlanner do
   end
 
   defp execution_kind(execution), do: id(map_get(execution, :kind))
+
+  # An event-stream action's target names the aggregate's row and is checked
+  # like any other action target; a row-scoped one must name a row.
+  defp event_stream_target(contract, action, intent) do
+    primary_key = primary_key(contract)
+    key_type = primary_key_type(contract, primary_key)
+
+    case target_filters(map_get(intent, :target), primary_key, key_type) do
+      {:ok, nil, []} ->
+        if event_stream_scope(action) == "row",
+          do:
+            {:error,
+             error(
+               :action_scope_mismatch,
+               [:intent, :target],
+               "This action is row-scoped and requires a concrete target."
+             )},
+          else: {:ok, nil}
+
+      {:ok, target, _filters} ->
+        {:ok, target}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
 
   defp event_stream_scope(action) do
     case id(map_get(action, :scope)) do

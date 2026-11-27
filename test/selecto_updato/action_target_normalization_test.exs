@@ -333,6 +333,53 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
     end
   end
 
+  # Review finding: event-stream actions copied the target raw, nil included.
+  describe "event-stream action targets" do
+    test "normalize like other targets" do
+      assert {:ok, %{target: 7}} = plan_event("7")
+      assert {:ok, %{target: %{id: 7}}} = plan_event(%{id: "7"})
+      assert {:ok, %{target: %{"id" => 2}}} = plan_event(%{"id" => 2.0})
+    end
+
+    test "refuse invalid and missing targets" do
+      for target <- [true, "01", 1.5, %{id: [7]}, "9223372036854775808"] do
+        assert {:error, %{code: :invalid_action_target}} = plan_event(target),
+               "planned #{inspect(target)}"
+      end
+
+      for target <- [nil, %{id: nil}, %{}] do
+        assert {:error, %{code: :action_scope_mismatch}} = plan_event(target),
+               "planned #{inspect(target)}"
+      end
+    end
+  end
+
+  defp plan_event(target) do
+    domain =
+      domain()
+      |> Map.put(:events, %{
+        item_archived: %{schema_version: 1, data: %{note: %{type: :string}}}
+      })
+      |> put_in([:actions, :archive_event], %{
+        type: :detail_action,
+        inputs: %{expected_version: %{type: :integer, required: true}},
+        execution: %{
+          kind: :event_stream,
+          aggregate: :action_target_item,
+          bounded_context: :items,
+          stream_id: {:target, :id},
+          consistency: :expected_version,
+          possible_events: [:item_archived]
+        }
+      })
+
+    SelectoUpdato.plan_domain_action(domain, %{
+      action: "archive_event",
+      target: target,
+      inputs: %{expected_version: 1}
+    })
+  end
+
   defp assert_planned(intent, {:ok, target}) do
     assert {:ok, plan} = SelectoUpdato.plan_domain_action(domain(), intent)
     assert plan.target == target

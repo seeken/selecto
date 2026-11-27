@@ -1007,7 +1007,7 @@ defmodule SelectoUpdato.ActionPlannerTest do
     assert {:ok, plan} =
              SelectoUpdato.plan_domain_action(event_stream_domain(), %{
                action: :propose_substitution,
-               target: %{id: "order-7"},
+               target: %{id: 7},
                inputs: %{
                  expected_version: 2,
                  unavailable_sku: "X",
