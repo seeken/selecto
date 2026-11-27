@@ -171,6 +171,10 @@ defmodule Selecto.Write do
     error in Selecto.Error ->
       Selecto.Transaction.observe(selecto, {:error, error})
       reraise error, __STACKTRACE__
+
+    error in Selecto.Builder.ScopeRefusal ->
+      Selecto.Transaction.observe(selecto, {:error, Selecto.Error.from_reason(error)})
+      reraise error, __STACKTRACE__
   end
 
   defp adapter_capabilities(adapter, connection) do

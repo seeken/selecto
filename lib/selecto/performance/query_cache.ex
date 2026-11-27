@@ -237,6 +237,10 @@ defmodule Selecto.Performance.QueryCache do
     error in Selecto.Error ->
       Selecto.Transaction.observe(selecto, {:error, error})
       reraise error, __STACKTRACE__
+
+    error in Selecto.Builder.ScopeRefusal ->
+      Selecto.Transaction.observe(selecto, {:error, Selecto.Error.from_reason(error)})
+      reraise error, __STACKTRACE__
   end
 
   defp do_cached_execute(selecto, execute_fn, options) do

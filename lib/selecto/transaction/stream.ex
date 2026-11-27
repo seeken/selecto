@@ -37,6 +37,10 @@ defimpl Enumerable, for: Selecto.Transaction.Stream do
     error in Selecto.Error ->
       Selecto.Transaction.observe(selecto, {:error, error})
       reraise error, __STACKTRACE__
+
+    error in Selecto.Builder.ScopeRefusal ->
+      Selecto.Transaction.observe(selecto, {:error, Selecto.Error.from_reason(error)})
+      reraise error, __STACKTRACE__
   end
 
   defp continue(selecto, lease, callback) do

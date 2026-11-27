@@ -114,6 +114,10 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
     error in Selecto.Error ->
       Selecto.Transaction.observe(engine, {:error, error})
       reraise error, __STACKTRACE__
+
+    error in Selecto.Builder.ScopeRefusal ->
+      Selecto.Transaction.observe(engine, {:error, Selecto.Error.from_reason(error)})
+      reraise error, __STACKTRACE__
   end
 
   defp engine_operation(_engine, callback), do: callback.()
