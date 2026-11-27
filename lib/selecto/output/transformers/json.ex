@@ -119,20 +119,7 @@ defmodule Selecto.Output.Transformers.Json do
         {remaining_rows, index, needs_meta} ->
           case remaining_rows do
             [] ->
-              if needs_meta and index == 0 do
-                # If no data but metadata requested, return empty data with meta
-                json_data = %{
-                  "data" => [],
-                  "meta" => build_metadata([], columns, aliases)
-                }
-
-                case serialize_json(json_data, opts) do
-                  {:ok, json} -> {[json], {[], 1, false}}
-                  {:error, _} -> {:halt, {[], 1, false}}
-                end
-              else
-                {:halt, {[], index, false}}
-              end
+              empty_stream_item(needs_meta, index, columns, aliases, opts)
 
             [row | rest] ->
               case convert_single_row_to_map(row, columns, aliases, opts) do
@@ -140,20 +127,17 @@ defmodule Selecto.Output.Transformers.Json do
                   processed_map = apply_null_handling([map], opts.null_handling) |> List.first()
 
                   json_item =
-                    if needs_meta and index == 0 do
-                      # First item includes metadata wrapper
-                      %{
-                        "data" => [processed_map],
-                        "meta" => build_metadata([row | rest], columns, aliases)
-                      }
-                    else
-                      processed_map
-                    end
+                    stream_item_with_metadata(
+                      needs_meta,
+                      index,
+                      processed_map,
+                      columns,
+                      aliases,
+                      row,
+                      rest
+                    )
 
-                  case serialize_json(json_item, opts) do
-                    {:ok, json} -> {[json], {rest, index + 1, false}}
-                    {:error, _} -> {:halt, {rest, index + 1, false}}
-                  end
+                  serialize_stream_item(json_item, opts, rest, index)
 
                 {:error, _} ->
                   {:halt, {rest, index + 1, false}}
@@ -365,4 +349,40 @@ defmodule Selecto.Output.Transformers.Json do
   end
 
   defp existing_atom_or_string(name), do: name |> to_string() |> existing_atom_or_string()
+
+  defp empty_stream_item(needs_meta, index, columns, aliases, opts) do
+    if needs_meta and index == 0 do
+      # If no data but metadata requested, return empty data with meta
+      json_data = %{
+        "data" => [],
+        "meta" => build_metadata([], columns, aliases)
+      }
+
+      case serialize_json(json_data, opts) do
+        {:ok, json} -> {[json], {[], 1, false}}
+        {:error, _} -> {:halt, {[], 1, false}}
+      end
+    else
+      {:halt, {[], index, false}}
+    end
+  end
+
+  defp serialize_stream_item(json_item, opts, rest, index) do
+    case serialize_json(json_item, opts) do
+      {:ok, json} -> {[json], {rest, index + 1, false}}
+      {:error, _} -> {:halt, {rest, index + 1, false}}
+    end
+  end
+
+  defp stream_item_with_metadata(needs_meta, index, processed_map, columns, aliases, row, rest) do
+    if needs_meta and index == 0 do
+      # First item includes metadata wrapper
+      %{
+        "data" => [processed_map],
+        "meta" => build_metadata([row | rest], columns, aliases)
+      }
+    else
+      processed_map
+    end
+  end
 end

@@ -140,10 +140,7 @@ defmodule Selecto.Builder.Sql do
     values_ctes = build_values_clauses_as_ctes(selecto, joins_in_order)
 
     user_ctes =
-      case Map.get(selecto.set, :ctes) do
-        nil -> []
-        ctes when is_list(ctes) -> Enum.map(ctes, &convert_user_cte_spec(&1, selecto))
-      end
+      benchmark_user_ctes(selecto)
 
     all_required_ctes = required_ctes ++ values_ctes ++ user_ctes
     {lateral_join_iodata, lateral_join_params} = build_lateral_joins(selecto)
@@ -165,10 +162,7 @@ defmodule Selecto.Builder.Sql do
       finalize_order_section(selecto, order_by_iodata, adapter, is_rollup_query)
 
     combined_select_iodata =
-      case window_iodata do
-        [] -> select_iodata
-        _ -> [select_iodata, ", ", window_iodata]
-      end
+      select_with_window_iodata(window_iodata, select_iodata)
 
     base_iodata = [
       "\n        select ",
@@ -188,17 +182,12 @@ defmodule Selecto.Builder.Sql do
         else: ["\n        group by ", group_by_iodata, "\n      "]
 
     order_by_iodata_section =
-      cond do
-        order_by_section != "" ->
-          ["\n        order by ", order_by_iodata, "\n      "]
-
-        requires_order_for_pagination? and
-            (not is_nil(Map.get(selecto.set, :limit)) or not is_nil(Map.get(selecto.set, :offset))) ->
-          ["\n        order by (select 1)\n      "]
-
-        true ->
-          []
-      end
+      pagination_order_iodata(
+        order_by_section,
+        order_by_iodata,
+        requires_order_for_pagination?,
+        selecto
+      )
 
     {limit_iodata_section, offset_iodata_section} = pagination_sections(selecto, adapter)
     rollup_sort_fix_enabled? = rollup_sort_fix_enabled?(selecto)
@@ -292,17 +281,7 @@ defmodule Selecto.Builder.Sql do
 
     # Add user-defined CTEs
     user_ctes =
-      if Keyword.get(opts, :emit_user_ctes, true) do
-        case Map.get(selecto.set, :ctes) do
-          nil ->
-            []
-
-          ctes when is_list(ctes) ->
-            Enum.map(ctes, &convert_user_cte_spec(&1, selecto))
-        end
-      else
-        []
-      end
+      standard_user_ctes(opts, selecto)
 
     all_required_ctes = required_ctes ++ values_ctes ++ user_ctes
 
@@ -316,28 +295,10 @@ defmodule Selecto.Builder.Sql do
       combine_from_with_lateral_and_unnest(from_iodata, lateral_join_iodata, unnest_iodata)
 
     {where_section, where_finalized_params} =
-      if where_iolist in [[], ["()"], "()"] do
-        {"", []}
-      else
-        {where_sql, where_sql_params} =
-          Params.finalize(where_iolist,
-            adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-          )
-
-        {"\n        where #{where_sql}\n      ", where_sql_params}
-      end
+      standard_where_section(where_iolist, selecto)
 
     {group_by_section, group_by_finalized_params} =
-      if group_by_iodata in [[], [""]] do
-        {"", []}
-      else
-        {group_by_sql, group_by_sql_params} =
-          Params.finalize(group_by_iodata,
-            adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-          )
-
-        {"\n        group by #{group_by_sql}\n      ", group_by_sql_params}
-      end
+      standard_group_section(group_by_iodata, selecto)
 
     # Check if this is a rollup query to determine ORDER BY format
     is_rollup_query = group_by_section != "" and String.contains?(group_by_section, "rollup")
@@ -348,10 +309,7 @@ defmodule Selecto.Builder.Sql do
     # Phase 4: Build complete iodata structure - all SQL clauses converted
     # Combine regular select fields with window functions
     combined_select_iodata =
-      case window_iodata do
-        [] -> select_iodata
-        _ -> [select_iodata, ", ", window_iodata]
-      end
+      select_with_window_iodata(window_iodata, select_iodata)
 
     base_iodata = [
       "\n        select ",
@@ -373,18 +331,12 @@ defmodule Selecto.Builder.Sql do
         else: ["\n        group by ", group_by_iodata, "\n      "]
 
     order_by_iodata_section =
-      cond do
-        order_by_section != "" ->
-          ["\n        order by ", order_by_iodata, "\n      "]
-
-        requires_order_for_pagination? and
-            (not is_nil(Map.get(selecto.set, :limit)) or
-               not is_nil(Map.get(selecto.set, :offset))) ->
-          ["\n        order by (select 1)\n      "]
-
-        true ->
-          []
-      end
+      pagination_order_iodata(
+        order_by_section,
+        order_by_iodata,
+        requires_order_for_pagination?,
+        selecto
+      )
 
     {limit_iodata_section, offset_iodata_section} =
       pagination_sections(selecto, adapter)
@@ -459,10 +411,7 @@ defmodule Selecto.Builder.Sql do
       # A native WITH ROLLUP that drops the empty-input grand total gets it
       # back as a UNION ALL branch (Selecto.Builder.Sql.RollupTotal).
       rollup? and RollupTotal.applies?(selecto, opts) ->
-        case RollupTotal.render(selecto, opts) do
-          :native -> build_standard_query_iodata_with_joins(selecto, opts)
-          rendered -> rendered
-        end
+        render_rollup_total(selecto, opts)
 
       true ->
         build_standard_query_iodata_with_joins(selecto, opts)
@@ -502,20 +451,7 @@ defmodule Selecto.Builder.Sql do
         {"", []}
 
       is_rollup_query ->
-        case selecto.set.order_by do
-          [{{:literal_position, _}, _} | _] ->
-            Params.finalize(order_by_iodata, adapter: adapter)
-
-          _ ->
-            rollup_order_parts =
-              selecto.set.order_by
-              |> Enum.with_index(1)
-              |> Enum.map_join(", ", fn {order_spec, index} ->
-                rollup_literal_order_sql(selecto, order_spec, index)
-              end)
-
-            finalized_rollup_order(rollup_order_parts)
-        end
+        finalize_benchmark_rollup_order(selecto, order_by_iodata, adapter)
 
       true ->
         Params.finalize(order_by_iodata, adapter: adapter)
@@ -1636,25 +1572,7 @@ defmodule Selecto.Builder.Sql do
 
   defp build_single_unnest(selecto, %{field: field, alias: alias_name, ordinality: ordinality}) do
     {field_iodata, field_params} =
-      case field do
-        f when is_binary(f) ->
-          # Simple field reference - use adapter-aware quoting
-          {
-            [
-              force_quote_identifier(selecto, "selecto_root"),
-              ".",
-              force_quote_identifier(selecto, field)
-            ],
-            []
-          }
-
-        {:array, _} = array_expr ->
-          # Array construction expression
-          {expression, _joins, params} =
-            Select.prep_selector(selecto, array_expr)
-
-          {expression, params}
-      end
+      unnest_field_iodata(field, selecto)
 
     collection = %CollectionOperation{
       operation: :unnest,
@@ -2181,6 +2099,126 @@ defmodule Selecto.Builder.Sql do
 
       value ->
         [prefix, "limit ", Integer.to_string(value)]
+    end
+  end
+
+  defp benchmark_user_ctes(selecto) do
+    case Map.get(selecto.set, :ctes) do
+      nil -> []
+      ctes when is_list(ctes) -> Enum.map(ctes, &convert_user_cte_spec(&1, selecto))
+    end
+  end
+
+  defp standard_user_ctes(opts, selecto) do
+    if Keyword.get(opts, :emit_user_ctes, true) do
+      case Map.get(selecto.set, :ctes) do
+        nil ->
+          []
+
+        ctes when is_list(ctes) ->
+          Enum.map(ctes, &convert_user_cte_spec(&1, selecto))
+      end
+    else
+      []
+    end
+  end
+
+  defp standard_where_section(where_iolist, selecto) do
+    if where_iolist in [[], ["()"], "()"] do
+      {"", []}
+    else
+      {where_sql, where_sql_params} =
+        Params.finalize(where_iolist,
+          adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+        )
+
+      {"\n        where #{where_sql}\n      ", where_sql_params}
+    end
+  end
+
+  defp standard_group_section(group_by_iodata, selecto) do
+    if group_by_iodata in [[], [""]] do
+      {"", []}
+    else
+      {group_by_sql, group_by_sql_params} =
+        Params.finalize(group_by_iodata,
+          adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+        )
+
+      {"\n        group by #{group_by_sql}\n      ", group_by_sql_params}
+    end
+  end
+
+  defp select_with_window_iodata(window_iodata, select_iodata) do
+    case window_iodata do
+      [] -> select_iodata
+      _ -> [select_iodata, ", ", window_iodata]
+    end
+  end
+
+  defp pagination_order_iodata(
+         order_by_section,
+         order_by_iodata,
+         requires_order_for_pagination?,
+         selecto
+       ) do
+    cond do
+      order_by_section != "" ->
+        ["\n        order by ", order_by_iodata, "\n      "]
+
+      requires_order_for_pagination? and
+          (not is_nil(Map.get(selecto.set, :limit)) or
+             not is_nil(Map.get(selecto.set, :offset))) ->
+        ["\n        order by (select 1)\n      "]
+
+      true ->
+        []
+    end
+  end
+
+  defp render_rollup_total(selecto, opts) do
+    case RollupTotal.render(selecto, opts) do
+      :native -> build_standard_query_iodata_with_joins(selecto, opts)
+      rendered -> rendered
+    end
+  end
+
+  defp finalize_benchmark_rollup_order(selecto, order_by_iodata, adapter) do
+    case selecto.set.order_by do
+      [{{:literal_position, _}, _} | _] ->
+        Params.finalize(order_by_iodata, adapter: adapter)
+
+      _ ->
+        rollup_order_parts =
+          selecto.set.order_by
+          |> Enum.with_index(1)
+          |> Enum.map_join(", ", fn {order_spec, index} ->
+            rollup_literal_order_sql(selecto, order_spec, index)
+          end)
+
+        finalized_rollup_order(rollup_order_parts)
+    end
+  end
+
+  defp unnest_field_iodata(field, selecto) do
+    case field do
+      f when is_binary(f) ->
+        # Simple field reference - use adapter-aware quoting
+        {
+          [
+            force_quote_identifier(selecto, "selecto_root"),
+            ".",
+            force_quote_identifier(selecto, field)
+          ],
+          []
+        }
+
+      {:array, _} = array_expr ->
+        # Array construction expression
+        {expression, _joins, params} =
+          Select.prep_selector(selecto, array_expr)
+
+        {expression, params}
     end
   end
 end

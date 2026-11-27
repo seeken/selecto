@@ -129,59 +129,7 @@ defmodule Selecto.Builder.Subselect do
        ) do
     # Build SELECT fields for the subquery based on aggregation type
     {select_clause, select_params} =
-      case subselect_config.format do
-        :json_agg ->
-          if length(subselect_config.fields) == 1 and nested_subselects(subselect_config) == [] and
-               is_nil(Map.get(subselect_config, :guard)) do
-            [field] = subselect_config.fields
-            field_name = adapter_quote_identifier(selecto, to_string(field))
-
-            render_json_aggregate!(
-              selecto,
-              [target_alias, ".", field_name],
-              subselect_config,
-              target_alias
-            )
-          else
-            # Multiple fields - build JSON objects
-            {json_pairs, nested_params} =
-              build_json_object_pairs(selecto, subselect_config, target_alias)
-
-            {json_object, object_params} = render_json_object!(selecto, json_pairs)
-
-            {json_build, aggregate_params} =
-              render_json_aggregate!(selecto, json_object, subselect_config, target_alias)
-
-            {json_build, nested_params ++ object_params ++ aggregate_params}
-          end
-
-        :array_agg ->
-          # Simplify for now
-          [field] = subselect_config.fields
-          field_name = adapter_quote_identifier(selecto, to_string(field))
-          render_collection_aggregate!(selecto, :array_agg, [target_alias, ".", field_name])
-
-        :string_agg ->
-          # Simplify for now
-          [field] = subselect_config.fields
-          field_name = adapter_quote_identifier(selecto, to_string(field))
-          separator = Map.get(subselect_config, :separator, ",")
-
-          render_collection_aggregate!(
-            selecto,
-            :string_agg,
-            [target_alias, ".", field_name],
-            delimiter: separator
-          )
-
-        :count ->
-          {["count(*)"], []}
-
-        :sum ->
-          [field] = subselect_config.fields
-          field_name = adapter_quote_identifier(selecto, to_string(field))
-          {["COALESCE(SUM(", target_alias, ".", field_name, "), 0)"], []}
-      end
+      aggregate_select_clause(selecto, subselect_config, target_alias)
 
     # Build correlation WHERE clause
     {correlation_where, correlation_params} =
@@ -549,19 +497,15 @@ defmodule Selecto.Builder.Subselect do
       limit when is_integer(limit) and limit > 0 ->
         adapter = Map.get(selecto, :adapter)
 
-        cond do
-          AdapterSupport.adapter_name(adapter) == :postgresql or
-              AdapterSupport.supports_feature?(adapter, :correlated_derived_table) ->
-            limited_collection_rowset(selecto, config, table, target_alias, where_clause, limit)
-
-          config.format == :json_agg and
-              AdapterSupport.supports_feature?(adapter, :json_agg_limit) ->
-            # The JSON aggregate carries the ordered limit.
-            [table, " ", target_alias, " WHERE ", where_clause]
-
-          true ->
-            raise ArgumentError, "per-parent collection limits require PostgreSQL or SQLite"
-        end
+        limited_collection_source(
+          selecto,
+          config,
+          table,
+          target_alias,
+          where_clause,
+          limit,
+          adapter
+        )
 
       _ ->
         raise ArgumentError, "per-parent collection limit must be a positive integer"
@@ -811,7 +755,7 @@ defmodule Selecto.Builder.Subselect do
 
       :error ->
         Enum.find_value(map, fn {candidate, value} ->
-          if equivalent_key?(candidate, key), do: value
+          equivalent_key_value(candidate, key, value)
         end)
     end
   end
@@ -1451,11 +1395,7 @@ defmodule Selecto.Builder.Subselect do
               field_name = adapter_quote_identifier(selecto, to_string(field))
 
               direction_sql =
-                case direction do
-                  :asc -> "ASC"
-                  :desc -> "DESC"
-                  _ -> "ASC"
-                end
+                collection_order_direction(direction)
 
               collection_order_term(
                 [target_alias, ".", field_name],
@@ -1494,14 +1434,7 @@ defmodule Selecto.Builder.Subselect do
         raise ArgumentError, "per-parent collection limit requires a target primary key"
       end
 
-      if Enum.any?(orders, fn
-           {_direction, field} -> to_string(field) == to_string(primary_key)
-           field -> to_string(field) == to_string(primary_key)
-         end) do
-        orders
-      else
-        orders ++ [{:asc, primary_key}]
-      end
+      ensure_collection_key_order(orders, primary_key)
     else
       orders
     end
@@ -1556,11 +1489,7 @@ defmodule Selecto.Builder.Subselect do
           |> Enum.take(index)
           |> Enum.zip(Enum.take(values, index))
           |> Enum.map(fn {{prior_column, _}, prior_value} ->
-            if is_nil(prior_value) do
-              [prior_column, " IS NULL"]
-            else
-              [prior_column, " IS NOT DISTINCT FROM ", {:param, prior_value}]
-            end
+            collection_cursor_prefix(prior_column, prior_value)
           end)
 
         comparison = cursor_after_comparison(column, direction, Enum.at(values, index))
@@ -1699,5 +1628,116 @@ defmodule Selecto.Builder.Subselect do
     else
       quote_identifier(selecto, identifier)
     end
+  end
+
+  defp aggregate_select_clause(selecto, subselect_config, target_alias) do
+    case subselect_config.format do
+      :json_agg ->
+        if length(subselect_config.fields) == 1 and nested_subselects(subselect_config) == [] and
+             is_nil(Map.get(subselect_config, :guard)) do
+          [field] = subselect_config.fields
+          field_name = adapter_quote_identifier(selecto, to_string(field))
+
+          render_json_aggregate!(
+            selecto,
+            [target_alias, ".", field_name],
+            subselect_config,
+            target_alias
+          )
+        else
+          # Multiple fields - build JSON objects
+          {json_pairs, nested_params} =
+            build_json_object_pairs(selecto, subselect_config, target_alias)
+
+          {json_object, object_params} = render_json_object!(selecto, json_pairs)
+
+          {json_build, aggregate_params} =
+            render_json_aggregate!(selecto, json_object, subselect_config, target_alias)
+
+          {json_build, nested_params ++ object_params ++ aggregate_params}
+        end
+
+      :array_agg ->
+        # Simplify for now
+        [field] = subselect_config.fields
+        field_name = adapter_quote_identifier(selecto, to_string(field))
+        render_collection_aggregate!(selecto, :array_agg, [target_alias, ".", field_name])
+
+      :string_agg ->
+        # Simplify for now
+        [field] = subselect_config.fields
+        field_name = adapter_quote_identifier(selecto, to_string(field))
+        separator = Map.get(subselect_config, :separator, ",")
+
+        render_collection_aggregate!(
+          selecto,
+          :string_agg,
+          [target_alias, ".", field_name],
+          delimiter: separator
+        )
+
+      :count ->
+        {["count(*)"], []}
+
+      :sum ->
+        [field] = subselect_config.fields
+        field_name = adapter_quote_identifier(selecto, to_string(field))
+        {["COALESCE(SUM(", target_alias, ".", field_name, "), 0)"], []}
+    end
+  end
+
+  defp collection_order_direction(direction) do
+    case direction do
+      :asc -> "ASC"
+      :desc -> "DESC"
+      _ -> "ASC"
+    end
+  end
+
+  defp ensure_collection_key_order(orders, primary_key) do
+    if Enum.any?(orders, fn
+         {_direction, field} -> to_string(field) == to_string(primary_key)
+         field -> to_string(field) == to_string(primary_key)
+       end) do
+      orders
+    else
+      orders ++ [{:asc, primary_key}]
+    end
+  end
+
+  defp collection_cursor_prefix(prior_column, prior_value) do
+    if is_nil(prior_value) do
+      [prior_column, " IS NULL"]
+    else
+      [prior_column, " IS NOT DISTINCT FROM ", {:param, prior_value}]
+    end
+  end
+
+  defp limited_collection_source(
+         selecto,
+         config,
+         table,
+         target_alias,
+         where_clause,
+         limit,
+         adapter
+       ) do
+    cond do
+      AdapterSupport.adapter_name(adapter) == :postgresql or
+          AdapterSupport.supports_feature?(adapter, :correlated_derived_table) ->
+        limited_collection_rowset(selecto, config, table, target_alias, where_clause, limit)
+
+      config.format == :json_agg and
+          AdapterSupport.supports_feature?(adapter, :json_agg_limit) ->
+        # The JSON aggregate carries the ordered limit.
+        [table, " ", target_alias, " WHERE ", where_clause]
+
+      true ->
+        raise ArgumentError, "per-parent collection limits require PostgreSQL or SQLite"
+    end
+  end
+
+  defp equivalent_key_value(candidate, key, value) do
+    if equivalent_key?(candidate, key), do: value
   end
 end
