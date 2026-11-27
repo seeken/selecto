@@ -21,6 +21,8 @@ defmodule Selecto.Write do
   governance pipeline as execution.
   """
 
+  alias Selecto.Write.Batch
+  alias Selecto.Write.Graph
   alias Selecto.Write.{Authorization, Capabilities, Command, Error, Preview}
 
   @type command :: Command.t() | Selecto.Write.Batch.t() | Selecto.Write.Graph.t()
@@ -169,8 +171,8 @@ defmodule Selecto.Write do
   end
 
   defp validate_command(%Command{} = command), do: Command.validate(command)
-  defp validate_command(%Selecto.Write.Batch{} = batch), do: Selecto.Write.Batch.validate(batch)
-  defp validate_command(%Selecto.Write.Graph{} = graph), do: Selecto.Write.Graph.validate(graph)
+  defp validate_command(%Batch{} = batch), do: Selecto.Write.Batch.validate(batch)
+  defp validate_command(%Graph{} = graph), do: Selecto.Write.Graph.validate(graph)
 
   defp validate_command(other) do
     {:error,

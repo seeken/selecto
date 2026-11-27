@@ -7,6 +7,7 @@ defmodule Selecto.Policy do
   capabilities declared by the domain.
   """
 
+  alias Selecto.Builder.Provenance
   alias Selecto.PolicyViolation
 
   @modes [:permissive, :strict]
@@ -350,7 +351,7 @@ defmodule Selecto.Policy do
   defp valid_member_origin?(_selecto, _origin), do: false
 
   defp find_unsafe_query_term({:selecto_internal, tag, _selector}, path, _selecto) do
-    if Selecto.Builder.Provenance.generated_tag?(tag),
+    if Provenance.generated_tag?(tag),
       do: nil,
       else: {:internal_selector_forbidden, path, "invalid internal selector provenance"}
   end

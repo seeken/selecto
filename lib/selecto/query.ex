@@ -6,6 +6,8 @@ defmodule Selecto.Query do
   order_by, group_by, limit, and offset.
   """
 
+  alias Selecto.SQL.Formatter
+
   @doc """
   Append fields in order, preserving duplicates and aliases. Empty input is a no-op.
 
@@ -483,7 +485,7 @@ defmodule Selecto.Query do
 
     query =
       if Keyword.get(opts, :pretty, false) do
-        Selecto.SQL.Formatter.format(query, opts)
+        Formatter.format(query, opts)
       else
         query
       end
@@ -492,7 +494,7 @@ defmodule Selecto.Query do
       case Keyword.get(opts, :highlight) do
         nil -> query
         false -> query
-        style -> Selecto.SQL.Formatter.highlight(query, style)
+        style -> Formatter.highlight(query, style)
       end
 
     {query, params}

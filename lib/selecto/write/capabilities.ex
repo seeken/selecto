@@ -8,6 +8,7 @@ defmodule Selecto.Write.Capabilities do
   side is allowed to infer support from the other package's identity.
   """
 
+  alias Selecto.Write.DocumentMutation
   alias Selecto.Write.{Batch, Command, Error, Graph}
 
   @protocol_version 1
@@ -112,15 +113,15 @@ defmodule Selecto.Write.Capabilities do
          returning: returning
        }) do
     postimage =
-      if Selecto.Write.DocumentMutation.root_patch?(document) and is_list(returning),
+      if DocumentMutation.root_patch?(document) and is_list(returning),
         do: [:document_postimage, {:returning, :update}],
         else: []
 
-    Selecto.Write.DocumentMutation.capabilities(document) ++ postimage
+    DocumentMutation.capabilities(document) ++ postimage
   end
 
   defp document_requirements(%Command{metadata: %{document: _document}}),
-    do: Selecto.Write.DocumentMutation.capabilities()
+    do: DocumentMutation.capabilities()
 
   defp document_requirements(_command), do: []
 

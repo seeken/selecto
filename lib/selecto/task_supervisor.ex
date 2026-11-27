@@ -1,6 +1,8 @@
 defmodule Selecto.TaskSupervisor do
   @moduledoc false
 
+  alias Selecto.Telemetry.Context
+
   @name __MODULE__
 
   @spec ensure_started() :: {:ok, pid()} | {:error, term()}
@@ -16,14 +18,14 @@ defmodule Selecto.TaskSupervisor do
 
   @spec async((-> term())) :: Task.t()
   def async(fun) when is_function(fun, 0) do
-    context = Selecto.Telemetry.Context.capture()
+    context = Context.capture()
     owner = self()
 
     case ensure_started() do
       {:ok, _pid} ->
         Task.Supervisor.async_nolink(@name, fn ->
           monitor_owner(owner, self())
-          Selecto.Telemetry.Context.run(context, fun)
+          Context.run(context, fun)
         end)
 
       {:error, reason} ->
@@ -57,12 +59,12 @@ defmodule Selecto.TaskSupervisor do
 
   @spec start_child((-> term())) :: {:ok, pid()} | {:error, term()}
   def start_child(fun) when is_function(fun, 0) do
-    context = Selecto.Telemetry.Context.capture()
+    context = Context.capture()
 
     case ensure_started() do
       {:ok, _pid} ->
         Task.Supervisor.start_child(@name, fn ->
-          Selecto.Telemetry.Context.run(context, fun)
+          Context.run(context, fun)
         end)
 
       {:error, _reason} = error ->

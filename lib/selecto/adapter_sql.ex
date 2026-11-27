@@ -2,6 +2,8 @@ defmodule Selecto.AdapterSQL do
   @moduledoc false
 
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Runtime.Context, as: RuntimeContext
 
   def adapter(selecto_or_adapter)
 
@@ -58,7 +60,7 @@ defmodule Selecto.AdapterSQL do
   # entry point (Selecto.Builder.ScopeRefusal).
   @spec unsupported!(String.t(), term()) :: no_return()
   defp unsupported!(message, feature) do
-    Selecto.Builder.ScopeRefusal.unsupported!(
+    ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(message, %{unsupported_feature: feature})
     )
   end
@@ -77,7 +79,7 @@ defmodule Selecto.AdapterSQL do
 
   def rollup_sort_fix(selecto) do
     adapter = adapter(selecto)
-    connection = Selecto.Runtime.Context.connection(selecto)
+    connection = RuntimeContext.connection(selecto)
 
     if AdapterSupport.callback_available?(adapter, :rollup_sort_fix, 1) do
       adapter.rollup_sort_fix(connection)

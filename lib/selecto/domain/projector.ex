@@ -3,9 +3,10 @@ defmodule Selecto.Domain.Projector do
 
   use Selecto.Domain.Constants
 
-  alias Selecto.Domain.Shared.Map, as: MapHelpers
-  alias Selecto.Domain.FieldBindings
   alias Selecto.Analytics.Unit
+  alias Selecto.Domain.FieldBindings
+  alias Selecto.Domain.Shared.JoinAliases
+  alias Selecto.Domain.Shared.Map, as: MapHelpers
 
   @projections [:query, :write, :ui, :api, :import, :query_contract]
   @query_contract_numeric_types ~w(integer float decimal)
@@ -66,7 +67,7 @@ defmodule Selecto.Domain.Projector do
         %{schema_version: _schema_version, domain: _domain, query: %{} = query} = normalized,
         :query_contract
       ) do
-    aliases = Selecto.Domain.Shared.JoinAliases.index(normalized)
+    aliases = JoinAliases.index(normalized)
     field_choice_bindings = query_contract_field_choice_bindings(normalized, aliases)
     filters = MapHelpers.map_value(query, :filters)
     fields = query_contract_fields(normalized, field_choice_bindings, aliases)
@@ -196,7 +197,7 @@ defmodule Selecto.Domain.Projector do
     query_contract_fields(
       normalized,
       field_choice_bindings,
-      Selecto.Domain.Shared.JoinAliases.index(normalized)
+      JoinAliases.index(normalized)
     )
   end
 
@@ -224,7 +225,7 @@ defmodule Selecto.Domain.Projector do
     )
     |> Kernel.++(
       query_contract_schema_fields(Map.get(normalized, :schemas), choice_index, filterable_fields)
-      |> Enum.reject(&Selecto.Domain.Shared.JoinAliases.claimed_field?(aliases, &1.id))
+      |> Enum.reject(&JoinAliases.claimed_field?(aliases, &1.id))
     )
     |> Kernel.++(
       query_contract_custom_fields(
@@ -232,7 +233,7 @@ defmodule Selecto.Domain.Projector do
         choice_index,
         filterable_fields
       )
-      |> Enum.reject(&Selecto.Domain.Shared.JoinAliases.claimed_field?(aliases, &1.id))
+      |> Enum.reject(&JoinAliases.claimed_field?(aliases, &1.id))
     )
     |> Enum.uniq_by(& &1.id)
     |> Enum.sort_by(& &1.id)
@@ -244,7 +245,7 @@ defmodule Selecto.Domain.Projector do
       |> FieldBindings.field_choice_bindings()
       |> Enum.reject(fn binding ->
         not match?([:source | _], binding.path) and
-          Selecto.Domain.Shared.JoinAliases.claimed_field?(aliases, binding.field)
+          JoinAliases.claimed_field?(aliases, binding.field)
       end)
 
     (authored ++ join_choice_bindings(aliases))
@@ -256,12 +257,12 @@ defmodule Selecto.Domain.Projector do
   defp join_choice_bindings(normalized) do
     root_fields =
       normalized
-      |> Selecto.Domain.Shared.JoinAliases.source()
+      |> JoinAliases.source()
       |> MapHelpers.relation_field_ids()
       |> MapSet.new()
 
     normalized
-    |> Selecto.Domain.Shared.JoinAliases.field_columns()
+    |> JoinAliases.field_columns()
     |> Enum.reject(&MapSet.member?(root_fields, &1.field))
     |> Enum.flat_map(fn entry ->
       FieldBindings.column_field_choice_binding(entry.field, entry.column, entry.path)
@@ -284,7 +285,7 @@ defmodule Selecto.Domain.Projector do
 
   def query_contract_join_fields(normalized, choice_index, filterable_fields) do
     normalized
-    |> Selecto.Domain.Shared.JoinAliases.field_columns()
+    |> JoinAliases.field_columns()
     |> Enum.flat_map(fn entry ->
       relation = %{fields: [entry.source_field], columns: %{entry.source_field => entry.column}}
 

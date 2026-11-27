@@ -1,7 +1,8 @@
 defmodule Selecto.TemporalPeriod do
   @moduledoc false
-  alias Selecto.ReadClock
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Select
+  alias Selecto.ReadClock
 
   # Parse calendar periods without ever applying a function to the indexed column.
   def bounds!(value) when is_binary(value) do
@@ -133,7 +134,7 @@ defmodule Selecto.TemporalPeriod do
 
         case Selecto.DialectSupport.render_computed_value(query.adapter, fragment, query) do
           {:ok, sql} -> sql
-          {:error, error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+          {:error, error} -> ScopeRefusal.unsupported!(error)
         end
       end)
 

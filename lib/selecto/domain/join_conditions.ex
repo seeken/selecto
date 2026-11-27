@@ -23,6 +23,7 @@ defmodule Selecto.Domain.JoinConditions do
   # `values` association refuses them; owner_key/related_key stay required.
 
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Sql.Helpers
   alias Selecto.Domain.Contract.Shared.Core
 
   @limit 8
@@ -336,7 +337,7 @@ defmodule Selecto.Domain.JoinConditions do
 
   defp column(selecto, alias_name, field),
     do: [
-      Selecto.Builder.Sql.Helpers.quote_identifier(selecto, to_string(alias_name)),
+      Helpers.quote_identifier(selecto, to_string(alias_name)),
       ".",
       selecto.adapter.quote_identifier(field)
     ]

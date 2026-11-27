@@ -10,6 +10,7 @@ defmodule Selecto.Domain.CompositionContract do
   """
 
   alias Selecto.Domain
+  alias Selecto.Domain.Contract
   alias Selecto.Domain.Contract.Shared.Core
 
   @schema "selecto.composition_contract.v1"
@@ -119,7 +120,7 @@ defmodule Selecto.Domain.CompositionContract do
   def canonical(value), do: value
 
   defp normalized(%{domain: %{}, schema_version: _} = normalized) do
-    case Selecto.Domain.Contract.validate(normalized) do
+    case Contract.validate(normalized) do
       :ok -> {:ok, normalized, nil}
       {:error, errors} -> {:error, errors}
     end

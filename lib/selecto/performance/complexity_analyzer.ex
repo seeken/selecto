@@ -37,6 +37,8 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
         warn_on_full_table_scan: true
   """
 
+  alias Selecto.Builder.Sql
+
   @max_complexity_score 100
   @max_joins 10
   @max_in_clause_size 100
@@ -367,7 +369,7 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
     try do
       resolved_joins =
         selecto
-        |> Selecto.Builder.Sql.benchmark_components()
+        |> Sql.benchmark_components()
         |> Map.fetch!(:joins_in_order)
 
       count_active_joins(selecto, resolved_joins)

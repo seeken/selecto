@@ -7,6 +7,11 @@ defmodule Selecto.Performance.Hooks do
   trigger optimizations, and enable monitoring.
   """
 
+  alias Selecto.Performance.MetricsCollector
+  alias Selecto.Performance.QueryAnalyzer
+  alias Selecto.Performance.QueryCache
+  alias Selecto.Telemetry.Context
+
   @behaviour Selecto.Performance.HookBehaviour
 
   # Behaviour callbacks
@@ -190,7 +195,7 @@ defmodule Selecto.Performance.Hooks do
       if options[:cache] do
         cache_key = generate_cache_key(sql, params, context)
 
-        case Selecto.Performance.QueryCache.get(cache_key) do
+        case QueryCache.get(cache_key) do
           {:ok, cached_result} ->
             Selecto.Telemetry.emit([:cache, :lookup], %{count: 1}, %{cache_result: :hit})
 
@@ -252,7 +257,7 @@ defmodule Selecto.Performance.Hooks do
               _ -> []
             end
 
-          Selecto.Performance.QueryCache.put(
+          QueryCache.put(
             context.cache_key,
             elem(execution_result, 1),
             cache_opts
@@ -290,7 +295,7 @@ defmodule Selecto.Performance.Hooks do
     register(:after_execution, fn context ->
       if Process.whereis(Selecto.Performance.MetricsCollector) do
         metrics = extract_metrics(context)
-        Selecto.Performance.MetricsCollector.record_query(context.query_id, metrics)
+        MetricsCollector.record_query(context.query_id, metrics)
       end
 
       context
@@ -310,7 +315,7 @@ defmodule Selecto.Performance.Hooks do
         if context.execution_time > auto_explain_threshold && !context[:explained] do
           _ =
             Selecto.TaskSupervisor.start_child(fn ->
-              case Selecto.Performance.QueryAnalyzer.analyze_query(context.selecto) do
+              case QueryAnalyzer.analyze_query(context.selecto) do
                 {:ok, analysis} ->
                   Logger.info(
                     "Auto-EXPLAIN for slow query #{context.query_id}:\n#{format_analysis(analysis)}"
@@ -492,7 +497,7 @@ defmodule Selecto.Performance.Hooks do
   end
 
   defp current_query_id do
-    case Selecto.Telemetry.Context.current_operation() do
+    case Context.current_operation() do
       %{operation_id: operation_id} -> operation_id
       _ -> generate_query_id()
     end

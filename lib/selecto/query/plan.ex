@@ -8,6 +8,7 @@ defmodule Selecto.Query.Plan do
   """
   alias Selecto.Document.{Missing, ObjectId, Path, ShapeRelease}
   alias Selecto.Error
+  alias Selecto.Query.Cursor
 
   @derive [Jason.Encoder, {Inspect, only: [:version, :required_capabilities, :bounds]}]
   defstruct version: 1,
@@ -567,7 +568,7 @@ defmodule Selecto.Query.Plan do
   defp apply_cursor(plan, nil, _), do: {:ok, plan}
 
   defp apply_cursor(plan, token, opts) do
-    with {:ok, values} <- Selecto.Query.Cursor.decode(plan, token, opts),
+    with {:ok, values} <- Cursor.decode(plan, token, opts),
          :ok <- cursor_values(plan, values) do
       {:ok, %{plan | page: Map.put(plan.page, "after", values), cursor_token: token}}
     end
@@ -581,7 +582,7 @@ defmodule Selecto.Query.Plan do
   defp verified_cursor(%{cursor_token: nil, page: %{"after" => nil}}, _), do: :ok
 
   defp verified_cursor(%{cursor_token: token} = plan, opts) when is_binary(token) do
-    with {:ok, values} <- Selecto.Query.Cursor.decode(plan, token, opts),
+    with {:ok, values} <- Cursor.decode(plan, token, opts),
          true <- values == plan.page["after"] do
       :ok
     else

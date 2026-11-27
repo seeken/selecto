@@ -1,6 +1,8 @@
 defmodule Selecto.Domain.JoinRules do
   @moduledoc false
 
+  alias Selecto.Builder.Sql.Helpers
+
   # The join-entry rules the domain contract (Selecto.Domain.validate/1) and
   # the runtime join configuration (Selecto.Schema.Join) share, for
   # `joins.<path>.type` and `joins.<path>.alias` (docs: engine_direct_outer_joins).
@@ -268,7 +270,7 @@ defmodule Selecto.Domain.JoinRules do
            | problems
          ], seen}
 
-      Selecto.Builder.Sql.Helpers.needs_quoting?(String.downcase(alias_name)) ->
+      Helpers.needs_quoting?(String.downcase(alias_name)) ->
         {[
            {path, :invalid_join_alias, "join alias #{alias_name} is an SQL reserved word"}
            | problems

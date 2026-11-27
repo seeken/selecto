@@ -1,8 +1,15 @@
 defmodule Selecto.AssociationAggregate do
   @moduledoc false
-  alias Selecto.Domain.Contract.Shared.Core, as: M
-  alias Selecto.Domain.Contract.ComputedValues, as: V
+  alias Selecto.Analytics.Unit
+  alias Selecto.Builder.Association
   alias Selecto.Builder.OwnerKey
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql
+  alias Selecto.Domain.Contract.ComputedPredicates
+  alias Selecto.Domain.Contract.ComputedValues, as: V
+  alias Selecto.Domain.Contract.Shared.Core, as: M
+  alias Selecto.Schema.Join
 
   def errors(source, schemas, field, column, spec) do
     association = get(M.map_value(source, :associations), M.map_value(spec, :association))
@@ -18,10 +25,10 @@ defmodule Selecto.AssociationAggregate do
         M.map_value(association, :cardinality) in [:many, "many"] and
         function in ~w(sum count min max) and
         is_map(value) and is_nil(M.map_value(value, :computed)) and
-        (function == "count" or Selecto.Analytics.Unit.numeric_type?(M.map_value(value, :type))) and
+        (function == "count" or Unit.numeric_type?(M.map_value(value, :type))) and
         if(function == "count",
           do: V.category(M.map_value(column, :type)) == :integer,
-          else: Selecto.Analytics.Unit.numeric_type?(M.map_value(column, :type))
+          else: Unit.numeric_type?(M.map_value(column, :type))
         ) and
         (not match?({:ok, _}, M.fetch_key(spec, :default)) or
            is_number(M.map_value(spec, :default))) and
@@ -99,7 +106,7 @@ defmodule Selecto.AssociationAggregate do
     backend = Selecto.AdapterSupport.adapter_name(query.adapter)
 
     if backend not in [:postgresql, :sqlite, :duckdb] do
-      Selecto.Builder.ScopeRefusal.unsupported!(
+      ScopeRefusal.unsupported!(
         Selecto.Error.validation_error(
           "association aggregates are unsupported by this adapter",
           %{code: :unsupported_feature, unsupported_feature: :association_aggregate}
@@ -123,7 +130,7 @@ defmodule Selecto.AssociationAggregate do
 
     unless valid?,
       do:
-        Selecto.Builder.ScopeRefusal.unsupported!(
+        ScopeRefusal.unsupported!(
           Selecto.Error.validation_error("invalid declared association aggregate", %{
             code: :invalid_computed_value
           }),
@@ -137,7 +144,7 @@ defmodule Selecto.AssociationAggregate do
     association =
       Map.merge(
         association,
-        Selecto.Schema.Join.association_boundary!(name, association, source, target, query.domain)
+        Join.association_boundary!(name, association, source, target, query.domain)
       )
 
     association =
@@ -165,7 +172,7 @@ defmodule Selecto.AssociationAggregate do
 
     selector =
       case function do
-        "count" -> Selecto.Builder.Provenance.internal_selector({:association_count, field})
+        "count" -> Provenance.internal_selector({:association_count, field})
         "sum" -> {:sum, field}
         "min" -> {:min, field}
         "max" -> {:max, field}
@@ -178,12 +185,12 @@ defmodule Selecto.AssociationAggregate do
         do:
           Selecto.filter(
             inner,
-            Selecto.Domain.Contract.ComputedPredicates.to_filter(M.map_value(spec, :where))
+            ComputedPredicates.to_filter(M.map_value(spec, :where))
           ),
         else: inner
 
     correlation =
-      Selecto.Builder.Association.predicate(
+      Association.predicate(
         query,
         association,
         "selecto_root",
@@ -195,10 +202,10 @@ defmodule Selecto.AssociationAggregate do
       put_in(
         inner.set.filtered,
         inner.set.filtered ++
-          [Selecto.Builder.Provenance.generated_filter({:raw_sql_filter, correlation})]
+          [Provenance.generated_filter({:raw_sql_filter, correlation})]
       )
 
-    {sql, _aliases} = Selecto.Builder.Sql.build_iodata(inner, [])
+    {sql, _aliases} = Sql.build_iodata(inner, [])
     alias_name = "selecto_aggregate_" <> to_string(name)
 
     sql =

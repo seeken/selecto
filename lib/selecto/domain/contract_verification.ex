@@ -10,6 +10,7 @@ defmodule Selecto.Domain.ContractVerification do
   """
 
   alias Selecto.Domain
+  alias Selecto.Domain.Contract
   alias Selecto.Domain.Shared.Map, as: MapHelpers
 
   @snapshot_format "selecto.domain_contract_snapshot"
@@ -405,7 +406,7 @@ defmodule Selecto.Domain.ContractVerification do
   end
 
   defp normalize_input(%{schema_version: _schema_version, domain: %{}, query: %{}} = normalized) do
-    case Selecto.Domain.Contract.validate(normalized) do
+    case Contract.validate(normalized) do
       :ok -> {:ok, normalized}
       {:error, errors} -> {:error, %{errors: errors}}
     end

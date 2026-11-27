@@ -47,6 +47,7 @@ defmodule Selecto.GroupingSets do
   """
 
   alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql.Select
 
   @max_cube_dimensions 8
   @max_grouping_sets 64
@@ -326,7 +327,7 @@ defmodule Selecto.GroupingSets do
   defp alias_of(_item), do: nil
 
   defp compiled(selecto, expression) do
-    {sql, _joins, params, _alias} = Selecto.Builder.Sql.Select.build(selecto, expression)
+    {sql, _joins, params, _alias} = Select.build(selecto, expression)
     parts = List.flatten([sql])
 
     # SQL keywords and function names compare case-insensitively.

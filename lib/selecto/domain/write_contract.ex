@@ -17,6 +17,7 @@ defmodule Selecto.Domain.WriteContract do
   alias Selecto.Domain
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.WriteContract.Cache
+  alias Selecto.Rule.Contract
   alias Selecto.Write.Error
 
   @operation_ids %{
@@ -74,7 +75,7 @@ defmodule Selecto.Domain.WriteContract do
          {:ok, operations} <- compile_operations(writes),
          {:ok, fields} <- compile_fields(writes, normalized),
          {:ok, scope} <- compile_scope(writes, normalized),
-         {:ok, rules} <- Selecto.Rule.Contract.compile_normalized(normalized) do
+         {:ok, rules} <- Contract.compile_normalized(normalized) do
       {:ok,
        %__MODULE__{
          source: Map.get(normalized, :source, %{}),

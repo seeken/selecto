@@ -1,5 +1,7 @@
 defmodule Selecto.RowRevision do
   @moduledoc "Opaque identity-bound revision tokens from the same statement as the public rows."
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.SetOperations
   alias Selecto.Domain.Contract.Shared.Core, as: M
   alias Selecto.Write.SharedContract
 
@@ -17,7 +19,7 @@ defmodule Selecto.RowRevision do
     spec = declaration(query)
 
     if is_map(spec) and query.set.group_by == [] and
-         not Selecto.Builder.SetOperations.has_set_operations?(query) and query.set.selected != [] and
+         not SetOperations.has_set_operations?(query) and query.set.selected != [] and
          not Enum.any?(query.set.selected, &aggregate?/1) do
       if Keyword.get(opts, :format, :raw) != :raw do
         {:error,
@@ -30,7 +32,7 @@ defmodule Selecto.RowRevision do
 
         additions =
           Enum.with_index(stored, fn field, index ->
-            {:field, Selecto.Builder.Provenance.internal_selector({:revision_storage, field}),
+            {:field, Provenance.internal_selector({:revision_storage, field}),
              "__selecto_revision_#{index}"}
           end)
 

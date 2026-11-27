@@ -14,25 +14,28 @@ defmodule Selecto.Domain.Contract do
 
   alias Selecto.Domain.Contract.Actions
   alias Selecto.Domain.Contract.Capabilities
-  alias Selecto.Domain.Contract.Components
   alias Selecto.Domain.Contract.ChoiceSources
   alias Selecto.Domain.Contract.CoDomains
+  alias Selecto.Domain.Contract.Components
   alias Selecto.Domain.Contract.ConsumerRegistries
   alias Selecto.Domain.Contract.DetailActions
   alias Selecto.Domain.Contract.DomainDependencies
-  alias Selecto.Domain.Contract.Events
   alias Selecto.Domain.Contract.Editors
+  alias Selecto.Domain.Contract.Events
   alias Selecto.Domain.Contract.FieldBindings
-  alias Selecto.Domain.Contract.Joins
   alias Selecto.Domain.Contract.Imports
+  alias Selecto.Domain.Contract.Joins
   alias Selecto.Domain.Contract.PublishedViews
   alias Selecto.Domain.Contract.Query
   alias Selecto.Domain.Contract.QueryMembers, as: QueryMembersValidator
   alias Selecto.Domain.Contract.Relations
-  alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Contract.SourceRelationships
   alias Selecto.Domain.Contract.Writes
+  alias Selecto.Domain.JoinConditions
+  alias Selecto.Domain.Values
+  alias Selecto.Rule.Contract, as: RuleContract
+  alias Selecto.Write.SharedContract
 
   @required_sections [:source, :schemas]
 
@@ -84,10 +87,10 @@ defmodule Selecto.Domain.Contract do
     |> validate_tenant_requirement(authored_domain)
     |> Kernel.++(Selecto.RatioMeasures.errors(normalized_domain.domain))
     |> Kernel.++(Selecto.ComputedOwnerKeys.errors(normalized_domain.domain))
-    |> Kernel.++(Selecto.Write.SharedContract.errors(normalized_domain.domain))
+    |> Kernel.++(SharedContract.errors(normalized_domain.domain))
     |> Relations.validate(source, schemas)
-    |> Kernel.++(Selecto.Domain.Values.validate(normalized_domain))
-    |> Kernel.++(Selecto.Domain.JoinConditions.errors(normalized_domain))
+    |> Kernel.++(Values.validate(normalized_domain))
+    |> Kernel.++(JoinConditions.errors(normalized_domain))
     |> Joins.validate(joins, source, schemas)
     |> Query.validate(query, field_index)
     |> QueryMembersValidator.validate(query)

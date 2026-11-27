@@ -9,6 +9,7 @@ defmodule Selecto.Domain.Choices do
   """
 
   alias Selecto.Domain.Choices.{OptionsRequest, OptionsResult, Request, Result}
+  alias Selecto.Domain.Contract
   alias Selecto.Domain.Shared.JoinAliases
 
   @type field :: atom() | String.t()
@@ -271,7 +272,7 @@ defmodule Selecto.Domain.Choices do
   defp normalized_domain(
          %{schema_version: _schema_version, authored_domain: _authored} = normalized
        ) do
-    case Selecto.Domain.Contract.errors(normalized) do
+    case Contract.errors(normalized) do
       [] ->
         {:ok, normalized}
 

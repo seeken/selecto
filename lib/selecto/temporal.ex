@@ -1,6 +1,8 @@
 defmodule Selecto.Temporal do
   @moduledoc false
 
+  alias Selecto.Builder.ScopeRefusal
+
   @date_like_types [:date, :datetime, :timestamp, :utc_datetime, :naive_datetime]
 
   @unix_seconds_aliases [
@@ -206,7 +208,7 @@ defmodule Selecto.Temporal do
   # Text that reads as no date or datetime refuses typed, naming no value.
   @spec invalid_temporal!(term()) :: no_return()
   defp invalid_temporal!(type) do
-    Selecto.Builder.ScopeRefusal.unsupported!(
+    ScopeRefusal.unsupported!(
       Selecto.Error.validation_error("Filter value is not a valid date or datetime", %{
         type: type,
         unsupported_feature: :filter_value

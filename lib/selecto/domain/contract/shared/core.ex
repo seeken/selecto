@@ -1,13 +1,15 @@
 defmodule Selecto.Domain.Contract.Shared.Core do
   @moduledoc false
 
+  alias Selecto.Domain.Shared.JoinAliases
+
   use Selecto.Domain.Constants
   def relation_field_ref(:source, field), do: field
   def relation_field_ref(relation_id, field), do: "#{field_id(relation_id)}.#{field_id(field)}"
 
   def field_index(source, schemas, projection, joins \\ %{}) do
     aliases =
-      Selecto.Domain.Shared.JoinAliases.index(%{source: source, schemas: schemas, joins: joins})
+      JoinAliases.index(%{source: source, schemas: schemas, joins: joins})
 
     source_fields =
       source
@@ -20,7 +22,7 @@ defmodule Selecto.Domain.Contract.Shared.Core do
           schema
           |> relation_fields()
           |> Enum.map(&"#{field_id(schema_id)}.#{&1}")
-          |> Enum.reject(&Selecto.Domain.Shared.JoinAliases.claimed_field?(aliases, &1))
+          |> Enum.reject(&JoinAliases.claimed_field?(aliases, &1))
         end)
       else
         []
@@ -33,7 +35,7 @@ defmodule Selecto.Domain.Contract.Shared.Core do
         custom_columns when is_map(custom_columns) ->
           custom_columns
           |> Enum.map(fn {field, _} -> field_id(field) end)
-          |> Enum.reject(&Selecto.Domain.Shared.JoinAliases.claimed_field?(aliases, &1))
+          |> Enum.reject(&JoinAliases.claimed_field?(aliases, &1))
 
         _ ->
           []
@@ -46,11 +48,11 @@ defmodule Selecto.Domain.Contract.Shared.Core do
   end
 
   defp join_alias_fields(aliases) do
-    fields = Enum.map(Selecto.Domain.Shared.JoinAliases.field_columns(aliases), & &1.field)
+    fields = Enum.map(JoinAliases.field_columns(aliases), & &1.field)
 
     display =
       aliases
-      |> Selecto.Domain.Shared.JoinAliases.namespaces()
+      |> JoinAliases.namespaces()
       |> Enum.flat_map(fn
         {id, [join]} ->
           if map_value(join.config, :type) in [:star_dimension, "star_dimension"] and

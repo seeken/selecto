@@ -7,6 +7,7 @@ defmodule Selecto.CteQuery do
   `Selecto.<Feature>` naming and is kept for API stability.
   """
 
+  alias Selecto.Advanced.CTE
   alias Selecto.QueryMembers
 
   def with_cte(selecto, member_id) when is_atom(member_id) or is_binary(member_id) do
@@ -77,7 +78,7 @@ defmodule Selecto.CteQuery do
           |> Keyword.put(:base_query, base_query)
           |> Keyword.put(:recursive_query, recursive_query)
 
-        Selecto.Advanced.CTE.create_recursive_cte(to_string(cte_name), recursive_opts)
+        CTE.create_recursive_cte(to_string(cte_name), recursive_opts)
       else
         query_builder =
           Keyword.get(
@@ -97,7 +98,7 @@ defmodule Selecto.CteQuery do
             Keyword.get(normalized_overrides, :dependencies, Map.get(spec, :dependencies))
           )
 
-        Selecto.Advanced.CTE.create_cte(
+        CTE.create_cte(
           to_string(cte_name),
           QueryMembers.wrap_query_builder!(query_builder, selecto, :ctes, member_name),
           cte_opts
@@ -122,7 +123,7 @@ defmodule Selecto.CteQuery do
     join_opts = Keyword.get(opts, :join)
     cte_opts = Keyword.delete(opts, :join)
 
-    cte_spec = Selecto.Advanced.CTE.create_cte(name, query_builder, cte_opts)
+    cte_spec = CTE.create_cte(name, query_builder, cte_opts)
 
     selecto
     |> append_cte_spec(cte_spec)
@@ -219,7 +220,7 @@ defmodule Selecto.CteQuery do
           cte_opts = Keyword.delete(normalized_opts, :join)
 
           # Use Advanced.CTE module
-          {Selecto.Advanced.CTE.create_recursive_cte(name, cte_opts), join_opts}
+          {CTE.create_recursive_cte(name, cte_opts), join_opts}
       end
 
     selecto
@@ -286,7 +287,7 @@ defmodule Selecto.CteQuery do
 
     structured_ctes = Enum.filter(updated_ctes, &match?(%Selecto.Advanced.CTE.Spec{}, &1))
 
-    case Selecto.Advanced.CTE.validate_dependencies(structured_ctes) do
+    case CTE.validate_dependencies(structured_ctes) do
       {:ok, _ordered_ctes} -> :ok
       {:error, validation_error} -> raise validation_error
     end

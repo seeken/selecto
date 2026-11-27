@@ -74,8 +74,12 @@ defmodule Selecto.SQL.Functions do
       {:unnest, "tags"}
   """
 
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql.Select
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
+  alias Selecto.Dialect.Interval
   alias Selecto.Dialect.Json.Operation, as: JsonOperation
 
   @doc """
@@ -484,7 +488,7 @@ defmodule Selecto.SQL.Functions do
     do: {iodata, List.wrap(joins), params}
 
   defp render_dialect_fragment({:error, %Selecto.Error{} = error}, _joins, _params),
-    do: Selecto.Builder.ScopeRefusal.unsupported!(error)
+    do: ScopeRefusal.unsupported!(error)
 
   defp render_dialect_fragment({:error, reason}, _joins, _params),
     do: raise(ArgumentError, "unsupported dialect fragment: #{inspect(reason)}")
@@ -611,13 +615,13 @@ defmodule Selecto.SQL.Functions do
 
   # Interval function helper
   defp prep_interval(selecto, spec) do
-    with {:ok, interval} <- Selecto.Dialect.Interval.new(spec),
+    with {:ok, interval} <- Interval.new(spec),
          {:ok, iodata} <-
            Selecto.DialectSupport.render_interval(selecto.adapter, interval, selecto) do
       {iodata, [], []}
     else
       {:error, %Selecto.Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise ArgumentError, "invalid or unsupported interval: #{inspect(reason)}"
@@ -720,7 +724,7 @@ defmodule Selecto.SQL.Functions do
 
       field when is_binary(field) ->
         # Handle field references by calling back to main prep_selector
-        Selecto.Builder.Sql.Select.prep_selector(selecto, field)
+        Select.prep_selector(selecto, field)
 
       value when is_integer(value) or is_float(value) or is_boolean(value) ->
         {{:param, value}, :selecto_root, [value]}
@@ -731,10 +735,10 @@ defmodule Selecto.SQL.Functions do
           nil ->
             # Try the main prep_selector for standard expressions
             try do
-              Selecto.Builder.Sql.Select.prep_selector(selecto, complex_expr)
+              Select.prep_selector(selecto, complex_expr)
             rescue
               _ ->
-                Selecto.Builder.Provenance.mark()
+                Provenance.mark()
                 {[inspect(complex_expr)], :selecto_root, []}
             end
 

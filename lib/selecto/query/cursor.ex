@@ -4,11 +4,13 @@ defmodule Selecto.Query.Cursor do
   Keys remain host configuration and are never stored in plans or previews.
   Cursor pagination guarantees deterministic key ordering, not a database snapshot.
   """
+  alias Selecto.Document.Canonical
   alias Selecto.Error
+  alias Selecto.Query.Plan
 
   def encode(plan, values, opts \\ []) do
     with {:ok, secret} <- secret(opts),
-         :ok <- Selecto.Query.Plan.cursor_values(plan, values) do
+         :ok <- Plan.cursor_values(plan, values) do
       payload = %{
         "v" => 1,
         "scope" => scope(plan, opts),
@@ -16,7 +18,7 @@ defmodule Selecto.Query.Cursor do
         "expires" => now(opts) + min(max(Keyword.get(opts, :cursor_ttl, 900), 1), 3600)
       }
 
-      body = payload |> Selecto.Document.Canonical.encode() |> Base.url_encode64(padding: false)
+      body = payload |> Canonical.encode() |> Base.url_encode64(padding: false)
       {:ok, body <> "." <> sign(body, secret)}
     end
   end
@@ -30,7 +32,7 @@ defmodule Selecto.Query.Cursor do
          {:ok, %{"v" => 1, "scope" => binding, "values" => values, "expires" => expiry}} <-
            Jason.decode(json),
          true <- binding == scope(plan, opts) and is_integer(expiry) and expiry > now(opts),
-         :ok <- Selecto.Query.Plan.cursor_values(plan, values) do
+         :ok <- Plan.cursor_values(plan, values) do
       {:ok, values}
     else
       _ -> {:error, Error.validation_error("Invalid, expired, or incompatible cursor")}

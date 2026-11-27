@@ -7,6 +7,7 @@ defmodule Selecto.Write.Command do
   representation without weakening its predicate or cardinality contract.
   """
 
+  alias Selecto.Write.DocumentMutation
   alias Selecto.Write.Error
 
   @operations [:insert, :update, :delete, :upsert]
@@ -84,7 +85,7 @@ defmodule Selecto.Write.Command do
   end
 
   defp validate_document(%{metadata: %{document: document}} = command) do
-    with :ok <- Selecto.Write.DocumentMutation.validate(document),
+    with :ok <- DocumentMutation.validate(document),
          :ok <- validate_document_returning(document, command.returning) do
       if command.operation == :update and command.assignments == [] and
            command.expected_cardinality == {:exactly, 1} do
@@ -102,7 +103,7 @@ defmodule Selecto.Write.Command do
   defp validate_document(_command), do: :ok
 
   defp validate_document_returning(document, returning) do
-    if Selecto.Write.DocumentMutation.root_patch?(document) and
+    if DocumentMutation.root_patch?(document) and
          not valid_document_returning?(returning) do
       {:error,
        Error.new(

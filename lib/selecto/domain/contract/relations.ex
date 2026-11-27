@@ -2,9 +2,10 @@ defmodule Selecto.Domain.Contract.Relations do
   @moduledoc false
 
   use Selecto.Domain.Constants
-  alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Analytics.Unit
+  alias Selecto.Domain.Contract.ComputedPredicates
+  alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.Description
 
   @relation_required_keys [:primary_key, :fields, :columns]
   @instant_storage_types [:utc_datetime, :utc_datetime_usec]
@@ -373,14 +374,14 @@ defmodule Selecto.Domain.Contract.Relations do
         errors
 
       description ->
-        if Selecto.Domain.Description.valid?(description),
+        if Description.valid?(description),
           do: errors,
           else: [
             Core.error(
               :invalid_column_description,
               path ++ [:columns, field, :description],
               "domain relation #{inspect(relation_id)} column #{inspect(field)} description " <>
-                "must be a non-blank string of at most #{Selecto.Domain.Description.max_length()} " <>
+                "must be a non-blank string of at most #{Description.max_length()} " <>
                 "characters without control characters other than a line feed",
               relation: relation_id
             )

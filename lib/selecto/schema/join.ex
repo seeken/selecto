@@ -47,7 +47,10 @@ defmodule Selecto.Schema.Join do
   association's owner key.
   """
 
+  alias Selecto.Domain.JoinConditions
   alias Selecto.Domain.JoinRules
+  alias Selecto.Schema.Column
+  alias Selecto.Schema.JoinNamespaces
 
   ### source - a schema name such as SelectoTest.Store.Film
   ### joins - the joins map from this join structure
@@ -62,7 +65,7 @@ defmodule Selecto.Schema.Join do
 
     normalize_joins(source, joins, :selecto_root, domain)
     |> List.flatten()
-    |> Selecto.Schema.JoinNamespaces.normalize()
+    |> JoinNamespaces.normalize()
     |> Enum.reduce(%{}, fn j, acc -> Map.put(acc, j.id, j) end)
   end
 
@@ -650,7 +653,7 @@ defmodule Selecto.Schema.Join do
       requires_join: parent,
       filters: make_filters(config),
       fields:
-        Selecto.Schema.Column.configure_columns(
+        Column.configure_columns(
           association.field,
           queryable.fields -- queryable.redact_fields,
           queryable,
@@ -665,7 +668,7 @@ defmodule Selecto.Schema.Join do
   defp put_conditions(join, association) do
     case map_value(association, :conditions) do
       conditions when is_list(conditions) and conditions != [] ->
-        Map.put(join, :conditions, Selecto.Domain.JoinConditions.normalize(conditions))
+        Map.put(join, :conditions, JoinConditions.normalize(conditions))
 
       _ ->
         join

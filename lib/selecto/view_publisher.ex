@@ -6,8 +6,10 @@ defmodule Selecto.ViewPublisher do
   validation so domains can register stable SQL view contracts explicitly.
   """
 
-  alias Selecto.SQL.QualifiedIdentifier
+  alias Selecto.Builder.Sql
   alias Selecto.Dialect.View.{Definition, Index, Refresh}
+  alias Selecto.Runtime.Context, as: RuntimeContext
+  alias Selecto.SQL.QualifiedIdentifier
 
   @type validation_result :: :ok | {:error, [String.t()]}
   @type publish_result ::
@@ -50,7 +52,7 @@ defmodule Selecto.ViewPublisher do
   def build_sql(domain, spec) when is_map(domain) and is_map(spec) do
     with :ok <- validate(domain, spec),
          {:ok, query} <- build_query(domain, spec) do
-      {sql, _aliases, _params} = Selecto.Builder.Sql.build(query, [])
+      {sql, _aliases, _params} = Sql.build(query, [])
       database_name = spec[:database_name] || spec["database_name"]
       kind = spec[:kind] || spec["kind"]
 
@@ -135,7 +137,7 @@ defmodule Selecto.ViewPublisher do
     if is_nil(adapter) do
       {:error, [":adapter is required for published view compilation"]}
     else
-      runtime = Selecto.Runtime.Context.new(adapter, :view_publisher)
+      runtime = RuntimeContext.new(adapter, :view_publisher)
       selecto = Selecto.configure!(domain, runtime, validate: false)
 
       if is_function(query_builder, 1) do
@@ -238,7 +240,7 @@ defmodule Selecto.ViewPublisher do
   end
 
   defp validate_runtime_params(errors, query) do
-    {_sql, _aliases, params} = Selecto.Builder.Sql.build(query, [])
+    {_sql, _aliases, params} = Sql.build(query, [])
 
     if params == [] do
       errors
@@ -314,7 +316,7 @@ defmodule Selecto.ViewPublisher do
   end
 
   defp query_aliases(query) do
-    {_sql, aliases, _params} = Selecto.Builder.Sql.build(query, [])
+    {_sql, aliases, _params} = Sql.build(query, [])
 
     aliases
     |> List.wrap()

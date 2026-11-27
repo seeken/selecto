@@ -13,6 +13,8 @@ defmodule Selecto.QueryLibrary do
   named definition is applied.
   """
 
+  alias Selecto.Builder.Provenance
+
   @registries [:segments, :projections, :orderings, :views]
   @parameter_types ~w(string integer float decimal boolean date datetime naive_datetime utc_datetime uuid)a
 
@@ -229,7 +231,7 @@ defmodule Selecto.QueryLibrary do
 
     if Enum.any?(referenced, &Map.has_key?(redacted, &1)) and
          not Enum.any?(parameterized, &Map.has_key?(redacted, &1)),
-       do: Selecto.Builder.Provenance.domain_filter(normalized),
+       do: Provenance.domain_filter(normalized),
        else: filter
   end
 

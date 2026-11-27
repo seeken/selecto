@@ -3,6 +3,7 @@ defmodule Selecto.Domain.Contract.QueryMembers do
 
   use Selecto.Domain.Constants
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.QueryMembers.Data, as: QueryMemberData
 
   def validate(errors, query) do
     validate_query_members(errors, query)
@@ -108,7 +109,7 @@ defmodule Selecto.Domain.Contract.QueryMembers do
   end
 
   def validate_cte_member(errors, member_id, member_spec) do
-    if Selecto.QueryMembers.Data.data?(:ctes, member_spec) do
+    if QueryMemberData.data?(:ctes, member_spec) do
       validate_data_member(errors, :ctes, member_id, member_spec)
     else
       errors
@@ -120,7 +121,7 @@ defmodule Selecto.Domain.Contract.QueryMembers do
   # Portable data members (Selecto.QueryMembers.Data): a source schema and
   # query data instead of functions.
   def validate_data_member(errors, group_key, member_id, member_spec) do
-    Selecto.QueryMembers.Data.validation_errors(group_key, member_spec)
+    QueryMemberData.validation_errors(group_key, member_spec)
     |> Enum.reduce(errors, fn message, acc ->
       [
         Core.error(
@@ -346,7 +347,7 @@ defmodule Selecto.Domain.Contract.QueryMembers do
   end
 
   def validate_lateral_member(errors, member_id, member_spec) do
-    if Selecto.QueryMembers.Data.data?(:laterals, member_spec) do
+    if QueryMemberData.data?(:laterals, member_spec) do
       validate_data_member(errors, :laterals, member_id, member_spec)
     else
       validate_function_lateral_member(errors, member_id, member_spec)

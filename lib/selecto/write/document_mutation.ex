@@ -9,8 +9,9 @@ defmodule Selecto.Write.DocumentMutation do
   persist the idempotency receipt and effect records in the same document write.
   """
 
-  alias Selecto.Write.Error
+  alias Selecto.Document.Canonical
   alias Selecto.Document.ObjectId
+  alias Selecto.Write.Error
 
   @capabilities [
     :document_mutations,
@@ -139,7 +140,7 @@ defmodule Selecto.Write.DocumentMutation do
       bytes =
         if is_binary(value),
           do: byte_size(value),
-          else: byte_size(Selecto.Document.Canonical.encode(value))
+          else: byte_size(Canonical.encode(value))
 
       {:ok, bytes}
     else

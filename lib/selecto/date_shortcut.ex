@@ -1,5 +1,7 @@
 defmodule Selecto.DateShortcut do
   @moduledoc false
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql.Select
   alias Selecto.ReadClock
 
   @plans %{
@@ -67,7 +69,7 @@ defmodule Selecto.DateShortcut do
             shortcut
           ]
 
-        {column, joins, params} = Selecto.Builder.Sql.Select.prep_selector(query, field)
+        {column, joins, params} = Select.prep_selector(query, field)
         value = ReadClock.render!(query, :month_day, column, "integer")
         lower = ReadClock.render!(query, :month_day, sql_anchor(query, {kind, 0, 0}), "integer")
         upper = ReadClock.render!(query, :month_day, ReadClock.date_sql(query), "integer")
@@ -89,7 +91,7 @@ defmodule Selecto.DateShortcut do
 
     case Selecto.DialectSupport.render_computed_value(query.adapter, fragment, query) do
       {:ok, sql} -> sql
-      {:error, error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+      {:error, error} -> ScopeRefusal.unsupported!(error)
     end
   end
 
@@ -101,7 +103,7 @@ defmodule Selecto.DateShortcut do
       ]
 
     start = anchor(today, {key, 0, 0})
-    {column, joins, params} = Selecto.Builder.Sql.Select.prep_selector(query, field)
+    {column, joins, params} = Select.prep_selector(query, field)
     expression = ReadClock.render!(query, :month_day, column, "integer")
 
     {List.wrap(joins),

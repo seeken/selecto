@@ -1,5 +1,6 @@
 defmodule Selecto.Document.Fixtures do
   @moduledoc "Independently authored synthetic work orders for the document reference slice."
+  alias Selecto.Document.Missing
   alias Selecto.Document.{ObjectId, ShapeRelease}
 
   def work_orders do
@@ -228,7 +229,7 @@ defmodule Selecto.Document.Fixtures do
         document = Map.put(base, "_id", "object-" <> id)
 
         document =
-          if Selecto.Document.Missing.missing?(value),
+          if Missing.missing?(value),
             do: Map.delete(document, "schedule"),
             else: Map.put(document, "schedule", value)
 

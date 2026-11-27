@@ -3,8 +3,10 @@ defmodule Selecto.QueryValidator do
 
   alias Selecto.Advanced.ArrayOperations.Spec, as: ArraySpec
   alias Selecto.Advanced.JsonOperations.Spec, as: JsonSpec
+  alias Selecto.Builder.Provenance
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
+  alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Window.Spec, as: WindowSpec
 
   @skip_function_args ["*", "DISTINCT", "ALL"]
@@ -119,7 +121,7 @@ defmodule Selecto.QueryValidator do
   end
 
   defp validate_selector!(selecto, {:selecto_internal, tag, selector}) do
-    unless Selecto.Builder.Provenance.generated_tag?(tag),
+    unless Provenance.generated_tag?(tag),
       do: raise(ArgumentError, "invalid internal selector provenance")
 
     case selector do
@@ -344,8 +346,8 @@ defmodule Selecto.QueryValidator do
 
     for side <- [:numerator, :denominator] do
       field =
-        Selecto.Domain.Contract.Shared.Core.map_value(
-          Selecto.Domain.Contract.Shared.Core.map_value(definition, side),
+        ContractCore.map_value(
+          ContractCore.map_value(definition, side),
           :field
         )
 
@@ -387,17 +389,17 @@ defmodule Selecto.QueryValidator do
   defp validate_filter!(_selecto, {:raw_sql_filter, _filter_iodata}), do: :ok
 
   defp validate_filter!(_selecto, {:selecto_generated, tag, _filter}) do
-    unless Selecto.Builder.Provenance.generated_tag?(tag),
+    unless Provenance.generated_tag?(tag),
       do: raise(ArgumentError, "selecto_generated is internal to Selecto")
 
     :ok
   end
 
   defp validate_filter!(selecto, {:selecto_domain_filter, tag, filter}) do
-    unless Selecto.Builder.Provenance.generated_tag?(tag),
+    unless Provenance.generated_tag?(tag),
       do: raise(ArgumentError, "selecto_domain_filter is internal to Selecto")
 
-    validate_filter!(Selecto.Builder.Provenance.unredacted(selecto), filter)
+    validate_filter!(Provenance.unredacted(selecto), filter)
   end
 
   defp validate_filter!(selecto, {:udf, function_id, args}) when is_list(args) do

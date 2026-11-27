@@ -1,5 +1,8 @@
 defmodule Selecto.Query.Result do
   @moduledoc "Normalized rows and governed column ids with explicit missing values."
+
+  alias Selecto.Document.ObjectId
+  alias Selecto.Query.Plan
   @derive Jason.Encoder
   defstruct rows: [], columns: [], metadata: %{}, next_cursor: nil
   @type t :: %__MODULE__{}
@@ -59,7 +62,7 @@ defmodule Selecto.Query.Result do
           field["nullable"] == true
 
         {%{"type" => "object_id"}, value} ->
-          Selecto.Document.ObjectId.valid?(value)
+          ObjectId.valid?(value)
 
         _ ->
           true
@@ -73,7 +76,7 @@ defmodule Selecto.Query.Result do
     Enum.all?(Enum.zip(plan.aggregates, row), fn {aggregate, value} ->
       case aggregate["op"] do
         "count" -> is_integer(value) and value >= 0 and value <= plan.bounds["max_input_rows"]
-        _ -> is_nil(value) or Selecto.Query.Plan.typed?("integer", value)
+        _ -> is_nil(value) or Plan.typed?("integer", value)
       end
     end)
   end

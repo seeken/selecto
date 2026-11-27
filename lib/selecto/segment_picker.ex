@@ -1,5 +1,6 @@
 defmodule Selecto.SegmentPicker do
   @moduledoc false
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.Domain.Contract.Shared.Core, as: M
 
   def errors(library) do
@@ -136,7 +137,7 @@ defmodule Selecto.SegmentPicker do
   @spec refuse!(String.t()) :: no_return()
   defp refuse!(message),
     do:
-      Selecto.Builder.ScopeRefusal.unsupported!(
+      ScopeRefusal.unsupported!(
         Selecto.Error.validation_error(message, %{code: :invalid_query_library}),
         :invalid_query_library
       )

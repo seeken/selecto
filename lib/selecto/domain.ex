@@ -15,9 +15,13 @@ defmodule Selecto.Domain do
   alias Selecto.Domain.Compose
   alias Selecto.Domain.CompositionContract
   alias Selecto.Domain.ConsumerProjectionRelease
+  alias Selecto.Domain.Contract
   alias Selecto.Domain.Diagnostics
+  alias Selecto.Domain.EditorNormalization
   alias Selecto.Domain.Inspector
   alias Selecto.Domain.JsonRuntime
+  alias Selecto.Domain.JsonV1
+  alias Selecto.Domain.NestedCapabilityMatrix
   alias Selecto.Domain.Projector
   alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.Sections
@@ -171,7 +175,7 @@ defmodule Selecto.Domain do
       |> maybe_put_domain_version(domain_version)
       |> maybe_put_domain_fingerprint(domain_fingerprint)
       |> Shorthand.normalize_authoring_shorthand()
-      |> Selecto.Domain.EditorNormalization.normalize()
+      |> EditorNormalization.normalize()
       |> Unit.normalize_domain_columns()
       |> Selecto.RatioMeasures.decorate()
       |> Values.decorate()
@@ -403,7 +407,7 @@ defmodule Selecto.Domain do
   def validate_json(document) do
     key_errors =
       if is_map(document) and not SchemaV2.version_2?(document),
-        do: Selecto.Domain.JsonV1.errors(document),
+        do: JsonV1.errors(document),
         else: []
 
     case validate(document) do
@@ -420,7 +424,7 @@ defmodule Selecto.Domain do
 
   defp validate_version_1(domain) do
     with {:ok, normalized, diagnostics} <- normalize(domain) do
-      case Selecto.Domain.Contract.errors(normalized) do
+      case Contract.errors(normalized) do
         [] ->
           if diagnostics.errors == [] do
             {:ok, normalized, diagnostics}
@@ -645,7 +649,7 @@ defmodule Selecto.Domain do
 
   @doc "Returns the published nested runtime/adapter capability matrix."
   @spec nested_capability_matrix() :: [map()]
-  def nested_capability_matrix, do: Selecto.Domain.NestedCapabilityMatrix.profiles()
+  def nested_capability_matrix, do: NestedCapabilityMatrix.profiles()
 
   @doc "Classifies compatibility changes between nested consumer releases."
   @spec diff_consumer_projection_releases(map(), map()) :: map()

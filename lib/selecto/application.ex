@@ -11,15 +11,19 @@ defmodule Selecto.Application do
   pool runtime, `children = [Selecto.ConnectionPool.Runtime, ...]`).
   """
 
+  alias Selecto.Domain.WriteContract.Cache
+  alias Selecto.Performance.ComplexityWarnings
+  alias Selecto.Performance.Hooks
+
   use Application
 
   @impl true
   def start(_type, _args) do
     # Shared ETS tables are created here so that they belong to the
     # application rather than to a short-lived caller process.
-    :ok = Selecto.Performance.Hooks.init_table()
-    :ok = Selecto.Performance.ComplexityWarnings.init_table()
-    :ok = Selecto.Domain.WriteContract.Cache.init_table()
+    :ok = Hooks.init_table()
+    :ok = ComplexityWarnings.init_table()
+    :ok = Cache.init_table()
 
     children = [
       # Executor timeouts depend on this supervisor, so it stays supervised.

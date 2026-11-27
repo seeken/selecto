@@ -1,5 +1,7 @@
 defmodule Selecto.SQL.Params do
   @moduledoc false
+
+  alias Selecto.Builder.ScopeRefusal
   # Utilities for turning an iodata tree with {:param, value} markers into
   # final SQL using the configured adapter's placeholder strategy.
   #
@@ -551,7 +553,7 @@ defmodule Selecto.SQL.Params do
     adapter.parameter_placeholder(index, value)
   rescue
     error in ArgumentError ->
-      Selecto.Builder.ScopeRefusal.unsupported!(
+      ScopeRefusal.unsupported!(
         Selecto.Error.validation_error(Exception.message(error), %{
           unsupported_feature: :parameter_value
         }),

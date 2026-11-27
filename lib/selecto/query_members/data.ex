@@ -51,6 +51,8 @@ defmodule Selecto.QueryMembers.Data do
   other members pass through unchanged.
   """
 
+  alias Selecto.Advanced.CTE
+  alias Selecto.Builder.ExactCompare
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Expr, as: X
 
@@ -82,7 +84,7 @@ defmodule Selecto.QueryMembers.Data do
             check_query!(get(spec, :step), true)
             check_keys!(get(spec, :step_join), [:owner_key, :related_key])
 
-            unless Selecto.Advanced.CTE.valid_max_depth?(get(spec, :max_depth)),
+            unless CTE.valid_max_depth?(get(spec, :max_depth)),
               do: raise(ArgumentError, "max_depth must be an integer from 1 to 10000")
           else
             check_query!(get(spec, :query), false)
@@ -221,7 +223,7 @@ defmodule Selecto.QueryMembers.Data do
   def exact_group_keys(%Selecto{} = member, _paired_keys) do
     group_by = List.wrap(member.set[:group_by])
 
-    if Selecto.Builder.ExactCompare.enabled?(member) and group_by != [] do
+    if ExactCompare.enabled?(member) and group_by != [] do
       exact =
         for key <- group_by,
             not match?({:host_exact_bytes, _}, key),
@@ -237,7 +239,7 @@ defmodule Selecto.QueryMembers.Data do
   # Known non-text columns group exactly already.
   defp byte_groupable?(member, key) when is_binary(key) or (is_atom(key) and not is_nil(key)) do
     case safe_field(member, to_string(key)) do
-      %{type: type} -> Selecto.Builder.ExactCompare.type_mode(type) != false
+      %{type: type} -> ExactCompare.type_mode(type) != false
       _ -> true
     end
   end

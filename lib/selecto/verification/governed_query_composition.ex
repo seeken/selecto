@@ -16,6 +16,7 @@ defmodule Selecto.Verification.GovernedQueryComposition do
   """
 
   alias Selecto.PolicyViolation
+  alias Selecto.Runtime.Context, as: RuntimeContext
   alias Selecto.Verification.BoundedTraceModel
 
   @safe_forms [
@@ -467,7 +468,7 @@ defmodule Selecto.Verification.GovernedQueryComposition do
 
     adapter = Selecto.Verification.QuerySafety.Adapter
 
-    runtime = Selecto.Runtime.Context.new(adapter, :compile_only)
+    runtime = RuntimeContext.new(adapter, :compile_only)
 
     domain()
     |> Selecto.configure!(runtime, opts)

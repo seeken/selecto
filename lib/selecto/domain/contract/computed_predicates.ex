@@ -3,6 +3,7 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
 
   alias Selecto.Domain.Contract.ComputedValues
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.Shorthand.Computed
 
   @comparison ~w(eq ne neq gt gte lt lte)
 
@@ -84,7 +85,7 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
          graph}
 
       # A shorthand left unexpanded was refused by Selecto.Domain.Shorthand.Computed.
-      Selecto.Domain.Shorthand.Computed.shorthand?(computed) ->
+      Computed.shorthand?(computed) ->
         {errors, graph}
 
       true ->

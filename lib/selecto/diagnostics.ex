@@ -4,6 +4,7 @@ defmodule Selecto.Diagnostics do
   """
 
   alias Selecto.Error
+  alias Selecto.Runtime.Context, as: RuntimeContext
 
   @type explain_result :: %{
           explain_sql: String.t(),
@@ -181,8 +182,8 @@ defmodule Selecto.Diagnostics do
       {:error, Error.from_reason(e)}
   end
 
-  defp runtime_connection(selecto), do: Selecto.Runtime.Context.connection(selecto)
-  defp runtime_adapter(selecto), do: Selecto.Runtime.Context.adapter(selecto)
+  defp runtime_connection(selecto), do: RuntimeContext.connection(selecto)
+  defp runtime_adapter(selecto), do: RuntimeContext.adapter(selecto)
 
   defp maybe_true_flag(flags, _name, nil), do: flags
   defp maybe_true_flag(flags, _name, false), do: flags

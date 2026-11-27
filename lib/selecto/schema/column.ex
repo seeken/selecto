@@ -11,6 +11,7 @@ defmodule Selecto.Schema.Column do
   - custom columns declared in the domain
   """
 
+  alias Selecto.Builder.Provenance
   alias Selecto.Presentation
 
   # Configure columns - move to column
@@ -190,7 +191,7 @@ defmodule Selecto.Schema.Column do
               Map.put(
                 base_col,
                 :select,
-                Selecto.Builder.Provenance.internal_selector(
+                Provenance.internal_selector(
                   {:association_aggregate, computed, join || :selecto_root}
                 )
               )

@@ -7,6 +7,7 @@ defmodule Selecto.Domain.ContractExport do
 
   alias Selecto.Domain
   alias Selecto.Domain.Diagnostics
+  alias Selecto.Domain.JsonV1
 
   @column_flags ~w(hidden internal redacted nullable selectable filterable sortable groupable
                    detail_selectable query_filterable aggregatable)
@@ -17,7 +18,7 @@ defmodule Selecto.Domain.ContractExport do
   @editor_field_flags ~w(required nullable readonly)
 
   @spec contract_keys() :: %{atom() => [String.t()]}
-  def contract_keys, do: Selecto.Domain.JsonV1.tables()
+  def contract_keys, do: JsonV1.tables()
 
   @spec contract_json(map()) :: {:ok, map()} | {:error, Diagnostics.t()}
   def contract_json(%Selecto{domain: domain}) when is_map(domain), do: contract_json(domain)

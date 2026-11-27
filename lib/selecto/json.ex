@@ -6,6 +6,7 @@ defmodule Selecto.Json do
   owns native extraction, containment, existence, and array-membership SQL.
   """
 
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.Json.{ArrayContains, ArrayContainsAll, Contains, Extraction, KeyExists}
 
   @doc "Parses a JSON dot path or returns a regular field reference."
@@ -139,7 +140,7 @@ defmodule Selecto.Json do
         if contains_params?(sql), do: sql, else: IO.iodata_to_binary(sql)
 
       {:error, %Selecto.Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise ArgumentError, "adapter JSON rendering failed: #{inspect(reason)}"

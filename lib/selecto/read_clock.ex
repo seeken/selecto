@@ -3,6 +3,10 @@ defmodule Selecto.ReadClock do
   A validated immutable clock for relative reads. It never changes the database snapshot
   or the clock used by writes. The outer compile owns the clock for nested/set queries.
   """
+
+  alias Selecto.Builder.OwnerKey
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Runtime.Context, as: RuntimeContext
   @context_key {__MODULE__, :context}
 
   def bind(query, value) do
@@ -41,7 +45,7 @@ defmodule Selecto.ReadClock do
     Process.put(@context_key, context)
 
     try do
-      Selecto.Builder.OwnerKey.with_context(fun)
+      OwnerKey.with_context(fun)
     after
       if previous, do: Process.put(@context_key, previous), else: Process.delete(@context_key)
     end
@@ -57,7 +61,7 @@ defmodule Selecto.ReadClock do
   end
 
   defp session_zone(query) do
-    connection = Selecto.Runtime.Context.connection(query)
+    connection = RuntimeContext.connection(query)
 
     if Selecto.AdapterSupport.adapter_name(query.adapter) == :postgresql and
          connection not in [nil, :compile_only, :mock_connection] do
@@ -143,7 +147,7 @@ defmodule Selecto.ReadClock do
 
     case Selecto.DialectSupport.render_computed_value(query.adapter, fragment, query) do
       {:ok, sql} -> sql
-      {:error, error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+      {:error, error} -> ScopeRefusal.unsupported!(error)
     end
   end
 
@@ -189,13 +193,13 @@ defmodule Selecto.ReadClock do
 
     case Selecto.DialectSupport.render_computed_value(query.adapter, fragment, query) do
       {:ok, sql} -> sql
-      {:error, error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+      {:error, error} -> ScopeRefusal.unsupported!(error)
     end
   end
 
   @spec invalid!(String.t()) :: no_return()
   def invalid!(message) do
-    Selecto.Builder.ScopeRefusal.unsupported!(
+    ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(message, %{code: :invalid_query}),
       :invalid_query
     )
