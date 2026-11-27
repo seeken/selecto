@@ -22,6 +22,10 @@ defmodule SelectoUpdato.ActionPlanner do
 
   @supported_operations ~w(insert update upsert delete)
   @supported_executors ~w(updato event_stream)
+  @integer_key_types ~w(integer bigint smallint)
+  @int64_min -9_223_372_036_854_775_808
+  @int64_max 9_223_372_036_854_775_807
+  @int64_digits 19
 
   @doc """
   Plans a domain action without executing it.
@@ -88,7 +92,7 @@ defmodule SelectoUpdato.ActionPlanner do
          :ok <- validate_precondition_operation(operation_id, preconditions),
          {:ok, collection_operations} <-
            CollectionPatch.operations(contract, Map.fetch!(runtime, :collection_patches)),
-         {:ok, target_filters} <- action_filters(contract, intent),
+         {:ok, intent, target_filters} <- action_filters(contract, intent),
          filters <- target_filters ++ precondition_filters(preconditions),
          :ok <- validate_target_cardinality(action, intent),
          expected_cardinality <- target_cardinality(contract, intent),
@@ -863,8 +867,8 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp action_filters(contract, intent) do
     with {:ok, explicit_filters} <- normalize_filters(map_get(intent, :filters, [])),
-         {:ok, target_filters} <- target_filters(contract, map_get(intent, :target)) do
-      {:ok, explicit_filters ++ target_filters}
+         {:ok, target, target_filters} <- target_filters(contract, map_get(intent, :target)) do
+      {:ok, put_intent_target(intent, target), explicit_filters ++ target_filters}
     end
   end
 
@@ -923,20 +927,38 @@ defmodule SelectoUpdato.ActionPlanner do
      )}
   end
 
-  defp target_filters(_contract, nil), do: {:ok, []}
+  # Returns the target with every key value normalized against the primary
+  # key's declared type, plus the primary-key filter built from it. Bare,
+  # wrapped and bulk targets all pass through normalize_target_value/3, so the
+  # plan, its filter and bulk duplicate detection see the same values.
+  defp target_filters(_contract, nil), do: {:ok, nil, []}
 
   defp target_filters(contract, target) do
     primary_key = primary_key(contract)
+    key_type = primary_key_type(contract, primary_key)
 
     case target_ids(target) do
       {:ok, ids} ->
-        with :ok <- validate_target_ids(ids),
-             {:ok, ids} <- normalize_target_values(contract, primary_key, ids) do
-          {:ok, [{primary_key, :in, ids}]}
+        with {:ok, ids} <- normalize_target_ids(ids, primary_key, key_type) do
+          {:ok, put_target_ids(target, ids), [{primary_key, :in, ids}]}
         end
 
       :missing ->
-        single_target_filters(target, primary_key, contract)
+        single_target_filters(target, primary_key, key_type)
+    end
+  end
+
+  defp put_target_ids(target, ids) do
+    if Map.has_key?(target, "ids"),
+      do: Map.put(target, "ids", ids),
+      else: Map.put(target, :ids, ids)
+  end
+
+  defp put_intent_target(intent, target) do
+    cond do
+      Map.has_key?(intent, :target) -> Map.put(intent, :target, target)
+      Map.has_key?(intent, "target") -> Map.put(intent, "target", target)
+      true -> intent
     end
   end
 
@@ -950,7 +972,7 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp target_ids(_target), do: :missing
 
-  defp validate_target_ids(ids) when not is_list(ids) or ids == [] do
+  defp normalize_target_ids(ids, _primary_key, _key_type) when not is_list(ids) or ids == [] do
     {:error,
      error(
        :invalid_action_target,
@@ -959,29 +981,47 @@ defmodule SelectoUpdato.ActionPlanner do
      )}
   end
 
-  defp validate_target_ids(ids) do
-    if length(Enum.uniq(ids)) == length(ids) do
-      :ok
-    else
-      {:error,
-       error(
-         :invalid_action_target,
-         [:intent, :target, :ids],
-         "Bulk action target ids must not contain duplicates."
-       )}
+  defp normalize_target_ids(ids, primary_key, key_type) do
+    with {:ok, ids} <- normalize_target_values(ids, primary_key, key_type) do
+      if length(Enum.uniq(ids)) == length(ids) do
+        {:ok, ids}
+      else
+        {:error,
+         error(
+           :invalid_action_target,
+           [:intent, :target, :ids],
+           "Bulk action target ids must not contain duplicates."
+         )}
+      end
     end
   end
 
-  defp normalize_target_values(contract, primary_key, values) do
-    Enum.reduce_while(values, {:ok, []}, fn value, {:ok, normalized} ->
-      case normalize_target_value(contract, primary_key, value) do
-        {:ok, value} -> {:cont, {:ok, normalized ++ [value]}}
-        {:error, error} -> {:halt, {:error, error}}
-      end
+  # A null id names no row, whatever the key type.
+  defp normalize_target_values(values, primary_key, key_type) do
+    values
+    |> Enum.reduce_while({:ok, []}, fn
+      nil, {:ok, _normalized} ->
+        {:halt,
+         {:error,
+          error(
+            :invalid_action_target,
+            [:intent, :target, :ids],
+            "Bulk action target ids for #{inspect(primary_key)} must not contain null."
+          )}}
+
+      value, {:ok, normalized} ->
+        case normalize_target_value(primary_key, key_type, value) do
+          {:ok, value} -> {:cont, {:ok, [value | normalized]}}
+          {:error, error} -> {:halt, {:error, error}}
+        end
     end)
+    |> case do
+      {:ok, normalized} -> {:ok, Enum.reverse(normalized)}
+      {:error, error} -> {:error, error}
+    end
   end
 
-  defp normalize_target_value(contract, primary_key, value) do
+  defp primary_key_type(contract, primary_key) do
     field_spec = contract_entry(contract, :fields, primary_key)
     columns = contract |> map_get(:source, %{}) |> map_get(:columns, %{})
 
@@ -989,24 +1029,71 @@ defmodule SelectoUpdato.ActionPlanner do
       Map.get(columns, primary_key) ||
         if(atom_key = existing_atom(primary_key), do: Map.get(columns, atom_key), else: nil)
 
-    field_type = id(map_get(field_spec, :type) || map_get(source_field_spec, :type))
+    id(map_get(field_spec, :type) || map_get(source_field_spec, :type))
+  end
 
-    case {field_type, value} do
-      {"object_id", value} ->
-        if ObjectId.valid?(value),
-          do: {:ok, value},
-          else: invalid_target_value(primary_key, value, field_type)
+  defp normalize_target_value(primary_key, "object_id", value) do
+    if ObjectId.valid?(value),
+      do: {:ok, value},
+      else: invalid_target_value(primary_key, value, "object_id")
+  end
 
-      {"integer", integer} when is_integer(integer) ->
-        {:ok, integer}
-
-      {"integer", string} when is_binary(string) ->
-        normalize_integer_target(string, primary_key, value, field_type)
-
-      {_type, value} ->
-        {:ok, value}
+  defp normalize_target_value(primary_key, key_type, value)
+       when key_type in @integer_key_types do
+    case integer_target(value) do
+      {:ok, integer} -> {:ok, integer}
+      :error -> invalid_target_value(primary_key, value, key_type)
     end
   end
+
+  defp normalize_target_value(_primary_key, _key_type, value), do: {:ok, value}
+
+  # An integer key value is a finite integral number or a canonical base-10
+  # string, inside the signed 64-bit range. Booleans, other strings, lists and
+  # maps never are, whatever the database would coerce them to.
+  defp integer_target(value) when is_integer(value), do: int64(value)
+
+  defp integer_target(value) when is_float(value) do
+    integer = trunc(value)
+    if integer == value, do: int64(integer), else: :error
+  end
+
+  # The HTTP host decodes fractional and exponent JSON numbers as exact
+  # Decimals. Their magnitude is checked from the digits before any
+  # conversion, so a large exponent never expands.
+  defp integer_target(%Decimal{coef: coef, exp: exp, sign: sign}) when is_integer(coef) do
+    cond do
+      coef == 0 ->
+        {:ok, 0}
+
+      exp >= 0 ->
+        if decimal_digits(coef) + exp > @int64_digits,
+          do: :error,
+          else: int64(sign * coef * Integer.pow(10, exp))
+
+      -exp > decimal_digits(coef) ->
+        :error
+
+      rem(coef, Integer.pow(10, -exp)) == 0 ->
+        int64(sign * div(coef, Integer.pow(10, -exp)))
+
+      true ->
+        :error
+    end
+  end
+
+  defp integer_target(value) when is_binary(value) and byte_size(value) <= @int64_digits + 1 do
+    if Regex.match?(~r/\A-?(0|[1-9][0-9]*)\z/, value),
+      do: int64(String.to_integer(value)),
+      else: :error
+  end
+
+  defp integer_target(_value), do: :error
+
+  defp int64(integer) when integer >= @int64_min and integer <= @int64_max, do: {:ok, integer}
+  defp int64(_integer), do: :error
+
+  defp decimal_digits(coef), do: coef |> Integer.digits() |> length()
 
   defp invalid_target_value(primary_key, value, field_type) do
     {:error,
@@ -1019,26 +1106,41 @@ defmodule SelectoUpdato.ActionPlanner do
      )}
   end
 
-  defp target_value(%{} = target, primary_key) do
+  defp target_value(target, primary_key) do
+    case target_entry(target, primary_key) do
+      {:key, _key, value} -> {:ok, value}
+      {:bare, value} -> {:ok, value}
+      :missing -> :missing
+    end
+  end
+
+  # Where a row target keeps its key value: under one of the accepted keys of
+  # a wrapped target, or the bare target itself.
+  # A struct, such as an exact Decimal from the HTTP decoder, is a bare value.
+  defp target_entry(%_{} = value, _primary_key), do: {:bare, value}
+
+  defp target_entry(%{} = target, primary_key) do
+    atom_key = existing_atom(primary_key)
+
     cond do
       Map.has_key?(target, primary_key) ->
-        {:ok, Map.fetch!(target, primary_key)}
+        {:key, primary_key, Map.fetch!(target, primary_key)}
 
-      not is_nil(existing_atom(primary_key)) and Map.has_key?(target, existing_atom(primary_key)) ->
-        {:ok, Map.fetch!(target, existing_atom(primary_key))}
+      not is_nil(atom_key) and Map.has_key?(target, atom_key) ->
+        {:key, atom_key, Map.fetch!(target, atom_key)}
 
       primary_key != "id" and Map.has_key?(target, "id") ->
-        {:ok, Map.fetch!(target, "id")}
+        {:key, "id", Map.fetch!(target, "id")}
 
       primary_key != "id" and Map.has_key?(target, :id) ->
-        {:ok, Map.fetch!(target, :id)}
+        {:key, :id, Map.fetch!(target, :id)}
 
       true ->
         :missing
     end
   end
 
-  defp target_value(value, _primary_key), do: {:ok, value}
+  defp target_entry(value, _primary_key), do: {:bare, value}
 
   defp existing_atom(value) do
     String.to_existing_atom(value)
@@ -1510,17 +1612,24 @@ defmodule SelectoUpdato.ActionPlanner do
     end
   end
 
-  defp single_target_filters(target, primary_key, contract) do
-    case target_value(target, primary_key) do
-      {:ok, value} ->
-        with {:ok, value} <- normalize_target_value(contract, primary_key, value) do
-          {:ok, [{primary_key, value}]}
+  # A wrapped target whose key member is missing or null names no row, like an
+  # omitted target, so it is a scope refusal rather than an invalid value.
+  defp single_target_filters(target, primary_key, key_type) do
+    case target_entry(target, primary_key) do
+      {:key, key, value} when not is_nil(value) ->
+        with {:ok, value} <- normalize_target_value(primary_key, key_type, value) do
+          {:ok, Map.put(target, key, value), [{primary_key, value}]}
         end
 
-      :missing ->
+      {:bare, value} ->
+        with {:ok, value} <- normalize_target_value(primary_key, key_type, value) do
+          {:ok, value, [{primary_key, value}]}
+        end
+
+      _missing ->
         {:error,
          error(
-           :invalid_action_target,
+           :action_scope_mismatch,
            [:intent, :target],
            "Action target must include primary key #{inspect(primary_key)} or a non-empty ids list."
          )}
@@ -1534,13 +1643,6 @@ defmodule SelectoUpdato.ActionPlanner do
       |> Map.new()
     else
       %{}
-    end
-  end
-
-  defp normalize_integer_target(string, primary_key, value, field_type) do
-    case Integer.parse(string) do
-      {integer, ""} -> {:ok, integer}
-      _other -> invalid_target_value(primary_key, value, field_type)
     end
   end
 end
