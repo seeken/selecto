@@ -56,6 +56,8 @@ defmodule SelectoUpdato do
 
   @type t :: Operation.t()
   @type result :: {:ok, term()} | {:error, Selecto.Error.t()}
+  @type executable :: t() | PlannedOperation.t() | %SelectoUpdato.NativeAction{}
+  @typep compiler_result :: {:ok, term()} | {:error, Error.t() | Selecto.Error.t()}
 
   @spec validate_domain(map()) :: :ok | {:error, SelectoUpdato.Error.t()}
   def validate_domain(domain) when is_map(domain),
@@ -147,24 +149,31 @@ defmodule SelectoUpdato do
   defdelegate target(action, value), to: SelectoUpdato.NativeAction
 
   @doc "Execute a bound write/action, returning the shared Selecto.Error on refusal."
+  @spec execute(executable()) :: result()
   def execute(operation), do: write_result(operation, nil, fn -> do_execute(operation) end)
 
+  @spec execute(executable(), Selecto.t() | keyword()) :: result()
   def execute(operation, target),
     do: write_result(operation, target, fn -> do_execute(operation, target) end)
 
+  @spec execute(executable(), Selecto.t(), keyword()) :: result()
   def execute(operation, target, opts),
     do: write_result(operation, target, fn -> do_execute(operation, target, opts) end)
 
   @doc "Preview a bound write/action, returning the shared Selecto.Error on refusal."
+  @spec preview(executable()) :: result()
   def preview(operation), do: write_result(operation, nil, fn -> do_preview(operation) end)
 
+  @spec preview(executable(), Selecto.t() | keyword()) :: result()
   def preview(operation, target),
     do: write_result(operation, target, fn -> do_preview(operation, target) end)
 
+  @spec preview(executable(), Selecto.t(), keyword()) :: result()
   def preview(operation, target, opts),
     do: write_result(operation, target, fn -> do_preview(operation, target, opts) end)
 
   @doc "Validate a write without executing it."
+  @spec dry_run(executable(), Selecto.t()) :: result()
   def dry_run(operation, target),
     do: write_result(operation, target, fn -> do_dry_run(operation, target) end)
 
@@ -231,7 +240,7 @@ defmodule SelectoUpdato do
   def require_tenant_filter(operation, tenant_field, tenant_id),
     do: SelectoUpdato.Tenant.require_tenant_filter(operation, tenant_field, tenant_id)
 
-  @spec do_execute(t() | PlannedOperation.t(), Selecto.t(), keyword()) :: result()
+  @spec do_execute(t() | PlannedOperation.t(), Selecto.t(), keyword()) :: compiler_result()
   defp do_execute(%SelectoUpdato.NativeAction{} = action, opts) when is_list(opts),
     do: SelectoUpdato.NativeAction.execute(action, opts)
 
@@ -255,7 +264,7 @@ defmodule SelectoUpdato do
     do: SelectoUpdato.Executor.execute(operation, :invalid_selecto, [])
 
   @spec do_preview(t() | PlannedOperation.t(), Selecto.t(), keyword()) ::
-          {:ok, Selecto.Write.Preview.t()} | {:error, SelectoUpdato.Error.t()}
+          {:ok, Selecto.Write.Preview.t()} | {:error, Error.t() | Selecto.Error.t()}
   defp do_preview(operation, selecto, opts \\ [])
 
   defp do_preview(%SelectoUpdato.NativeAction{} = action, opts, []) when is_list(opts),

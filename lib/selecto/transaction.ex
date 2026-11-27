@@ -68,7 +68,7 @@ defmodule Selecto.Transaction do
         :ok
 
       {owner, ref} when owner == self() ->
-        if Enum.any?(Process.get(@scope_stack, []), fn {active, _error} -> active == ref end),
+        if active_scope?(ref),
           do: :ok,
           else: stale_scope()
 
@@ -108,6 +108,9 @@ defmodule Selecto.Transaction do
   end
 
   def observe(result), do: result
+
+  defp active_scope?(ref),
+    do: Enum.any?(Process.get(@scope_stack, []), fn {active, _error} -> active == ref end)
 
   defp stale_scope do
     {:error,

@@ -13,6 +13,14 @@ defmodule Selecto.PublicBoundaryRedesignTest do
     def quote_identifier(identifier), do: "\"#{identifier}\""
   end
 
+  test "explicit native Decimal values beyond the default parse budget survive public results" do
+    text = "9999999999999999999999999999999999.0001"
+    scalar = Decimal.new(text, max_digits: 38)
+    assert Decimal.to_string(scalar, :normal) == text
+    result = {:ok, {[[scalar]], ["amount"], ["amount"]}}
+    assert Error.public_result(result) == result
+  end
+
   test "safe and bang configuration agree on success and recoverable failure" do
     assert {:ok, %Selecto{} = engine} = Selecto.configure(domain(), :fixture, adapter: Adapter)
     assert Selecto.configure!(domain(), :fixture, adapter: Adapter) == engine

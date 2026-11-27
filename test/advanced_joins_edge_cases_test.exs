@@ -2,7 +2,6 @@ defmodule Selecto.AdvancedJoinsEdgeCasesTest do
   use ExUnit.Case
 
   alias Selecto
-  alias Selecto.DomainValidator.ValidationError
 
   defp mock_conn do
     %{__struct__: Postgrex.Connection, pid: self()}

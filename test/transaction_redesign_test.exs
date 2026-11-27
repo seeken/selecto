@@ -3,7 +3,7 @@ defmodule Selecto.TransactionRedesignTest do
 
   alias Selecto.Error
 
-  defmodule HostFailure do
+  defmodule HostFailureError do
     defexception [:message, :marker]
   end
 
@@ -154,10 +154,10 @@ defmodule Selecto.TransactionRedesignTest do
   end
 
   test "host exceptions retain their value after rollback", context do
-    failure = %HostFailure{message: "host failure", marker: make_ref()}
+    failure = %HostFailureError{message: "host failure", marker: make_ref()}
 
     caught =
-      assert_raise HostFailure, fn ->
+      assert_raise HostFailureError, fn ->
         Selecto.transaction(context.engine, fn tx ->
           Adapter.insert(tx.connection, %{id: 1})
           raise failure
@@ -170,11 +170,11 @@ defmodule Selecto.TransactionRedesignTest do
   end
 
   test "host provider exceptions preserve their identity after rollback", context do
-    failure = %HostFailure{message: "provider failed", marker: make_ref()}
+    failure = %HostFailureError{message: "provider failed", marker: make_ref()}
     engine = %{context.engine | provider: HostProvider, provider_context: failure}
 
     caught =
-      assert_raise HostFailure, fn ->
+      assert_raise HostFailureError, fn ->
         Selecto.transaction(engine, fn tx ->
           Adapter.insert(tx.connection, %{id: 1})
           Selecto.execute(tx)
@@ -206,10 +206,10 @@ defmodule Selecto.TransactionRedesignTest do
   end
 
   test "a cleanup exception cannot replace the original host exception", context do
-    failure = %HostFailure{message: "original host failure", marker: make_ref()}
+    failure = %HostFailureError{message: "original host failure", marker: make_ref()}
     engine = engine(context.store, RollbackFailureAdapter)
 
-    assert assert_raise(HostFailure, fn ->
+    assert assert_raise(HostFailureError, fn ->
              Selecto.transaction(engine, fn tx ->
                Adapter.insert(tx.connection, %{id: 1})
                raise failure
