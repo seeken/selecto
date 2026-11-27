@@ -1524,7 +1524,8 @@ defmodule SelectoUpdato.PortableCommand do
           tenant_field,
           field_id,
           contract,
-          {updato_operation, context},
+          updato_operation,
+          context,
           value,
           assignments,
           field
@@ -2387,7 +2388,9 @@ defmodule SelectoUpdato.PortableCommand do
             declared,
             root,
             assignments,
-            {operation, contract, context},
+            operation,
+            contract,
+            context,
             guards
           )
         end)
@@ -3180,49 +3183,51 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  defp assignment_permission_step(contract, operation, field_id, value, assignments, field) do
-    case field_write_denial(contract, operation, field_id) do
+  defp assignment_permission_step(contract, operation_type, field_id, field) do
+    case field_write_denial(contract, operation_type, field_id) do
       nil ->
-        case Mutation.assignment(value, operation, contract, field_id) do
-          {:ok, value} -> {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
-          error -> {:halt, error}
-        end
+        :ok
 
       :unknown ->
-        {:halt,
-         {:error,
-          Error.new(:unknown_field, "field is not declared on the write source",
-            details: %{field: field, operation: operation}
-          )}}
+        {:error,
+         Error.new(:unknown_field, "field is not declared on the write source",
+           details: %{field: field, operation: operation_type}
+         )}
 
       reason ->
-        {:halt,
-         {:error,
-          Error.new(:write_field_not_writable, "field is not writable for this operation",
-            details: %{field: field, operation: operation, reason: reason}
-          )}}
+        {:error,
+         Error.new(:write_field_not_writable, "field is not writable for this operation",
+           details: %{field: field, operation: operation_type, reason: reason}
+         )}
     end
   end
 
   defp assignment_value_step(
-         operation,
+         operation_type,
          tenant_field,
          field_id,
          contract,
-         {updato_operation, context},
+         operation,
+         context,
          value,
          assignments,
          field
        ) do
-    if operation == :insert and
-         (tenant_field?(field_id, tenant_field) or
-            governed_fill?(contract, updato_operation, field_id, value, context)) do
-      case Mutation.assignment(value, operation, contract, field_id) do
-        {:ok, value} -> {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
-        error -> {:halt, error}
-      end
+    governed_insert? =
+      operation_type == :insert and
+        (tenant_field?(field_id, tenant_field) or
+           governed_fill?(contract, operation, field_id, value, context))
+
+    permission =
+      if governed_insert?,
+        do: :ok,
+        else: assignment_permission_step(contract, operation_type, field_id, field)
+
+    with :ok <- permission,
+         {:ok, value} <- Mutation.assignment(value, operation_type, contract, field_id) do
+      {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
     else
-      assignment_permission_step(contract, operation, field_id, value, assignments, field)
+      error -> {:halt, error}
     end
   end
 
@@ -3288,7 +3293,9 @@ defmodule SelectoUpdato.PortableCommand do
          declared,
          root,
          assignments,
-         {operation, contract, context},
+         operation,
+         contract,
+         context,
          guards
        ) do
     case association_reference(association, schemas, declared, root, assignments) do
