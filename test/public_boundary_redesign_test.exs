@@ -63,7 +63,7 @@ defmodule Selecto.PublicBoundaryRedesignTest do
     assert error.code != nil
   end
 
-  test "JSON loader validates the closed parser and returns normalized immutable data" do
+  test "JSON loader validates the closed parser and configures an executable domain" do
     json = %{
       "schema_version" => 1,
       "name" => "Loader",
@@ -78,8 +78,9 @@ defmodule Selecto.PublicBoundaryRedesignTest do
       "joins" => %{}
     }
 
-    assert {:ok, expected, _diagnostics} = Selecto.Domain.validate_json(json)
-    assert {:ok, ^expected} = Selecto.Domain.load_json(Jason.encode!(json))
+    assert {:ok, loaded} = Selecto.Domain.load_json(Jason.encode!(json))
+    assert {:ok, engine} = Selecto.configure(loaded, :fixture, adapter: Adapter)
+    assert {:ok, {[[1]], ["id"], ["id"]}} = engine |> Selecto.select(["id"]) |> Selecto.execute()
 
     assert {:error, %Error{code: :invalid_domain}} =
              Selecto.Domain.load_json(Jason.encode!(Map.put(json, "invented", 1)))

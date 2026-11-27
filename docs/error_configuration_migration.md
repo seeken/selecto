@@ -24,7 +24,11 @@ end
 ```
 
 The host supervises the pool and supplies a valid domain declaring its tenant
-field. Loading JSON opens no connection. `configure_registered/3` and
+field. `load_json/1` accepts schema 1 and schema 2 documents and returns the
+runtime domain consumed by `configure/3`; the inspection/validation envelope
+returned by `validate_json/1` is a separate result. JSON identifiers remain
+strings, and the loader creates no atoms from them. Loading opens no connection.
+`configure_registered/3` and
 `configure_registered!/3` provide the same safe/bang choice for registries.
 `from_ecto/3` retains its raising construction contract. Invalid built-in
 programmer options raise `NimbleOptions.ValidationError`/`ArgumentError` in both

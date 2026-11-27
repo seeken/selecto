@@ -346,14 +346,17 @@ defmodule Selecto.Domain do
   @doc """
   Decode and validate a JSON domain document without I/O or connection setup.
 
-  Uses the closed canonical key tables. Invalid JSON or domain declarations
-  return a `Selecto.Error`; arbitrary JSON strings never create atoms.
+  Uses the closed canonical key tables and returns an authored runtime domain
+  accepted by `Selecto.configure/3`. Dynamic identifiers and literal values
+  remain strings; only finite syntax keys and enumerations become atoms.
+  Invalid JSON, domain declarations, or unsupported runtime filter shapes
+  return a `Selecto.Error`.
   """
   @spec load_json(binary()) :: {:ok, map()} | {:error, Selecto.Error.t()}
   def load_json(json) when is_binary(json) do
     with {:ok, document} <- Jason.decode(json),
-         {:ok, domain, _diagnostics} <- validate_json(document) do
-      {:ok, domain}
+         {:ok, _normalized, _diagnostics} <- validate_json(document) do
+      {:ok, Selecto.Domain.JsonRuntime.from_document(document)}
     else
       {:error, %Jason.DecodeError{}} ->
         {:error,
@@ -368,6 +371,8 @@ defmodule Selecto.Domain do
            details: %{errors: Enum.map(diagnostics.errors, &Map.take(&1, [:code, :path]))}
          )}
     end
+  rescue
+    error in Selecto.Error -> {:error, error}
   end
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
