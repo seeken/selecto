@@ -82,6 +82,34 @@ defmodule SelectoUpdato.QueryEnforcement.Scalar do
   @spec classify(String.t() | atom() | nil, backend()) :: :text | :numeric | :identity
   def classify(type, backend \\ :other), do: classify_declared(parse(type), backend, nil)
 
+  # Integer spellings outside the shared integer class: Ecto's `id`, `int64`,
+  # the `serial4`/`serial8` aliases and the DuckDB integer types. They are
+  # integer types for `integer_type?/1`; query enforcement keeps classing them
+  # by the shared corpus.
+  @integer_spellings ~w(id int64 serial4 serial8 hugeint utinyint usmallint uinteger ubigint
+                        uhugeint)
+
+  @doc """
+  Whether a declared type name is an integer type.
+
+  The name is parsed like `classify/2` (case, surrounding space and a `(n)`
+  group are ignored) and an `unsigned` modifier is dropped, so `int(11)`,
+  `BIGINT(20)` and `bigint unsigned` are integer types, as are the shared
+  integer class and the other integer spellings (`int64`, `serial4`,
+  `serial8`, DuckDB `hugeint` and the unsigned DuckDB types).
+  """
+  @spec integer_type?(String.t() | atom() | nil) :: boolean()
+  def integer_type?(type) do
+    case parse(type) do
+      %{base: base, params: params} when is_binary(base) and is_list(params) ->
+        base = Regex.replace(~r/\s+unsigned\z/, base, "")
+        Map.has_key?(@integer, base) or base in @integer_spellings
+
+      _declared ->
+        false
+    end
+  end
+
   @doc """
   `op(actual, expected)` on `column`. Operands are the exact text the runtime
   binds (or nil for SQL NULL). `op` is one of :eq, :ne/:neq, :gt, :gte, :lt,

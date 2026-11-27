@@ -223,6 +223,44 @@ defmodule SelectoUpdato.ActionTargetNormalizationTest do
     end
   end
 
+  # Review finding: `int` (which the JSON loader accepts), parameterized,
+  # unsigned, int2/4/8, serial and DuckDB integer types skipped the check.
+  test "integer key types are the scalar classifier's integer types" do
+    types =
+      [:int, "int", "INT(11)", " BIGINT(20) ", "bigint unsigned", "int(10) unsigned"] ++
+        ~w(int2 int4 int8 int64 serial serial4 serial8 smallserial bigserial tinyint) ++
+        ~w(mediumint hugeint utinyint usmallint uinteger ubigint uhugeint) ++ [:id]
+
+    for type <- types do
+      domain = put_in(domain(), [:source, :columns, :id], %{type: type})
+
+      assert {:ok, %{target: 7}} =
+               SelectoUpdato.plan_domain_action(domain, %{action: "archive", target: "7"}),
+             "#{inspect(type)} did not normalize"
+
+      for target <- [true, 1.5, "01", "9223372036854775808"] do
+        assert {:error, %{code: :invalid_action_target}} =
+                 SelectoUpdato.plan_domain_action(domain, %{action: "archive", target: target}),
+               "#{inspect(type)} accepted #{inspect(target)}"
+      end
+    end
+  end
+
+  test "digit strings on non-integer keys stay strings" do
+    for type <- ["varchar(20)", "text", "numeric", "character varying"] do
+      domain = put_in(domain(), [:source, :columns, :id], %{type: type})
+
+      assert {:ok, %{target: "007"}} =
+               SelectoUpdato.plan_domain_action(domain, %{action: "archive", target: "007"})
+
+      assert {:ok, %{target: %{ids: ["007", "7"]}}} =
+               SelectoUpdato.plan_domain_action(domain, %{
+                 action: "bulk_archive",
+                 target: %{ids: ["007", "7"]}
+               })
+    end
+  end
+
   defp assert_planned(intent, {:ok, target}) do
     assert {:ok, plan} = SelectoUpdato.plan_domain_action(domain(), intent)
     assert plan.target == target

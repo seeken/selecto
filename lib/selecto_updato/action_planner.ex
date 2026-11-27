@@ -15,6 +15,7 @@ defmodule SelectoUpdato.ActionPlanner do
   alias Selecto.Rule.Contract, as: RuleContract
   alias SelectoUpdato.{ActionInputCoercion, CollectionPatch, RuleValidation}
   alias SelectoUpdato.{ActionPlan, ActionTemplate, DomainContract, Operation, PlannedOperation}
+  alias SelectoUpdato.QueryEnforcement.Scalar
 
   import SelectoUpdato.ActionPlanner.Support
 
@@ -22,7 +23,6 @@ defmodule SelectoUpdato.ActionPlanner do
 
   @supported_operations ~w(insert update upsert delete)
   @supported_executors ~w(updato event_stream)
-  @integer_key_types ~w(integer bigint smallint)
   @int64_min -9_223_372_036_854_775_808
   @int64_max 9_223_372_036_854_775_807
   @int64_digits 19
@@ -1043,15 +1043,18 @@ defmodule SelectoUpdato.ActionPlanner do
       else: invalid_target_value(primary_key, value, "object_id")
   end
 
-  defp normalize_target_value(primary_key, key_type, value)
-       when key_type in @integer_key_types do
-    case integer_target(value) do
-      {:ok, integer} -> {:ok, integer}
-      :error -> invalid_target_value(primary_key, value, key_type)
+  # An integer key is whatever the scalar type classifier treats as an integer
+  # type (int(11), bigint unsigned, int8, serial, hugeint, ...).
+  defp normalize_target_value(primary_key, key_type, value) do
+    if Scalar.integer_type?(key_type) do
+      case integer_target(value) do
+        {:ok, integer} -> {:ok, integer}
+        :error -> invalid_target_value(primary_key, value, key_type)
+      end
+    else
+      {:ok, value}
     end
   end
-
-  defp normalize_target_value(_primary_key, _key_type, value), do: {:ok, value}
 
   # An integer key value is an integer or a canonical base-10 string inside the
   # signed 64-bit range, or an integral float-form number inside +/-(2^53 - 1).
