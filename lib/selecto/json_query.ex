@@ -1,6 +1,8 @@
 defmodule Selecto.JsonQuery do
   @moduledoc false
 
+  alias Selecto.Advanced.JsonOperations
+
   @spec select(Selecto.t(), list() | tuple(), keyword()) :: Selecto.t()
   def select(selecto, json_operations, opts \\ [])
 
@@ -43,22 +45,22 @@ defmodule Selecto.JsonQuery do
       Enum.map(json_sorts, fn
         {operation, column, path, direction} when is_binary(path) ->
           spec =
-            Selecto.Advanced.JsonOperations.create_json_operation(operation, column, path: path)
+            JsonOperations.create_json_operation(operation, column, path: path)
 
           {spec, direction || :asc}
 
         {operation, column, direction} when direction in [:asc, :desc] ->
-          spec = Selecto.Advanced.JsonOperations.create_json_operation(operation, column)
+          spec = JsonOperations.create_json_operation(operation, column)
           {spec, direction}
 
         {operation, column, path} when is_binary(path) ->
           spec =
-            Selecto.Advanced.JsonOperations.create_json_operation(operation, column, path: path)
+            JsonOperations.create_json_operation(operation, column, path: path)
 
           {spec, :asc}
 
         {operation, column} ->
-          spec = Selecto.Advanced.JsonOperations.create_json_operation(operation, column)
+          spec = JsonOperations.create_json_operation(operation, column)
           {spec, :asc}
       end)
 
@@ -73,7 +75,7 @@ defmodule Selecto.JsonQuery do
 
   defp build_select_spec({:json_object_agg, key_field, value_field, opts})
        when is_list(opts) do
-    Selecto.Advanced.JsonOperations.create_json_operation(
+    JsonOperations.create_json_operation(
       :json_object_agg,
       key_field,
       [key_field: key_field, value_field: value_field] ++ opts
@@ -81,35 +83,35 @@ defmodule Selecto.JsonQuery do
   end
 
   defp build_select_spec({:json_object_agg, key_field, value_field}) do
-    Selecto.Advanced.JsonOperations.create_json_operation(:json_object_agg, key_field,
+    JsonOperations.create_json_operation(:json_object_agg, key_field,
       key_field: key_field,
       value_field: value_field
     )
   end
 
   defp build_select_spec({operation, column, path_or_opts}) when is_binary(path_or_opts) do
-    Selecto.Advanced.JsonOperations.create_json_operation(operation, column, path: path_or_opts)
+    JsonOperations.create_json_operation(operation, column, path: path_or_opts)
   end
 
   defp build_select_spec({operation, column, path, opts}) when is_binary(path) do
-    Selecto.Advanced.JsonOperations.create_json_operation(operation, column, [path: path] ++ opts)
+    JsonOperations.create_json_operation(operation, column, [path: path] ++ opts)
   end
 
   defp build_select_spec({operation, column, opts}) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      Selecto.Advanced.JsonOperations.create_json_operation(operation, column, opts)
+      JsonOperations.create_json_operation(operation, column, opts)
     else
-      Selecto.Advanced.JsonOperations.create_json_operation(operation, column, value: opts)
+      JsonOperations.create_json_operation(operation, column, value: opts)
     end
   end
 
   defp build_select_spec({operation, column}) do
-    Selecto.Advanced.JsonOperations.create_json_operation(operation, column)
+    JsonOperations.create_json_operation(operation, column)
   end
 
   defp build_filter_spec({operation, column, path_or_value, comparison})
        when is_binary(path_or_value) do
-    Selecto.Advanced.JsonOperations.create_json_operation(operation, column,
+    JsonOperations.create_json_operation(operation, column,
       path: path_or_value,
       comparison: comparison
     )
@@ -118,20 +120,20 @@ defmodule Selecto.JsonQuery do
   defp build_filter_spec({operation, column, path})
        when operation in [:json_extract, :json_extract_text, :json_exists, :json_path_exists] and
               is_binary(path) do
-    Selecto.Advanced.JsonOperations.create_json_operation(operation, column, path: path)
+    JsonOperations.create_json_operation(operation, column, path: path)
   end
 
   defp build_filter_spec({operation, column, value}) do
-    Selecto.Advanced.JsonOperations.create_json_operation(operation, column, value: value)
+    JsonOperations.create_json_operation(operation, column, value: value)
   end
 
   defp build_filter_spec({operation, column}) do
-    Selecto.Advanced.JsonOperations.create_json_operation(operation, column)
+    JsonOperations.create_json_operation(operation, column)
   end
 
   defp validate_specs!(selecto, specs, clause) do
     Enum.each(specs, fn spec ->
-      case Selecto.Advanced.JsonOperations.validate_operation_clause(spec, clause) do
+      case JsonOperations.validate_operation_clause(spec, clause) do
         :ok -> :ok
         {:error, validation_error} -> raise validation_error
       end

@@ -7,6 +7,8 @@ defmodule Selecto.Output.Formats do
   {rows, columns, aliases} format to other formats like maps, structs, JSON, CSV, etc.
   """
 
+  alias Selecto.Output.Transformers
+
   @type format_spec ::
           :raw
           | :maps
@@ -63,67 +65,46 @@ defmodule Selecto.Output.Formats do
   @spec transform(Selecto.Types.query_result(), format_spec(), keyword()) ::
           {:ok, term()} | {:error, term()}
 
-  def transform({rows, columns, aliases} = result, format, options \\ []) do
-    case format do
-      :raw ->
-        {:ok, result}
+  def transform(result, format, options \\ [])
 
-      :maps ->
-        Selecto.Output.Transformers.Maps.transform(rows, columns, aliases, [])
+  def transform({_, _, _} = result, :raw, _options), do: {:ok, result}
 
-      {:maps, map_options} ->
-        Selecto.Output.Transformers.Maps.transform(rows, columns, aliases, map_options)
+  def transform({rows, columns, aliases}, :maps, _options),
+    do: Transformers.Maps.transform(rows, columns, aliases, [])
 
-      {:structs, struct_module} ->
-        Selecto.Output.Transformers.Structs.transform(
-          rows,
-          columns,
-          aliases,
-          struct_module,
-          options
-        )
+  def transform({rows, columns, aliases}, {:maps, map_options}, _options),
+    do: Transformers.Maps.transform(rows, columns, aliases, map_options)
 
-      :json ->
-        Selecto.Output.Transformers.Json.transform(rows, columns, aliases, [])
+  def transform({rows, columns, aliases}, {:structs, struct_module}, options),
+    do: Transformers.Structs.transform(rows, columns, aliases, struct_module, options)
 
-      {:json, json_options} ->
-        Selecto.Output.Transformers.Json.transform(rows, columns, aliases, json_options)
+  def transform({rows, columns, aliases}, :json, _options),
+    do: Transformers.Json.transform(rows, columns, aliases, [])
 
-      :csv ->
-        Selecto.Output.Transformers.CSV.transform(rows, columns, aliases, [])
+  def transform({rows, columns, aliases}, {:json, json_options}, _options),
+    do: Transformers.Json.transform(rows, columns, aliases, json_options)
 
-      {:csv, csv_options} ->
-        Selecto.Output.Transformers.CSV.transform(rows, columns, aliases, csv_options)
+  def transform({rows, columns, aliases}, :csv, _options),
+    do: Transformers.CSV.transform(rows, columns, aliases, [])
 
-      {:stream, inner_format} ->
-        Selecto.Output.Transformers.Stream.transform(
-          rows,
-          columns,
-          aliases,
-          inner_format,
-          options
-        )
+  def transform({rows, columns, aliases}, {:csv, csv_options}, _options),
+    do: Transformers.CSV.transform(rows, columns, aliases, csv_options)
 
-      {:typed_maps, type_options} ->
-        # For typed maps with type coercion
-        Selecto.Output.Transformers.Maps.transform_with_types(
-          rows,
-          columns,
-          aliases,
-          type_options
-        )
+  def transform({rows, columns, aliases}, {:stream, inner_format}, options),
+    do: Transformers.Stream.transform(rows, columns, aliases, inner_format, options)
 
-      unknown_format ->
-        {:error, {:unknown_format, unknown_format}}
-    end
-  end
+  def transform({rows, columns, aliases}, {:typed_maps, type_options}, _options),
+    do: Transformers.Maps.transform_with_types(rows, columns, aliases, type_options)
+
+  def transform({_, _, _}, unknown_format, _options),
+    do: {:error, {:unknown_format, unknown_format}}
 
   @doc """
   Get available format types and their descriptions.
 
   Returns a list of available formats with their capabilities and options.
   """
-  def available_formats() do
+  def available_formats do
     [
       %{
         format: :raw,
@@ -183,22 +164,25 @@ defmodule Selecto.Output.Formats do
 
   Returns `:ok` if the format is valid, `{:error, reason}` otherwise.
   """
-  def validate_format(format, options \\ []) do
-    case format do
-      :raw -> :ok
-      :maps -> :ok
-      :structs -> :ok
-      :json -> :ok
-      :csv -> :ok
-      {:maps, map_options} -> validate_maps_options(map_options)
-      {:structs, struct_module} -> validate_struct_module(struct_module)
-      {:json, json_options} -> validate_json_options(json_options)
-      {:csv, csv_options} -> validate_csv_options(csv_options)
-      {:stream, inner_format} -> validate_format(inner_format, options)
-      {:typed_maps, type_options} -> validate_typed_maps_options(type_options)
-      _ -> {:error, {:invalid_format, format}}
-    end
-  end
+  def validate_format(format, options \\ [])
+
+  def validate_format(format, _options) when format in [:raw, :maps, :structs, :json, :csv],
+    do: :ok
+
+  def validate_format({:maps, options}, _options), do: validate_maps_options(options)
+
+  def validate_format({:structs, module}, _options), do: validate_struct_module(module)
+
+  def validate_format({:json, options}, _options), do: validate_json_options(options)
+
+  def validate_format({:csv, options}, _options), do: validate_csv_options(options)
+
+  def validate_format({:stream, inner_format}, options),
+    do: validate_format(inner_format, options)
+
+  def validate_format({:typed_maps, options}, _options), do: validate_typed_maps_options(options)
+
+  def validate_format(format, _options), do: {:error, {:invalid_format, format}}
 
   # Private validation functions
   defp validate_maps_options(options) do
@@ -208,9 +192,8 @@ defmodule Selecto.Output.Formats do
 
     case Keyword.validate(options, keys: :strings, transform: :none, coerce_types: false) do
       {:ok, validated} ->
-        with :ok <- validate_option_value(validated[:keys], valid_key_types, :keys),
-             :ok <- validate_option_value(validated[:transform], valid_transforms, :transform) do
-          :ok
+        with :ok <- validate_option_value(validated[:keys], valid_key_types, :keys) do
+          validate_option_value(validated[:transform], valid_transforms, :transform)
         end
 
       {:error, invalid_keys} ->
@@ -284,62 +267,69 @@ defmodule Selecto.Output.Formats do
         format_type -> format_type
       end
 
-    case base_format do
-      :raw ->
-        %{
-          memory_overhead: 0,
-          processing_time: 0,
-          streaming_capable: false,
-          recommended_max_rows: :unlimited
-        }
+    format_performance(base_format)
+  end
 
-      :maps ->
-        %{
-          memory_overhead: 25,
-          processing_time: 15,
-          streaming_capable: true,
-          recommended_max_rows: 100_000
-        }
+  defp format_performance(:raw) do
+    %{
+      memory_overhead: 0,
+      processing_time: 0,
+      streaming_capable: false,
+      recommended_max_rows: :unlimited
+    }
+  end
 
-      :structs ->
-        %{
-          memory_overhead: 15,
-          processing_time: 5,
-          streaming_capable: true,
-          recommended_max_rows: 500_000
-        }
+  defp format_performance(:maps) do
+    %{
+      memory_overhead: 25,
+      processing_time: 15,
+      streaming_capable: true,
+      recommended_max_rows: 100_000
+    }
+  end
 
-      :json ->
-        %{
-          memory_overhead: 10,
-          processing_time: 30,
-          streaming_capable: true,
-          recommended_max_rows: 50_000
-        }
+  defp format_performance(:structs) do
+    %{
+      memory_overhead: 15,
+      processing_time: 5,
+      streaming_capable: true,
+      recommended_max_rows: 500_000
+    }
+  end
 
-      :csv ->
-        %{
-          memory_overhead: 5,
-          processing_time: 20,
-          streaming_capable: true,
-          recommended_max_rows: 1_000_000
-        }
+  defp format_performance(:json) do
+    %{
+      memory_overhead: 10,
+      processing_time: 30,
+      streaming_capable: true,
+      recommended_max_rows: 50_000
+    }
+  end
 
-      :stream ->
-        %{
-          memory_overhead: -80,
-          processing_time: 10,
-          streaming_capable: true,
-          recommended_max_rows: :unlimited
-        }
+  defp format_performance(:csv) do
+    %{
+      memory_overhead: 5,
+      processing_time: 20,
+      streaming_capable: true,
+      recommended_max_rows: 1_000_000
+    }
+  end
 
-      _ ->
-        %{
-          memory_overhead: :unknown,
-          processing_time: :unknown,
-          streaming_capable: :unknown,
-          recommended_max_rows: :unknown
-        }
-    end
+  defp format_performance(:stream) do
+    %{
+      memory_overhead: -80,
+      processing_time: 10,
+      streaming_capable: true,
+      recommended_max_rows: :unlimited
+    }
+  end
+
+  defp format_performance(_) do
+    %{
+      memory_overhead: :unknown,
+      processing_time: :unknown,
+      streaming_capable: :unknown,
+      recommended_max_rows: :unknown
+    }
   end
 end

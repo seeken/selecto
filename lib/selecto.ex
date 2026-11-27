@@ -21,6 +21,13 @@ defmodule Selecto do
   @doc "Set the IANA timezone used by calendar periods and relative reads."
   def timezone(query, zone), do: Selecto.ReadClock.timezone(query, zone)
 
+  alias Selecto.Advanced.CaseExpression
+  alias Selecto.Advanced.LateralJoin
+  alias Selecto.Advanced.ValuesClause
+  alias Selecto.Builder.Sql
+  alias Selecto.Configuration.Provider
+  alias Selecto.Query.Plan
+  alias Selecto.Query.Runtime
   alias Selecto.QueryMembers
 
   # import Selecto.Types - removed to avoid circular dependency
@@ -206,7 +213,7 @@ defmodule Selecto do
           Selecto.Configuration.configure(domain, connection_input, opts)
 
         {provider, opts} ->
-          Selecto.Configuration.Provider.configure(provider, domain, connection_input, opts)
+          Provider.configure(provider, domain, connection_input, opts)
       end
 
     {:ok, engine}
@@ -1191,7 +1198,7 @@ defmodule Selecto do
 
   @spec gen_sql(t(), keyword()) :: {String.t(), list(), list()}
   def gen_sql(selecto, opts) do
-    sql = Selecto.Builder.Sql.build(selecto, opts)
+    sql = Sql.build(selecto, opts)
     ensure_gen_sql_tenant_scope!(selecto, opts)
     sql
   end
@@ -1202,7 +1209,7 @@ defmodule Selecto do
   # of resolving the joins again.
   @spec gen_sql_with_joins(t(), keyword()) :: {String.t(), list(), list(), list() | nil}
   def gen_sql_with_joins(selecto, opts) do
-    compiled = Selecto.Builder.Sql.build_with_joins(selecto, opts)
+    compiled = Sql.build_with_joins(selecto, opts)
     ensure_gen_sql_tenant_scope!(selecto, opts)
     compiled
   end
@@ -1916,35 +1923,12 @@ defmodule Selecto do
           }
 
         {:udf_table, function_id, _args} = udf_table ->
-          case Selecto.UDF.fetch(selecto, function_id) do
-            {:ok, spec} ->
-              kind = Map.get(spec, :kind) || Map.get(spec, "kind")
-              allowed_in = Map.get(spec, :allowed_in) || Map.get(spec, "allowed_in") || []
-
-              if kind != :table do
-                raise ArgumentError,
-                      "UDF '#{Selecto.UDF.normalize_id(function_id)}' must be kind :table to be used in lateral joins"
-              end
-
-              if :lateral not in allowed_in and :query_member not in allowed_in do
-                raise ArgumentError,
-                      "UDF '#{Selecto.UDF.normalize_id(function_id)}' is not allowed in :lateral. Allowed: #{inspect(allowed_in)}"
-              end
-
-              Selecto.Advanced.LateralJoin.create_lateral_join(
-                join_type,
-                udf_table,
-                alias_name,
-                public_opts
-              )
-
-            :error ->
-              raise ArgumentError, "Unknown UDF '#{Selecto.UDF.normalize_id(function_id)}'"
-          end
+          validate_lateral_udf!(selecto, function_id)
+          LateralJoin.create_lateral_join(join_type, udf_table, alias_name, public_opts)
 
         # For other cases, use Advanced.LateralJoin
         _ ->
-          Selecto.Advanced.LateralJoin.create_lateral_join(
+          LateralJoin.create_lateral_join(
             join_type,
             subquery_builder_or_function,
             alias_name,
@@ -1953,7 +1937,7 @@ defmodule Selecto do
       end
 
     # Validate correlations
-    case Selecto.Advanced.LateralJoin.validate_correlations(lateral_spec, selecto) do
+    case LateralJoin.validate_correlations(lateral_spec, selecto) do
       {:ok, validated_spec} ->
         selecto =
           maybe_register_lateral_source_columns(
@@ -1975,6 +1959,31 @@ defmodule Selecto do
 
       {:error, correlation_error} ->
         raise correlation_error
+    end
+  end
+
+  defp validate_lateral_udf!(selecto, function_id) do
+    case Selecto.UDF.fetch(selecto, function_id) do
+      {:ok, spec} ->
+        validate_lateral_udf_spec!(function_id, spec)
+
+      :error ->
+        raise ArgumentError, "Unknown UDF '#{Selecto.UDF.normalize_id(function_id)}'"
+    end
+  end
+
+  defp validate_lateral_udf_spec!(function_id, spec) do
+    kind = Map.get(spec, :kind) || Map.get(spec, "kind")
+    allowed_in = Map.get(spec, :allowed_in) || Map.get(spec, "allowed_in") || []
+
+    if kind != :table do
+      raise ArgumentError,
+            "UDF '#{Selecto.UDF.normalize_id(function_id)}' must be kind :table to be used in lateral joins"
+    end
+
+    if :lateral not in allowed_in and :query_member not in allowed_in do
+      raise ArgumentError,
+            "UDF '#{Selecto.UDF.normalize_id(function_id)}' is not allowed in :lateral. Allowed: #{inspect(allowed_in)}"
     end
   end
 
@@ -2362,23 +2371,7 @@ defmodule Selecto do
         [:rows, :data]
       )
 
-    rows_override =
-      Keyword.get(
-        normalized_overrides,
-        :rows,
-        Keyword.get(normalized_overrides, :data, :__missing__)
-      )
-
-    rows =
-      case rows_override do
-        :__missing__ -> Map.get(spec, :rows, Map.get(spec, :data))
-        override -> override
-      end
-
-    if not is_list(rows) do
-      raise ArgumentError,
-            "Named VALUES '#{member_name}' requires list rows (use :rows or :data). Got: #{inspect(rows)}"
-    end
+    rows = named_values_rows!(spec, normalized_overrides, member_name)
 
     alias_name =
       normalized_overrides
@@ -2426,8 +2419,23 @@ defmodule Selecto do
     apply_values_clause(selecto, data, opts, upsert: false)
   end
 
+  defp named_values_rows!(spec, overrides, member_name) do
+    rows =
+      case Keyword.get(overrides, :rows, Keyword.get(overrides, :data, :__missing__)) do
+        :__missing__ -> Map.get(spec, :rows, Map.get(spec, :data))
+        override -> override
+      end
+
+    if not is_list(rows) do
+      raise ArgumentError,
+            "Named VALUES '#{member_name}' requires list rows (use :rows or :data). Got: #{inspect(rows)}"
+    end
+
+    rows
+  end
+
   defp apply_values_clause(selecto, data, opts, apply_opts) do
-    values_spec = Selecto.Advanced.ValuesClause.create_values_clause(data, opts)
+    values_spec = ValuesClause.create_values_clause(data, opts)
 
     selecto =
       if Keyword.get(apply_opts, :upsert, false) do
@@ -2833,7 +2841,7 @@ defmodule Selecto do
   """
   def case_select(selecto, column, when_clauses, opts \\ []) do
     # Create CASE specification
-    case_spec = Selecto.Advanced.CaseExpression.create_simple_case(column, when_clauses, opts)
+    case_spec = CaseExpression.create_simple_case(column, when_clauses, opts)
 
     # Add to select fields
     case_field = {:case, case_spec}
@@ -2881,7 +2889,7 @@ defmodule Selecto do
   """
   def case_when_select(selecto, when_clauses, opts \\ []) do
     # Create CASE specification
-    case_spec = Selecto.Advanced.CaseExpression.create_searched_case(when_clauses, opts)
+    case_spec = CaseExpression.create_searched_case(when_clauses, opts)
 
     # Add to select fields
     case_field = {:case_when, case_spec}
@@ -2996,15 +3004,13 @@ defmodule Selecto do
   tokens, `cursor_secret:`. SQL query builders retain their established API.
   """
   def to_plan(release, relation, query \\ %{}, opts \\ []),
-    do: Selecto.Query.Plan.new(release, relation, query, opts)
+    do: Plan.new(release, relation, query, opts)
 
   @doc "Execute a validated source plan through an explicitly injected query adapter."
   def execute_plan(plan, adapter, connection, opts \\ []),
-    do:
-      Selecto.Error.public_result(Selecto.Query.Runtime.execute(plan, adapter, connection, opts))
+    do: Selecto.Error.public_result(Runtime.execute(plan, adapter, connection, opts))
 
   @doc "Preview source operations and enforced bounds without exposing values."
   def preview_plan(plan, adapter, connection, opts \\ []),
-    do:
-      Selecto.Error.public_result(Selecto.Query.Runtime.preview(plan, adapter, connection, opts))
+    do: Selecto.Error.public_result(Runtime.preview(plan, adapter, connection, opts))
 end

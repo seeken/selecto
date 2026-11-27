@@ -1,6 +1,8 @@
 defmodule Selecto.ArrayQuery do
   @moduledoc false
 
+  alias Selecto.Advanced.ArrayOperations
+
   @spec select(Selecto.t(), list() | tuple(), keyword()) :: Selecto.t()
   def select(selecto, array_operations, opts \\ [])
 
@@ -23,7 +25,7 @@ defmodule Selecto.ArrayQuery do
     array_specs =
       Enum.map(array_filters, fn
         {operation, column, value} ->
-          Selecto.Advanced.ArrayOperations.create_array_filter(operation, column, value)
+          ArrayOperations.create_array_filter(operation, column, value)
 
         spec ->
           spec
@@ -55,35 +57,35 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_agg, column, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(:array_agg, column, opts)
+    ArrayOperations.create_array_operation(:array_agg, column, opts)
   end
 
   defp build_select_spec({:array_agg_distinct, column, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(:array_agg_distinct, column, opts)
+    ArrayOperations.create_array_operation(:array_agg_distinct, column, opts)
   end
 
   defp build_select_spec({:string_agg, column, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(:string_agg, column, opts)
+    ArrayOperations.create_array_operation(:string_agg, column, opts)
   end
 
   defp build_select_spec({:array_length, column, dimension, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_size(:array_length, column, dimension, opts)
+    ArrayOperations.create_array_size(:array_length, column, dimension, opts)
   end
 
   defp build_select_spec({:cardinality, column, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_size(:cardinality, column, nil, opts)
+    ArrayOperations.create_array_size(:cardinality, column, nil, opts)
   end
 
   defp build_select_spec({:array_ndims, column, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_size(:array_ndims, column, nil, opts)
+    ArrayOperations.create_array_size(:array_ndims, column, nil, opts)
   end
 
   defp build_select_spec({:array_dims, column, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_size(:array_dims, column, nil, opts)
+    ArrayOperations.create_array_size(:array_dims, column, nil, opts)
   end
 
   defp build_select_spec({:array_append, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_append,
       column,
       Keyword.put(opts, :value, value)
@@ -91,7 +93,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_prepend, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_prepend,
       column,
       Keyword.put(opts, :value, value)
@@ -99,7 +101,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_remove, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_remove,
       column,
       Keyword.put(opts, :value, value)
@@ -107,7 +109,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_replace, column, old_value, new_value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_replace,
       column,
       opts |> Keyword.put(:value, old_value) |> Keyword.put(:new_value, new_value)
@@ -115,7 +117,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_cat, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_cat,
       column,
       Keyword.put(opts, :value, value)
@@ -123,7 +125,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_position, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_position,
       column,
       Keyword.put(opts, :value, value)
@@ -131,7 +133,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_positions, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_positions,
       column,
       Keyword.put(opts, :value, value)
@@ -139,7 +141,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array_to_string, column, delimiter, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_to_string,
       column,
       Keyword.put(opts, :value, delimiter)
@@ -147,7 +149,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:string_to_array, column, delimiter, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :string_to_array,
       column,
       Keyword.put(opts, :value, delimiter)
@@ -155,7 +157,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({:array, elements, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array,
       nil,
       Keyword.put(opts, :value, elements)
@@ -163,13 +165,13 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_select_spec({operation, column, opts}) when is_atom(operation) and is_list(opts) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(operation, column, opts)
+    ArrayOperations.create_array_operation(operation, column, opts)
   end
 
   defp build_select_spec(spec), do: spec
 
   defp build_manipulation_spec({:array_append, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_append,
       column,
       Keyword.put(opts, :value, value)
@@ -177,7 +179,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_manipulation_spec({:array_prepend, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_prepend,
       column,
       Keyword.put(opts, :value, value)
@@ -185,7 +187,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_manipulation_spec({:array_remove, column, value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_remove,
       column,
       Keyword.put(opts, :value, value)
@@ -193,7 +195,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_manipulation_spec({:array_replace, column, old_value, new_value, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_replace,
       column,
       opts |> Keyword.put(:value, old_value) |> Keyword.put(:new_value, new_value)
@@ -201,7 +203,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_manipulation_spec({:array_to_string, column, delimiter, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :array_to_string,
       column,
       Keyword.put(opts, :value, delimiter)
@@ -209,7 +211,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_manipulation_spec({:string_to_array, column, delimiter, opts}) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(
+    ArrayOperations.create_array_operation(
       :string_to_array,
       column,
       Keyword.put(opts, :value, delimiter)
@@ -217,7 +219,7 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_manipulation_spec({operation, column, opts}) when is_atom(operation) do
-    Selecto.Advanced.ArrayOperations.create_array_operation(operation, column, opts)
+    ArrayOperations.create_array_operation(operation, column, opts)
   end
 
   defp build_manipulation_spec(spec), do: spec
