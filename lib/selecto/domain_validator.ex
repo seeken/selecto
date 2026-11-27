@@ -1671,12 +1671,12 @@ defmodule Selecto.DomainValidator do
   defp valid_unnest_field?(field) when is_tuple(field), do: true
   defp valid_unnest_field?(_field), do: false
 
-  defp fetch_map_value(map, key) when is_map(map) do
+  defp fetch_map_value(map, key) when is_map(map) and is_atom(key) do
     cond do
       Map.has_key?(map, key) ->
         Map.get(map, key)
 
-      is_atom(key) and Map.has_key?(map, Atom.to_string(key)) ->
+      Map.has_key?(map, Atom.to_string(key)) ->
         Map.get(map, Atom.to_string(key))
 
       true ->
