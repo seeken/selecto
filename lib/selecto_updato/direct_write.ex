@@ -43,43 +43,7 @@ defmodule SelectoUpdato.DirectWrite do
          :ok <- graph_values(domain, values, 0),
          :ok <- graph_adapter(target) do
       prepare = fn loader ->
-        with {:ok, %{domain: inferred, edges: edges}} when is_list(edges) and edges != [] <-
-               loader.({:write_graph_domain, domain}),
-             {:ok, values} <- graph_representation(inferred, values),
-             operation =
-               inferred
-               |> SelectoUpdato.new(Keyword.take(opts, [:tenant]))
-               |> SelectoUpdato.insert(values),
-             # The target's engine tenant bounds the graph like any other
-             # write (lesson 47).
-             {:ok, compile_opts} <-
-               SelectoUpdato.Executor.engine_tenant_opts(operation, target,
-                 action_phase: :execute,
-                 storage_backend: Selecto.AdapterSupport.adapter_name(target.adapter),
-                 candidate_state_provider: loader,
-                 record_state_provider: loader,
-                 rule_candidate_provider: loader,
-                 native_rule_candidate?: true
-               ),
-             operation = SelectoUpdato.Tenant.apply_execution_scope(operation, compile_opts),
-             {:ok, %Selecto.Write.Graph{} = graph, context} <-
-               PortableCommand.compile(operation, compile_opts) do
-          graph = %{graph | metadata: Map.put(graph.metadata, :catalog_inferred_edges, edges)}
-          SelectoUpdato.GovernedWrite.prepared(graph, context)
-        else
-          {:error, %Error{} = error} ->
-            {:error, Selecto.Write.Error.new(error.type, error.message, details: error.details)}
-
-          {:error, _} = error ->
-            error
-
-          _ ->
-            {:error,
-             Selecto.Write.Error.new(
-               :invalid_write,
-               "Creation graph requires a declared nested payload"
-             )}
-        end
+        prepare_graph(loader, domain, values, opts, target)
       end
 
       Selecto.Write.execute_prepared(target, prepare, [])
@@ -333,28 +297,7 @@ defmodule SelectoUpdato.DirectWrite do
         end)
 
       result =
-        cond do
-          is_map(spec) and is_list(value) and length(value) <= 64 ->
-            Enum.reduce_while(value, :ok, fn child, :ok ->
-              case graph_values(Core.map_value(spec, :domain), child, depth + 1) do
-                :ok -> {:cont, :ok}
-                error -> {:halt, error}
-              end
-            end)
-
-          is_map(spec) ->
-            invalid()
-
-          to_string(field) in fields ->
-            :ok
-
-          true ->
-            {:error,
-             Error.new(
-               :write_relation_mismatch,
-               "Graph payload exceeds declared root fields and relationships"
-             )}
-        end
+        validate_graph_value(spec, value, field, fields, depth)
 
       if result == :ok, do: {:cont, :ok}, else: {:halt, result}
     end)
@@ -372,22 +315,7 @@ defmodule SelectoUpdato.DirectWrite do
         end)
 
       result =
-        if is_map(spec) do
-          Enum.reduce_while(value, {:ok, []}, fn child, {:ok, children} ->
-            case graph_representation(Core.map_value(spec, :domain), child) do
-              {:ok, child} -> {:cont, {:ok, children ++ [child]}}
-              error -> {:halt, error}
-            end
-          end)
-          |> case do
-            {:ok, []} when spec.cardinality == :one -> {:ok, nil}
-            {:ok, [child]} when spec.cardinality == :one -> {:ok, child}
-            {:ok, _children} when spec.cardinality == :one -> invalid()
-            result -> result
-          end
-        else
-          {:ok, value}
-        end
+        normalize_graph_value(spec, value)
 
       case result do
         {:ok, value} -> {:cont, {:ok, Map.put(normalized, field, value)}}
@@ -418,17 +346,7 @@ defmodule SelectoUpdato.DirectWrite do
       native_key = Enum.find(@native_keys, key, &(to_string(&1) == to_string(key)))
 
       value =
-        cond do
-          native_key == :type and is_binary(value) ->
-            Enum.find(@native_types, value, &(to_string(&1) == value))
-
-          native_key in [:fields, :columns, :schemas, :relationships, :operations] and
-              is_map(value) ->
-            Map.new(value, fn {id, spec} -> {id, native_map(spec)} end)
-
-          true ->
-            native_map(value)
-        end
+        native_value(native_key, value)
 
       {native_key, value}
     end)
@@ -486,4 +404,110 @@ defmodule SelectoUpdato.DirectWrite do
        Error.new(:invalid_write, "Invalid bounded direct write command",
          details: %{code: :invalid_write}
        )}
+
+  defp prepare_graph(loader, domain, values, opts, target) do
+    with {:ok, %{domain: inferred, edges: edges}} when is_list(edges) and edges != [] <-
+           loader.({:write_graph_domain, domain}),
+         {:ok, values} <- graph_representation(inferred, values),
+         operation =
+           inferred
+           |> SelectoUpdato.new(Keyword.take(opts, [:tenant]))
+           |> SelectoUpdato.insert(values),
+         # The target's engine tenant bounds the graph like any other
+         # write (lesson 47).
+         {:ok, compile_opts} <-
+           SelectoUpdato.Executor.engine_tenant_opts(operation, target,
+             action_phase: :execute,
+             storage_backend: Selecto.AdapterSupport.adapter_name(target.adapter),
+             candidate_state_provider: loader,
+             record_state_provider: loader,
+             rule_candidate_provider: loader,
+             native_rule_candidate?: true
+           ),
+         operation = SelectoUpdato.Tenant.apply_execution_scope(operation, compile_opts),
+         {:ok, %Selecto.Write.Graph{} = graph, context} <-
+           PortableCommand.compile(operation, compile_opts) do
+      graph = %{graph | metadata: Map.put(graph.metadata, :catalog_inferred_edges, edges)}
+      SelectoUpdato.GovernedWrite.prepared(graph, context)
+    else
+      {:error, %Error{} = error} ->
+        {:error, Selecto.Write.Error.new(error.type, error.message, details: error.details)}
+
+      {:error, _} = error ->
+        error
+
+      _ ->
+        {:error,
+         Selecto.Write.Error.new(
+           :invalid_write,
+           "Creation graph requires a declared nested payload"
+         )}
+    end
+  end
+
+  defp validate_graph_value(spec, value, field, fields, depth) do
+    cond do
+      is_map(spec) and is_list(value) and length(value) <= 64 ->
+        Enum.reduce_while(value, :ok, fn child, :ok ->
+          validate_graph_child(spec, child, depth)
+        end)
+
+      is_map(spec) ->
+        invalid()
+
+      to_string(field) in fields ->
+        :ok
+
+      true ->
+        {:error,
+         Error.new(
+           :write_relation_mismatch,
+           "Graph payload exceeds declared root fields and relationships"
+         )}
+    end
+  end
+
+  defp validate_graph_child(spec, child, depth) do
+    case graph_values(Core.map_value(spec, :domain), child, depth + 1) do
+      :ok -> {:cont, :ok}
+      error -> {:halt, error}
+    end
+  end
+
+  defp normalize_graph_value(spec, value) do
+    if is_map(spec) do
+      Enum.reduce_while(value, {:ok, []}, fn child, {:ok, children} ->
+        normalize_graph_child(spec, child, children)
+      end)
+      |> case do
+        {:ok, []} when spec.cardinality == :one -> {:ok, nil}
+        {:ok, [child]} when spec.cardinality == :one -> {:ok, child}
+        {:ok, _children} when spec.cardinality == :one -> invalid()
+        result -> result
+      end
+    else
+      {:ok, value}
+    end
+  end
+
+  defp normalize_graph_child(spec, child, children) do
+    case graph_representation(Core.map_value(spec, :domain), child) do
+      {:ok, child} -> {:cont, {:ok, children ++ [child]}}
+      error -> {:halt, error}
+    end
+  end
+
+  defp native_value(native_key, value) do
+    cond do
+      native_key == :type and is_binary(value) ->
+        Enum.find(@native_types, value, &(to_string(&1) == value))
+
+      native_key in [:fields, :columns, :schemas, :relationships, :operations] and
+          is_map(value) ->
+        Map.new(value, fn {id, spec} -> {id, native_map(spec)} end)
+
+      true ->
+        native_map(value)
+    end
+  end
 end

@@ -129,10 +129,7 @@ defmodule SelectoUpdato.RuleValidation do
 
   defp choice_upsert_state(request, state, rules, opts) do
     normalizes? =
-      Enum.any?(rules.bindings, fn {_id, binding} ->
-        binding.stage == "candidate" and not is_nil(Map.get(binding, :normalizer)) and
-          (binding.operations == [] or "upsert" in binding.operations)
-      end)
+      candidate_normalizers?(rules)
 
     needs_record? =
       Keyword.get(opts, :upsert_choice_candidate?, false) and
@@ -278,17 +275,7 @@ defmodule SelectoUpdato.RuleValidation do
         Enum.map(assignments, fn assignment ->
           field = to_string(assignment.field)
 
-          if (state.branch == :insert or MapSet.member?(updated, field)) and
-               not match?({:mutation, _}, assignment.value) do
-            case Map.fetch(normalized, field) do
-              {:ok, value} -> %{assignment | value: {:literal, value}}
-              :error -> assignment
-            end
-          else
-            # Retain insert-only attributes for the native INSERT checks. They
-            # do not replace protected values in the conflict candidate.
-            assignment
-          end
+          realize_upsert_assignment(state, updated, field, assignment, normalized)
         end)
 
       {:ok, realized ++ additional}
@@ -450,13 +437,7 @@ defmodule SelectoUpdato.RuleValidation do
     Enum.reduce_while([:transaction, :evidence], :ok, fn stage, :ok ->
       result = Evaluator.evaluate(rules, stage, values, operation: operation)
 
-      if result.disposition == :passed do
-        {:cont, :ok}
-      else
-        case accept(result) do
-          {:error, error} -> {:halt, {:error, error}}
-        end
-      end
+      obligation_outcome(result)
     end)
   end
 
@@ -1077,6 +1058,37 @@ defmodule SelectoUpdato.RuleValidation do
           action_input_error(:invalid_action_input_rule, path, "Action input rule is invalid.",
             rule_error: error
           )}}
+    end
+  end
+
+  defp candidate_normalizers?(rules) do
+    Enum.any?(rules.bindings, fn {_id, binding} ->
+      binding.stage == "candidate" and not is_nil(Map.get(binding, :normalizer)) and
+        (binding.operations == [] or "upsert" in binding.operations)
+    end)
+  end
+
+  defp realize_upsert_assignment(state, updated, field, assignment, normalized) do
+    if (state.branch == :insert or MapSet.member?(updated, field)) and
+         not match?({:mutation, _}, assignment.value) do
+      case Map.fetch(normalized, field) do
+        {:ok, value} -> %{assignment | value: {:literal, value}}
+        :error -> assignment
+      end
+    else
+      # Retain insert-only attributes for the native INSERT checks. They
+      # do not replace protected values in the conflict candidate.
+      assignment
+    end
+  end
+
+  defp obligation_outcome(result) do
+    if result.disposition == :passed do
+      {:cont, :ok}
+    else
+      case accept(result) do
+        {:error, error} -> {:halt, {:error, error}}
+      end
     end
   end
 end

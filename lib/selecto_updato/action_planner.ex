@@ -381,17 +381,7 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp drop_projected_registry_ids(rules) do
     Enum.reduce([:definitions, :normalizers, :bindings], rules, fn registry, current ->
-      case map_get(current, registry) do
-        entries when is_map(entries) ->
-          derived_keys =
-            if registry == :bindings, do: ["id", :id, "stage", :stage], else: ["id", :id]
-
-          entries = Map.new(entries, fn {id, entry} -> {id, Map.drop(entry, derived_keys)} end)
-          Map.put(current, registry, entries)
-
-        _ ->
-          current
-      end
+      drop_registry_ids(current, registry)
     end)
   end
 
@@ -453,16 +443,7 @@ defmodule SelectoUpdato.ActionPlanner do
 
         case matches do
           [variant] ->
-            with {:ok, variant_inputs} <-
-                   ActionInputCoercion.normalize_values(
-                     list_value(variant, :inputs),
-                     submitted_inputs,
-                     [:intent, :inputs],
-                     required?: true,
-                     defaults?: true
-                   ) do
-              {:ok, variant, variant_inputs}
-            end
+            normalize_variant_inputs(variant, submitted_inputs)
 
           [] ->
             {:error,
@@ -710,11 +691,7 @@ defmodule SelectoUpdato.ActionPlanner do
           {:ok, declared}
 
         %{} = transition ->
-          with {:ok, transition} <- normalize_action_transition(transition),
-               :ok <- validate_transition_change(transition, changes),
-               :ok <- validate_transition_contract(contract, transition) do
-            {:ok, declared ++ [transition_precondition(transition)]}
-          end
+          action_transition_preconditions(transition, changes, contract, declared)
 
         _transition ->
           {:error,
@@ -959,20 +936,7 @@ defmodule SelectoUpdato.ActionPlanner do
         end
 
       :missing ->
-        case target_value(target, primary_key) do
-          {:ok, value} ->
-            with {:ok, value} <- normalize_target_value(contract, primary_key, value) do
-              {:ok, [{primary_key, value}]}
-            end
-
-          :missing ->
-            {:error,
-             error(
-               :invalid_action_target,
-               [:intent, :target],
-               "Action target must include primary key #{inspect(primary_key)} or a non-empty ids list."
-             )}
-        end
+        single_target_filters(target, primary_key, contract)
     end
   end
 
@@ -1503,13 +1467,7 @@ defmodule SelectoUpdato.ActionPlanner do
         context
 
       context when is_list(context) ->
-        if Keyword.keyword?(context) do
-          context
-          |> Enum.map(fn {key, value} -> {id(key), value} end)
-          |> Map.new()
-        else
-          %{}
-        end
+        keyword_trusted_context(context)
 
       _context ->
         %{}
@@ -1518,5 +1476,67 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp validation_error(code, path, message, validation) do
     error(code, path, message, validation: validation)
+  end
+
+  defp drop_registry_ids(current, registry) do
+    case map_get(current, registry) do
+      entries when is_map(entries) ->
+        derived_keys =
+          if registry == :bindings, do: ["id", :id, "stage", :stage], else: ["id", :id]
+
+        entries = Map.new(entries, fn {id, entry} -> {id, Map.drop(entry, derived_keys)} end)
+        Map.put(current, registry, entries)
+
+      _ ->
+        current
+    end
+  end
+
+  defp normalize_variant_inputs(variant, submitted_inputs) do
+    with {:ok, variant_inputs} <-
+           ActionInputCoercion.normalize_values(
+             list_value(variant, :inputs),
+             submitted_inputs,
+             [:intent, :inputs],
+             required?: true,
+             defaults?: true
+           ) do
+      {:ok, variant, variant_inputs}
+    end
+  end
+
+  defp action_transition_preconditions(transition, changes, contract, declared) do
+    with {:ok, transition} <- normalize_action_transition(transition),
+         :ok <- validate_transition_change(transition, changes),
+         :ok <- validate_transition_contract(contract, transition) do
+      {:ok, declared ++ [transition_precondition(transition)]}
+    end
+  end
+
+  defp single_target_filters(target, primary_key, contract) do
+    case target_value(target, primary_key) do
+      {:ok, value} ->
+        with {:ok, value} <- normalize_target_value(contract, primary_key, value) do
+          {:ok, [{primary_key, value}]}
+        end
+
+      :missing ->
+        {:error,
+         error(
+           :invalid_action_target,
+           [:intent, :target],
+           "Action target must include primary key #{inspect(primary_key)} or a non-empty ids list."
+         )}
+    end
+  end
+
+  defp keyword_trusted_context(context) do
+    if Keyword.keyword?(context) do
+      context
+      |> Enum.map(fn {key, value} -> {id(key), value} end)
+      |> Map.new()
+    else
+      %{}
+    end
   end
 end

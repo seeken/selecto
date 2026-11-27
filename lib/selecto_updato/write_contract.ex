@@ -253,16 +253,7 @@ defmodule SelectoUpdato.WriteContract do
     Enum.reduce(raw, %{}, fn {field_name, rules}, acc ->
       field = normalize_known_field(field_name, known_fields(domain))
 
-      if is_nil(field) or not is_map(rules) do
-        acc
-      else
-        normalized_rules =
-          Enum.reduce(rules, %{}, fn {from_value, targets}, rules_acc ->
-            Map.put(rules_acc, from_value, List.wrap(targets))
-          end)
-
-        Map.put(acc, field, normalized_rules)
-      end
+      put_transition_rules(field, rules, acc)
     end)
   end
 
@@ -426,10 +417,7 @@ defmodule SelectoUpdato.WriteContract do
     case hook_config(domain) do
       hooks when is_map(hooks) ->
         Enum.reduce(hooks, %{}, fn {hook_type, hooks}, acc ->
-          case normalize_hook_type(hook_type) do
-            nil -> acc
-            normalized -> Map.put(acc, normalized, List.wrap(hooks))
-          end
+          put_hook_specs(hook_type, hooks, acc)
         end)
 
       _other ->
@@ -947,15 +935,7 @@ defmodule SelectoUpdato.WriteContract do
 
       true ->
         Enum.reduce(sources, errors, fn source, acc ->
-          if normalize_tenant_scope_source(source) in @known_tenant_scope_sources do
-            acc
-          else
-            [
-              {[:writes, :scope, :tenant, :satisfied_by, source],
-               "is not a supported tenant scope source"}
-              | acc
-            ]
-          end
+          validate_tenant_scope_source(source, acc)
         end)
     end
   end
@@ -1112,11 +1092,7 @@ defmodule SelectoUpdato.WriteContract do
         Enum.reduce(value, errors, fn operation_name, acc ->
           op = normalize_operation_name(operation_name)
 
-          if op in @known_operations do
-            acc
-          else
-            [{path ++ [key, operation_name], "is not a supported operation"} | acc]
-          end
+          validate_listed_operation(op, acc, path, key, operation_name)
         end)
     end
   end
@@ -1259,14 +1235,7 @@ defmodule SelectoUpdato.WriteContract do
         Enum.reduce(value, errors, fn operation_name, acc ->
           op = normalize_operation_name(operation_name)
 
-          if op in [:insert, :update, :delete, :nested_insert, :nested_update] do
-            acc
-          else
-            [
-              {path ++ [:allowed_ops, operation_name], "is not a supported nested operation"}
-              | acc
-            ]
-          end
+          validate_allowed_operation(op, acc, path, operation_name)
         end)
     end
   end
@@ -1400,16 +1369,7 @@ defmodule SelectoUpdato.WriteContract do
 
       true ->
         Enum.reduce(value, errors, fn field_group, acc ->
-          cond do
-            not is_list(field_group) ->
-              [{path ++ [:unique_by, field_group], "must be a field list"} | acc]
-
-            Enum.all?(field_group, &(not is_nil(normalize_known_field(&1, known_fields)))) ->
-              acc
-
-            true ->
-              [{path ++ [:unique_by, field_group], "must reference known fields"} | acc]
-          end
+          validate_unique_field_group(field_group, path, acc, known_fields)
         end)
     end
   end
@@ -1499,11 +1459,7 @@ defmodule SelectoUpdato.WriteContract do
 
     if is_list(validators) do
       Enum.reduce(validators, errors, fn validator, acc ->
-        if valid_field_validator?(validator, known_fields) do
-          acc
-        else
-          [{path ++ [:validators, validator], "is not a supported validator form"} | acc]
-        end
+        validate_field_validator_form(validator, known_fields, acc, path)
       end)
     else
       errors
@@ -1638,6 +1594,78 @@ defmodule SelectoUpdato.WriteContract do
         {[:writes, :hooks, normalized, hook_ref], "is not a supported hook reference"}
         | hook_acc
       ]
+    end
+  end
+
+  defp put_transition_rules(field, rules, acc) do
+    if is_nil(field) or not is_map(rules) do
+      acc
+    else
+      normalized_rules =
+        Enum.reduce(rules, %{}, fn {from_value, targets}, rules_acc ->
+          Map.put(rules_acc, from_value, List.wrap(targets))
+        end)
+
+      Map.put(acc, field, normalized_rules)
+    end
+  end
+
+  defp put_hook_specs(hook_type, hooks, acc) do
+    case normalize_hook_type(hook_type) do
+      nil -> acc
+      normalized -> Map.put(acc, normalized, List.wrap(hooks))
+    end
+  end
+
+  defp validate_tenant_scope_source(source, acc) do
+    if normalize_tenant_scope_source(source) in @known_tenant_scope_sources do
+      acc
+    else
+      [
+        {[:writes, :scope, :tenant, :satisfied_by, source],
+         "is not a supported tenant scope source"}
+        | acc
+      ]
+    end
+  end
+
+  defp validate_listed_operation(op, acc, path, key, operation_name) do
+    if op in @known_operations do
+      acc
+    else
+      [{path ++ [key, operation_name], "is not a supported operation"} | acc]
+    end
+  end
+
+  defp validate_allowed_operation(op, acc, path, operation_name) do
+    if op in [:insert, :update, :delete, :nested_insert, :nested_update] do
+      acc
+    else
+      [
+        {path ++ [:allowed_ops, operation_name], "is not a supported nested operation"}
+        | acc
+      ]
+    end
+  end
+
+  defp validate_unique_field_group(field_group, path, acc, known_fields) do
+    cond do
+      not is_list(field_group) ->
+        [{path ++ [:unique_by, field_group], "must be a field list"} | acc]
+
+      Enum.all?(field_group, &(not is_nil(normalize_known_field(&1, known_fields)))) ->
+        acc
+
+      true ->
+        [{path ++ [:unique_by, field_group], "must reference known fields"} | acc]
+    end
+  end
+
+  defp validate_field_validator_form(validator, known_fields, acc, path) do
+    if valid_field_validator?(validator, known_fields) do
+      acc
+    else
+      [{path ++ [:validators, validator], "is not a supported validator form"} | acc]
     end
   end
 end

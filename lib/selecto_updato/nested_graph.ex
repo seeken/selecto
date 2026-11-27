@@ -301,9 +301,7 @@ defmodule SelectoUpdato.NestedGraph do
         Enum.zip(entries, rows)
         |> Enum.map(fn {entry, row} ->
           values =
-            Map.new(row.command.assignments, fn %{field: field, value: {:literal, value}} ->
-              {to_string(field), value}
-            end)
+            normalized_child_assignments(row)
 
           attrs = Map.new(entry.attrs, fn {field, value} -> {to_string(field), value} end)
           %{entry | attrs: Map.merge(attrs, values)}
@@ -597,22 +595,7 @@ defmodule SelectoUpdato.NestedGraph do
       with {:ok, predicate} <- required_identity_values(attrs, predicate_fields, path) do
         changes = drop_fields(attrs, predicate_fields)
 
-        if map_size(changes) == 0 do
-          {:error,
-           graph_error(
-             "nested child update requires at least one writable scalar change",
-             path,
-             %{}
-           )}
-        else
-          operation =
-            domain
-            |> SelectoUpdato.new()
-            |> SelectoUpdato.update(changes)
-            |> SelectoUpdato.filters(Enum.map(predicate, fn {field, value} -> {field, value} end))
-
-          {:ok, operation}
-        end
+        build_child_update(changes, domain, predicate, path)
       end
     else
       if operation == :auto do
@@ -1342,27 +1325,7 @@ defmodule SelectoUpdato.NestedGraph do
     case tests_result do
       {:ok, test} ->
         with {:ok, compiled} <- RuleContract.compile_test(test) do
-          entries
-          |> Enum.with_index()
-          |> Enum.reject(fn {entry, _index} -> entry.operation in [:delete, :unlink] end)
-          |> Enum.reduce_while(:ok, fn {entry, index}, :ok ->
-            authored = authored_value(entry.attrs, field)
-
-            item_path =
-              path ++ [entry_path_segment(entry, identity_fields, index), to_string(field)]
-
-            result =
-              if authored in [nil, ""] and not truthy?(value(rule, :required, false)) do
-                :ok
-              else
-                evaluate_nested_field_test(compiled, authored, field, item_path)
-              end
-
-            case result do
-              :ok -> {:cont, :ok}
-              {:error, _error} = error -> {:halt, error}
-            end
-          end)
+          validate_compiled_number_entries(entries, field, identity_fields, path, rule, compiled)
         end
 
       {:error, unsupported} ->
@@ -2061,4 +2024,53 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp validate_nested_entry(entry, _path) when is_map(entry), do: :ok
   defp validate_nested_entry(_entry, path), do: invalid_nested_entry(path)
+
+  defp normalized_child_assignments(row) do
+    Map.new(row.command.assignments, fn %{field: field, value: {:literal, value}} ->
+      {to_string(field), value}
+    end)
+  end
+
+  defp build_child_update(changes, domain, predicate, path) do
+    if map_size(changes) == 0 do
+      {:error,
+       graph_error(
+         "nested child update requires at least one writable scalar change",
+         path,
+         %{}
+       )}
+    else
+      operation =
+        domain
+        |> SelectoUpdato.new()
+        |> SelectoUpdato.update(changes)
+        |> SelectoUpdato.filters(Enum.map(predicate, fn {field, value} -> {field, value} end))
+
+      {:ok, operation}
+    end
+  end
+
+  defp validate_compiled_number_entries(entries, field, identity_fields, path, rule, compiled) do
+    entries
+    |> Enum.with_index()
+    |> Enum.reject(fn {entry, _index} -> entry.operation in [:delete, :unlink] end)
+    |> Enum.reduce_while(:ok, fn {entry, index}, :ok ->
+      authored = authored_value(entry.attrs, field)
+
+      item_path =
+        path ++ [entry_path_segment(entry, identity_fields, index), to_string(field)]
+
+      result =
+        if authored in [nil, ""] and not truthy?(value(rule, :required, false)) do
+          :ok
+        else
+          evaluate_nested_field_test(compiled, authored, field, item_path)
+        end
+
+      case result do
+        :ok -> {:cont, :ok}
+        {:error, _error} = error -> {:halt, error}
+      end
+    end)
+  end
 end

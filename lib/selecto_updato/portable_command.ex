@@ -33,27 +33,7 @@ defmodule SelectoUpdato.PortableCommand do
                operation,
                Keyword.get(opts, :storage_backend)
              ) do
-        case NestedGraph.detect_nested(operation) do
-          {:ok, _contract, true} ->
-            if map_size(Selecto.HostBindings.fields(operation.domain)) > 0,
-              do:
-                SharedContract.error(
-                  :unsupported_feature,
-                  "nested host-bound writes are unsupported"
-                ),
-              else: NestedGraph.compile(operation, opts)
-
-          {:ok, contract, false} ->
-            # Contract was compiled from this operation's own domain within this
-            # call, so it is safe to reuse; the shared pipeline stays private so
-            # callers can never inject a foreign contract.
-            do_compile_flat(operation, contract, opts)
-
-          :error ->
-            # Nested detection could not even compile the contract; let the flat
-            # path surface the precise contract error.
-            compile_flat(operation, opts)
-        end
+        compile_nested_or_flat(operation, opts)
       end
 
     invalidate_rejected_action(operation, result)
@@ -293,29 +273,7 @@ defmodule SelectoUpdato.PortableCommand do
 
       key = post_image_key(contract)
 
-      cond do
-        predicates == [] ->
-          {:ok, command}
-
-        key == [] ->
-          post_image_unavailable("guarded writes need the relation's primary key")
-
-        operation == :update and Enum.any?(command.assignments, &moves_key?(&1, key, command)) ->
-          post_image_unavailable("a scoped update cannot assign the row's key")
-
-        true ->
-          predicate =
-            case Enum.uniq(predicates) do
-              [single] -> single
-              many -> {:and, many}
-            end
-
-          {:ok,
-           %{
-             command
-             | metadata: Map.put(command.metadata, :post_image, %{predicate: predicate, key: key})
-           }}
-      end
+      put_post_image_guard(command, operation, predicates, key)
     end
   end
 
@@ -519,9 +477,7 @@ defmodule SelectoUpdato.PortableCommand do
 
         with {:ok, normalized} <- RuleValidation.validate_input(type, contract, values) do
           normalized =
-            Map.new(values, fn {key, value} ->
-              {key, Map.get(normalized, to_string(key), value)}
-            end)
+            restore_input_keys(values, normalized)
 
           {:ok, Map.put(operation, field, normalized)}
         end
@@ -585,22 +541,7 @@ defmodule SelectoUpdato.PortableCommand do
         {spec, {:literal, value}} ->
           allowed = Enum.map(spec.options, & &1.value)
 
-          if Enum.any?(allowed, &(to_string(&1) == to_string(value))) do
-            {:cont, :ok}
-          else
-            {:halt,
-             {:error,
-              Error.new(:validation, "field must reference an available values relation entry",
-                details: %{
-                  code: :write_foreign_key_violation,
-                  field: field_id(field),
-                  relation: relation,
-                  association: spec.association,
-                  value: value,
-                  allowed_values: allowed
-                }
-              )}}
-          end
+          validate_values_reference(spec, value, field, relation, allowed)
 
         {_spec, _expression} ->
           {:cont, :ok}
@@ -1309,18 +1250,7 @@ defmodule SelectoUpdato.PortableCommand do
     operation_spec = Map.fetch!(contract.operations, operation.type)
 
     with {:ok, domain_returning} <- normalize_returning(map_value(operation_spec, :returning)) do
-      case operation.action_policy do
-        nil ->
-          ceiling =
-            if is_list(operation.returning) and not Core.has_key?(operation_spec, :returning),
-              do: :all,
-              else: domain_returning
-
-          resolve_caller_returning(operation.returning, ceiling, contract)
-
-        policy when is_map(policy) ->
-          resolve_action_returning(operation, policy, contract)
-      end
+      resolve_operation_returning(operation, operation_spec, domain_returning, contract)
     end
   end
 
@@ -1516,11 +1446,7 @@ defmodule SelectoUpdato.PortableCommand do
       Enum.any?(columns, fn {_field, column} ->
         reference = map_value(column, :reference)
 
-        Enum.any?([map_value(column, :choice_source), map_value(reference, :choice_source)], fn
-          value when is_atom(value) -> not is_nil(value)
-          value when is_binary(value) -> value != ""
-          _ -> false
-        end)
+        declares_choice?(column, reference)
       end)
     end)
   end
@@ -1668,16 +1594,7 @@ defmodule SelectoUpdato.PortableCommand do
 
     known =
       Enum.reduce(WriteContract.foreign_keys(contract), known, fn {field, spec}, acc ->
-        case foreign_key_source(spec) do
-          {:context, key} ->
-            case Map.fetch(context, key) do
-              {:ok, value} -> Map.put_new(acc, field_id(field), value)
-              :error -> acc
-            end
-
-          :input ->
-            acc
-        end
+        input_required_foreign_key(spec, context, acc, field)
       end)
 
     validate_required_fields(known, :insert, contract)
@@ -2166,10 +2083,7 @@ defmodule SelectoUpdato.PortableCommand do
     |> case do
       columns when is_map(columns) ->
         Enum.reduce(columns, %{}, fn {field, spec}, types ->
-          case map_value(spec, :type) do
-            type when is_atom(type) or is_binary(type) -> Map.put(types, field, type)
-            _type -> types
-          end
+          portable_field_type(spec, types, field)
         end)
 
       _columns ->
@@ -2305,19 +2219,15 @@ defmodule SelectoUpdato.PortableCommand do
     |> Enum.reduce_while({:ok, []}, fn {field, spec}, {:ok, guards} ->
       case {assignment_for(assignments, field), spec_value(spec, :references)} do
         {%{field: assignment_field}, references} when is_map(references) ->
-          with {:ok, relation} <-
-                 declared_relation(operation.domain, contract, spec_value(references, :relation)),
-               guard = %{
-                 field: field_id(assignment_field),
-                 relation: relation,
-                 target_field: field_id(spec_value(references, :field))
-               },
-               {:ok, scope} <-
-                 foreign_key_guard_scope(operation, contract, spec, references, context) do
-            {:cont, {:ok, [Map.merge(guard, scope || %{}) | guards]}}
-          else
-            {:error, error} -> {:halt, {:error, error}}
-          end
+          declared_reference_guard(
+            references,
+            operation,
+            contract,
+            assignment_field,
+            context,
+            guards,
+            spec
+          )
 
         _ ->
           {:cont, {:ok, guards}}
@@ -2543,11 +2453,7 @@ defmodule SelectoUpdato.PortableCommand do
               {:cont, {:ok, guards}}
 
             reference ->
-              case association_reference_guard(reference, operation.domain, contract, context) do
-                {:ok, nil} -> {:cont, {:ok, guards}}
-                {:ok, guard} -> {:cont, {:ok, [guard | guards]}}
-                {:error, error} -> {:halt, {:error, error}}
-              end
+              association_guard_step(reference, operation, contract, context, guards)
           end
         end)
         |> case do
@@ -2614,18 +2520,7 @@ defmodule SelectoUpdato.PortableCommand do
 
         matches = if name == to_string(root.table), do: [root.relation | matches], else: matches
 
-        case Enum.uniq(matches) do
-          [one] ->
-            one
-
-          [] ->
-            if String.contains?(root.relation, ".") and not String.contains?(name, "."),
-              do: :undeclared,
-              else: table
-
-          _several ->
-            :undeclared
-        end
+        association_table_match(matches, root, name, table)
     end
   end
 
@@ -3182,4 +3077,173 @@ defmodule SelectoUpdato.PortableCommand do
     do: Enum.flat_map(term, fn {key, value} -> term_names(key) ++ term_names(value) end)
 
   defp term_names(_term), do: []
+
+  defp compile_nested_or_flat(operation, opts) do
+    case NestedGraph.detect_nested(operation) do
+      {:ok, _contract, true} ->
+        if map_size(Selecto.HostBindings.fields(operation.domain)) > 0,
+          do:
+            SharedContract.error(
+              :unsupported_feature,
+              "nested host-bound writes are unsupported"
+            ),
+          else: NestedGraph.compile(operation, opts)
+
+      {:ok, contract, false} ->
+        # Contract was compiled from this operation's own domain within this
+        # call, so it is safe to reuse; the shared pipeline stays private so
+        # callers can never inject a foreign contract.
+        do_compile_flat(operation, contract, opts)
+
+      :error ->
+        # Nested detection could not even compile the contract; let the flat
+        # path surface the precise contract error.
+        compile_flat(operation, opts)
+    end
+  end
+
+  defp put_post_image_guard(command, operation, predicates, key) do
+    cond do
+      predicates == [] ->
+        {:ok, command}
+
+      key == [] ->
+        post_image_unavailable("guarded writes need the relation's primary key")
+
+      operation == :update and Enum.any?(command.assignments, &moves_key?(&1, key, command)) ->
+        post_image_unavailable("a scoped update cannot assign the row's key")
+
+      true ->
+        predicate =
+          post_image_predicate(predicates)
+
+        {:ok,
+         %{
+           command
+           | metadata: Map.put(command.metadata, :post_image, %{predicate: predicate, key: key})
+         }}
+    end
+  end
+
+  defp post_image_predicate(predicates) do
+    case Enum.uniq(predicates) do
+      [single] -> single
+      many -> {:and, many}
+    end
+  end
+
+  defp restore_input_keys(values, normalized) do
+    Map.new(values, fn {key, value} ->
+      {key, Map.get(normalized, to_string(key), value)}
+    end)
+  end
+
+  defp validate_values_reference(spec, value, field, relation, allowed) do
+    if Enum.any?(allowed, &(to_string(&1) == to_string(value))) do
+      {:cont, :ok}
+    else
+      {:halt,
+       {:error,
+        Error.new(:validation, "field must reference an available values relation entry",
+          details: %{
+            code: :write_foreign_key_violation,
+            field: field_id(field),
+            relation: relation,
+            association: spec.association,
+            value: value,
+            allowed_values: allowed
+          }
+        )}}
+    end
+  end
+
+  defp resolve_operation_returning(operation, operation_spec, domain_returning, contract) do
+    case operation.action_policy do
+      nil ->
+        ceiling =
+          if is_list(operation.returning) and not Core.has_key?(operation_spec, :returning),
+            do: :all,
+            else: domain_returning
+
+        resolve_caller_returning(operation.returning, ceiling, contract)
+
+      policy when is_map(policy) ->
+        resolve_action_returning(operation, policy, contract)
+    end
+  end
+
+  defp declares_choice?(column, reference) do
+    Enum.any?([map_value(column, :choice_source), map_value(reference, :choice_source)], fn
+      value when is_atom(value) -> not is_nil(value)
+      value when is_binary(value) -> value != ""
+      _ -> false
+    end)
+  end
+
+  defp input_required_foreign_key(spec, context, acc, field) do
+    case foreign_key_source(spec) do
+      {:context, key} ->
+        case Map.fetch(context, key) do
+          {:ok, value} -> Map.put_new(acc, field_id(field), value)
+          :error -> acc
+        end
+
+      :input ->
+        acc
+    end
+  end
+
+  defp portable_field_type(spec, types, field) do
+    case map_value(spec, :type) do
+      type when is_atom(type) or is_binary(type) -> Map.put(types, field, type)
+      _type -> types
+    end
+  end
+
+  defp declared_reference_guard(
+         references,
+         operation,
+         contract,
+         assignment_field,
+         context,
+         guards,
+         spec
+       ) do
+    with {:ok, relation} <-
+           declared_relation(operation.domain, contract, spec_value(references, :relation)),
+         guard = %{
+           field: field_id(assignment_field),
+           relation: relation,
+           target_field: field_id(spec_value(references, :field))
+         },
+         {:ok, scope} <-
+           foreign_key_guard_scope(operation, contract, spec, references, context) do
+      {:cont, {:ok, [Map.merge(guard, scope || %{}) | guards]}}
+    else
+      {:error, error} -> {:halt, {:error, error}}
+    end
+  end
+
+  defp association_guard_step(reference, operation, contract, context, guards) do
+    case association_reference_guard(reference, operation.domain, contract, context) do
+      {:ok, nil} -> {:cont, {:ok, guards}}
+      {:ok, guard} -> {:cont, {:ok, [guard | guards]}}
+      {:error, error} -> {:halt, {:error, error}}
+    end
+  end
+
+  defp association_table_match(matches, root, name, table) do
+    case Enum.uniq(matches) do
+      [one] ->
+        one
+
+      [] ->
+        if String.contains?(root.relation, ".") and not String.contains?(name, "."),
+          do: :undeclared,
+          else: table
+
+      _several ->
+        :undeclared
+    end
+  end
 end

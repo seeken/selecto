@@ -46,10 +46,7 @@ defmodule SelectoUpdato.Executor do
     # Read the context tenant the way the trusted-context resolver does, so a
     # tenant nested under :tenant counts as present and is not injected twice.
     context_tenant =
-      case SelectoUpdato.Tenant.execution_context_tenant(context) do
-        %{} = tenant -> Map.get(tenant, :tenant_id)
-        nil -> nil
-      end
+      execution_context_tenant_id(context)
 
     cond do
       is_nil(tenant_id) or is_nil(declared) ->
@@ -171,12 +168,7 @@ defmodule SelectoUpdato.Executor do
 
         # Governance runs inside the adapter's transaction against the
         # protected state; only then does the write get its authorization.
-        with {:ok, write, context} <- PortableCommand.compile(operation, prepared_opts) do
-          GovernedWrite.prepared(write, context)
-        else
-          {:error, %Error{} = error} ->
-            {:error, Selecto.Write.Error.new(error.type, error.message, details: error.details)}
-        end
+        prepare_candidate_write(operation, prepared_opts)
       end
 
       # The preparation returns its own authorization; one supplied by the
@@ -196,14 +188,7 @@ defmodule SelectoUpdato.Executor do
 
     required_native =
       native and
-        case DomainWriteContract.compile(operation.domain) do
-          {:ok, contract} ->
-            SelectoUpdato.NestedGraph.nested?(operation) or
-              SelectoUpdato.RuleValidation.requires_storage_candidate?(operation.type, contract)
-
-          _ ->
-            false
-        end
+        requires_native_candidate?(operation)
 
     (required_native or
        (not Keyword.has_key?(opts, :candidate_state_provider) and
@@ -238,9 +223,7 @@ defmodule SelectoUpdato.Executor do
     do: Map.get(capabilities, :protected_upsert_candidates, false) == true
 
   defp ensure_native_rule_support(operation, %Selecto{adapter: adapter}, capabilities) do
-    sqlite? =
-      is_atom(adapter) and Code.ensure_loaded?(adapter) and
-        function_exported?(adapter, :name, 0) and adapter.name() == :sqlite
+    sqlite? = sqlite_adapter?(adapter)
 
     cond do
       operation.type == :upsert and PortableCommand.requires_prepared_record_state?(operation) and
@@ -438,5 +421,38 @@ defmodule SelectoUpdato.Executor do
         GovernedWrite.execute(selecto, command, write_opts)
       end
     end
+  end
+
+  defp execution_context_tenant_id(context) do
+    case SelectoUpdato.Tenant.execution_context_tenant(context) do
+      %{} = tenant -> Map.get(tenant, :tenant_id)
+      nil -> nil
+    end
+  end
+
+  defp prepare_candidate_write(operation, prepared_opts) do
+    case PortableCommand.compile(operation, prepared_opts) do
+      {:ok, write, context} ->
+        GovernedWrite.prepared(write, context)
+
+      {:error, %Error{} = error} ->
+        {:error, Selecto.Write.Error.new(error.type, error.message, details: error.details)}
+    end
+  end
+
+  defp requires_native_candidate?(operation) do
+    case DomainWriteContract.compile(operation.domain) do
+      {:ok, contract} ->
+        SelectoUpdato.NestedGraph.nested?(operation) or
+          SelectoUpdato.RuleValidation.requires_storage_candidate?(operation.type, contract)
+
+      _ ->
+        false
+    end
+  end
+
+  defp sqlite_adapter?(adapter) do
+    is_atom(adapter) and Code.ensure_loaded?(adapter) and
+      function_exported?(adapter, :name, 0) and adapter.name() == :sqlite
   end
 end
