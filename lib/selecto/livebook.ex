@@ -25,9 +25,11 @@ defmodule Selecto.Livebook do
   """
   @spec run(String.t(), Selecto.t(), keyword()) :: run_result()
   def run(label, selecto, opts \\ []) do
-    with :ok <- print_sql(label, selecto, opts) do
-      run_printed(selecto, opts)
-    end
+    Selecto.Transaction.public_operation(selecto, fn ->
+      with :ok <- print_sql(label, selecto, opts) do
+        run_printed(selecto, opts)
+      end
+    end)
   end
 
   defp run_printed(selecto, opts) do
@@ -57,9 +59,11 @@ defmodule Selecto.Livebook do
   """
   @spec run_shape(String.t(), Selecto.t(), keyword()) :: run_result()
   def run_shape(label, selecto, opts \\ []) do
-    with :ok <- print_sql(label, selecto, opts) do
-      run_shape_printed(selecto, opts)
-    end
+    Selecto.Transaction.public_operation(selecto, fn ->
+      with :ok <- print_sql(label, selecto, opts) do
+        run_shape_printed(selecto, opts)
+      end
+    end)
   end
 
   defp run_shape_printed(selecto, opts) do
