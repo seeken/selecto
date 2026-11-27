@@ -202,7 +202,57 @@ defmodule Selecto.TransactionReviewRegressionTest do
     assert Adapter.rows(context.store) == []
   end
 
+  test "rollback keeps atom and tuple host reasons verbatim", context do
+    for reason <- [
+          :out_of_stock,
+          {:insufficient_stock, make_ref()},
+          %{code: :missing_tenant_scope}
+        ] do
+      assert {:error,
+              %Error{code: :rolled_back, type: :transaction_rollback, details: %{reason: ^reason}}} =
+               Selecto.transaction(context.engine, fn tx ->
+                 Adapter.insert(tx.connection, 1)
+                 Selecto.rollback(tx, reason)
+               end)
 
+      assert Adapter.rows(context.store) == []
+    end
+  end
+
+  test "explicit rollback preserves a raw Selecto.Error verbatim even if the request is caught",
+       context do
+    reason = %Error{
+      code: :host_owned_atom,
+      type: :transaction_rollback,
+      message: nil,
+      details: %{reason: make_ref()}
+    }
+
+    for rescued? <- [false, true] do
+      assert {:error, ^reason} =
+               Selecto.transaction(context.engine, fn tx ->
+                 Adapter.insert(tx.connection, 1)
+
+                 if rescued? do
+                   try do
+                     Selecto.rollback(tx, reason)
+                   catch
+                     :throw, _request -> :ignored
+                   end
+                 else
+                   Selecto.rollback(tx, reason)
+                 end
+               end)
+
+      assert Adapter.rows(context.store) == []
+    end
+  end
+
+  test "rollback without an explicit reason uses the native rollback identity", context do
+    assert {:error,
+            %Error{code: :rolled_back, type: :transaction_rollback, details: %{reason: :rollback}}} =
+             Selecto.transaction(context.engine, fn tx -> apply(Selecto, :rollback, [tx]) end)
+  end
 
   test "DBConnection rollback has a transaction identity", context do
     adapter = %{
@@ -219,7 +269,6 @@ defmodule Selecto.TransactionReviewRegressionTest do
     def transaction(_store, _callback, _opts), do: {:error, :rollback}
     def rollback(connection, reason), do: Adapter.rollback(connection, reason)
   end
-
 
 
   test "Executor is explicitly an internal implementation module" do

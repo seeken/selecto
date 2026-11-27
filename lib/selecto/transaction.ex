@@ -53,6 +53,7 @@ defmodule Selecto.Transaction do
         after
           Process.delete({@callback_failure, ref})
           Process.delete({@callback_value, ref})
+          Process.delete({@rollback, ref})
         end
       else
         {:error,
@@ -96,7 +97,8 @@ defmodule Selecto.Transaction do
   def rollback(%Selecto{runtime: %Context{metadata: metadata}}, reason) do
     case {Map.get(metadata, :transaction_scope), Process.get(@scope_stack, [])} do
       {{owner, ref}, [{ref, _error} | _rest]} when owner == self() ->
-        error = Error.normalize(reason)
+        error = rollback_reason(reason)
+        Process.put({@rollback, ref}, error)
         observe_scope(ref, error)
         throw({@rollback, ref, error})
 
@@ -133,6 +135,15 @@ defmodule Selecto.Transaction do
       end)
     )
   end
+
+  defp rollback_reason(%Error{} = reason), do: reason
+
+  defp rollback_reason(reason),
+    do:
+      Error.new(:transaction_rollback, "Transaction rolled back",
+        code: :rolled_back,
+        details: %{reason: reason}
+      )
 
   defp nested_failure(%Error{} = reason), do: reason
 
@@ -196,7 +207,7 @@ defmodule Selecto.Transaction do
         {:returned, value} ->
           case Process.get(@scope_stack, []) do
             [{^ref, %Error{} = error} | _rest] ->
-              adapter.rollback(connection, error)
+              rollback_failure(adapter, connection, error, ref)
 
             _ ->
               Process.put({@callback_value, ref}, :returned)
@@ -204,7 +215,7 @@ defmodule Selecto.Transaction do
           end
 
         {:rollback, error} ->
-          adapter.rollback(connection, error)
+          adapter.rollback(connection, {@rollback, ref, error})
 
         {:failed, kind, reason, stack} ->
           Process.put({@callback_failure, ref}, {kind, reason, stack})
@@ -221,6 +232,16 @@ defmodule Selecto.Transaction do
     end
   end
 
+  defp rollback_failure(adapter, connection, error, ref) do
+    reason =
+      case Process.get({@rollback, ref}) do
+        %Error{} = explicit -> {@rollback, ref, explicit}
+        nil -> error
+      end
+
+    adapter.rollback(connection, reason)
+  end
+
   defp finish(result, ref) do
     case Process.get({@callback_failure, ref}) do
       {kind, reason, stack} -> :erlang.raise(kind, reason, stack)
@@ -232,6 +253,8 @@ defmodule Selecto.Transaction do
 
   defp finish_result({:error, {@callback_failure, ref, kind, reason, stack}}, ref),
     do: :erlang.raise(kind, reason, stack)
+
+  defp finish_result({:error, {@rollback, ref, %Error{} = reason}}, ref), do: {:error, reason}
 
   defp finish_result({:error, :rollback}, _ref),
     do: {:error, Error.new(:transaction_rollback, "Transaction rolled back")}

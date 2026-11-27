@@ -623,6 +623,7 @@ defmodule Selecto.Error.Codes do
     required_import_action_input_missing
     resolver_required
     returning_policy_violation
+    rolled_back
     row_revision_identity_required
     row_revision_required
     rule_depth_exceeded

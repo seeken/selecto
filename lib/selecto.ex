@@ -985,9 +985,15 @@ defmodule Selecto do
           {:ok, term()} | {:error, Selecto.Error.t()}
   defdelegate transaction(selecto, callback, opts \\ []), to: Selecto.Transaction, as: :run
 
-  @doc "Abort the active transaction and return its typed reason after rollback."
+  @doc """
+  Abort the active transaction and return its reason after rollback.
+
+  A `Selecto.Error` is returned unchanged. Other host reasons are retained in
+  `details.reason` with code `:rolled_back` and type `:transaction_rollback`.
+  The default reason is `:rollback`.
+  """
   @spec rollback(t(), term()) :: no_return()
-  defdelegate rollback(selecto, reason), to: Selecto.Transaction
+  defdelegate rollback(selecto, reason \\ :rollback), to: Selecto.Transaction
 
   @doc """
   Read tenant context from query state.
