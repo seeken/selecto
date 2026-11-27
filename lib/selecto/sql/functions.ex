@@ -88,197 +88,242 @@ defmodule Selecto.SQL.Functions do
   This integrates with the existing prep_selector in Selecto.Builder.Sql.Select
   to provide comprehensive function support.
   """
-  def prep_advanced_selector(selecto, selector) do
-    case selector do
-      # String Functions
-      {:substr, field, start, length} ->
-        prep_string_function(selecto, "substr", [field, {:literal, start}, {:literal, length}])
+  # String Functions
+  def prep_advanced_selector(selecto, {:substr, field, start, length}) do
+    prep_string_function(selecto, "substr", [field, {:literal, start}, {:literal, length}])
+  end
 
-      {:substr, field, start} ->
-        prep_string_function(selecto, "substr", [field, {:literal, start}])
+  def prep_advanced_selector(selecto, {:substr, field, start}) do
+    prep_string_function(selecto, "substr", [field, {:literal, start}])
+  end
 
-      {:trim, field} ->
-        prep_string_function(selecto, "trim", [field])
+  def prep_advanced_selector(selecto, {:trim, field}) do
+    prep_string_function(selecto, "trim", [field])
+  end
 
-      {:ltrim, field} ->
-        prep_string_function(selecto, "ltrim", [field])
+  def prep_advanced_selector(selecto, {:ltrim, field}) do
+    prep_string_function(selecto, "ltrim", [field])
+  end
 
-      {:rtrim, field} ->
-        prep_string_function(selecto, "rtrim", [field])
+  def prep_advanced_selector(selecto, {:rtrim, field}) do
+    prep_string_function(selecto, "rtrim", [field])
+  end
 
-      {:upper, field} ->
-        prep_string_function(selecto, "upper", [field])
+  def prep_advanced_selector(selecto, {:upper, field}) do
+    prep_string_function(selecto, "upper", [field])
+  end
 
-      {:lower, field} ->
-        prep_string_function(selecto, "lower", [field])
+  def prep_advanced_selector(selecto, {:lower, field}) do
+    prep_string_function(selecto, "lower", [field])
+  end
 
-      {:length, field} ->
-        prep_string_function(selecto, "length", [field])
+  def prep_advanced_selector(selecto, {:length, field}) do
+    prep_string_function(selecto, "length", [field])
+  end
 
-      {:position, substring, string} ->
-        prep_position_function(selecto, substring, string)
+  def prep_advanced_selector(selecto, {:position, substring, string}) do
+    prep_position_function(selecto, substring, string)
+  end
 
-      {:replace, field, old, new} ->
-        prep_string_function(selecto, "replace", [field, old, new])
+  def prep_advanced_selector(selecto, {:replace, field, old, new}) do
+    prep_string_function(selecto, "replace", [field, old, new])
+  end
 
-      # Mathematical Functions
-      {:abs, field} ->
-        prep_math_function(selecto, "abs", [field])
+  # Mathematical Functions
+  def prep_advanced_selector(selecto, {:abs, field}) do
+    prep_math_function(selecto, "abs", [field])
+  end
 
-      {:ceil, field} ->
-        prep_math_function(selecto, "ceil", [field])
+  def prep_advanced_selector(selecto, {:ceil, field}) do
+    prep_math_function(selecto, "ceil", [field])
+  end
 
-      {:floor, field} ->
-        prep_math_function(selecto, "floor", [field])
+  def prep_advanced_selector(selecto, {:floor, field}) do
+    prep_math_function(selecto, "floor", [field])
+  end
 
-      {:round, field} ->
-        prep_math_function(selecto, "round", [field])
+  def prep_advanced_selector(selecto, {:round, field}) do
+    prep_math_function(selecto, "round", [field])
+  end
 
-      {:round, field, precision} ->
-        prep_math_function(selecto, "round", [field, {:literal, precision}])
+  def prep_advanced_selector(selecto, {:round, field, precision}) do
+    prep_math_function(selecto, "round", [field, {:literal, precision}])
+  end
 
-      {:power, base, exponent} ->
-        prep_math_function(selecto, "power", [base, exponent])
+  def prep_advanced_selector(selecto, {:power, base, exponent}) do
+    prep_math_function(selecto, "power", [base, exponent])
+  end
 
-      {:sqrt, field} ->
-        prep_math_function(selecto, "sqrt", [field])
+  def prep_advanced_selector(selecto, {:sqrt, field}) do
+    prep_math_function(selecto, "sqrt", [field])
+  end
 
-      {:mod, dividend, divisor} ->
-        prep_math_function(selecto, "mod", [dividend, divisor])
+  def prep_advanced_selector(selecto, {:mod, dividend, divisor}) do
+    prep_math_function(selecto, "mod", [dividend, divisor])
+  end
 
-      {:random} ->
-        prep_math_function(selecto, "random", [])
+  def prep_advanced_selector(selecto, {:random}) do
+    prep_math_function(selecto, "random", [])
+  end
 
-      # Date/Time Functions
-      {:now} ->
-        prep_datetime_operation(selecto, :current_timestamp, [])
+  # Date/Time Functions
+  def prep_advanced_selector(selecto, {:now}) do
+    prep_datetime_operation(selecto, :current_timestamp, [])
+  end
 
-      {:date_trunc, part, field} ->
-        prep_datetime_operation(selecto, :truncate, [field], part: part)
+  def prep_advanced_selector(selecto, {:date_trunc, part, field}) do
+    prep_datetime_operation(selecto, :truncate, [field], part: part)
+  end
 
-      {:interval, spec} ->
-        prep_interval(selecto, spec)
+  def prep_advanced_selector(selecto, {:interval, spec}) do
+    prep_interval(selecto, spec)
+  end
 
-      {:age, field} ->
-        prep_datetime_operation(selecto, :age, [field])
+  def prep_advanced_selector(selecto, {:age, field}) do
+    prep_datetime_operation(selecto, :age, [field])
+  end
 
-      {:age, field1, field2} ->
-        prep_datetime_operation(selecto, :age, [field1, field2])
+  def prep_advanced_selector(selecto, {:age, field1, field2}) do
+    prep_datetime_operation(selecto, :age, [field1, field2])
+  end
 
-      {:date_part, part, field} ->
-        prep_datetime_operation(selecto, :extract_part, [field], part: part)
+  def prep_advanced_selector(selecto, {:date_part, part, field}) do
+    prep_datetime_operation(selecto, :extract_part, [field], part: part)
+  end
 
-      # Array Functions
-      {:array_agg, field} ->
-        prep_collection_operation(selecto, :array_agg, field)
+  # Array Functions
+  def prep_advanced_selector(selecto, {:array_agg, field}) do
+    prep_collection_operation(selecto, :array_agg, field)
+  end
 
-      {:array_agg, field, opts} when is_list(opts) ->
-        prep_collection_aggregate(selecto, :array_agg, field, opts)
+  def prep_advanced_selector(selecto, {:array_agg, field, opts}) when is_list(opts) do
+    prep_collection_aggregate(selecto, :array_agg, field, opts)
+  end
 
-      # String aggregation - 2 argument version
-      {:string_agg, field, delimiter} ->
-        prep_collection_aggregate(selecto, :string_agg, field, delimiter: delimiter)
+  # String aggregation - 2 argument version
+  def prep_advanced_selector(selecto, {:string_agg, field, delimiter}) do
+    prep_collection_aggregate(selecto, :string_agg, field, delimiter: delimiter)
+  end
 
-      {:string_agg, field, delimiter, opts} when is_list(opts) ->
-        prep_collection_aggregate(
-          selecto,
-          :string_agg,
-          field,
-          Keyword.put(opts, :delimiter, delimiter)
-        )
+  def prep_advanced_selector(selecto, {:string_agg, field, delimiter, opts}) when is_list(opts) do
+    prep_collection_aggregate(
+      selecto,
+      :string_agg,
+      field,
+      Keyword.put(opts, :delimiter, delimiter)
+    )
+  end
 
-      # JSON object aggregation - 2 argument version
-      {:json_object_agg, key_field, value_field} ->
-        prep_json_object_aggregate(selecto, key_field, value_field)
+  # JSON object aggregation - 2 argument version
+  def prep_advanced_selector(selecto, {:json_object_agg, key_field, value_field}) do
+    prep_json_object_aggregate(selecto, key_field, value_field)
+  end
 
-      # JSON array aggregation
-      {:json_agg, field} ->
-        prep_json_aggregate(selecto, field)
+  # JSON array aggregation
+  def prep_advanced_selector(selecto, {:json_agg, field}) do
+    prep_json_aggregate(selecto, field)
+  end
 
-      # GROUPING function for ROLLUP/CUBE queries
-      {:grouping, fields} when is_list(fields) ->
-        prep_grouping_function(selecto, fields)
+  # GROUPING function for ROLLUP/CUBE queries
+  def prep_advanced_selector(selecto, {:grouping, fields}) when is_list(fields) do
+    prep_grouping_function(selecto, fields)
+  end
 
-      {:grouping, field} ->
-        prep_grouping_function(selecto, [field])
+  def prep_advanced_selector(selecto, {:grouping, field}) do
+    prep_grouping_function(selecto, [field])
+  end
 
-      {:array_length, field} ->
-        prep_collection_operation(selecto, :array_length, field, dimension: 1)
+  def prep_advanced_selector(selecto, {:array_length, field}) do
+    prep_collection_operation(selecto, :array_length, field, dimension: 1)
+  end
 
-      {:array_to_string, field, delimiter} ->
-        prep_collection_operation(selecto, :array_to_string, field,
-          value: literal_value(delimiter)
-        )
+  def prep_advanced_selector(selecto, {:array_to_string, field, delimiter}) do
+    prep_collection_operation(selecto, :array_to_string, field, value: literal_value(delimiter))
+  end
 
-      {:string_to_array, field, delimiter} ->
-        prep_collection_operation(selecto, :string_to_array, field,
-          value: literal_value(delimiter)
-        )
+  def prep_advanced_selector(selecto, {:string_to_array, field, delimiter}) do
+    prep_collection_operation(selecto, :string_to_array, field, value: literal_value(delimiter))
+  end
 
-      {:unnest, field} ->
-        prep_collection_operation(selecto, :unnest, field)
+  def prep_advanced_selector(selecto, {:unnest, field}) do
+    prep_collection_operation(selecto, :unnest, field)
+  end
 
-      {:array_cat, array1, array2} ->
-        prep_collection_expression_operation(selecto, :array_cat, array1, array2)
+  def prep_advanced_selector(selecto, {:array_cat, array1, array2}) do
+    prep_collection_expression_operation(selecto, :array_cat, array1, array2)
+  end
 
-      # Additional array functions
-      {:cardinality, field} ->
-        prep_collection_operation(selecto, :cardinality, field)
+  # Additional array functions
+  def prep_advanced_selector(selecto, {:cardinality, field}) do
+    prep_collection_operation(selecto, :cardinality, field)
+  end
 
-      {:array_ndims, field} ->
-        prep_collection_operation(selecto, :array_ndims, field)
+  def prep_advanced_selector(selecto, {:array_ndims, field}) do
+    prep_collection_operation(selecto, :array_ndims, field)
+  end
 
-      {:array_dims, field} ->
-        prep_collection_operation(selecto, :array_dims, field)
+  def prep_advanced_selector(selecto, {:array_dims, field}) do
+    prep_collection_operation(selecto, :array_dims, field)
+  end
 
-      {:array_append, array, element} ->
-        prep_collection_operation(selecto, :array_append, array, value: literal_value(element))
+  def prep_advanced_selector(selecto, {:array_append, array, element}) do
+    prep_collection_operation(selecto, :array_append, array, value: literal_value(element))
+  end
 
-      {:array_prepend, element, array} ->
-        prep_collection_operation(selecto, :array_prepend, array, value: literal_value(element))
+  def prep_advanced_selector(selecto, {:array_prepend, element, array}) do
+    prep_collection_operation(selecto, :array_prepend, array, value: literal_value(element))
+  end
 
-      {:array_fill, value, dimensions} ->
-        prep_collection_operation(selecto, :array_fill, nil,
-          value: literal_value(value),
-          options: %{dimensions: literal_value(dimensions)}
-        )
+  def prep_advanced_selector(selecto, {:array_fill, value, dimensions}) do
+    prep_collection_operation(selecto, :array_fill, nil,
+      value: literal_value(value),
+      options: %{dimensions: literal_value(dimensions)}
+    )
+  end
 
-      {:array_remove, array, element} ->
-        prep_collection_operation(selecto, :array_remove, array, value: literal_value(element))
+  def prep_advanced_selector(selecto, {:array_remove, array, element}) do
+    prep_collection_operation(selecto, :array_remove, array, value: literal_value(element))
+  end
 
-      {:array_replace, array, from_elem, to_elem} ->
-        prep_collection_operation(selecto, :array_replace, array,
-          value: literal_value(from_elem),
-          options: %{new_value: literal_value(to_elem)}
-        )
+  def prep_advanced_selector(selecto, {:array_replace, array, from_elem, to_elem}) do
+    prep_collection_operation(selecto, :array_replace, array,
+      value: literal_value(from_elem),
+      options: %{new_value: literal_value(to_elem)}
+    )
+  end
 
-      {:array_position, array, element} ->
-        prep_collection_operation(selecto, :array_position, array, value: literal_value(element))
+  def prep_advanced_selector(selecto, {:array_position, array, element}) do
+    prep_collection_operation(selecto, :array_position, array, value: literal_value(element))
+  end
 
-      {:array_position, array, element, start} ->
-        prep_collection_operation(selecto, :array_position, array,
-          value: literal_value(element),
-          options: %{start: literal_value(start)}
-        )
+  def prep_advanced_selector(selecto, {:array_position, array, element, start}) do
+    prep_collection_operation(selecto, :array_position, array,
+      value: literal_value(element),
+      options: %{start: literal_value(start)}
+    )
+  end
 
-      {:array_positions, array, element} ->
-        prep_collection_operation(selecto, :array_positions, array, value: literal_value(element))
+  def prep_advanced_selector(selecto, {:array_positions, array, element}) do
+    prep_collection_operation(selecto, :array_positions, array, value: literal_value(element))
+  end
 
-      # Window Functions
-      {:window, func, opts} ->
-        prep_window_function(selecto, func, opts)
+  # Window Functions
+  def prep_advanced_selector(selecto, {:window, func, opts}) do
+    prep_window_function(selecto, func, opts)
+  end
 
-      # Enhanced Conditional Functions
-      {:decode, field, mappings} ->
-        prep_decode_function(selecto, field, mappings)
+  # Enhanced Conditional Functions
+  def prep_advanced_selector(selecto, {:decode, field, mappings}) do
+    prep_decode_function(selecto, field, mappings)
+  end
 
-      {:iif, condition, true_value, false_value} ->
-        prep_iif_function(selecto, condition, true_value, false_value)
+  def prep_advanced_selector(selecto, {:iif, condition, true_value, false_value}) do
+    prep_iif_function(selecto, condition, true_value, false_value)
+  end
 
-      # Fallback to existing prep_selector for standard functions
-      _ ->
-        nil
-    end
+  # Fallback to existing prep_selector for standard functions
+  def prep_advanced_selector(_selecto, _selector) do
+    nil
   end
 
   # String function helpers
@@ -567,32 +612,10 @@ defmodule Selecto.SQL.Functions do
   # Build OVER clause for window functions
   defp build_over_clause(selecto, opts) do
     partition_clause =
-      case Keyword.get(opts, :partition_by) do
-        nil ->
-          []
-
-        fields when is_list(fields) ->
-          {part_args, part_joins, part_params} = prep_function_args(selecto, fields)
-          {["partition by ", Enum.intersperse(part_args, ", ")], part_joins, part_params}
-
-        field ->
-          {part_args, part_joins, part_params} = prep_function_args(selecto, [field])
-          {["partition by ", part_args], part_joins, part_params}
-      end
+      build_partition_clause(selecto, opts)
 
     order_clause =
-      case Keyword.get(opts, :order_by) do
-        nil ->
-          []
-
-        fields when is_list(fields) ->
-          {order_args, order_joins, order_params} = prep_function_args(selecto, fields)
-          {["order by ", Enum.intersperse(order_args, ", ")], order_joins, order_params}
-
-        field ->
-          {order_args, order_joins, order_params} = prep_function_args(selecto, [field])
-          {["order by ", order_args], order_joins, order_params}
-      end
+      build_window_order_clause(selecto, opts)
 
     # Combine clauses
     case {partition_clause, order_clause} do
@@ -731,20 +754,7 @@ defmodule Selecto.SQL.Functions do
 
       # For complex expressions, call back to main prep_selector
       complex_expr ->
-        case prep_advanced_selector(selecto, complex_expr) do
-          nil ->
-            # Try the main prep_selector for standard expressions
-            try do
-              Select.prep_selector(selecto, complex_expr)
-            rescue
-              _ ->
-                Provenance.mark()
-                {[inspect(complex_expr)], :selecto_root, []}
-            end
-
-          result ->
-            result
-        end
+        prep_complex_arg(selecto, complex_expr)
     end
   end
 
@@ -755,5 +765,52 @@ defmodule Selecto.SQL.Functions do
     func_iodata = ["GROUPING(", Enum.intersperse(field_parts, ", "), ")"]
 
     {func_iodata, all_joins, all_params}
+  end
+
+  defp build_partition_clause(selecto, opts) do
+    case Keyword.get(opts, :partition_by) do
+      nil ->
+        []
+
+      fields when is_list(fields) ->
+        {part_args, part_joins, part_params} = prep_function_args(selecto, fields)
+        {["partition by ", Enum.intersperse(part_args, ", ")], part_joins, part_params}
+
+      field ->
+        {part_args, part_joins, part_params} = prep_function_args(selecto, [field])
+        {["partition by ", part_args], part_joins, part_params}
+    end
+  end
+
+  defp build_window_order_clause(selecto, opts) do
+    case Keyword.get(opts, :order_by) do
+      nil ->
+        []
+
+      fields when is_list(fields) ->
+        {order_args, order_joins, order_params} = prep_function_args(selecto, fields)
+        {["order by ", Enum.intersperse(order_args, ", ")], order_joins, order_params}
+
+      field ->
+        {order_args, order_joins, order_params} = prep_function_args(selecto, [field])
+        {["order by ", order_args], order_joins, order_params}
+    end
+  end
+
+  defp prep_complex_arg(selecto, complex_expr) do
+    case prep_advanced_selector(selecto, complex_expr) do
+      nil ->
+        # Try the main prep_selector for standard expressions
+        try do
+          Select.prep_selector(selecto, complex_expr)
+        rescue
+          _ ->
+            Provenance.mark()
+            {[inspect(complex_expr)], :selecto_root, []}
+        end
+
+      result ->
+        result
+    end
   end
 end

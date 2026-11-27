@@ -562,11 +562,7 @@ defmodule Selecto.SQL.Params do
 
   defp placeholder_fun(adapter) when is_atom(adapter) do
     if Selecto.AdapterSupport.callback_available?(adapter, :placeholder, 1) do
-      if Selecto.AdapterSupport.callback_available?(adapter, :parameter_placeholder, 2) do
-        &bindable_placeholder(adapter, &1, &2)
-      else
-        fn index, _value -> adapter.placeholder(index) end
-      end
+      value_placeholder_fun(adapter)
     else
       raise ArgumentError,
             "adapter #{inspect(adapter)} must implement placeholder/1 before SQL finalization"
@@ -579,4 +575,12 @@ defmodule Selecto.SQL.Params do
         ArgumentError,
         "SQL finalization requires an explicit adapter, got: #{inspect(adapter)}"
       )
+
+  defp value_placeholder_fun(adapter) do
+    if Selecto.AdapterSupport.callback_available?(adapter, :parameter_placeholder, 2) do
+      &bindable_placeholder(adapter, &1, &2)
+    else
+      fn index, _value -> adapter.placeholder(index) end
+    end
+  end
 end

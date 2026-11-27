@@ -138,12 +138,7 @@ defmodule Selecto.SQL.Formatter do
           |> Enum.reject(&(&1 == ""))
 
         formatted_select =
-          selectors
-          |> Enum.with_index()
-          |> Enum.map_join(",\n", fn {item, idx} ->
-            head = if idx == 0, do: "#{indent}", else: "#{indent}"
-            head <> item
-          end)
+          format_selectors(selectors, indent)
 
         "#{prefix}\n#{formatted_select}\nFROM#{from_rest}"
 
@@ -198,6 +193,34 @@ defmodule Selecto.SQL.Formatter do
       state.in_single or state.in_double ->
         do_split(rest, delimiter, delimiter_len, append_char(state, char))
 
+      true ->
+        split_unquoted_char(chars, rest, char, delimiter, delimiter_len, state)
+    end
+  end
+
+  defp append_char(state, char, updates \\ []) do
+    state
+    |> Map.put(:current, state.current <> char)
+    |> Map.merge(Map.new(updates))
+  end
+
+  defp starts_with_chars?(chars, delim, delim_len) do
+    chars
+    |> Enum.take(delim_len)
+    |> Kernel.==(delim)
+  end
+
+  defp format_selectors(selectors, indent) do
+    selectors
+    |> Enum.with_index()
+    |> Enum.map_join(",\n", fn {item, idx} ->
+      head = if idx == 0, do: "#{indent}", else: "#{indent}"
+      head <> item
+    end)
+  end
+
+  defp split_unquoted_char(chars, rest, char, delimiter, delimiter_len, state) do
+    cond do
       char == "(" ->
         do_split(rest, delimiter, delimiter_len, append_char(state, char, depth: state.depth + 1))
 
@@ -216,17 +239,5 @@ defmodule Selecto.SQL.Formatter do
       true ->
         do_split(rest, delimiter, delimiter_len, append_char(state, char))
     end
-  end
-
-  defp append_char(state, char, updates \\ []) do
-    state
-    |> Map.put(:current, state.current <> char)
-    |> Map.merge(Map.new(updates))
-  end
-
-  defp starts_with_chars?(chars, delim, delim_len) do
-    chars
-    |> Enum.take(delim_len)
-    |> Kernel.==(delim)
   end
 end

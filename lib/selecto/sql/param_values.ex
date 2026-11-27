@@ -125,14 +125,7 @@ defmodule Selecto.SQL.ParamValues do
 
     Enum.find_value(assignments, fn
       %{field: field, value: value} ->
-        case assigned_text(value, context) do
-          {:ok, text} ->
-            if uuid_field?(types, field) and not uuid_text?(text),
-              do: {"cannot write text that is no UUID to a :uuid field", :uuid_text}
-
-          :none ->
-            nil
-        end
+        assigned_uuid_refusal(value, context, types, field)
 
       _assignment ->
         nil
@@ -278,4 +271,15 @@ defmodule Selecto.SQL.ParamValues do
     do: strip(div(coefficient, 10), exponent + 1)
 
   defp strip(coefficient, exponent), do: {coefficient, exponent}
+
+  defp assigned_uuid_refusal(value, context, types, field) do
+    case assigned_text(value, context) do
+      {:ok, text} ->
+        if uuid_field?(types, field) and not uuid_text?(text),
+          do: {"cannot write text that is no UUID to a :uuid field", :uuid_text}
+
+      :none ->
+        nil
+    end
+  end
 end

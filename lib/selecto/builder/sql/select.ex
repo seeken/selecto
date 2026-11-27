@@ -1284,44 +1284,7 @@ defmodule Selecto.Builder.Sql.Select do
       raise build_missing_field_error(selecto, selector, dynamic_columns)
     end
 
-    case Map.get(conf, :select) do
-      nil ->
-        # Use the database field name (field property) instead of display name (name property)
-        field_name = Map.get(conf, :field) || Map.get(conf, :name)
-
-        # For dynamic columns, use them directly without table qualification
-        if Map.has_key?(dynamic_columns, selector) do
-          # Dynamic columns from UNNEST don't need table qualification
-          {[Provenance.reference(field_name)], :selecto_root, []}
-        else
-          # Check if retargeting remaps this join alias.
-          join_alias = Map.get(retarget_aliases, conf.requires_join, conf.requires_join)
-
-          field_iodata =
-            display_fallback_sql(
-              selecto,
-              conf.requires_join,
-              join_alias,
-              field_name,
-              retarget_aliases
-            ) ||
-              [build_selector_string(selecto, join_alias, field_name)]
-
-          {field_iodata, conf.requires_join, []}
-        end
-
-      sub when is_binary(sub) ->
-        # If the select value is a string, treat it as literal SQL
-        # This handles cases like "string_agg(tags[name], ', ')" from tagging configurations
-        unless Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\z/, sub),
-          do: Provenance.mark()
-
-        {[sub], conf.requires_join || :selecto_root, []}
-
-      sub ->
-        # For other selector types, process recursively
-        prep_selector(selecto, sub, retarget_aliases)
-    end
+    prep_configured_selector(selecto, selector, retarget_aliases, conf, dynamic_columns)
   end
 
   defp display_fallback_sql(selecto, join_id, join_alias, field, retarget_aliases) do
@@ -1812,14 +1775,7 @@ defmodule Selecto.Builder.Sql.Select do
     |> Map.get(:set, %{})
     |> Map.get(:ctes, [])
     |> Enum.flat_map(fn cte_spec ->
-      cte_name = Map.get(cte_spec, :name)
-      cte_columns = Map.get(cte_spec, :columns, [])
-
-      if is_binary(cte_name) and is_list(cte_columns) do
-        Enum.map(cte_columns, fn col -> "#{cte_name}.#{col}" end)
-      else
-        []
-      end
+      cte_fields(cte_spec)
     end)
   end
 
@@ -1843,22 +1799,7 @@ defmodule Selecto.Builder.Sql.Select do
 
       is_binary(field_ref) and String.contains?(field_ref, ".") ->
         # Check if it's a valid qualified field reference, including permissive CTE fields
-        case String.split(field_ref, ".", parts: 2) do
-          [prefix, field_name] ->
-            cond do
-              Enum.any?(available_fields, &(&1 == field_ref)) ->
-                :ok
-
-              cte_exists?(selecto, prefix) and cte_field_allowed?(selecto, prefix, field_name) ->
-                :ok
-
-              true ->
-                {:error, "field not found in available joins/ctes"}
-            end
-
-          _ ->
-            {:error, "invalid qualified field format"}
-        end
+        validate_qualified_field(selecto, field_ref, available_fields)
 
       true ->
         {:error, "field not found in source columns"}
@@ -2201,44 +2142,10 @@ defmodule Selecto.Builder.Sql.Select do
   defp compile_temporal_values(selecto, values, aliases, mode \\ :local) do
     Enum.reduce(values, {[], [], []}, fn value, {parts, joins, params} ->
       {sql, dependencies, binds} =
-        case value do
-          ["now"] ->
-            clock =
-              case mode do
-                :calendar -> Selecto.ReadClock.date_sql(selecto)
-                :elapsed -> Selecto.ReadClock.now_sql(selecto, false)
-                :local -> Selecto.ReadClock.now_sql(selecto)
-              end
-
-            {clock, [], []}
-
-          ["temporal_coalesce" | operands] ->
-            {parts, joins, params} = compile_temporal_values(selecto, operands, aliases, mode)
-            {["COALESCE(", Enum.intersperse(parts, ", "), ")"], joins, params}
-
-          _ ->
-            compile_value(selecto, value, aliases)
-        end
+        compile_temporal_value(selecto, value, aliases, mode)
 
       sql =
-        case value do
-          ["field", path] ->
-            conf = Selecto.field(selecto, path)
-            storage = Selecto.Temporal.epoch_storage(conf)
-
-            if to_string(Map.get(conf, :type)) == "epoch_datetime" or not is_nil(storage) do
-              render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
-                operation: :epoch_datetime,
-                expression: sql,
-                type: if(storage == :unix_milliseconds, do: "milliseconds", else: "seconds")
-              })
-            else
-              sql
-            end
-
-          _ ->
-            sql
-        end
+        normalize_temporal_sql(selecto, value, sql)
 
       {parts ++ [sql], joins ++ List.wrap(dependencies), params ++ binds}
     end)
@@ -2291,4 +2198,135 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   defp host_exact_field(_selecto, _field), do: nil
+
+  defp prep_configured_selector(selecto, selector, retarget_aliases, conf, dynamic_columns) do
+    case Map.get(conf, :select) do
+      nil ->
+        # Use the database field name (field property) instead of display name (name property)
+        field_name = Map.get(conf, :field) || Map.get(conf, :name)
+
+        # For dynamic columns, use them directly without table qualification
+        prep_column_selector(
+          selecto,
+          selector,
+          retarget_aliases,
+          conf,
+          dynamic_columns,
+          field_name
+        )
+
+      sub when is_binary(sub) ->
+        # If the select value is a string, treat it as literal SQL
+        # This handles cases like "string_agg(tags[name], ', ')" from tagging configurations
+        unless Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\z/, sub),
+          do: Provenance.mark()
+
+        {[sub], conf.requires_join || :selecto_root, []}
+
+      sub ->
+        # For other selector types, process recursively
+        prep_selector(selecto, sub, retarget_aliases)
+    end
+  end
+
+  defp prep_column_selector(
+         selecto,
+         selector,
+         retarget_aliases,
+         conf,
+         dynamic_columns,
+         field_name
+       ) do
+    if Map.has_key?(dynamic_columns, selector) do
+      # Dynamic columns from UNNEST don't need table qualification
+      {[Provenance.reference(field_name)], :selecto_root, []}
+    else
+      # Check if retargeting remaps this join alias.
+      join_alias = Map.get(retarget_aliases, conf.requires_join, conf.requires_join)
+
+      field_iodata =
+        display_fallback_sql(
+          selecto,
+          conf.requires_join,
+          join_alias,
+          field_name,
+          retarget_aliases
+        ) ||
+          [build_selector_string(selecto, join_alias, field_name)]
+
+      {field_iodata, conf.requires_join, []}
+    end
+  end
+
+  defp cte_fields(cte_spec) do
+    cte_name = Map.get(cte_spec, :name)
+    cte_columns = Map.get(cte_spec, :columns, [])
+
+    if is_binary(cte_name) and is_list(cte_columns) do
+      Enum.map(cte_columns, fn col -> "#{cte_name}.#{col}" end)
+    else
+      []
+    end
+  end
+
+  defp validate_qualified_field(selecto, field_ref, available_fields) do
+    case String.split(field_ref, ".", parts: 2) do
+      [prefix, field_name] ->
+        cond do
+          Enum.any?(available_fields, &(&1 == field_ref)) ->
+            :ok
+
+          cte_exists?(selecto, prefix) and cte_field_allowed?(selecto, prefix, field_name) ->
+            :ok
+
+          true ->
+            {:error, "field not found in available joins/ctes"}
+        end
+
+      _ ->
+        {:error, "invalid qualified field format"}
+    end
+  end
+
+  defp compile_temporal_value(selecto, value, aliases, mode) do
+    case value do
+      ["now"] ->
+        clock =
+          case mode do
+            :calendar -> Selecto.ReadClock.date_sql(selecto)
+            :elapsed -> Selecto.ReadClock.now_sql(selecto, false)
+            :local -> Selecto.ReadClock.now_sql(selecto)
+          end
+
+        {clock, [], []}
+
+      ["temporal_coalesce" | operands] ->
+        {parts, joins, params} = compile_temporal_values(selecto, operands, aliases, mode)
+        {["COALESCE(", Enum.intersperse(parts, ", "), ")"], joins, params}
+
+      _ ->
+        compile_value(selecto, value, aliases)
+    end
+  end
+
+  defp normalize_temporal_sql(selecto, value, sql) do
+    case value do
+      ["field", path] ->
+        conf = Selecto.field(selecto, path)
+        storage = Selecto.Temporal.epoch_storage(conf)
+
+        if to_string(Map.get(conf, :type)) == "epoch_datetime" or not is_nil(storage) do
+          render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
+            operation: :epoch_datetime,
+            expression: sql,
+            type: if(storage == :unix_milliseconds, do: "milliseconds", else: "seconds")
+          })
+        else
+          sql
+        end
+
+      _ ->
+        sql
+    end
+  end
 end

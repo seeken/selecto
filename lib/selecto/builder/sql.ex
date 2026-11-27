@@ -316,81 +316,34 @@ defmodule Selecto.Builder.Sql do
       combine_from_with_lateral_and_unnest(from_iodata, lateral_join_iodata, unnest_iodata)
 
     {where_section, where_finalized_params} =
-      cond do
-        where_iolist in [[], ["()"], "()"] ->
-          {"", []}
+      if where_iolist in [[], ["()"], "()"] do
+        {"", []}
+      else
+        {where_sql, where_sql_params} =
+          Params.finalize(where_iolist,
+            adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+          )
 
-        true ->
-          {where_sql, where_sql_params} =
-            Params.finalize(where_iolist,
-              adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-            )
-
-          {"\n        where #{where_sql}\n      ", where_sql_params}
+        {"\n        where #{where_sql}\n      ", where_sql_params}
       end
 
     {group_by_section, group_by_finalized_params} =
-      cond do
-        group_by_iodata in [[], [""]] ->
-          {"", []}
+      if group_by_iodata in [[], [""]] do
+        {"", []}
+      else
+        {group_by_sql, group_by_sql_params} =
+          Params.finalize(group_by_iodata,
+            adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+          )
 
-        true ->
-          {group_by_sql, group_by_sql_params} =
-            Params.finalize(group_by_iodata,
-              adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-            )
-
-          {"\n        group by #{group_by_sql}\n      ", group_by_sql_params}
+        {"\n        group by #{group_by_sql}\n      ", group_by_sql_params}
       end
 
     # Check if this is a rollup query to determine ORDER BY format
     is_rollup_query = group_by_section != "" and String.contains?(group_by_section, "rollup")
 
     {order_by_section, order_by_finalized_params} =
-      cond do
-        order_by_iodata in [[], [""]] ->
-          {"", []}
-
-        is_rollup_query ->
-          # For rollup queries, check if we're already using literal positions
-          # If so, the order_by_iodata should already be correct
-          # Otherwise convert to use positions
-          case selecto.set.order_by do
-            [{{:literal_position, _}, _} | _] ->
-              # Already using literal positions, finalize normally
-              {order_by_sql, order_by_sql_params} =
-                Params.finalize(order_by_iodata,
-                  adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-                )
-
-              {"\n        order by #{order_by_sql}\n      ", order_by_sql_params}
-
-            _ ->
-              # Need to convert to literal positions for rollup
-              # This shouldn't happen if aggregate view is properly configured
-              # But as a fallback, use column positions 1, 2, 3...
-              rollup_order_parts =
-                selecto.set.order_by
-                |> Enum.with_index(1)
-                |> Enum.map_join(", ", fn {order_spec, index} ->
-                  rollup_literal_order_sql(selecto, order_spec, index)
-                end)
-
-              if rollup_order_parts == "" do
-                {"", []}
-              else
-                {"\n        order by #{rollup_order_parts}\n      ", []}
-              end
-          end
-
-        true ->
-          {order_by_sql, order_by_sql_params} =
-            Params.finalize(order_by_iodata,
-              adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-            )
-
-          {"\n        order by #{order_by_sql}\n      ", order_by_sql_params}
-      end
+      finalize_standard_order(selecto, order_by_iodata, is_rollup_query)
 
     # Phase 4: Build complete iodata structure - all SQL clauses converted
     # Combine regular select fields with window functions
@@ -778,44 +731,11 @@ defmodule Selecto.Builder.Sql do
 
     # Build JSON operations SELECT fields if they exist
     {json_select_clauses, json_select_params} =
-      case Map.get(selecto.set, :json_selects) do
-        nil ->
-          {[], []}
-
-        json_specs when is_list(json_specs) ->
-          json_builder_opts = json_builder_opts(selecto)
-
-          clauses =
-            Enum.map(json_specs, fn spec ->
-              JsonOperations.build_json_select(spec, json_builder_opts)
-            end)
-
-          if clauses == [] do
-            {[], []}
-          else
-            # JSON select builders currently return iodata expressions directly.
-            {clauses, []}
-          end
-      end
+      build_json_selects(selecto)
 
     # Build Array operations SELECT fields if they exist
     {array_select_clauses, array_select_params} =
-      case Map.get(selecto.set, :array_operations) do
-        nil ->
-          {[], []}
-
-        array_specs when is_list(array_specs) ->
-          array_specs
-          |> Enum.filter(fn spec -> not ArrayIntent.is_unnest?(spec) end)
-          |> Enum.map(fn spec ->
-            ArrayIntent.to_sql(spec, [], selecto)
-          end)
-          |> Enum.unzip()
-          |> case do
-            {[], []} -> {[], []}
-            {clauses, params} -> {clauses, List.flatten(params)}
-          end
-      end
+      build_array_selects(selecto)
 
     # Add subselect fields if they exist
     if Selecto.Subselect.has_subselects?(selecto) do
@@ -842,11 +762,7 @@ defmodule Selecto.Builder.Sql do
 
       if extra_clauses != [] do
         combined_select =
-          if select_iodata != [] do
-            [select_iodata, ", "] ++ Enum.intersperse(extra_clauses, ", ")
-          else
-            extra_clauses
-          end
+          combine_extra_selects(select_iodata, extra_clauses)
 
         {aliases, sel_joins, combined_select,
          select_params ++ json_select_params ++ array_select_params}
@@ -980,25 +896,7 @@ defmodule Selecto.Builder.Sql do
 
           json_sorts
           |> Enum.map(fn {spec, direction} ->
-            json_sql = JsonOperations.build_json_order(spec, json_builder_opts)
-
-            dir_str =
-              case direction do
-                :desc -> " desc"
-                _ -> " asc"
-              end
-
-            # `:postgresql_null_order` adapters place NULLs as PostgreSQL does.
-            clause =
-              if Selecto.AdapterSupport.supports_feature?(selecto.adapter, :postgresql_null_order) and
-                   not AdapterSQL.native_null_ordering?(selecto) do
-                null_rank = if direction == :desc, do: " THEN 0 ELSE 1", else: " THEN 1 ELSE 0"
-                ["CASE WHEN ", json_sql, " IS NULL", null_rank, " END asc, ", json_sql, dir_str]
-              else
-                [json_sql, dir_str]
-              end
-
-            {[], clause, []}
+            build_json_order_clause(selecto, spec, direction, json_builder_opts)
           end)
           |> Enum.reduce({[], [], []}, fn {j, c, p}, {acc_j, acc_c, acc_p} ->
             {Enum.reverse(j, acc_j), [c | acc_c], Enum.reverse(p, acc_p)}
@@ -1088,32 +986,7 @@ defmodule Selecto.Builder.Sql do
         {fc ++ [[quoted_table, " ", root_alias]], p, ctes}
 
       join, {fc, p, ctes} ->
-        config = joins_config[join]
-
-        # Skip if join doesn't exist in config
-        if config == nil do
-          {fc, p, ctes}
-        else
-          if Map.get(config, :join_type) == :subquery do
-            build_subquery_join(selecto, join, config, fc, p, ctes)
-          else
-            case detect_advanced_join_pattern(config) do
-              {:hierarchy, pattern} ->
-                Hierarchy.build_hierarchy_join_with_cte(
-                  selecto,
-                  join,
-                  config,
-                  pattern,
-                  fc,
-                  p,
-                  ctes
-                )
-
-              :basic ->
-                {fc ++ [basic_join_iodata(selecto, join, config)], p, ctes}
-            end
-          end
-        end
+        build_generic_join(selecto, join, joins_config, fc, p, ctes)
     end)
   end
 
@@ -1127,20 +1000,7 @@ defmodule Selecto.Builder.Sql do
         {:cont, [[quoted_table, " ", root_alias] | acc]}
 
       join, acc ->
-        case joins_config[join] do
-          nil ->
-            {:cont, acc}
-
-          %{join_type: :subquery} ->
-            {:halt, :generic}
-
-          config ->
-            if detect_advanced_join_pattern(config) == :basic do
-              {:cont, [basic_join_iodata(selecto, join, config) | acc]}
-            else
-              {:halt, :generic}
-            end
-        end
+        build_basic_join(selecto, join, joins_config, acc)
     end)
     |> case do
       :generic -> :generic
@@ -1208,27 +1068,7 @@ defmodule Selecto.Builder.Sql do
     target_alias = to_string(join)
 
     {config, policy} =
-      case Map.get(config, :portable_association) do
-        %{} = association ->
-          policy = Map.get(association, :where, Map.get(association, "where"))
-
-          if is_map(policy) and map_size(policy) > 0 do
-            conditions =
-              Association.policy_conditions(
-                selecto,
-                target_alias,
-                policy,
-                join_relations(selecto, config).target
-              )
-
-            {Map.put(config, :portable_association, drop_policy(association)), conditions}
-          else
-            {config, []}
-          end
-
-        _ ->
-          {config, []}
-      end
+      preserved_association_policy(selecto, target_alias, config)
 
     policy = policy ++ preserved_tenant_bound(selecto, target_alias, config)
 
@@ -1242,15 +1082,7 @@ defmodule Selecto.Builder.Sql do
           # scope in WHERE removes the unmatched target rows.
           {config, policy}
         else
-          case Association.carried_tenant(selecto, target_alias, field) do
-            [] ->
-              {config, policy}
-
-            bound ->
-              {config
-               |> Map.delete(:carry_tenant_field)
-               |> Map.update(:portable_association, nil, &drop_carried/1), policy ++ [bound]}
-          end
+          preserved_carried_tenant(selecto, target_alias, field, config, policy)
         end
     end
   end
@@ -1323,14 +1155,7 @@ defmodule Selecto.Builder.Sql do
       selecto
       |> Selecto.joins()
       |> Enum.any?(fn {_id, config} ->
-        case JoinRules.outer_type(config) do
-          nil ->
-            false
-
-          type ->
-            feature = if type == :right, do: :right_join, else: :full_join
-            not Selecto.AdapterSupport.supports_feature?(adapter, feature)
-        end
+        outer_join_feature_absent?(config, adapter)
       end)
 
     if absent? do
@@ -1816,7 +1641,7 @@ defmodule Selecto.Builder.Sql do
         unnest_clauses = Enum.reverse(unnest_clauses)
         params = Enum.reverse(params)
 
-        # Format as comma-separated FROM clause additions  
+        # Format as comma-separated FROM clause additions
         {unnest_clauses, params}
     end
   end
@@ -2047,16 +1872,7 @@ defmodule Selecto.Builder.Sql do
   def own_ctes(%{set: %{} = set} = body, seen) do
     set =
       Enum.reduce([:ctes, :values_clauses], set, fn key, set ->
-        case Map.fetch(set, key) do
-          {:ok, lists} when is_list(lists) ->
-            case Enum.reject(lists, &(&1 in seen)) do
-              ^lists -> set
-              kept -> Map.put(set, key, kept)
-            end
-
-          _absent ->
-            set
-        end
+        remove_seen_ctes(set, key, seen)
       end)
 
     %{body | set: set}
@@ -2093,18 +1909,7 @@ defmodule Selecto.Builder.Sql do
       rows
       |> Enum.with_index()
       |> Enum.map(fn {row, row_index} ->
-        columns =
-          fields
-          |> Enum.map(fn field ->
-            {_, value} = Enum.find(row, fn {key, _} -> to_string(key) == to_string(field) end)
-            marker = {:param, value}
-
-            if row_index == 0,
-              do: [marker, " AS ", quote_identifier(selecto, field)],
-              else: marker
-          end)
-
-        ["SELECT ", Enum.intersperse(columns, ", ")]
+        values_relation_row(selecto, fields, row, row_index)
       end)
 
     sql = [
@@ -2119,4 +1924,251 @@ defmodule Selecto.Builder.Sql do
 
   # Phase 1: Legacy join builders removed - replaced with CTE-enhanced versions above
   # Phase 2+: Full advanced join functionality will be implemented in specialized modules
+
+  defp finalize_rollup_order(selecto, order_by_iodata) do
+    case selecto.set.order_by do
+      [{{:literal_position, _}, _} | _] ->
+        # Already using literal positions, finalize normally
+        {order_by_sql, order_by_sql_params} =
+          Params.finalize(order_by_iodata,
+            adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+          )
+
+        {"\n        order by #{order_by_sql}\n      ", order_by_sql_params}
+
+      _ ->
+        # Need to convert to literal positions for rollup
+        # This shouldn't happen if aggregate view is properly configured
+        # But as a fallback, use column positions 1, 2, 3...
+        rollup_order_parts =
+          selecto.set.order_by
+          |> Enum.with_index(1)
+          |> Enum.map_join(", ", fn {order_spec, index} ->
+            rollup_literal_order_sql(selecto, order_spec, index)
+          end)
+
+        if rollup_order_parts == "" do
+          {"", []}
+        else
+          {"\n        order by #{rollup_order_parts}\n      ", []}
+        end
+    end
+  end
+
+  defp finalize_standard_order(selecto, order_by_iodata, is_rollup_query) do
+    cond do
+      order_by_iodata in [[], [""]] ->
+        {"", []}
+
+      is_rollup_query ->
+        # For rollup queries, check if we're already using literal positions
+        # If so, the order_by_iodata should already be correct
+        # Otherwise convert to use positions
+        finalize_rollup_order(selecto, order_by_iodata)
+
+      true ->
+        {order_by_sql, order_by_sql_params} =
+          Params.finalize(order_by_iodata,
+            adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+          )
+
+        {"\n        order by #{order_by_sql}\n      ", order_by_sql_params}
+    end
+  end
+
+  defp build_json_selects(selecto) do
+    case Map.get(selecto.set, :json_selects) do
+      nil ->
+        {[], []}
+
+      json_specs when is_list(json_specs) ->
+        json_builder_opts = json_builder_opts(selecto)
+
+        clauses =
+          Enum.map(json_specs, fn spec ->
+            JsonOperations.build_json_select(spec, json_builder_opts)
+          end)
+
+        if clauses == [] do
+          {[], []}
+        else
+          # JSON select builders currently return iodata expressions directly.
+          {clauses, []}
+        end
+    end
+  end
+
+  defp build_array_selects(selecto) do
+    case Map.get(selecto.set, :array_operations) do
+      nil ->
+        {[], []}
+
+      array_specs when is_list(array_specs) ->
+        array_specs
+        |> Enum.filter(fn spec -> not ArrayIntent.is_unnest?(spec) end)
+        |> Enum.map(fn spec ->
+          ArrayIntent.to_sql(spec, [], selecto)
+        end)
+        |> Enum.unzip()
+        |> case do
+          {[], []} -> {[], []}
+          {clauses, params} -> {clauses, List.flatten(params)}
+        end
+    end
+  end
+
+  defp combine_extra_selects(select_iodata, extra_clauses) do
+    if select_iodata != [] do
+      [select_iodata, ", "] ++ Enum.intersperse(extra_clauses, ", ")
+    else
+      extra_clauses
+    end
+  end
+
+  defp build_json_order_clause(selecto, spec, direction, json_builder_opts) do
+    json_sql = JsonOperations.build_json_order(spec, json_builder_opts)
+
+    dir_str =
+      case direction do
+        :desc -> " desc"
+        _ -> " asc"
+      end
+
+    # `:postgresql_null_order` adapters place NULLs as PostgreSQL does.
+    clause =
+      if Selecto.AdapterSupport.supports_feature?(selecto.adapter, :postgresql_null_order) and
+           not AdapterSQL.native_null_ordering?(selecto) do
+        null_rank = if direction == :desc, do: " THEN 0 ELSE 1", else: " THEN 1 ELSE 0"
+        ["CASE WHEN ", json_sql, " IS NULL", null_rank, " END asc, ", json_sql, dir_str]
+      else
+        [json_sql, dir_str]
+      end
+
+    {[], clause, []}
+  end
+
+  defp build_generic_advanced_join(selecto, join, config, fc, p, ctes) do
+    case detect_advanced_join_pattern(config) do
+      {:hierarchy, pattern} ->
+        Hierarchy.build_hierarchy_join_with_cte(
+          selecto,
+          join,
+          config,
+          pattern,
+          fc,
+          p,
+          ctes
+        )
+
+      :basic ->
+        {fc ++ [basic_join_iodata(selecto, join, config)], p, ctes}
+    end
+  end
+
+  defp build_generic_join(selecto, join, joins_config, fc, p, ctes) do
+    config = joins_config[join]
+
+    # Skip if join doesn't exist in config
+    if config == nil do
+      {fc, p, ctes}
+    else
+      if Map.get(config, :join_type) == :subquery do
+        build_subquery_join(selecto, join, config, fc, p, ctes)
+      else
+        build_generic_advanced_join(selecto, join, config, fc, p, ctes)
+      end
+    end
+  end
+
+  defp build_basic_join(selecto, join, joins_config, acc) do
+    case joins_config[join] do
+      nil ->
+        {:cont, acc}
+
+      %{join_type: :subquery} ->
+        {:halt, :generic}
+
+      config ->
+        if detect_advanced_join_pattern(config) == :basic do
+          {:cont, [basic_join_iodata(selecto, join, config) | acc]}
+        else
+          {:halt, :generic}
+        end
+    end
+  end
+
+  defp preserved_association_policy(selecto, target_alias, config) do
+    case Map.get(config, :portable_association) do
+      %{} = association ->
+        policy = Map.get(association, :where, Map.get(association, "where"))
+
+        if is_map(policy) and map_size(policy) > 0 do
+          conditions =
+            Association.policy_conditions(
+              selecto,
+              target_alias,
+              policy,
+              join_relations(selecto, config).target
+            )
+
+          {Map.put(config, :portable_association, drop_policy(association)), conditions}
+        else
+          {config, []}
+        end
+
+      _ ->
+        {config, []}
+    end
+  end
+
+  defp preserved_carried_tenant(selecto, target_alias, field, config, policy) do
+    case Association.carried_tenant(selecto, target_alias, field) do
+      [] ->
+        {config, policy}
+
+      bound ->
+        {config
+         |> Map.delete(:carry_tenant_field)
+         |> Map.update(:portable_association, nil, &drop_carried/1), policy ++ [bound]}
+    end
+  end
+
+  defp outer_join_feature_absent?(config, adapter) do
+    case JoinRules.outer_type(config) do
+      nil ->
+        false
+
+      type ->
+        feature = if type == :right, do: :right_join, else: :full_join
+        not Selecto.AdapterSupport.supports_feature?(adapter, feature)
+    end
+  end
+
+  defp remove_seen_ctes(set, key, seen) do
+    case Map.fetch(set, key) do
+      {:ok, lists} when is_list(lists) ->
+        case Enum.reject(lists, &(&1 in seen)) do
+          ^lists -> set
+          kept -> Map.put(set, key, kept)
+        end
+
+      _absent ->
+        set
+    end
+  end
+
+  defp values_relation_row(selecto, fields, row, row_index) do
+    columns =
+      fields
+      |> Enum.map(fn field ->
+        {_, value} = Enum.find(row, fn {key, _} -> to_string(key) == to_string(field) end)
+        marker = {:param, value}
+
+        if row_index == 0,
+          do: [marker, " AS ", quote_identifier(selecto, field)],
+          else: marker
+      end)
+
+    ["SELECT ", Enum.intersperse(columns, ", ")]
+  end
 end

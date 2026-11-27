@@ -88,15 +88,7 @@ defmodule Selecto.SQL.QualifiedIdentifier do
       end
 
     detail =
-      case reason do
-        :empty -> "must not be empty"
-        :invalid_type -> "must be a non-empty atom or string"
-        :invalid_utf8 -> "must be valid UTF-8"
-        :empty_part -> "contains an empty component"
-        :invalid_characters -> "contains characters outside the portable SQL identifier subset"
-        :part_too_long -> "exceeds the #{error.max_bytes}-byte component limit"
-        :qualified_identifier_not_allowed -> "must not be qualified"
-      end
+      error_detail(reason, error)
 
     "invalid SQL identifier #{inspect(identifier)}#{location}: #{detail}"
   end
@@ -118,15 +110,7 @@ defmodule Selecto.SQL.QualifiedIdentifier do
         invalid(identifier, :qualified_identifier_not_allowed)
 
       true ->
-        identifier
-        |> String.split(".", trim: false)
-        |> Enum.with_index()
-        |> Enum.reduce_while(:ok, fn {part, index}, :ok ->
-          case validate_component(identifier, part, index, policy) do
-            :ok -> {:cont, :ok}
-            {:error, _error} = error -> {:halt, error}
-          end
-        end)
+        validate_components(identifier, policy)
     end
   end
 
@@ -194,4 +178,28 @@ defmodule Selecto.SQL.QualifiedIdentifier do
   end
 
   defp policy(_other), do: %{}
+
+  defp error_detail(reason, error) do
+    case reason do
+      :empty -> "must not be empty"
+      :invalid_type -> "must be a non-empty atom or string"
+      :invalid_utf8 -> "must be valid UTF-8"
+      :empty_part -> "contains an empty component"
+      :invalid_characters -> "contains characters outside the portable SQL identifier subset"
+      :part_too_long -> "exceeds the #{error.max_bytes}-byte component limit"
+      :qualified_identifier_not_allowed -> "must not be qualified"
+    end
+  end
+
+  defp validate_components(identifier, policy) do
+    identifier
+    |> String.split(".", trim: false)
+    |> Enum.with_index()
+    |> Enum.reduce_while(:ok, fn {part, index}, :ok ->
+      case validate_component(identifier, part, index, policy) do
+        :ok -> {:cont, :ok}
+        {:error, _error} = error -> {:halt, error}
+      end
+    end)
+  end
 end

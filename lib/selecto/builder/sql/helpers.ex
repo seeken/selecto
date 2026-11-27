@@ -234,13 +234,7 @@ defmodule Selecto.Builder.Sql.Helpers do
     own =
       Enum.flat_map(List.wrap(Map.get(set, :ctes)), fn
         {tag, sql, _params} when tag in [:raw_cte, :raw_recursive_cte] ->
-          case RawCte.entries(sql, dialect) do
-            {:ok, entries} ->
-              for {n, quoted?} <- entries, do: {n, if(quoted?, do: :quoted_raw, else: :raw)}
-
-            :error ->
-              []
-          end
+          raw_cte_list_entries(sql, dialect)
 
         %{name: n} when not is_nil(n) ->
           [{to_string(n), :list}]
@@ -477,6 +471,16 @@ defmodule Selecto.Builder.Sql.Helpers do
       nil -> quote_identifier(selecto, join)
       "" -> quote_identifier(selecto, join)
       sig -> quote_identifier(selecto, "#{join}_#{sig}")
+    end
+  end
+
+  defp raw_cte_list_entries(sql, dialect) do
+    case RawCte.entries(sql, dialect) do
+      {:ok, entries} ->
+        for {n, quoted?} <- entries, do: {n, if(quoted?, do: :quoted_raw, else: :raw)}
+
+      :error ->
+        []
     end
   end
 end
