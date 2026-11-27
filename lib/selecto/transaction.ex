@@ -161,13 +161,15 @@ defmodule Selecto.Transaction do
   defp observe_scope(ref, error) do
     scopes = Process.get(@scope_stack, [])
 
-    Process.put(
-      @scope_stack,
-      Enum.map(scopes, fn
-        {^ref, nil} -> {ref, error}
-        frame -> frame
-      end)
-    )
+    if List.keymember?(scopes, ref, 0) do
+      Process.put(
+        @scope_stack,
+        Enum.map(scopes, fn
+          {^ref, nil} -> {ref, error}
+          frame -> frame
+        end)
+      )
+    end
   end
 
   defp rollback_reason(%Error{} = reason), do: reason

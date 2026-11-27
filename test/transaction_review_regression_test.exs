@@ -91,6 +91,15 @@ defmodule Selecto.TransactionReviewRegressionTest do
 
     error = assert_raise Error, fn -> Enum.to_list(escaped) end
     assert error.code == :stale_transaction
+    refute {Selecto.Transaction, :scopes} in Process.get_keys()
+  end
+
+  test "stale execute does not recreate completed transaction tracking", context do
+    assert {:ok, escaped} = Selecto.transaction(context.engine, fn tx -> tx end)
+    refute {Selecto.Transaction, :scopes} in Process.get_keys()
+
+    assert {:error, %Error{code: :stale_transaction}} = Selecto.execute(escaped)
+    refute {Selecto.Transaction, :scopes} in Process.get_keys()
   end
 
   test "a suspended continuation checks scope again", %{engine: engine} do
@@ -113,8 +122,11 @@ defmodule Selecto.TransactionReviewRegressionTest do
                continuation
              end)
 
-    error = assert_raise Error, fn -> continuation.({:cont, []}) end
-    assert error.code == :stale_transaction
+    for command <- [:cont, :halt] do
+      error = assert_raise Error, fn -> continuation.({command, []}) end
+      assert error.code == :stale_transaction
+      refute {Selecto.Transaction, :scopes} in Process.get_keys()
+    end
   end
 
   test "a resumed stream failure is observed before it raises", context do
