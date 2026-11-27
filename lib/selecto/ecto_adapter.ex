@@ -308,11 +308,9 @@ defmodule Selecto.EctoAdapter do
   defp get_association_type(_), do: :unknown
 
   defp fetch_association(schema, assoc_name) when is_atom(schema) and is_atom(assoc_name) do
-    try do
-      schema.__schema__(:association, assoc_name)
-    rescue
-      _ -> nil
-    end
+    schema.__schema__(:association, assoc_name)
+  rescue
+    _ -> nil
   end
 
   defp fetch_association(_schema, _assoc_name), do: nil
@@ -350,14 +348,12 @@ defmodule Selecto.EctoAdapter do
   end
 
   defp schema_primary_key(schema) when is_atom(schema) do
-    try do
-      case schema.__schema__(:primary_key) do
-        [primary_key | _] -> primary_key
-        _ -> :id
-      end
-    rescue
+    case schema.__schema__(:primary_key) do
+      [primary_key | _] -> primary_key
       _ -> :id
     end
+  rescue
+    _ -> :id
   end
 
   defp schema_primary_key(_schema), do: :id
@@ -460,13 +456,11 @@ defmodule Selecto.EctoAdapter do
   end
 
   defp is_ecto_schema?(module) when is_atom(module) do
-    try do
-      # Check if it's a module that has __schema__/1 function
-      module.__schema__(:source)
-      true
-    rescue
-      _ -> false
-    end
+    # Check if it's a module that has __schema__/1 function
+    module.__schema__(:source)
+    true
+  rescue
+    _ -> false
   end
 
   defp is_ecto_schema?(_), do: false

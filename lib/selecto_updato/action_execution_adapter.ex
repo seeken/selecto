@@ -181,11 +181,9 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
   defp action_authorization_grant(%ActionPlan{} = plan), do: plan.authorization_grant
 
   defp invoke_adapter(adapter, callback, plan, context, opts, grant) do
-    try do
-      apply(adapter, callback, [plan, context, opts])
-    after
-      ActionAuthorization.revoke(grant)
-    end
+    apply(adapter, callback, [plan, context, opts])
+  after
+    ActionAuthorization.revoke(grant)
   end
 
   defp maybe_put_action_audit(context, %ActionPlan{} = plan, phase, decision, opts) do

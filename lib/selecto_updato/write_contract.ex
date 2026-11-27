@@ -656,11 +656,9 @@ defmodule SelectoUpdato.WriteContract do
   defp normalize_operation_name(op) when is_atom(op), do: op
 
   defp normalize_operation_name(op) when is_binary(op) do
-    try do
-      String.to_existing_atom(op)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(op)
+  rescue
+    ArgumentError -> nil
   end
 
   defp normalize_operation_name(_), do: nil
@@ -668,11 +666,9 @@ defmodule SelectoUpdato.WriteContract do
   defp normalize_key_name(key) when is_atom(key), do: key
 
   defp normalize_key_name(key) when is_binary(key) do
-    try do
-      String.to_existing_atom(key)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(key)
+  rescue
+    ArgumentError -> nil
   end
 
   defp normalize_key_name(_), do: nil

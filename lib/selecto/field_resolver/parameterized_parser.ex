@@ -87,47 +87,45 @@ defmodule Selecto.FieldResolver.ParameterizedParser do
   """
   @spec validate_parameters([parameter()], [map()]) :: {:ok, [map()]} | {:error, String.t()}
   def validate_parameters(provided_params, param_definitions) do
-    try do
-      validated_params =
-        param_definitions
-        |> Enum.with_index()
-        |> Enum.map(fn {definition, index} ->
-          case Enum.at(provided_params, index) do
-            nil ->
-              # Use default value if provided
-              default_value = Map.get(definition, :default)
-              required = Map.get(definition, :required, false)
+    validated_params =
+      param_definitions
+      |> Enum.with_index()
+      |> Enum.map(fn {definition, index} ->
+        case Enum.at(provided_params, index) do
+          nil ->
+            # Use default value if provided
+            default_value = Map.get(definition, :default)
+            required = Map.get(definition, :required, false)
 
-              case {default_value, required} do
-                {nil, true} ->
-                  throw(
-                    {:error,
-                     "Required parameter '#{definition.name}' missing at position #{index + 1}"}
-                  )
+            case {default_value, required} do
+              {nil, true} ->
+                throw(
+                  {:error,
+                   "Required parameter '#{definition.name}' missing at position #{index + 1}"}
+                )
 
-                {default_value, _} ->
-                  %{name: definition.name, value: default_value, type: definition.type}
-              end
+              {default_value, _} ->
+                %{name: definition.name, value: default_value, type: definition.type}
+            end
 
-            {provided_type, provided_value} ->
-              expected_type = definition.type
+          {provided_type, provided_value} ->
+            expected_type = definition.type
 
-              case validate_parameter_type(provided_type, provided_value, expected_type) do
-                {:ok, validated_value} ->
-                  %{name: definition.name, value: validated_value, type: expected_type}
+            case validate_parameter_type(provided_type, provided_value, expected_type) do
+              {:ok, validated_value} ->
+                %{name: definition.name, value: validated_value, type: expected_type}
 
-                {:error, reason} ->
-                  throw(
-                    {:error, "Parameter '#{definition.name}' at position #{index + 1}: #{reason}"}
-                  )
-              end
-          end
-        end)
+              {:error, reason} ->
+                throw(
+                  {:error, "Parameter '#{definition.name}' at position #{index + 1}: #{reason}"}
+                )
+            end
+        end
+      end)
 
-      {:ok, validated_params}
-    catch
-      {:error, reason} -> {:error, reason}
-    end
+    {:ok, validated_params}
+  catch
+    {:error, reason} -> {:error, reason}
   end
 
   # Private Implementation
@@ -157,20 +155,18 @@ defmodule Selecto.FieldResolver.ParameterizedParser do
   defp parse_parameters(nil), do: {:ok, []}
 
   defp parse_parameters(params) do
-    try do
-      parsed_params = Enum.map(params, &parse_single_parameter/1)
+    parsed_params = Enum.map(params, &parse_single_parameter/1)
 
-      # Check for any error results
-      case Enum.find(parsed_params, fn
-             {:error, _} -> true
-             _ -> false
-           end) do
-        {:error, reason} -> {:error, reason}
-        nil -> {:ok, parsed_params}
-      end
-    rescue
-      e -> {:error, "Error parsing parameters: #{Exception.message(e)}"}
+    # Check for any error results
+    case Enum.find(parsed_params, fn
+           {:error, _} -> true
+           _ -> false
+         end) do
+      {:error, reason} -> {:error, reason}
+      nil -> {:ok, parsed_params}
     end
+  rescue
+    e -> {:error, "Error parsing parameters: #{Exception.message(e)}"}
   end
 
   @doc """

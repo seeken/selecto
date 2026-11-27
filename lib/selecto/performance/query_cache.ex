@@ -165,14 +165,12 @@ defmodule Selecto.Performance.QueryCache do
   Generate a cache key from Selecto query.
   """
   def generate_key(selecto) do
-    try do
-      {sql, params} = Selecto.to_sql(selecto)
-      generate_key_from_sql(sql, params)
-    rescue
-      _ ->
-        :crypto.hash(:sha256, :erlang.term_to_binary(selecto))
-        |> Base.encode16(case: :lower)
-    end
+    {sql, params} = Selecto.to_sql(selecto)
+    generate_key_from_sql(sql, params)
+  rescue
+    _ ->
+      :crypto.hash(:sha256, :erlang.term_to_binary(selecto))
+      |> Base.encode16(case: :lower)
   end
 
   @doc """

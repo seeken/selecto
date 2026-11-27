@@ -448,11 +448,9 @@ defmodule Selecto.Subselect do
   end
 
   defp normalize_schema_reference(schema) when is_binary(schema) do
-    try do
-      String.to_existing_atom(schema)
-    rescue
-      ArgumentError -> schema
-    end
+    String.to_existing_atom(schema)
+  rescue
+    ArgumentError -> schema
   end
 
   defp fetch_schema_config(schemas, schema_key) when is_map(schemas) do

@@ -41,32 +41,30 @@ defmodule Selecto.Output.Transformers.Maps do
   @spec transform(list(), list(), Selecto.Types.result_aliases(), keyword()) ::
           {:ok, list(map())} | {:error, term()}
   def transform(rows, columns, aliases, options \\ []) do
-    try do
-      # Validate and set defaults for options
-      opts =
-        Keyword.validate!(options,
-          keys: :strings,
-          transform: :none,
-          coerce_types: false,
-          null_handling: :preserve
-        )
+    # Validate and set defaults for options
+    opts =
+      Keyword.validate!(options,
+        keys: :strings,
+        transform: :none,
+        coerce_types: false,
+        null_handling: :preserve
+      )
 
-      # Transform column names based on options
-      transformed_columns = transform_column_names(columns, aliases, opts)
+    # Transform column names based on options
+    transformed_columns = transform_column_names(columns, aliases, opts)
 
-      # Convert rows to maps
-      maps =
-        Enum.map(rows, fn row ->
-          transformed_columns
-          |> Enum.zip(row)
-          |> handle_null_values(opts[:null_handling])
-          |> Enum.into(%{})
-        end)
+    # Convert rows to maps
+    maps =
+      Enum.map(rows, fn row ->
+        transformed_columns
+        |> Enum.zip(row)
+        |> handle_null_values(opts[:null_handling])
+        |> Enum.into(%{})
+      end)
 
-      {:ok, maps}
-    rescue
-      error -> {:error, {:transformation_failed, error}}
-    end
+    {:ok, maps}
+  rescue
+    error -> {:error, {:transformation_failed, error}}
   end
 
   @doc """
@@ -78,35 +76,33 @@ defmodule Selecto.Output.Transformers.Maps do
   @spec transform_with_types(list(), list(), Selecto.Types.result_aliases(), keyword()) ::
           {:ok, list(map())} | {:error, term()}
   def transform_with_types(rows, columns, aliases, options \\ []) do
-    try do
-      # For now, we'll implement basic type coercion
-      # In a full implementation, this would use column type metadata
-      # from the database query result
-      opts =
-        Keyword.validate!(options,
-          keys: :strings,
-          transform: :none,
-          coerce: :safe,
-          preserve: [],
-          custom_coercions: %{}
-        )
+    # For now, we'll implement basic type coercion
+    # In a full implementation, this would use column type metadata
+    # from the database query result
+    opts =
+      Keyword.validate!(options,
+        keys: :strings,
+        transform: :none,
+        coerce: :safe,
+        preserve: [],
+        custom_coercions: %{}
+      )
 
-      # Transform column names
-      transformed_columns = transform_column_names(columns, aliases, opts)
+    # Transform column names
+    transformed_columns = transform_column_names(columns, aliases, opts)
 
-      # Convert rows with type coercion
-      maps =
-        Enum.map(rows, fn row ->
-          transformed_columns
-          |> Enum.zip(row)
-          |> Enum.map(fn {key, value} -> {key, coerce_value(value, opts)} end)
-          |> Enum.into(%{})
-        end)
+    # Convert rows with type coercion
+    maps =
+      Enum.map(rows, fn row ->
+        transformed_columns
+        |> Enum.zip(row)
+        |> Enum.map(fn {key, value} -> {key, coerce_value(value, opts)} end)
+        |> Enum.into(%{})
+      end)
 
-      {:ok, maps}
-    rescue
-      error -> {:error, {:type_coercion_failed, error}}
-    end
+    {:ok, maps}
+  rescue
+    error -> {:error, {:type_coercion_failed, error}}
   end
 
   # Private helper functions
@@ -179,11 +175,9 @@ defmodule Selecto.Output.Transformers.Maps do
   defp convert_to_key_type(name, :existing_atoms), do: existing_atom_or_string(name)
 
   defp existing_atom_or_string(name) do
-    try do
-      String.to_existing_atom(name)
-    rescue
-      ArgumentError -> name
-    end
+    String.to_existing_atom(name)
+  rescue
+    ArgumentError -> name
   end
 
   defp handle_null_values(key_value_pairs, :preserve), do: key_value_pairs

@@ -212,36 +212,34 @@ defmodule Selecto.Output.Transformers.Structs do
     do: {:error, "default_values must be a map, got: #{inspect(defaults)}"}
 
   defp build_field_mappings(columns, aliases, struct_module, options) do
-    try do
-      struct_fields = struct_module.__struct__() |> Map.keys() |> MapSet.new()
+    struct_fields = struct_module.__struct__() |> Map.keys() |> MapSet.new()
 
-      mappings =
-        Enum.with_index(columns)
-        |> Enum.map(fn {column, index} ->
-          # Get the effective column name (check aliases first)
-          effective_name = Map.get(aliases, column, column)
+    mappings =
+      Enum.with_index(columns)
+      |> Enum.map(fn {column, index} ->
+        # Get the effective column name (check aliases first)
+        effective_name = Map.get(aliases, column, column)
 
-          # Apply custom field mapping if provided
-          # Check if field_mapping has numeric keys or string keys
-          mapped_name =
-            case Map.get(options.field_mapping, index) do
-              nil -> Map.get(options.field_mapping, effective_name, effective_name)
-              mapped -> mapped
-            end
+        # Apply custom field mapping if provided
+        # Check if field_mapping has numeric keys or string keys
+        mapped_name =
+          case Map.get(options.field_mapping, index) do
+            nil -> Map.get(options.field_mapping, effective_name, effective_name)
+            mapped -> mapped
+          end
 
-          # Apply key transformation
-          final_name = transform_field_name(mapped_name, options.transform_keys)
+        # Apply key transformation
+        final_name = transform_field_name(mapped_name, options.transform_keys)
 
-          field_atom = resolve_struct_field(final_name, struct_fields)
+        field_atom = resolve_struct_field(final_name, struct_fields)
 
-          {index, field_atom, effective_name}
-        end)
+        {index, field_atom, effective_name}
+      end)
 
-      {:ok, mappings}
-    rescue
-      error ->
-        {:error, "Error building field mappings: #{inspect(error)}"}
-    end
+    {:ok, mappings}
+  rescue
+    error ->
+      {:error, "Error building field mappings: #{inspect(error)}"}
   end
 
   defp transform_field_name(name, :none), do: name
@@ -307,58 +305,54 @@ defmodule Selecto.Output.Transformers.Structs do
   end
 
   defp transform_rows(rows, columns, field_mappings, struct_module, options) do
-    try do
-      structs =
-        Enum.map(rows, fn row ->
-          case transform_single_row(row, columns, field_mappings, struct_module, options) do
-            {:ok, struct_instance} -> struct_instance
-            {:error, reason} -> throw({:transform_error, reason})
-          end
-        end)
+    structs =
+      Enum.map(rows, fn row ->
+        case transform_single_row(row, columns, field_mappings, struct_module, options) do
+          {:ok, struct_instance} -> struct_instance
+          {:error, reason} -> throw({:transform_error, reason})
+        end
+      end)
 
-      {:ok, structs}
-    catch
-      {:transform_error, reason} -> {:error, reason}
-      error -> {:error, "Unexpected error during struct transformation: #{inspect(error)}"}
-    end
+    {:ok, structs}
+  catch
+    {:transform_error, reason} -> {:error, reason}
+    error -> {:error, "Unexpected error during struct transformation: #{inspect(error)}"}
   end
 
   defp transform_single_row(row, columns, field_mappings, struct_module, options) do
-    try do
-      # Build the field map with proper values
-      field_map =
-        field_mappings
-        |> Enum.reduce(%{}, fn {index, field_atom, _original_name}, acc ->
-          value = get_row_value(row, index)
+    # Build the field map with proper values
+    field_map =
+      field_mappings
+      |> Enum.reduce(%{}, fn {index, field_atom, _original_name}, acc ->
+        value = get_row_value(row, index)
 
-          # Apply type coercion if enabled
-          final_value =
-            if options.coerce_types do
-              column_type = get_column_type(columns, index)
-              TypeCoercion.coerce_value(value, column_type, options.type_strategy, %{})
-            else
-              value
-            end
+        # Apply type coercion if enabled
+        final_value =
+          if options.coerce_types do
+            column_type = get_column_type(columns, index)
+            TypeCoercion.coerce_value(value, column_type, options.type_strategy, %{})
+          else
+            value
+          end
 
-          Map.put(acc, field_atom, final_value)
-        end)
+        Map.put(acc, field_atom, final_value)
+      end)
 
-      # Add default values for missing fields
-      field_map_with_defaults = Map.merge(options.default_values, field_map)
+    # Add default values for missing fields
+    field_map_with_defaults = Map.merge(options.default_values, field_map)
 
-      # Validate struct fields if requested
-      if options.validate_fields do
-        case validate_struct_fields(struct_module, field_map_with_defaults, options) do
-          :ok -> create_struct_instance(struct_module, field_map_with_defaults, options)
-          {:error, reason} -> {:error, reason}
-        end
-      else
-        create_struct_instance(struct_module, field_map_with_defaults, options)
+    # Validate struct fields if requested
+    if options.validate_fields do
+      case validate_struct_fields(struct_module, field_map_with_defaults, options) do
+        :ok -> create_struct_instance(struct_module, field_map_with_defaults, options)
+        {:error, reason} -> {:error, reason}
       end
-    rescue
-      error ->
-        {:error, "Error transforming row to struct: #{inspect(error)}"}
+    else
+      create_struct_instance(struct_module, field_map_with_defaults, options)
     end
+  rescue
+    error ->
+      {:error, "Error transforming row to struct: #{inspect(error)}"}
   end
 
   defp get_row_value(row, index) when is_list(row) do
@@ -382,61 +376,57 @@ defmodule Selecto.Output.Transformers.Structs do
   defp get_column_type(_columns, _index), do: nil
 
   defp validate_struct_fields(struct_module, field_map, options) do
-    try do
-      # Get struct's required fields if enforce_keys is enabled
-      if options.enforce_keys do
-        # Simple approach: try to create the struct and see if it would work
-        # Since we can't easily detect @enforce_keys dynamically, we'll use a practical approach
+    # Get struct's required fields if enforce_keys is enabled
+    if options.enforce_keys do
+      # Simple approach: try to create the struct and see if it would work
+      # Since we can't easily detect @enforce_keys dynamically, we'll use a practical approach
 
-        # For this implementation, we'll check if the created struct has nil values
-        # in fields that might be required. A more robust solution would need
-        # compile-time information about @enforce_keys
+      # For this implementation, we'll check if the created struct has nil values
+      # in fields that might be required. A more robust solution would need
+      # compile-time information about @enforce_keys
 
-        _created_struct = struct(struct_module, field_map)
+      _created_struct = struct(struct_module, field_map)
 
-        # Get the struct module name to check for known patterns
-        module_name = struct_module |> Atom.to_string()
+      # Get the struct module name to check for known patterns
+      module_name = struct_module |> Atom.to_string()
 
-        # For the test case, if this is RequiredFieldsUser, we know id and name are required
-        required_fields =
-          case module_name do
-            "Elixir.Selecto.Output.Transformers.StructsTest.RequiredFieldsUser" -> [:id, :name]
-            # For other structs, assume no required fields unless detected
-            _ -> []
-          end
-
-        # Check if any required fields are missing or nil
-        missing_keys =
-          Enum.filter(required_fields, fn key ->
-            case Map.get(field_map, key) do
-              # Key is missing or explicitly nil
-              nil -> true
-              # Key has a non-nil value
-              _ -> false
-            end
-          end)
-
-        if missing_keys != [] do
-          {:error, "Missing required struct fields: #{inspect(missing_keys)}"}
-        else
-          :ok
+      # For the test case, if this is RequiredFieldsUser, we know id and name are required
+      required_fields =
+        case module_name do
+          "Elixir.Selecto.Output.Transformers.StructsTest.RequiredFieldsUser" -> [:id, :name]
+          # For other structs, assume no required fields unless detected
+          _ -> []
         end
+
+      # Check if any required fields are missing or nil
+      missing_keys =
+        Enum.filter(required_fields, fn key ->
+          case Map.get(field_map, key) do
+            # Key is missing or explicitly nil
+            nil -> true
+            # Key has a non-nil value
+            _ -> false
+          end
+        end)
+
+      if missing_keys != [] do
+        {:error, "Missing required struct fields: #{inspect(missing_keys)}"}
       else
         :ok
       end
-    rescue
-      error ->
-        {:error, "Error validating struct fields: #{inspect(error)}"}
+    else
+      :ok
     end
+  rescue
+    error ->
+      {:error, "Error validating struct fields: #{inspect(error)}"}
   end
 
   defp create_struct_instance(struct_module, field_map, _options) do
-    try do
-      struct_instance = struct(struct_module, field_map)
-      {:ok, struct_instance}
-    rescue
-      error ->
-        {:error, "Error creating struct instance: #{inspect(error)}"}
-    end
+    struct_instance = struct(struct_module, field_map)
+    {:ok, struct_instance}
+  rescue
+    error ->
+      {:error, "Error creating struct instance: #{inspect(error)}"}
   end
 end

@@ -718,11 +718,9 @@ defmodule Selecto.Domain.Choices do
   defp fetch_key(_map, _key), do: :error
 
   defp safe_existing_atom(value) when is_binary(value) do
-    try do
-      String.to_existing_atom(value)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(value)
+  rescue
+    ArgumentError -> nil
   end
 
   defp error(code, path, message, attrs) do

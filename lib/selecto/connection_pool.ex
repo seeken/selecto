@@ -493,15 +493,13 @@ defmodule Selecto.ConnectionPool do
   defp pool_adapter(_pool_ref), do: Selecto.AdapterSupport.default_adapter()
 
   defp validate_pool_health(%{pool_pid: pool_pid}) when is_pid(pool_pid) do
-    try do
-      if Process.alive?(pool_pid) do
-        :ok
-      else
-        {:error, "Pool process not alive"}
-      end
-    rescue
-      error -> {:error, error}
+    if Process.alive?(pool_pid) do
+      :ok
+    else
+      {:error, "Pool process not alive"}
     end
+  rescue
+    error -> {:error, error}
   end
 
   defp validate_pool_health(%{adapter: adapter, connection: connection}) do
@@ -657,13 +655,11 @@ defmodule Selecto.ConnectionPool do
   end
 
   defp process_reference_alive?(name) when is_tuple(name) do
-    try do
-      is_pid(GenServer.whereis(name))
-    rescue
-      _exception -> false
-    catch
-      :exit, _reason -> false
-    end
+    is_pid(GenServer.whereis(name))
+  rescue
+    _exception -> false
+  catch
+    :exit, _reason -> false
   end
 
   defp process_reference_alive?(_reference), do: false

@@ -113,42 +113,40 @@ defmodule Selecto.Verification.GovernedQueryComposition do
   end
 
   defp attempt_terminal_set_mutation(form, state) do
-    try do
-      query = apply_safe_form(form, state)
+    query = apply_safe_form(form, state)
 
+    {:next,
+     %{
+       state
+       | query: query,
+         used: state.used ++ [form],
+         attempt: %{
+           boundary: :terminal_set,
+           form: form,
+           outcome: :accepted,
+           query_unchanged?: query == state.query
+         }
+     }, %{form: form, boundary: :terminal_set, outcome: :accepted}}
+  rescue
+    error in ArgumentError ->
       {:next,
        %{
          state
-         | query: query,
-           used: state.used ++ [form],
+         | used: state.used ++ [form],
            attempt: %{
              boundary: :terminal_set,
              form: form,
-             outcome: :accepted,
-             query_unchanged?: query == state.query
+             outcome: :rejected,
+             query_unchanged?: true,
+             message: Exception.message(error)
            }
-       }, %{form: form, boundary: :terminal_set, outcome: :accepted}}
-    rescue
-      error in ArgumentError ->
-        {:next,
-         %{
-           state
-           | used: state.used ++ [form],
-             attempt: %{
-               boundary: :terminal_set,
-               form: form,
-               outcome: :rejected,
-               query_unchanged?: true,
-               message: Exception.message(error)
-             }
-         },
-         %{
-           form: form,
-           boundary: :terminal_set,
-           outcome: :rejected,
-           message: Exception.message(error)
-         }}
-    end
+       },
+       %{
+         form: form,
+         boundary: :terminal_set,
+         outcome: :rejected,
+         message: Exception.message(error)
+       }}
   end
 
   defp unsafe_event(form) do

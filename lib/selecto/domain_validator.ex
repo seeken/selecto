@@ -599,25 +599,23 @@ defmodule Selecto.DomainValidator do
 
   defp build_complete_field_map(source, domain) do
     # Simplified version of the field building logic from configure_domain
-    try do
-      domain_with_defaults = Map.put_new(domain, :joins, %{})
-      joins = Selecto.Schema.Join.recurse_joins(source, domain_with_defaults)
+    domain_with_defaults = Map.put_new(domain, :joins, %{})
+    joins = Selecto.Schema.Join.recurse_joins(source, domain_with_defaults)
 
-      # Build field map from source
-      source_fields = build_source_field_map(source)
+    # Build field map from source
+    source_fields = build_source_field_map(source)
 
-      # Add fields from joins
-      join_fields =
-        Enum.reduce(joins, %{}, fn {_join_id, join_config}, acc ->
-          Map.merge(acc, Map.get(join_config, :fields, %{}))
-        end)
+    # Add fields from joins
+    join_fields =
+      Enum.reduce(joins, %{}, fn {_join_id, join_config}, acc ->
+        Map.merge(acc, Map.get(join_config, :fields, %{}))
+      end)
 
-      Map.merge(source_fields, join_fields)
-    rescue
-      _ ->
-        # If join processing fails, just return source fields
-        build_source_field_map(source)
-    end
+    Map.merge(source_fields, join_fields)
+  rescue
+    _ ->
+      # If join processing fails, just return source fields
+      build_source_field_map(source)
   end
 
   defp build_source_field_map(source) do

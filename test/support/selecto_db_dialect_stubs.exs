@@ -582,11 +582,9 @@ defmodule Selecto.TestDialect.MySQL do
   defp mode_sql(:query_expansion), do: " IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION"
 
   defp safe_existing_atom(field) do
-    try do
-      String.to_existing_atom(field)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(field)
+  rescue
+    ArgumentError -> nil
   end
 end
 

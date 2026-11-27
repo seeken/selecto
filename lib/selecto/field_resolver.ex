@@ -830,11 +830,9 @@ defmodule Selecto.FieldResolver do
   defp existing_atom(value) when is_atom(value), do: value
 
   defp existing_atom(value) when is_binary(value) do
-    try do
-      String.to_existing_atom(value)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(value)
+  rescue
+    ArgumentError -> nil
   end
 
   defp existing_atom(_value), do: nil

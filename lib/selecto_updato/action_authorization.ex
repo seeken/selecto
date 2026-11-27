@@ -365,15 +365,13 @@ defmodule SelectoUpdato.ActionAuthorization do
   end
 
   defp safe_authorize(plan, phase, context, opts) do
-    try do
-      CapabilityResolver.authorize_action(plan, phase, context, opts)
-    rescue
-      error ->
-        resolver_exception_error(plan, phase, :raise, Exception.message(error))
-    catch
-      kind, reason ->
-        resolver_exception_error(plan, phase, kind, inspect(reason))
-    end
+    CapabilityResolver.authorize_action(plan, phase, context, opts)
+  rescue
+    error ->
+      resolver_exception_error(plan, phase, :raise, Exception.message(error))
+  catch
+    kind, reason ->
+      resolver_exception_error(plan, phase, kind, inspect(reason))
   end
 
   defp authorization_reply(pending, {:ok, decision}, grants) do
@@ -458,11 +456,9 @@ defmodule SelectoUpdato.ActionAuthorization do
   defp bounded_timeout(_value, default, _maximum), do: default
 
   defp safe_call(message, timeout, fallback) do
-    try do
-      GenServer.call(@server, message, timeout)
-    catch
-      :exit, _reason -> fallback
-    end
+    GenServer.call(@server, message, timeout)
+  catch
+    :exit, _reason -> fallback
   end
 
   defp unavailable_error do

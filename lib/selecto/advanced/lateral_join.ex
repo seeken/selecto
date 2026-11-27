@@ -249,47 +249,45 @@ defmodule Selecto.Advanced.LateralJoin do
 
   # Validate subquery correlations by analyzing the built subquery
   defp validate_subquery_correlations(%Spec{} = spec, base_selecto) do
-    try do
-      # Create a dummy subquery to extract correlation references
-      dummy_subquery = spec.subquery_builder.(base_selecto)
-      correlation_refs = extract_subquery_correlations(dummy_subquery)
+    # Create a dummy subquery to extract correlation references
+    dummy_subquery = spec.subquery_builder.(base_selecto)
+    correlation_refs = extract_subquery_correlations(dummy_subquery)
 
-      available_fields = get_available_fields(base_selecto)
+    available_fields = get_available_fields(base_selecto)
 
-      invalid_refs =
-        correlation_refs
-        |> Enum.reject(&field_available?(&1, available_fields))
+    invalid_refs =
+      correlation_refs
+      |> Enum.reject(&field_available?(&1, available_fields))
 
-      if Enum.empty?(invalid_refs) do
-        validated_spec = %{
-          spec
-          | correlation_refs: correlation_refs,
-            validated: true,
-            output_columns: stored_output_columns(dummy_subquery)
-        }
+    if Enum.empty?(invalid_refs) do
+      validated_spec = %{
+        spec
+        | correlation_refs: correlation_refs,
+          validated: true,
+          output_columns: stored_output_columns(dummy_subquery)
+      }
 
-        {:ok, validated_spec}
-      else
-        [invalid_ref] = Enum.take(invalid_refs, 1)
+      {:ok, validated_spec}
+    else
+      [invalid_ref] = Enum.take(invalid_refs, 1)
 
-        {:error,
-         %CorrelationError{
-           type: :invalid_correlation,
-           message: "Cannot reference field '#{invalid_ref}' in LATERAL subquery",
-           available_fields: available_fields,
-           referenced_field: invalid_ref
-         }}
-      end
-    rescue
-      error ->
-        {:error,
-         %CorrelationError{
-           type: :validation_error,
-           message: "Error validating LATERAL subquery: #{inspect(error)}",
-           available_fields: [],
-           referenced_field: ""
-         }}
+      {:error,
+       %CorrelationError{
+         type: :invalid_correlation,
+         message: "Cannot reference field '#{invalid_ref}' in LATERAL subquery",
+         available_fields: available_fields,
+         referenced_field: invalid_ref
+       }}
     end
+  rescue
+    error ->
+      {:error,
+       %CorrelationError{
+         type: :validation_error,
+         message: "Error validating LATERAL subquery: #{inspect(error)}",
+         available_fields: [],
+         referenced_field: ""
+       }}
   end
 
   defp stored_output_columns(%Selecto{domain: domain, config: config} = child)

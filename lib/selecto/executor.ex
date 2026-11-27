@@ -2085,33 +2085,31 @@ defmodule Selecto.Executor do
   database's own message and detail.
   """
   def execute_with_adapter(adapter, connection, query, params, aliases, opts \\ []) do
-    try do
-      execution_port =
-        if function_exported?(adapter, :execute_query, 4), do: :execute_query, else: :execute
+    execution_port =
+      if function_exported?(adapter, :execute_query, 4), do: :execute_query, else: :execute
 
-      case apply(adapter, execution_port, [connection, query, params, opts]) do
-        {:ok, result} ->
-          case Selecto.AdapterSupport.normalize_result(adapter, result) do
-            {:ok, normalized} ->
-              {:ok, {Map.get(normalized, :rows, []), Map.get(normalized, :columns, []), aliases}}
+    case apply(adapter, execution_port, [connection, query, params, opts]) do
+      {:ok, result} ->
+        case Selecto.AdapterSupport.normalize_result(adapter, result) do
+          {:ok, normalized} ->
+            {:ok, {Map.get(normalized, :rows, []), Map.get(normalized, :columns, []), aliases}}
 
-            {:error, reason} ->
-              {:error, driver_error(adapter, reason)}
-          end
+          {:error, reason} ->
+            {:error, driver_error(adapter, reason)}
+        end
 
-        {:error, reason} ->
-          {:error, driver_error(adapter, reason)}
-      end
-    rescue
-      error -> {:error, Selecto.Error.adapter_raised(adapter, error)}
-    catch
-      :exit, reason ->
-        {:error,
-         Selecto.Error.connection_error(
-           "Adapter connection failed",
-           Map.put(Selecto.Error.exit_details(reason), :adapter, adapter)
-         )}
+      {:error, reason} ->
+        {:error, driver_error(adapter, reason)}
     end
+  rescue
+    error -> {:error, Selecto.Error.adapter_raised(adapter, error)}
+  catch
+    :exit, reason ->
+      {:error,
+       Selecto.Error.connection_error(
+         "Adapter connection failed",
+         Map.put(Selecto.Error.exit_details(reason), :adapter, adapter)
+       )}
   end
 
   defp driver_error(adapter, reason),

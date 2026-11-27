@@ -1401,11 +1401,9 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   defp safe_existing_atom(selector) when is_binary(selector) do
-    try do
-      String.to_existing_atom(selector)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(selector)
+  rescue
+    ArgumentError -> nil
   end
 
   defp build_missing_field_error(selecto, selector, dynamic_columns) do

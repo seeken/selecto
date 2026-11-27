@@ -77,24 +77,22 @@ defmodule Selecto.Output.Transformers.Stream do
         ) ::
           {:ok, Enumerable.t()} | {:error, term()}
   def transform(rows, columns, aliases, inner_format, options \\ []) do
-    try do
-      batch_size = Keyword.get(options, :batch_size, @default_batch_size)
-      parallel = Keyword.get(options, :parallel, false)
+    batch_size = Keyword.get(options, :batch_size, @default_batch_size)
+    parallel = Keyword.get(options, :parallel, false)
 
-      # Create a stream from rows if not already a stream
-      row_stream = ensure_stream(rows)
+    # Create a stream from rows if not already a stream
+    row_stream = ensure_stream(rows)
 
-      # Build the transformation pipeline
-      result_stream =
-        row_stream
-        |> chunk_rows(batch_size)
-        |> transform_batches(columns, aliases, inner_format, options, parallel)
-        |> Stream.concat()
+    # Build the transformation pipeline
+    result_stream =
+      row_stream
+      |> chunk_rows(batch_size)
+      |> transform_batches(columns, aliases, inner_format, options, parallel)
+      |> Stream.concat()
 
-      {:ok, result_stream}
-    rescue
-      error -> {:error, {:stream_transform_failed, error}}
-    end
+    {:ok, result_stream}
+  rescue
+    error -> {:error, {:stream_transform_failed, error}}
   end
 
   @doc """
@@ -112,22 +110,20 @@ defmodule Selecto.Output.Transformers.Stream do
         ) ::
           {:ok, Enumerable.t()} | {:error, term()}
   def transform_single(rows, columns, aliases, inner_format, options \\ []) do
-    try do
-      row_stream = ensure_stream(rows)
+    row_stream = ensure_stream(rows)
 
-      # Prepare column names once
-      transformed_columns = prepare_columns(columns, aliases, inner_format, options)
+    # Prepare column names once
+    transformed_columns = prepare_columns(columns, aliases, inner_format, options)
 
-      result_stream =
-        row_stream
-        |> Stream.map(fn row ->
-          transform_single_row(row, transformed_columns, inner_format, options)
-        end)
+    result_stream =
+      row_stream
+      |> Stream.map(fn row ->
+        transform_single_row(row, transformed_columns, inner_format, options)
+      end)
 
-      {:ok, result_stream}
-    rescue
-      error -> {:error, {:single_transform_failed, error}}
-    end
+    {:ok, result_stream}
+  rescue
+    error -> {:error, {:single_transform_failed, error}}
   end
 
   @doc """
@@ -150,27 +146,25 @@ defmodule Selecto.Output.Transformers.Stream do
         ) ::
           {:ok, Enumerable.t()} | {:error, term()}
   def transform_chunked(rows, columns, aliases, inner_format, options \\ []) do
-    try do
-      chunk_size = Keyword.get(options, :chunk_size, @default_batch_size)
+    chunk_size = Keyword.get(options, :chunk_size, @default_batch_size)
 
-      row_stream = ensure_stream(rows)
+    row_stream = ensure_stream(rows)
 
-      # Prepare column names once
-      transformed_columns = prepare_columns(columns, aliases, inner_format, options)
+    # Prepare column names once
+    transformed_columns = prepare_columns(columns, aliases, inner_format, options)
 
-      result_stream =
-        row_stream
-        |> Stream.chunk_every(chunk_size)
-        |> Stream.map(fn batch ->
-          Enum.map(batch, fn row ->
-            transform_single_row(row, transformed_columns, inner_format, options)
-          end)
+    result_stream =
+      row_stream
+      |> Stream.chunk_every(chunk_size)
+      |> Stream.map(fn batch ->
+        Enum.map(batch, fn row ->
+          transform_single_row(row, transformed_columns, inner_format, options)
         end)
+      end)
 
-      {:ok, result_stream}
-    rescue
-      error -> {:error, {:chunked_transform_failed, error}}
-    end
+    {:ok, result_stream}
+  rescue
+    error -> {:error, {:chunked_transform_failed, error}}
   end
 
   @doc """
@@ -372,11 +366,9 @@ defmodule Selecto.Output.Transformers.Stream do
   end
 
   defp existing_atom_or_string(name) do
-    try do
-      String.to_existing_atom(name)
-    rescue
-      ArgumentError -> name
-    end
+    String.to_existing_atom(name)
+  rescue
+    ArgumentError -> name
   end
 
   defp transform_single_row(row, _columns, :raw, _options), do: row

@@ -57,44 +57,41 @@ defmodule Selecto.Output.Transformers.Json do
   @spec transform(list(list()), list(String.t()), Selecto.Types.result_aliases(), json_options()) ::
           {:ok, String.t()} | {:error, Error.t()}
   def transform(rows, columns, aliases, options \\ []) do
-    try do
-      # Parse and validate options
-      opts = parse_options(options)
+    # Parse and validate options
+    opts = parse_options(options)
 
-      # First convert to maps format
-      case convert_to_maps(rows, columns, aliases, opts) do
-        {:ok, maps} ->
-          # Apply null handling
-          processed_maps = apply_null_handling(maps, opts.null_handling)
+    # First convert to maps format
+    case convert_to_maps(rows, columns, aliases, opts) do
+      {:ok, maps} ->
+        # Apply null handling
+        processed_maps = apply_null_handling(maps, opts.null_handling)
 
-          # Create final JSON structure
-          json_data =
-            if opts.include_meta do
-              %{
-                "data" => processed_maps,
-                "meta" => build_metadata(rows, columns, aliases)
-              }
-            else
-              processed_maps
-            end
-
-          # Serialize to JSON
-          case serialize_json(json_data, opts) do
-            {:ok, json_string} ->
-              {:ok, json_string}
-
-            {:error, reason} ->
-              {:error,
-               Error.transformation_error("JSON serialization failed: #{inspect(reason)}")}
+        # Create final JSON structure
+        json_data =
+          if opts.include_meta do
+            %{
+              "data" => processed_maps,
+              "meta" => build_metadata(rows, columns, aliases)
+            }
+          else
+            processed_maps
           end
 
-        {:error, reason} ->
-          {:error, Error.transformation_error("Failed to convert to maps: #{inspect(reason)}")}
-      end
-    rescue
-      error ->
-        {:error, Error.transformation_error("JSON transform error: #{inspect(error)}")}
+        # Serialize to JSON
+        case serialize_json(json_data, opts) do
+          {:ok, json_string} ->
+            {:ok, json_string}
+
+          {:error, reason} ->
+            {:error, Error.transformation_error("JSON serialization failed: #{inspect(reason)}")}
+        end
+
+      {:error, reason} ->
+        {:error, Error.transformation_error("Failed to convert to maps: #{inspect(reason)}")}
     end
+  rescue
+    error ->
+      {:error, Error.transformation_error("JSON transform error: #{inspect(error)}")}
   end
 
   @doc """
@@ -209,42 +206,40 @@ defmodule Selecto.Output.Transformers.Json do
   end
 
   defp convert_single_row_to_map(row, columns, aliases, opts) do
-    try do
-      # Create column name -> value mapping
-      map_data =
-        columns
-        |> Enum.with_index()
-        |> Enum.map(fn {column, index} ->
-          value = Enum.at(row, index)
+    # Create column name -> value mapping
+    map_data =
+      columns
+      |> Enum.with_index()
+      |> Enum.map(fn {column, index} ->
+        value = Enum.at(row, index)
 
-          # Get the effective column name (use alias if available)
-          effective_name = resolve_display_name(column, aliases, index)
+        # Get the effective column name (use alias if available)
+        effective_name = resolve_display_name(column, aliases, index)
 
-          # Apply key transformation
-          final_name =
-            case opts.keys do
-              :atoms -> existing_atom_or_string(effective_name)
-              :strings -> to_string(effective_name)
-            end
+        # Apply key transformation
+        final_name =
+          case opts.keys do
+            :atoms -> existing_atom_or_string(effective_name)
+            :strings -> to_string(effective_name)
+          end
 
-          # Apply type coercion if enabled
-          coerced_value =
-            if opts.coerce_types do
-              # For JSON, we need to be more careful about type coercion
-              # to ensure JSON serializability
-              coerce_for_json(value, opts)
-            else
-              value
-            end
+        # Apply type coercion if enabled
+        coerced_value =
+          if opts.coerce_types do
+            # For JSON, we need to be more careful about type coercion
+            # to ensure JSON serializability
+            coerce_for_json(value, opts)
+          else
+            value
+          end
 
-          {final_name, coerced_value}
-        end)
-        |> Enum.into(%{})
+        {final_name, coerced_value}
+      end)
+      |> Enum.into(%{})
 
-      {:ok, map_data}
-    rescue
-      error -> {:error, error}
-    end
+    {:ok, map_data}
+  rescue
+    error -> {:error, error}
   end
 
   defp resolve_display_name(column, aliases, _idx) when is_map(aliases) do
@@ -364,11 +359,9 @@ defmodule Selecto.Output.Transformers.Json do
   defp existing_atom_or_string(name) when is_atom(name), do: name
 
   defp existing_atom_or_string(name) when is_binary(name) do
-    try do
-      String.to_existing_atom(name)
-    rescue
-      ArgumentError -> name
-    end
+    String.to_existing_atom(name)
+  rescue
+    ArgumentError -> name
   end
 
   defp existing_atom_or_string(name), do: name |> to_string() |> existing_atom_or_string()

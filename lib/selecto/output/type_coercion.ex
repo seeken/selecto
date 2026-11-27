@@ -407,11 +407,9 @@ defmodule Selecto.Output.TypeCoercion do
   defp handle_coercion_error(value, _target_type, :safe), do: value
 
   defp apply_coercion_safely(coercion_func, value, fallback_strategy) do
-    try do
-      coercion_func.(value)
-    rescue
-      _ -> handle_coercion_error(value, :custom, fallback_strategy)
-    end
+    coercion_func.(value)
+  rescue
+    _ -> handle_coercion_error(value, :custom, fallback_strategy)
   end
 
   @doc """

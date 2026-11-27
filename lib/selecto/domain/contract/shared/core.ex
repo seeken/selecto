@@ -194,11 +194,9 @@ defmodule Selecto.Domain.Contract.Shared.Core do
   def fetch_key(_map, _key), do: :error
 
   def safe_existing_atom(value) when is_binary(value) do
-    try do
-      String.to_existing_atom(value)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(value)
+  rescue
+    ArgumentError -> nil
   end
 
   def field_id(field) when is_atom(field), do: Atom.to_string(field)

@@ -1948,11 +1948,9 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp safe_existing_atom(field) when is_binary(field) do
-    try do
-      String.to_existing_atom(field)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(field)
+  rescue
+    ArgumentError -> nil
   end
 
   defp safe_existing_atom(_field), do: nil

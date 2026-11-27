@@ -187,11 +187,9 @@ defmodule Selecto.Json do
   defp normalize_alias(value), do: to_string(value)
 
   defp safe_existing_atom(value) when is_binary(value) do
-    try do
-      String.to_existing_atom(value)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(value)
+  rescue
+    ArgumentError -> nil
   end
 
   defp safe_existing_atom(_value), do: nil

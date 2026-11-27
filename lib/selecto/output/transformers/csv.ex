@@ -235,43 +235,39 @@ defmodule Selecto.Output.Transformers.CSV do
 
   # Coerce all rows
   defp coerce_rows(rows, columns) do
-    try do
-      coerced_rows =
-        Enum.map(rows, fn row ->
-          case coerce_row(row, columns) do
-            {:ok, coerced_row} -> coerced_row
-            {:error, reason} -> raise RuntimeError, message: "Row coercion failed: #{reason}"
-          end
-        end)
+    coerced_rows =
+      Enum.map(rows, fn row ->
+        case coerce_row(row, columns) do
+          {:ok, coerced_row} -> coerced_row
+          {:error, reason} -> raise RuntimeError, message: "Row coercion failed: #{reason}"
+        end
+      end)
 
-      {:ok, coerced_rows}
-    rescue
-      error ->
-        {:error, Error.transformation_error("Row coercion failed: #{Exception.message(error)}")}
-    end
+    {:ok, coerced_rows}
+  rescue
+    error ->
+      {:error, Error.transformation_error("Row coercion failed: #{Exception.message(error)}")}
   end
 
   # Coerce a single row
   defp coerce_row(row, columns) when length(row) == length(columns) do
-    try do
-      coerced_values =
-        Enum.zip(row, columns)
-        |> Enum.map(fn {value, column_info} ->
-          column_type =
-            if is_map(column_info) do
-              Map.get(column_info, :type) || Map.get(column_info, "type")
-            else
-              nil
-            end
+    coerced_values =
+      Enum.zip(row, columns)
+      |> Enum.map(fn {value, column_info} ->
+        column_type =
+          if is_map(column_info) do
+            Map.get(column_info, :type) || Map.get(column_info, "type")
+          else
+            nil
+          end
 
-          TypeCoercion.coerce_value(value, column_type, :safe, %{})
-        end)
+        TypeCoercion.coerce_value(value, column_type, :safe, %{})
+      end)
 
-      {:ok, coerced_values}
-    rescue
-      error ->
-        {:error, "Type coercion failed: #{Exception.message(error)}"}
-    end
+    {:ok, coerced_values}
+  rescue
+    error ->
+      {:error, "Type coercion failed: #{Exception.message(error)}"}
   end
 
   defp coerce_row(row, columns) do

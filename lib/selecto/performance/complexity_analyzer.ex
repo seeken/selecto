@@ -366,26 +366,24 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
     do: count_active_joins(selecto, resolved_joins)
 
   defp active_join_count(selecto, :resolve) do
-    try do
-      resolved_joins =
-        selecto
-        |> Sql.benchmark_components()
-        |> Map.fetch!(:joins_in_order)
+    resolved_joins =
+      selecto
+      |> Sql.benchmark_components()
+      |> Map.fetch!(:joins_in_order)
 
-      count_active_joins(selecto, resolved_joins)
-    rescue
-      # Lightweight analyzer fixtures and partially constructed queries may not
-      # be SQL-compilable yet. Retain the conservative legacy count for them.
-      RuntimeError ->
-        count_configured_joins(selecto.config.joins)
+    count_active_joins(selecto, resolved_joins)
+  rescue
+    # Lightweight analyzer fixtures and partially constructed queries may not
+    # be SQL-compilable yet. Retain the conservative legacy count for them.
+    RuntimeError ->
+      count_configured_joins(selecto.config.joins)
 
-      # A shape the adapter cannot render (an adapter error, or a LATERAL,
-      # unnest or table-function join), as it was before it raised typed.
-      refusal in Selecto.Builder.ScopeRefusal ->
-        if match?(%Selecto.Error{}, refusal.error) or refusal.reason == :lateral_unsupported,
-          do: count_configured_joins(selecto.config.joins),
-          else: reraise(refusal, __STACKTRACE__)
-    end
+    # A shape the adapter cannot render (an adapter error, or a LATERAL,
+    # unnest or table-function join), as it was before it raised typed.
+    refusal in Selecto.Builder.ScopeRefusal ->
+      if match?(%Selecto.Error{}, refusal.error) or refusal.reason == :lateral_unsupported,
+        do: count_configured_joins(selecto.config.joins),
+        else: reraise(refusal, __STACKTRACE__)
   end
 
   defp count_active_joins(selecto, resolved_joins) do

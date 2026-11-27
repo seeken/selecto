@@ -283,22 +283,18 @@ defmodule SelectoDBPostgreSQL.Adapter do
   end
 
   defp validate_pool_connection({:pool, pool_ref}) do
-    try do
-      case Selecto.ConnectionPool.pool_stats(pool_ref) do
-        %{error: _} -> {:error, "Connection pool is not available"}
-        stats when is_map(stats) -> :ok
-      end
-    catch
-      :exit, _ -> {:error, "Connection pool is not available"}
+    case Selecto.ConnectionPool.pool_stats(pool_ref) do
+      %{error: _} -> {:error, "Connection pool is not available"}
+      stats when is_map(stats) -> :ok
     end
+  catch
+    :exit, _ -> {:error, "Connection pool is not available"}
   end
 
   defp pool_stats({:pool, pool_ref}) do
-    try do
-      Selecto.ConnectionPool.pool_stats(pool_ref)
-    catch
-      :exit, _ -> %{error: "Pool manager not available"}
-    end
+    Selecto.ConnectionPool.pool_stats(pool_ref)
+  catch
+    :exit, _ -> %{error: "Pool manager not available"}
   end
 
   defp normalize_query(query) when is_binary(query), do: query

@@ -13,15 +13,13 @@ defmodule Selecto.Rule.Pattern do
   defstruct [:states, :start, :finish]
 
   def compile(source) when is_binary(source) and byte_size(source) in 1..256 do
-    try do
-      if not Enum.all?(:binary.bin_to_list(source), &(&1 < 128)), do: invalid()
-      {ast, []} = alternate(:binary.bin_to_list(source), 0)
-      {{start, finish}, {states, _count}} = build(ast, {%{}, 0})
-      {:ok, %__MODULE__{states: states, start: start, finish: finish}}
-    rescue
-      Budget.Limit -> {:error, :evaluation_limit}
-      _error in [Invalid, MatchError] -> {:error, :invalid_text_pattern}
-    end
+    if not Enum.all?(:binary.bin_to_list(source), &(&1 < 128)), do: invalid()
+    {ast, []} = alternate(:binary.bin_to_list(source), 0)
+    {{start, finish}, {states, _count}} = build(ast, {%{}, 0})
+    {:ok, %__MODULE__{states: states, start: start, finish: finish}}
+  rescue
+    Budget.Limit -> {:error, :evaluation_limit}
+    _error in [Invalid, MatchError] -> {:error, :invalid_text_pattern}
   end
 
   def compile(_source), do: {:error, :invalid_text_pattern}

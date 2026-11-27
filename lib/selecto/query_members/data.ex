@@ -76,38 +76,36 @@ defmodule Selecto.QueryMembers.Data do
 
   @doc "Validation errors for a data member (empty when valid)."
   def validation_errors(kind, spec) do
-    try do
-      case kind do
-        :ctes ->
-          if recursive?(spec) do
-            check_query!(get(spec, :base), false)
-            check_query!(get(spec, :step), true)
-            check_keys!(get(spec, :step_join), [:owner_key, :related_key])
+    case kind do
+      :ctes ->
+        if recursive?(spec) do
+          check_query!(get(spec, :base), false)
+          check_query!(get(spec, :step), true)
+          check_keys!(get(spec, :step_join), [:owner_key, :related_key])
 
-            unless CTE.valid_max_depth?(get(spec, :max_depth)),
-              do: raise(ArgumentError, "max_depth must be an integer from 1 to 10000")
-          else
-            check_query!(get(spec, :query), false)
-          end
-
-          check_source!(spec)
-          check_keys!(get(spec, :join), [:owner_key, :related_key])
-
-        :laterals ->
-          check_source!(spec)
+          unless CTE.valid_max_depth?(get(spec, :max_depth)),
+            do: raise(ArgumentError, "max_depth must be an integer from 1 to 10000")
+        else
           check_query!(get(spec, :query), false)
+        end
 
-          unless is_map(get(spec, :correlations)) and map_size(get(spec, :correlations)) > 0,
-            do: raise(ArgumentError, "correlations must be a non-empty map")
+        check_source!(spec)
+        check_keys!(get(spec, :join), [:owner_key, :related_key])
 
-          unless to_string(get(spec, :join_type) || "left") in ~w(left inner cross),
-            do: raise(ArgumentError, "join_type must be left, inner, or cross")
-      end
+      :laterals ->
+        check_source!(spec)
+        check_query!(get(spec, :query), false)
 
-      []
-    rescue
-      error in ArgumentError -> [Exception.message(error)]
+        unless is_map(get(spec, :correlations)) and map_size(get(spec, :correlations)) > 0,
+          do: raise(ArgumentError, "correlations must be a non-empty map")
+
+        unless to_string(get(spec, :join_type) || "left") in ~w(left inner cross),
+          do: raise(ArgumentError, "join_type must be left, inner, or cross")
     end
+
+    []
+  rescue
+    error in ArgumentError -> [Exception.message(error)]
   end
 
   defp rewrite(selecto, :ctes, member_name, spec) do

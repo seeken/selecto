@@ -1115,12 +1115,10 @@ defmodule Selecto.Config.OverlayDSL do
   defp process_directive(_, acc, _caller), do: acc
 
   defp eval_directive_value(value_ast, caller) do
-    try do
-      {evaluated, _} = Code.eval_quoted(value_ast, [], caller)
-      evaluated
-    rescue
-      _ -> value_ast
-    end
+    {evaluated, _} = Code.eval_quoted(value_ast, [], caller)
+    evaluated
+  rescue
+    _ -> value_ast
   end
 
   @doc """

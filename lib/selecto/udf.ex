@@ -76,10 +76,8 @@ defmodule Selecto.UDF do
   def valid_arg_source?(source), do: source in @allowed_arg_sources
 
   defp safe_existing_atom(value) when is_binary(value) do
-    try do
-      String.to_existing_atom(value)
-    rescue
-      ArgumentError -> nil
-    end
+    String.to_existing_atom(value)
+  rescue
+    ArgumentError -> nil
   end
 end

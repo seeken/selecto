@@ -799,11 +799,9 @@ defmodule Selecto.Builder.Subselect do
   defp normalize_join_segment(segment) when is_atom(segment), do: segment
 
   defp normalize_join_segment(segment) do
-    try do
-      segment |> to_string() |> String.to_existing_atom()
-    rescue
-      ArgumentError -> to_string(segment)
-    end
+    segment |> to_string() |> String.to_existing_atom()
+  rescue
+    ArgumentError -> to_string(segment)
   end
 
   defp fetch_equivalent_key(map, key) when is_map(map) do
