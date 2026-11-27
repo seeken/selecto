@@ -6,6 +6,20 @@ defmodule Selecto.Executor do
   contexts, with proper error handling and connection management.
   """
 
+  alias Selecto.Builder.CteSql
+  alias Selecto.Builder.GeneratedName
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.RawCte
+  alias Selecto.Builder.Sql
+  alias Selecto.Builder.Sql.Helpers
+  alias Selecto.Configuration.Provider
+  alias Selecto.Domain.Relations
+  alias Selecto.Output.Formats
+  alias Selecto.Performance.ComplexityAnalyzer
+  alias Selecto.Performance.ComplexityWarnings
+  alias Selecto.Performance.Hooks
+  alias Selecto.QueryMembers.Data
+
   require Logger
 
   @query_execution_event [:selecto, :query, :execution]
@@ -58,7 +72,7 @@ defmodule Selecto.Executor do
   end
 
   defp do_execute(%Selecto{provider: provider} = selecto, opts) when not is_nil(provider) do
-    Selecto.Configuration.Provider.invoke(selecto, :execute, [opts])
+    Provider.invoke(selecto, :execute, [opts])
   end
 
   defp do_execute(selecto, opts) do
@@ -135,7 +149,7 @@ defmodule Selecto.Executor do
   # A statement that cannot compile counts as marked; its compile raises where
   # it always did.
   defp provenance({:ok, _compiled, _joins, marked?, nodes}, selecto) do
-    {marked? or Selecto.Builder.Provenance.config_text?(selecto), nodes}
+    {marked? or Provenance.config_text?(selecto), nodes}
   rescue
     _exception -> {true, 0}
   end
@@ -198,7 +212,7 @@ defmodule Selecto.Executor do
   # position are taken out: its domain's tables, those its joins generate, its
   # ad-hoc sources.
   def own_relations(query) do
-    Selecto.Domain.Relations.tables(query) ++
+    Relations.tables(query) ++
       generated_relations(query) ++ declared_sources(query) ++ dynamic_sources(query)
   end
 
@@ -211,7 +225,7 @@ defmodule Selecto.Executor do
   def scope_relations(%{set_result: true}), do: []
 
   def scope_relations(%{query: query, visible: visible} = scope) do
-    (List.delete(Selecto.Domain.Relations.tables(query), list_root(scope)) ++
+    (List.delete(Relations.tables(query), list_root(scope)) ++
        Enum.reject(dynamic_sources(query), &(&1 in visible)) ++
        declared_sources(query) ++ generated_relations(query))
     |> Enum.filter(&emitted?(&1, Map.get(scope, :emitted, :all)))
@@ -337,7 +351,7 @@ defmodule Selecto.Executor do
 
     bodies =
       Enum.flat_map(ctes, fn spec ->
-        before = Selecto.Builder.Sql.visible_ctes(query, spec)
+        before = Sql.visible_ctes(query, spec)
         recursive_part? = match?(%{type: :recursive}, spec)
         # A recursive CTE's own name is visible to its recursive query.
         own_name = if recursive_part?, do: cte_names([spec]), else: []
@@ -346,9 +360,7 @@ defmodule Selecto.Executor do
 
         spec
         |> cte_queries()
-        |> Enum.map(
-          &Selecto.Builder.Sql.own_ctes(&1, Selecto.Builder.Sql.carried_ctes(query, spec))
-        )
+        |> Enum.map(&Sql.own_ctes(&1, Sql.carried_ctes(query, spec)))
         |> Enum.flat_map(fn body ->
           [entry | rest] = scopes(body, seen, inside, roots, [], part, path)
           [Map.put(entry, :cte_spec, spec) | rest]
@@ -465,7 +477,7 @@ defmodule Selecto.Executor do
   def list_name(%{name: name}, _dialect) when not is_nil(name), do: [to_string(name)]
 
   def list_name({tag, sql, _params}, dialect) when tag in [:raw_cte, :raw_recursive_cte] do
-    case Selecto.Builder.RawCte.names(sql, dialect) do
+    case RawCte.names(sql, dialect) do
       {:ok, names} -> names
       :error -> []
     end
@@ -484,7 +496,7 @@ defmodule Selecto.Executor do
 
   defp cte_queries(%{type: :recursive, name: name, base_query: base, recursive_query: step})
        when is_function(base, 0) and is_function(step, 1) do
-    reference = Selecto.Builder.CteSql.create_cte_reference(to_string(name))
+    reference = CteSql.create_cte_reference(to_string(name))
     built([fn -> base.() end, fn -> step.(reference) end])
   end
 
@@ -579,7 +591,7 @@ defmodule Selecto.Executor do
     |> Map.get(:joins, %{})
     |> Enum.flat_map(fn
       {id, %{join_type: :hierarchical_adjacency} = join} ->
-        [Selecto.Builder.GeneratedName.hierarchy(id, join)]
+        [GeneratedName.hierarchy(id, join)]
 
       _join ->
         []
@@ -654,7 +666,7 @@ defmodule Selecto.Executor do
     # which may read the catalog: a refused query sends no SQL.
     :ok = Selecto.GroupingSets.check!(selecto)
     # So does a RIGHT or FULL join the adapter does not have.
-    :ok = Selecto.Builder.Sql.check_outer_joins!(selecto)
+    :ok = Sql.check_outer_joins!(selecto)
     scopes = scopes(selecto, [], [], [], [], :query, [])
     named = put_emitted_names(selecto, scopes)
     emitted = scanned_names(named)
@@ -694,11 +706,11 @@ defmodule Selecto.Executor do
     {{sql, aliases, params, joins_in_order}, marked?, nodes} =
       if execution? do
         Selecto.Telemetry.span([:compile], %{}, fn ->
-          Selecto.Builder.Provenance.capture(fn -> Selecto.gen_sql_with_joins(selecto, []) end)
+          Provenance.capture(fn -> Selecto.gen_sql_with_joins(selecto, []) end)
         end)
       else
-        Selecto.Builder.Provenance.capture(fn ->
-          Selecto.Builder.Sql.build_with_joins(selecto, [])
+        Provenance.capture(fn ->
+          Sql.build_with_joins(selecto, [])
         end)
       end
 
@@ -736,7 +748,7 @@ defmodule Selecto.Executor do
     end)
     |> Enum.filter(fn
       {{tag, sql, _params}, dialect} when tag in [:raw_cte, :raw_recursive_cte] ->
-        Selecto.Builder.RawCte.names(sql, dialect) == :error
+        RawCte.names(sql, dialect) == :error
 
       _spec ->
         false
@@ -769,7 +781,7 @@ defmodule Selecto.Executor do
     end)
     |> Enum.reject(fn
       {{tag, sql, params}, dialect} when tag in [:raw_cte, :raw_recursive_cte] ->
-        Selecto.Builder.RawCte.params_match?(sql, List.wrap(params), dialect)
+        RawCte.params_match?(sql, List.wrap(params), dialect)
 
       _spec ->
         true
@@ -794,7 +806,7 @@ defmodule Selecto.Executor do
   defp list_roots_quotable(scopes) do
     scopes
     |> Enum.flat_map(fn scope -> [list_root(scope) | dynamic_join_sources(scope.query)] end)
-    |> Enum.reject(&(is_nil(&1) or Selecto.Builder.Sql.Helpers.valid_identifier?(&1)))
+    |> Enum.reject(&(is_nil(&1) or Helpers.valid_identifier?(&1)))
     |> case do
       [] ->
         :ok
@@ -936,7 +948,7 @@ defmodule Selecto.Executor do
         spec
         |> cte_queries()
         |> Enum.map(fn body ->
-          body |> Selecto.QueryMembers.Data.scope_member(holder) |> Selecto.to_sql()
+          body |> Data.scope_member(holder) |> Selecto.to_sql()
         end)
       rescue
         _exception -> {:spec, Map.drop(spec, [:id, :validated])}
@@ -987,7 +999,7 @@ defmodule Selecto.Executor do
   def read_relations(%{query: query, visible: visible, forbidden: forbidden} = scope) do
     references = visible -- forbidden
 
-    (List.delete(Selecto.Domain.Relations.tables(query), list_root(scope)) ++
+    (List.delete(Relations.tables(query), list_root(scope)) ++
        Enum.reject(dynamic_sources(query), &(&1 in references)) ++
        declared_sources(query) ++ generated_relations(query))
     |> Enum.filter(&emitted?(&1, Map.get(scope, :emitted, :all)))
@@ -1032,7 +1044,7 @@ defmodule Selecto.Executor do
       for %{query: query} <- scopes,
           {tag, sql, _params} <- List.wrap(Map.get(Map.get(query, :set) || %{}, :ctes)),
           tag in [:raw_cte, :raw_recursive_cte],
-          {:ok, entries} <- [Selecto.Builder.RawCte.entries(sql, dialect(query))],
+          {:ok, entries} <- [RawCte.entries(sql, dialect(query))],
           entry <- entries,
           do: entry
 
@@ -1049,10 +1061,10 @@ defmodule Selecto.Executor do
             "\"" <> String.replace(name, "\"", "\"\"") <> "\""
 
           {name, false} in raw ->
-            Selecto.Builder.Sql.Helpers.raw_identifier(adapter, name)
+            Helpers.raw_identifier(adapter, name)
 
           true ->
-            Selecto.Builder.Sql.Helpers.list_identifier(adapter, name)
+            Helpers.list_identifier(adapter, name)
         end
 
       {name, identifier}
@@ -1170,7 +1182,7 @@ defmodule Selecto.Executor do
     source = (domain || %{}) |> Map.get(:source) || %{}
     root = Map.get(source, :source_table) || Map.get(source, "source_table")
 
-    (Selecto.Domain.Relations.tables(query) ++
+    (Relations.tables(query) ++
        dynamic_sources(query) ++ declared_sources(query) ++ generated_relations(query))
     |> Enum.uniq()
     |> Kernel.--([to_string(root)])
@@ -1289,7 +1301,7 @@ defmodule Selecto.Executor do
         opts,
         query_id,
         start_time,
-        Selecto.Performance.Hooks.snapshot_hooks(),
+        Hooks.snapshot_hooks(),
         work
       )
     end
@@ -1297,7 +1309,7 @@ defmodule Selecto.Executor do
 
   defp execute_safe(selecto, opts, query_id, start_time, compile) do
     hook_options = hook_options(opts)
-    hook_snapshot = Selecto.Performance.Hooks.snapshot_hooks()
+    hook_snapshot = Hooks.snapshot_hooks()
 
     with {:ok, compiled} <- compile_and_check(selecto, opts, query_id, hook_options, compile) do
       hook_options =
@@ -1323,7 +1335,7 @@ defmodule Selecto.Executor do
           format_options = Keyword.get(opts, :format_options, [])
 
           case Selecto.Telemetry.span([:transform], %{}, fn ->
-                 Selecto.Output.Formats.transform(
+                 Formats.transform(
                    {rows, columns, aliases},
                    format,
                    format_options
@@ -1367,7 +1379,7 @@ defmodule Selecto.Executor do
 
         {:ok, compiled, joins_in_order} ->
           analysis =
-            Selecto.Performance.ComplexityAnalyzer.analyze_resolved(
+            ComplexityAnalyzer.analyze_resolved(
               selecto,
               joins_in_order,
               opts
@@ -1430,7 +1442,7 @@ defmodule Selecto.Executor do
 
   defp analyze_query_complexity(selecto, opts, query_id, sql) do
     selecto
-    |> Selecto.Performance.ComplexityAnalyzer.analyze(opts)
+    |> ComplexityAnalyzer.analyze(opts)
     |> complexity_outcome(query_id, sql)
   end
 
@@ -1440,7 +1452,7 @@ defmodule Selecto.Executor do
     case analysis_result do
       {:ok, analysis} ->
         Enum.each(analysis.warnings, fn warning ->
-          if Selecto.Performance.ComplexityWarnings.log?(sql, warning) do
+          if ComplexityWarnings.log?(sql, warning) do
             Logger.warning("[Selecto] Query complexity: #{warning}")
           end
         end)
@@ -1504,7 +1516,7 @@ defmodule Selecto.Executor do
   # never answers.
   defp with_timeout_protection(selecto, opts, query_id, start_time, hook_snapshot, work) do
     timeout = effective_timeout(opts)
-    restore_hooks? = not Selecto.Performance.Hooks.empty_snapshot?(hook_snapshot)
+    restore_hooks? = not Hooks.empty_snapshot?(hook_snapshot)
     started_at = System.monotonic_time(:millisecond)
     adapter_deadline? = timeout > 0 and adapter_enforces_timeout?(runtime_adapter(selecto))
 
@@ -1515,12 +1527,12 @@ defmodule Selecto.Executor do
           do: Process.put(@task_deadline, {started_at + timeout, timeout_source(opts)})
 
         if restore_hooks? do
-          Selecto.Performance.Hooks.restore_hooks(hook_snapshot)
+          Hooks.restore_hooks(hook_snapshot)
 
           try do
             work.()
           after
-            Selecto.Performance.Hooks.restore_hooks(%{})
+            Hooks.restore_hooks(%{})
           end
         else
           work.()
@@ -1582,7 +1594,7 @@ defmodule Selecto.Executor do
   end
 
   defp run_in_caller?(selecto, opts, hook_snapshot) do
-    !opts[:cache] and Selecto.Performance.Hooks.empty_snapshot?(hook_snapshot) and
+    !opts[:cache] and Hooks.empty_snapshot?(hook_snapshot) and
       adapter_enforces_timeout?(runtime_adapter(selecto))
   end
 
@@ -1673,7 +1685,7 @@ defmodule Selecto.Executor do
 
   def execute_with_metadata(%Selecto{provider: provider} = selecto, opts)
       when not is_nil(provider),
-      do: Selecto.Configuration.Provider.invoke(selecto, :execute_with_metadata, [opts])
+      do: Provider.invoke(selecto, :execute_with_metadata, [opts])
 
   def execute_with_metadata(selecto, opts) do
     Selecto.Telemetry.operation(:execute_with_metadata, selecto, fn ->
@@ -1725,7 +1737,7 @@ defmodule Selecto.Executor do
 
           transformed_result =
             case Selecto.Telemetry.span([:transform], %{}, fn ->
-                   Selecto.Output.Formats.transform(
+                   Formats.transform(
                      {rows, columns, aliases},
                      format,
                      format_options
@@ -1771,7 +1783,7 @@ defmodule Selecto.Executor do
 
   def execute_count_with_metadata(%Selecto{provider: provider} = selecto, opts)
       when not is_nil(provider),
-      do: Selecto.Configuration.Provider.invoke(selecto, :execute_count_with_metadata, [opts])
+      do: Provider.invoke(selecto, :execute_count_with_metadata, [opts])
 
   def execute_count_with_metadata(selecto, opts) do
     Selecto.Telemetry.operation(:count, selecto, fn ->
@@ -1795,7 +1807,7 @@ defmodule Selecto.Executor do
   def execute_projection_sum_with_metadata(%Selecto{provider: provider} = selecto, column, opts)
       when not is_nil(provider),
       do:
-        Selecto.Configuration.Provider.invoke(selecto, :execute_projection_sum_with_metadata, [
+        Provider.invoke(selecto, :execute_projection_sum_with_metadata, [
           column,
           opts
         ])
@@ -1844,7 +1856,7 @@ defmodule Selecto.Executor do
                   do: column
 
               index ->
-                Selecto.Builder.Sql.projection_alias(index + 1)
+                Sql.projection_alias(index + 1)
             end
 
           if source_column do
@@ -1967,7 +1979,7 @@ defmodule Selecto.Executor do
   def execute_stream(selecto, opts \\ [])
 
   def execute_stream(%Selecto{provider: provider} = selecto, opts) when not is_nil(provider),
-    do: Selecto.Configuration.Provider.invoke(selecto, :execute_stream, [opts])
+    do: Provider.invoke(selecto, :execute_stream, [opts])
 
   def execute_stream(selecto, opts) do
     Selecto.Telemetry.operation(:stream_open, selecto, fn ->
@@ -2167,7 +2179,7 @@ defmodule Selecto.Executor do
   # adapter enforces the timeout itself; it then receives the time remaining as
   # `:timeout`, with `selecto_default_timeout: true` when the caller gave none.
   defp execute_with_hooks(selecto, hook_options, query_id, start_time, deadline) do
-    Selecto.Performance.Hooks.with_hooks(
+    Hooks.with_hooks(
       selecto,
       fn _selecto, sql, params, context ->
         aliases = Map.get(context, :aliases, [])

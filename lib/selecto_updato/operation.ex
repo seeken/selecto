@@ -146,6 +146,6 @@ defmodule SelectoUpdato.Operation do
   """
   @spec has_filters?(t()) :: boolean()
   def has_filters?(%__MODULE__{filters: filters}) do
-    length(filters) > 0
+    filters != []
   end
 end

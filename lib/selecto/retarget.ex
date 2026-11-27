@@ -52,6 +52,14 @@ defmodule Selecto.Retarget do
     * `:strategy` - `:in` (default) or `:exists`. Both return the same rows.
   """
 
+  alias Selecto.Builder.Association
+  alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.Sql
+  alias Selecto.Builder.Sql.Helpers
+  alias Selecto.Builder.TypedOperator
+  alias Selecto.SQL.Params
+
   alias Selecto.Types
 
   defmodule Error do
@@ -295,14 +303,14 @@ defmodule Selecto.Retarget do
     case Map.get(config, :policy) do
       policy when is_map(policy) and map_size(policy) > 0 ->
         conditions =
-          Selecto.Builder.Association.policy_conditions(
+          Association.policy_conditions(
             selecto,
             "selecto_root",
             policy,
             Map.get(selecto.domain, :source)
           )
 
-        Selecto.Builder.Provenance.generated_filter(
+        Provenance.generated_filter(
           {:raw_sql_filter, ["(", Enum.intersperse(conditions, " AND "), ")"]}
         )
 
@@ -323,9 +331,9 @@ defmodule Selecto.Retarget do
         # The context selects only the target key, so its one column carries
         # the key's name; correlate on it outside the derived table.
         {{sql, params}, marked?, _nodes} =
-          Selecto.Builder.Provenance.capture(fn -> Selecto.to_sql(context(selecto)) end)
+          Provenance.capture(fn -> Selecto.to_sql(context(selecto)) end)
 
-        quote_id = &Selecto.Builder.Sql.Helpers.quote_identifier(selecto, &1)
+        quote_id = &Helpers.quote_identifier(selecto, &1)
         key = quote_id.(to_string(primary_key))
 
         correlated =
@@ -348,11 +356,11 @@ defmodule Selecto.Retarget do
   defp scoped_context_filter(selecto, %{strategy: strategy, primary_key: primary_key} = config) do
     keys = [primary_key | scope_keys(config)]
     relation = Map.get(selecto.domain, :source)
-    quote_id = &Selecto.Builder.Sql.Helpers.quote_identifier(selecto, &1)
+    quote_id = &Helpers.quote_identifier(selecto, &1)
     context_alias = quote_id.(@context_alias)
 
     {{sql, _aliases, params}, marked?, _nodes} =
-      Selecto.Builder.Provenance.capture(fn ->
+      Provenance.capture(fn ->
         Selecto.gen_sql(context(selecto), unique_projection_aliases: true)
       end)
 
@@ -363,18 +371,18 @@ defmodule Selecto.Retarget do
         mode =
           if key == primary_key,
             do: false,
-            else: Selecto.Builder.ExactCompare.pair?(selecto, {relation, key}, {relation, key})
+            else: ExactCompare.pair?(selecto, {relation, key}, {relation, key})
 
         {"selecto_root.#{quote_id.(to_string(key))}",
-         "#{context_alias}.#{quote_id.(Selecto.Builder.Sql.projection_alias(index))}", mode}
+         "#{context_alias}.#{quote_id.(Sql.projection_alias(index))}", mode}
       end)
 
     # R46 FINAL-2: a row-constructor IN compares by operator lookup; with
     # explicit operators the membership is the EXISTS form, whose equalities
     # name pg_catalog's operator.
     explicit? =
-      Selecto.Builder.TypedOperator.enabled?(selecto) or
-        Selecto.Builder.TypedOperator.enabled?(nil)
+      TypedOperator.enabled?(selecto) or
+        TypedOperator.enabled?(nil)
 
     strategy = if explicit?, do: :exists, else: strategy
 
@@ -382,7 +390,7 @@ defmodule Selecto.Retarget do
       :exists ->
         conditions =
           Enum.map(columns, fn {outer, inner, mode} ->
-            Selecto.Builder.ExactCompare.eq(inner, outer, mode)
+            ExactCompare.eq(inner, outer, mode)
           end)
 
         correlated =
@@ -396,7 +404,7 @@ defmodule Selecto.Retarget do
       :in ->
         outer = Enum.flat_map(columns, &tuple_terms(elem(&1, 0), elem(&1, 2)))
         inner = Enum.flat_map(columns, &tuple_terms(elem(&1, 1), elem(&1, 2)))
-        rebound = Selecto.SQL.Params.rebind_finalized(sql, params, selecto.adapter)
+        rebound = Params.rebind_finalized(sql, params, selecto.adapter)
 
         context_filter(
           {:raw_sql_filter,
@@ -419,12 +427,12 @@ defmodule Selecto.Retarget do
   # The filter wraps the context query's SQL: generated unless raw text
   # reached it.
   defp context_filter(filter, true), do: filter
-  defp context_filter(filter, false), do: Selecto.Builder.Provenance.generated_filter(filter)
+  defp context_filter(filter, false), do: Provenance.generated_filter(filter)
 
   defp tuple_terms(column, false), do: [column]
 
   defp tuple_terms(column, mode),
-    do: [column, Selecto.Builder.ExactCompare.bytes(column, mode)]
+    do: [column, ExactCompare.bytes(column, mode)]
 
   @doc """
   The domain's declared retarget targets, keyed by join path, or `nil` when

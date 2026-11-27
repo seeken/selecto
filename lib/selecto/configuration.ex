@@ -6,6 +6,17 @@ defmodule Selecto.Configuration do
   including domain validation, connection pooling, and adapter initialization.
   """
 
+  alias Selecto.Builder.GeneratedName
+  alias Selecto.Builder.Provenance
+  alias Selecto.DB.Adapter
+  alias Selecto.Domain.Contract
+  alias Selecto.Domain.Relations
+  alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.Shorthand.Computed
+  alias Selecto.Runtime.Context
+  alias Selecto.Schema.Column
+  alias Selecto.Schema.Join
+
   @doc """
   Generate a Selecto structure from a domain configuration and connection input.
 
@@ -93,15 +104,15 @@ defmodule Selecto.Configuration do
     # declarations must not open an adapter-owned resource on their way out.
     config =
       configure_domain(domain, extension_specs)
-      |> Map.put(:domain_relations, Selecto.Domain.Relations.index(domain))
-      |> Map.put(:domain_text, Selecto.Builder.Provenance.domain_text(domain))
+      |> Map.put(:domain_relations, Relations.index(domain))
+      |> Map.put(:domain_text, Provenance.domain_text(domain))
 
     policy = Selecto.Policy.new!(domain, config, opts)
 
     # Handle connection pooling
     final_connection_input =
       if use_pool? and not match?({:pool, _}, connection_input) and
-           not match?(%Selecto.Runtime.Context{}, connection_input) do
+           not match?(%Context{}, connection_input) do
         case Selecto.ConnectionPool.start_pool(connection_input, pool_options) do
           {:ok, pool_ref} ->
             {:pool, pool_ref}
@@ -162,7 +173,7 @@ defmodule Selecto.Configuration do
   # Invalid requirement shapes cannot silently disable a scope obligation,
   # even when legacy structural validation is disabled.
   defp validate_tenant_requirement!(domain) when is_map(domain) do
-    case Selecto.Domain.Contract.tenant_requirement_errors(domain) do
+    case Contract.tenant_requirement_errors(domain) do
       [] ->
         domain
 
@@ -179,7 +190,7 @@ defmodule Selecto.Configuration do
   # they stand for; a declaration that does not expand refuses the domain,
   # whatever :validate says.
   defp expand_computed_shorthand!(domain) when is_map(domain) do
-    case Selecto.Domain.Shorthand.Computed.expand(domain) do
+    case Computed.expand(domain) do
       {domain, []} ->
         domain
 
@@ -194,10 +205,10 @@ defmodule Selecto.Configuration do
   defp expand_computed_shorthand!(domain), do: domain
 
   defp runtime_form!(domain) do
-    if Selecto.Domain.SchemaV2.document?(domain) do
-      case Selecto.Domain.SchemaV2.validate(domain) do
+    if SchemaV2.document?(domain) do
+      case SchemaV2.validate(domain) do
         [] ->
-          Selecto.Domain.SchemaV2.to_runtime(domain)
+          SchemaV2.to_runtime(domain)
 
         errors ->
           raise Selecto.DomainValidator.ValidationError,
@@ -215,7 +226,7 @@ defmodule Selecto.Configuration do
   defp resolve_adapter!(opts, connection_input) do
     configured_adapter =
       Keyword.get(opts, :adapter) ||
-        Selecto.Runtime.Context.adapter(connection_input) ||
+        Context.adapter(connection_input) ||
         Selecto.AdapterSupport.default_adapter()
 
     case configured_adapter do
@@ -226,7 +237,7 @@ defmodule Selecto.Configuration do
                   "and select it explicitly"
         end
 
-        Selecto.DB.Adapter.validate_contract!(adapter)
+        Adapter.validate_contract!(adapter)
         adapter
 
       _ ->
@@ -236,13 +247,13 @@ defmodule Selecto.Configuration do
     end
   end
 
-  defp initialize_connection!(adapter, %Selecto.Runtime.Context{
+  defp initialize_connection!(adapter, %Context{
          adapter: adapter,
          connection: connection
        }),
        do: connection
 
-  defp initialize_connection!(adapter, %Selecto.Runtime.Context{adapter: context_adapter}) do
+  defp initialize_connection!(adapter, %Context{adapter: context_adapter}) do
     raise ArgumentError,
           "configured adapter #{inspect(adapter)} does not match runtime context adapter " <>
             inspect(context_adapter)
@@ -286,12 +297,12 @@ defmodule Selecto.Configuration do
   defp runtime_context(
          adapter,
          connection,
-         %Selecto.Runtime.Context{adapter: adapter, connection: connection} = runtime
+         %Context{adapter: adapter, connection: connection} = runtime
        ),
        do: runtime
 
   defp runtime_context(adapter, connection, _connection_input),
-    do: Selecto.Runtime.Context.new(adapter, connection)
+    do: Context.new(adapter, connection)
 
   defp resolve_rollup_sort_fix(adapter, connection, opts) do
     case Keyword.get(opts, :rollup_sort_fix, :auto) do
@@ -365,7 +376,7 @@ defmodule Selecto.Configuration do
     {query_domain, values_relations} = prepare_values_schemas(domain)
 
     fields =
-      Selecto.Schema.Column.configure_columns(
+      Column.configure_columns(
         :selecto_root,
         source.fields -- Map.get(source, :redact_fields, []),
         source,
@@ -374,7 +385,7 @@ defmodule Selecto.Configuration do
 
     joins =
       source
-      |> Selecto.Schema.Join.recurse_joins(query_domain)
+      |> Join.recurse_joins(query_domain)
       |> Map.new(fn {id, join} ->
         values = Map.get(values_relations, to_string(join.source))
         {id, if(values, do: Map.put(join, :values_relation, values), else: join)}
@@ -466,7 +477,7 @@ defmodule Selecto.Configuration do
             # Named by its content, so a nested query whose values schema has the
             # same id and other rows gets another name: no WITH can hide it
             # behind an enclosing one (MariaDB lets the enclosing one win).
-            table = Selecto.Builder.GeneratedName.values(id, Map.get(schema, :fields), rows)
+            table = GeneratedName.values(id, Map.get(schema, :fields), rows)
 
             schema =
               schema
