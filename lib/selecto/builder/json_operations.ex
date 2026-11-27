@@ -7,8 +7,11 @@ defmodule Selecto.Builder.JsonOperations do
   support.
   """
 
-  alias Selecto.Advanced.JsonOperations.Spec
   alias Selecto.AdapterSupport
+  alias Selecto.Advanced.JsonOperations, as: JsonIntent
+  alias Selecto.Advanced.JsonOperations.Spec
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.TypedOperator
   alias Selecto.Dialect.Json.Operation
   alias Selecto.DialectSupport
   alias Selecto.Error
@@ -65,7 +68,7 @@ defmodule Selecto.Builder.JsonOperations do
         |> add_alias(spec.alias, adapter, clause)
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise Error.to_exception(render_error(adapter, spec.operation, reason))
@@ -94,14 +97,14 @@ defmodule Selecto.Builder.JsonOperations do
   end
 
   defp validate_spec!(spec) do
-    case Selecto.Advanced.JsonOperations.validate_json_operation(spec) do
+    case JsonIntent.validate_json_operation(spec) do
       {:ok, _validated_spec} -> :ok
       {:error, validation_error} -> raise validation_error
     end
   end
 
   defp validate_clause!(spec, clause) do
-    case Selecto.Advanced.JsonOperations.validate_operation_clause(spec, clause) do
+    case JsonIntent.validate_operation_clause(spec, clause) do
       :ok -> :ok
       {:error, validation_error} -> raise validation_error
     end
@@ -120,7 +123,7 @@ defmodule Selecto.Builder.JsonOperations do
           " ",
           operator,
           " ",
-          Selecto.Builder.TypedOperator.operand(%{adapter: adapter}, operator, {:param, value}),
+          TypedOperator.operand(%{adapter: adapter}, operator, {:param, value}),
           ")"
         ]
 

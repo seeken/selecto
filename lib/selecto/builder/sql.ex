@@ -24,16 +24,34 @@ defmodule Selecto.Builder.Sql do
   import Selecto.Builder.Sql.Helpers
   # import Selecto.Types - removed to avoid circular dependency
 
-  alias Selecto.Builder.TypedOperator
-  alias Selecto.Builder.ExactCompare
   alias Selecto.AdapterSQL
-  alias Selecto.SQL.Params
+  alias Selecto.Advanced.ArrayOperations, as: ArrayIntent
+  alias Selecto.Builder.Association
   alias Selecto.Builder.CteSql, as: Cte
-  alias Selecto.Builder.Sql.Hierarchy
+  alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.JsonOperations
   alias Selecto.Builder.LateralJoin
+  alias Selecto.Builder.OwnerKey
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.RawCte
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.SetOperations
+  alias Selecto.Builder.Sql.Group
+  alias Selecto.Builder.Sql.Hierarchy
+  alias Selecto.Builder.Sql.Order
+  alias Selecto.Builder.Sql.RollupTotal
+  alias Selecto.Builder.Sql.Select
+  alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.TypedOperator
   alias Selecto.Builder.ValuesClause
+  alias Selecto.Builder.Window
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
+  alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
+  alias Selecto.Domain.JoinConditions
+  alias Selecto.Domain.JoinRules
+  alias Selecto.QueryMembers.Data, as: QueryMemberData
+  alias Selecto.SQL.Params
 
   @spec build(Selecto.Types.t(), Selecto.Types.sql_generation_options()) ::
           {String.t(), list(), [any()]}
@@ -58,7 +76,7 @@ defmodule Selecto.Builder.Sql do
     # Storage types loaded for the read reach every nested compile (query
     # members, set operands) through the compile's storage context.
     Selecto.ReadClock.with_context(selecto, fn ->
-      Selecto.Builder.ExactCompare.with_storage_context(selecto, fn ->
+      ExactCompare.with_storage_context(selecto, fn ->
         build_iodata_with_joins_in_context(selecto, opts)
       end)
     end)
@@ -67,7 +85,7 @@ defmodule Selecto.Builder.Sql do
   defp build_iodata_with_joins_in_context(selecto, opts) do
     # Check for Set Operations first as they completely override query structure
     cond do
-      Selecto.Builder.SetOperations.has_set_operations?(selecto) ->
+      SetOperations.has_set_operations?(selecto) ->
         {iodata, aliases} = build_set_operation_iodata(selecto, opts)
         {iodata, aliases, nil}
 
@@ -103,7 +121,7 @@ defmodule Selecto.Builder.Sql do
     {aliases, sel_joins, select_iodata, select_params} = build_select_with_subselects(selecto)
 
     {window_joins, window_iodata, window_params} =
-      Selecto.Builder.Window.build_window_functions(selecto)
+      Window.build_window_functions(selecto)
 
     {filter_joins, where_iolist, _where_params} = build_where(selecto)
     {group_by_joins, group_by_iodata, _group_by_params} = benchmark_group_by(selecto)
@@ -250,7 +268,7 @@ defmodule Selecto.Builder.Sql do
       build_select_with_subselects(selecto, %{}, opts)
 
     {window_joins, window_iodata, window_params} =
-      Selecto.Builder.Window.build_window_functions(selecto)
+      Window.build_window_functions(selecto)
 
     {filter_joins, where_iolist, _where_params} = build_where(selecto)
     {group_by_joins, group_by_iodata, _group_by_params} = build_group_by(selecto)
@@ -490,8 +508,8 @@ defmodule Selecto.Builder.Sql do
 
       # A native WITH ROLLUP that drops the empty-input grand total gets it
       # back as a UNION ALL branch (Selecto.Builder.Sql.RollupTotal).
-      rollup? and Selecto.Builder.Sql.RollupTotal.applies?(selecto, opts) ->
-        case Selecto.Builder.Sql.RollupTotal.render(selecto, opts) do
+      rollup? and RollupTotal.applies?(selecto, opts) ->
+        case RollupTotal.render(selecto, opts) do
           :native -> build_standard_query_iodata_with_joins(selecto, opts)
           rendered -> rendered
         end
@@ -582,7 +600,7 @@ defmodule Selecto.Builder.Sql do
 
       direction ->
         {_joins, order_iodata, []} =
-          Selecto.Builder.Sql.Order.order(
+          Order.order(
             selecto,
             {{:literal_position, index}, direction}
           )
@@ -645,7 +663,7 @@ defmodule Selecto.Builder.Sql do
   defp json_column_join(_selecto, _column), do: []
 
   defp build_set_operation_iodata(selecto, opts) do
-    case Selecto.Builder.SetOperations.validate_set_operations_for_sql(selecto) do
+    case SetOperations.validate_set_operations_for_sql(selecto) do
       :ok ->
         :ok
 
@@ -658,24 +676,24 @@ defmodule Selecto.Builder.Sql do
     # Build set operations using the dedicated builder. Outer NULL-placement
     # terms read the operands' projections by collision-free names.
     operand_opts =
-      if Selecto.Builder.SetOperations.should_apply_outer_order_by?(selecto) and
-           Selecto.Builder.Sql.Order.set_projection_aliases?(
+      if SetOperations.should_apply_outer_order_by?(selecto) and
+           Order.set_projection_aliases?(
              selecto,
-             Selecto.Builder.SetOperations.outer_order_by(selecto)
+             SetOperations.outer_order_by(selecto)
            ),
          do: Keyword.put(opts, :unique_projection_aliases, true),
          else: opts
 
     {set_op_iodata, _set_op_params} =
-      Selecto.Builder.SetOperations.build_set_operations(selecto, operand_opts)
+      SetOperations.build_set_operations(selecto, operand_opts)
 
     # Check if we need to add ORDER BY to the entire set operation result
     {order_by_iodata, _order_by_params} =
-      if Selecto.Builder.SetOperations.should_apply_outer_order_by?(selecto) do
+      if SetOperations.should_apply_outer_order_by?(selecto) do
         outer_order_selecto =
           put_in(
             selecto.set.order_by,
-            Selecto.Builder.SetOperations.outer_order_by(selecto)
+            SetOperations.outer_order_by(selecto)
           )
 
         {_order_by_joins, order_by_iodata_result, order_by_params_result} =
@@ -773,7 +791,7 @@ defmodule Selecto.Builder.Sql do
 
           clauses =
             Enum.map(json_specs, fn spec ->
-              Selecto.Builder.JsonOperations.build_json_select(spec, json_builder_opts)
+              JsonOperations.build_json_select(spec, json_builder_opts)
             end)
 
           if clauses == [] do
@@ -792,9 +810,9 @@ defmodule Selecto.Builder.Sql do
 
         array_specs when is_list(array_specs) ->
           array_specs
-          |> Enum.filter(fn spec -> not Selecto.Advanced.ArrayOperations.is_unnest?(spec) end)
+          |> Enum.filter(fn spec -> not ArrayIntent.is_unnest?(spec) end)
           |> Enum.map(fn spec ->
-            Selecto.Advanced.ArrayOperations.to_sql(spec, [], selecto)
+            ArrayIntent.to_sql(spec, [], selecto)
           end)
           |> Enum.unzip()
           |> case do
@@ -894,9 +912,8 @@ defmodule Selecto.Builder.Sql do
           json_builder_opts = json_builder_opts(selecto)
 
           Enum.map(json_specs, fn spec ->
-            Selecto.Builder.Provenance.generated_filter(
-              {:raw_sql_filter,
-               Selecto.Builder.JsonOperations.build_json_filter(spec, json_builder_opts)}
+            Provenance.generated_filter(
+              {:raw_sql_filter, JsonOperations.build_json_filter(spec, json_builder_opts)}
             )
           end)
       end
@@ -919,14 +936,14 @@ defmodule Selecto.Builder.Sql do
 
     all_filters = regular_filters ++ json_filters ++ array_filters ++ retarget_filters
 
-    Selecto.Builder.Sql.Where.build(selecto, {:and, all_filters})
+    Where.build(selecto, {:and, all_filters})
   end
 
   @spec build_group_by(Selecto.Types.t()) ::
           {Selecto.Types.join_dependencies(), Selecto.Types.iodata_with_markers(),
            Selecto.Types.sql_params()}
   defp build_group_by(selecto) do
-    Selecto.Builder.Sql.Group.build(selecto)
+    Group.build(selecto)
   end
 
   # An adapter that renders a ROLLUP statement itself (render_rollup/2) has no
@@ -954,7 +971,7 @@ defmodule Selecto.Builder.Sql do
            Selecto.Types.sql_params()}
   defp build_order_by(selecto) do
     # Build regular ORDER BY clauses
-    {order_joins, order_iodata, order_params} = Selecto.Builder.Sql.Order.build(selecto)
+    {order_joins, order_iodata, order_params} = Order.build(selecto)
 
     # Build JSON ORDER BY clauses if they exist
     {json_order_joins, json_order_iodata, json_order_params} =
@@ -967,7 +984,7 @@ defmodule Selecto.Builder.Sql do
 
           json_sorts
           |> Enum.map(fn {spec, direction} ->
-            json_sql = Selecto.Builder.JsonOperations.build_json_order(spec, json_builder_opts)
+            json_sql = JsonOperations.build_json_order(spec, json_builder_opts)
 
             dir_str =
               case direction do
@@ -1014,7 +1031,7 @@ defmodule Selecto.Builder.Sql do
   defp build_select(selecto, retarget_aliases, opts) do
     {aliases, joins, selects_iodata, params} =
       selecto.set.selected
-      |> Enum.map(fn s -> Selecto.Builder.Sql.Select.build(selecto, s, retarget_aliases) end)
+      |> Enum.map(fn s -> Select.build(selecto, s, retarget_aliases) end)
       |> Enum.reduce(
         {[], [], [], []},
         fn {select_iodata, j, p, as}, {aliases, joins, selects, params} ->
@@ -1146,7 +1163,7 @@ defmodule Selecto.Builder.Sql do
   # scope and filters stay in WHERE, after the join. An adapter without the
   # join refuses before any SQL is sent (see check_outer_joins!/1).
   defp basic_join_iodata(selecto, join, config) do
-    case Selecto.Domain.JoinRules.outer_type(config) do
+    case JoinRules.outer_type(config) do
       nil ->
         [
           sql_join_keyword(config),
@@ -1201,7 +1218,7 @@ defmodule Selecto.Builder.Sql do
 
           if is_map(policy) and map_size(policy) > 0 do
             conditions =
-              Selecto.Builder.Association.policy_conditions(
+              Association.policy_conditions(
                 selecto,
                 target_alias,
                 policy,
@@ -1229,7 +1246,7 @@ defmodule Selecto.Builder.Sql do
           # scope in WHERE removes the unmatched target rows.
           {config, policy}
         else
-          case Selecto.Builder.Association.carried_tenant(selecto, target_alias, field) do
+          case Association.carried_tenant(selecto, target_alias, field) do
             [] ->
               {config, policy}
 
@@ -1262,7 +1279,7 @@ defmodule Selecto.Builder.Sql do
         [
           ExactCompare.eq(
             [target_alias, ".", selecto.adapter.quote_identifier(to_string(target_tenant))],
-            {:param, Selecto.Builder.Sql.Where.typed_value(type, tenant_id)},
+            {:param, Where.typed_value(type, tenant_id)},
             ExactCompare.column?(selecto, target_tenant)
           )
         ]
@@ -1288,7 +1305,7 @@ defmodule Selecto.Builder.Sql do
     adapter = Selecto.AdapterSQL.adapter(selecto)
 
     unless Selecto.AdapterSupport.supports_feature?(adapter, feature) do
-      Selecto.Builder.ScopeRefusal.unsupported!(
+      ScopeRefusal.unsupported!(
         Selecto.Error.validation_error(
           "#{String.upcase(to_string(type))} JOIN is not supported by adapter #{inspect(adapter)}",
           %{unsupported_feature: feature, join: to_string(join)}
@@ -1310,7 +1327,7 @@ defmodule Selecto.Builder.Sql do
       selecto
       |> Selecto.joins()
       |> Enum.any?(fn {_id, config} ->
-        case Selecto.Domain.JoinRules.outer_type(config) do
+        case JoinRules.outer_type(config) do
           nil ->
             false
 
@@ -1346,7 +1363,7 @@ defmodule Selecto.Builder.Sql do
   # values. Restore markers through the configured adapter so the outer query
   # can coordinate placeholders without assuming a database's syntax.
   defp build_subquery_join(selecto, join, config, fc, p, ctes) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
 
     {subquery_sql, subquery_params} =
       case Map.get(config, :subquery_query) do
@@ -1362,7 +1379,7 @@ defmodule Selecto.Builder.Sql do
     subquery_adapter = Map.get(config, :subquery_adapter, selecto.adapter)
 
     subquery_iodata =
-      Selecto.SQL.Params.rebind_finalized(subquery_sql, subquery_params, subquery_adapter)
+      Params.rebind_finalized(subquery_sql, subquery_params, subquery_adapter)
 
     on_conditions = Map.get(config, :on, [])
     requires_join = Map.get(config, :requires_join, :selecto_root)
@@ -1393,7 +1410,7 @@ defmodule Selecto.Builder.Sql do
         [
           resolve_on_side(selecto, requires_join, left),
           " ",
-          operator |> Selecto.Builder.Provenance.operator() |> to_string(),
+          operator |> Provenance.operator() |> to_string(),
           " ",
           resolve_on_side(selecto, join, right)
         ]
@@ -1443,7 +1460,7 @@ defmodule Selecto.Builder.Sql do
     base_on =
       case Map.get(config, :portable_association) do
         association when is_map(association) ->
-          Selecto.Builder.Association.predicate(
+          Association.predicate(
             selecto,
             association,
             to_string(join),
@@ -1473,17 +1490,17 @@ defmodule Selecto.Builder.Sql do
         _ ->
           relation =
             Map.get(config, :from_source) ||
-              Selecto.Builder.OwnerKey.relation(selecto, config.requires_join)
+              OwnerKey.relation(selecto, config.requires_join)
 
           computed =
             relation
             |> Selecto.ComputedOwnerKeys.column(config.owner_key)
-            |> Selecto.Domain.Contract.Shared.Core.map_value(:computed)
+            |> ContractCore.map_value(:computed)
 
           owner_sql =
             if is_map(computed),
               do:
-                Selecto.Builder.OwnerKey.sql(
+                OwnerKey.sql(
                   selecto,
                   config.requires_join,
                   config.owner_key,
@@ -1498,7 +1515,7 @@ defmodule Selecto.Builder.Sql do
 
           # A join keyed on tenant/site columns pairs them exactly on MySQL
           # and MariaDB (Selecto.Builder.ExactCompare).
-          Selecto.Builder.TypedOperator.eq_aliases(
+          TypedOperator.eq_aliases(
             selecto,
             {join, config.my_key, build_selector_string(selecto, join, config.my_key)},
             {config.requires_join, config.owner_key, owner_sql},
@@ -1522,7 +1539,7 @@ defmodule Selecto.Builder.Sql do
         Enum.intersperse(
           [
             base_on
-            | Selecto.Domain.JoinConditions.sql(
+            | JoinConditions.sql(
                 selecto,
                 conditions,
                 config.requires_join,
@@ -1582,7 +1599,7 @@ defmodule Selecto.Builder.Sql do
         base_on
 
       field ->
-        case Selecto.Builder.Association.carried_tenant(selecto, to_string(join), field) do
+        case Association.carried_tenant(selecto, to_string(join), field) do
           [] -> base_on
           condition -> [base_on, " and ", condition]
         end
@@ -1600,7 +1617,7 @@ defmodule Selecto.Builder.Sql do
         [
           base_on,
           " and ",
-          Selecto.Builder.TypedOperator.eq_aliases(
+          TypedOperator.eq_aliases(
             selecto,
             {config.requires_join, source_tenant,
              build_selector_string(selecto, config.requires_join, source_tenant)},
@@ -1647,7 +1664,7 @@ defmodule Selecto.Builder.Sql do
         [
           base_on,
           " and ",
-          Selecto.Builder.TypedOperator.eq_aliases(
+          TypedOperator.eq_aliases(
             selecto,
             {config.requires_join, source_scope_key,
              build_selector_string(selecto, config.requires_join, source_scope_key)},
@@ -1752,7 +1769,7 @@ defmodule Selecto.Builder.Sql do
 
   defp resolve_on_side(selecto, default_join, field_ref) when is_binary(field_ref) do
     if String.contains?(field_ref, ".") do
-      Selecto.Builder.Provenance.reference(field_ref)
+      Provenance.reference(field_ref)
     else
       build_selector_string(selecto, default_join, field_ref)
     end
@@ -1763,7 +1780,7 @@ defmodule Selecto.Builder.Sql do
   end
 
   defp resolve_on_side(_selecto, _default_join, field_ref) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     to_string(field_ref)
   end
 
@@ -1825,7 +1842,7 @@ defmodule Selecto.Builder.Sql do
         {:array, _} = array_expr ->
           # Array construction expression
           {expression, _joins, params} =
-            Selecto.Builder.Sql.Select.prep_selector(selecto, array_expr)
+            Select.prep_selector(selecto, array_expr)
 
           {expression, params}
       end
@@ -1851,7 +1868,7 @@ defmodule Selecto.Builder.Sql do
           {sql, []}
 
         {:error, %Selecto.Error{} = error} ->
-          Selecto.Builder.ScopeRefusal.lateral!(error)
+          ScopeRefusal.lateral!(error)
 
         {:error, reason} ->
           raise Selecto.Builder.ScopeRefusal,
@@ -1873,7 +1890,7 @@ defmodule Selecto.Builder.Sql do
           sql
 
         {:error, %Selecto.Error{} = error} ->
-          Selecto.Builder.ScopeRefusal.lateral!(error)
+          ScopeRefusal.lateral!(error)
 
         {:error, reason} ->
           raise Selecto.Builder.ScopeRefusal,
@@ -1889,7 +1906,7 @@ defmodule Selecto.Builder.Sql do
   # when it is compiled, whatever order the query was built in.
   defp convert_user_cte_spec({tag, _definition, _params} = raw, _root)
        when tag in [:raw_cte, :raw_recursive_cte] do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     raw
   end
 
@@ -1928,7 +1945,7 @@ defmodule Selecto.Builder.Sql do
   defp scoped_member_query(builder, root, seen) when is_function(builder, 0),
     do: fn ->
       builder.()
-      |> Selecto.QueryMembers.Data.scope_member(root)
+      |> QueryMemberData.scope_member(root)
       |> own_ctes(seen)
       |> visible_lists(root, seen)
     end
@@ -1936,7 +1953,7 @@ defmodule Selecto.Builder.Sql do
   defp scoped_member_query(builder, root, seen) when is_function(builder, 1),
     do: fn cte_ref ->
       builder.(cte_ref)
-      |> Selecto.QueryMembers.Data.scope_member(root)
+      |> QueryMemberData.scope_member(root)
       |> own_ctes(seen)
       |> visible_lists(root, seen)
     end
@@ -2015,7 +2032,7 @@ defmodule Selecto.Builder.Sql do
   defp list_entries(%{name: name}, _root) when not is_nil(name), do: [{to_string(name), :list}]
 
   defp list_entries({tag, sql, _params}, root) when tag in [:raw_cte, :raw_recursive_cte] do
-    case Selecto.Builder.RawCte.entries(sql, Selecto.Executor.dialect(root)) do
+    case RawCte.entries(sql, Selecto.Executor.dialect(root)) do
       {:ok, entries} ->
         for {n, quoted?} <- entries, do: {n, if(quoted?, do: :quoted_raw, else: :raw)}
 

@@ -10,6 +10,8 @@ defmodule Selecto.Builder.Sql.Helpers do
   - support helpers for parameterized join aliases
   """
 
+  alias Selecto.Builder.RawCte
+
   ### SQL safety helpers - prevent injection via string validation
 
   @doc """
@@ -234,7 +236,7 @@ defmodule Selecto.Builder.Sql.Helpers do
     own =
       Enum.flat_map(List.wrap(Map.get(set, :ctes)), fn
         {tag, sql, _params} when tag in [:raw_cte, :raw_recursive_cte] ->
-          case Selecto.Builder.RawCte.entries(sql, dialect) do
+          case RawCte.entries(sql, dialect) do
             {:ok, entries} ->
               for {n, quoted?} <- entries, do: {n, if(quoted?, do: :quoted_raw, else: :raw)}
 

@@ -7,8 +7,9 @@ defmodule Selecto.Builder.ValuesClause do
   parameter binding and type handling.
   """
 
-  alias Selecto.Advanced.ValuesClause.Spec
   alias Selecto.AdapterSupport
+  alias Selecto.Advanced.ValuesClause.Spec
+  alias Selecto.Builder.Sql.Helpers
   alias Selecto.SQL.Params
 
   @doc """
@@ -119,7 +120,7 @@ defmodule Selecto.Builder.ValuesClause do
   defp quote_alias(identifier) do
     identifier = to_string(identifier)
 
-    if Selecto.Builder.Sql.Helpers.needs_quoting?(identifier) do
+    if Helpers.needs_quoting?(identifier) do
       quote_identifier(identifier)
     else
       identifier
@@ -159,7 +160,7 @@ defmodule Selecto.Builder.ValuesClause do
     column_list = build_column_list(spec.columns)
 
     [
-      Selecto.Builder.Sql.Helpers.list_identifier(adapter, spec.alias),
+      Helpers.list_identifier(adapter, spec.alias),
       " ",
       column_list,
       " AS (VALUES ",
@@ -172,7 +173,7 @@ defmodule Selecto.Builder.ValuesClause do
     select_rows = build_select_rows(spec.data, spec.data_type, spec.columns)
 
     [
-      Selecto.Builder.Sql.Helpers.list_identifier(adapter, spec.alias),
+      Helpers.list_identifier(adapter, spec.alias),
       " AS (",
       select_rows,
       ")"

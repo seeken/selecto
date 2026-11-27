@@ -9,10 +9,12 @@ defmodule Selecto.Builder.Window do
   - Window frame specifications
   """
 
-  alias Selecto.Window.{Spec, Frame}
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.Window.FrameBoundary
   alias Selecto.Error
+  alias Selecto.Window.{Frame, Spec}
 
   @doc """
   Build window function SQL for SELECT clause.
@@ -305,7 +307,7 @@ defmodule Selecto.Builder.Window do
       sql
     else
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         error =
@@ -340,13 +342,13 @@ defmodule Selecto.Builder.Window do
         resolve_field_reference(selecto, source, [name | seen])
 
       _ ->
-        Selecto.Builder.Provenance.reference(name)
+        Provenance.reference(name)
         if String.contains?(name, "."), do: name, else: "selecto_root.#{name}"
     end
   end
 
   defp resolve_field_reference(_selecto, field, _seen) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     to_string(field)
   end
 
@@ -453,7 +455,7 @@ defmodule Selecto.Builder.Window do
         :ok
 
       {:error, error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       :not_implemented ->
         :ok
@@ -492,7 +494,7 @@ defmodule Selecto.Builder.Window do
     if AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
       adapter.quote_identifier(alias_name)
     else
-      Selecto.Builder.Provenance.reference(alias_name)
+      Provenance.reference(alias_name)
     end
   end
 end

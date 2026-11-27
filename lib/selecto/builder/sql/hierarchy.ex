@@ -19,6 +19,11 @@ defmodule Selecto.Builder.Sql.Hierarchy do
   """
 
   import Selecto.Builder.Sql.Helpers
+  alias Selecto.Builder.Association
+  alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.GeneratedName
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql
   alias Selecto.Dialect.Hierarchy.Adjacency
   alias Selecto.Error
   alias Selecto.SQL.Params
@@ -38,7 +43,7 @@ defmodule Selecto.Builder.Sql.Hierarchy do
       " ",
       build_join_string(selecto, join),
       " on ",
-      Selecto.Builder.Sql.association_on(selecto, join, config)
+      Sql.association_on(selecto, join, config)
     ]
 
     new_ctes = ctes ++ [{:raw_recursive_cte, hierarchy_cte, cte_params}]
@@ -54,11 +59,11 @@ defmodule Selecto.Builder.Sql.Hierarchy do
     filter =
       case Map.get(config, :hierarchy_where) do
         policy when is_map(policy) and map_size(policy) > 0 ->
-          Selecto.Builder.Association.policy_conditions(
+          Association.policy_conditions(
             selecto,
             "c",
             policy,
-            Selecto.Builder.ExactCompare.relation_for_table(selecto, config.source)
+            ExactCompare.relation_for_table(selecto, config.source)
           )
 
         _ ->
@@ -99,10 +104,10 @@ defmodule Selecto.Builder.Sql.Hierarchy do
     do: finalize_fragment(selecto, fragment)
 
   defp finalize_dialect_fragment({:error, %Error{} = error}, _selecto),
-    do: Selecto.Builder.ScopeRefusal.unsupported!(error)
+    do: ScopeRefusal.unsupported!(error)
 
   defp finalize_dialect_fragment({:error, reason}, _selecto),
     do: raise(ArgumentError, "unsupported hierarchy operation: #{inspect(reason)}")
 
-  def hierarchy_cte_name(join, config), do: Selecto.Builder.GeneratedName.hierarchy(join, config)
+  def hierarchy_cte_name(join, config), do: GeneratedName.hierarchy(join, config)
 end

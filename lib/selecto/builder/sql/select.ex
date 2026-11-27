@@ -9,12 +9,23 @@ defmodule Selecto.Builder.Sql.Select do
 
   import Selecto.Builder.Sql.Helpers
 
+  alias Selecto.Builder.CaseExpression
+  alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql.Helpers
+  alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.Subselect
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
   alias Selecto.Dialect.Text.Normalization, as: TextNormalization
+  alias Selecto.Domain.Contract.ComputedPredicates
+  alias Selecto.Domain.Contract.ComputedValues
+  alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Error
   alias Selecto.Json
+  alias Selecto.SQL.Functions
 
   ### TODO alter prep_selector to return the data type
 
@@ -57,7 +68,7 @@ defmodule Selecto.Builder.Sql.Select do
   # Custom SQL clause (Phase 1 safety implementation)
   def prep_selector(selecto, {:custom_sql, sql_template, field_mappings})
       when is_binary(sql_template) or is_list(sql_template) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     # Validate that all referenced fields exist
     available_fields = get_available_fields(selecto)
     validate_field_references(selecto, field_mappings, available_fields)
@@ -95,7 +106,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:subquery, dynamic, params}) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     prep_selector(selecto, {:subquery, dynamic, params}, %{})
   end
 
@@ -251,7 +262,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:raw_sql, sql}) when is_binary(sql) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     prep_selector(selecto, {:raw_sql, sql}, %{})
   end
 
@@ -308,7 +319,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, {:custom_sql, sql_template, field_mappings}, _retarget_aliases)
       when is_binary(sql_template) or is_list(sql_template) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     prep_selector(selecto, {:custom_sql, sql_template, field_mappings})
   end
 
@@ -333,7 +344,7 @@ defmodule Selecto.Builder.Sql.Select do
          Map.has_key?(Selecto.columns(selecto), field_ref) do
       prep_selector(selecto, field_ref, retarget_aliases)
     else
-      Selecto.Builder.Provenance.reference(field_ref)
+      Provenance.reference(field_ref)
       {[normalize_ref_field(selecto, field_ref)], :selecto_root, []}
     end
   end
@@ -351,7 +362,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(_selecto, {:subquery, dynamic, params}, _retarget_aliases) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     # Dynamic subquery is already in the right format
     {[dynamic], [], params}
   end
@@ -367,7 +378,7 @@ defmodule Selecto.Builder.Sql.Select do
         {[], [], []},
         fn {filter, selector}, {s, j, p} ->
           {join_w, filters_iodata, param_w} =
-            Selecto.Builder.Sql.Where.build(selecto, {:and, List.wrap(filter)})
+            Where.build(selecto, {:and, List.wrap(filter)})
 
           {sel_iodata, join_s, param_s} = prep_selector(selecto, selector, retarget_aliases)
 
@@ -404,13 +415,13 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, {:case, case_spec}, _retarget_aliases) do
     # Use the CaseExpression builder for the new specification format
-    {case_sql, params} = Selecto.Builder.CaseExpression.build_case_for_select(case_spec, selecto)
+    {case_sql, params} = CaseExpression.build_case_for_select(case_spec, selecto)
     {case_sql, [], params}
   end
 
   def prep_selector(selecto, {:case_when, case_spec}, _retarget_aliases) do
     # Use the CaseExpression builder for the new specification format
-    {case_sql, params} = Selecto.Builder.CaseExpression.build_case_for_select(case_spec, selecto)
+    {case_sql, params} = CaseExpression.build_case_for_select(case_spec, selecto)
     {case_sql, [], params}
   end
 
@@ -444,40 +455,40 @@ defmodule Selecto.Builder.Sql.Select do
   # marker that tells a subtotal row from a row whose real key is NULL.
   def prep_selector(selecto, {:grouping, fields} = selector, _retarget_aliases)
       when is_list(fields) and fields != [] do
-    Selecto.SQL.Functions.prep_advanced_selector(selecto, selector)
+    Functions.prep_advanced_selector(selecto, selector)
   end
 
   def prep_selector(selecto, {:array_length, _} = selector, _retarget_aliases) do
     # Delegate to Functions module
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_length function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:cardinality, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "cardinality function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_ndims, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_ndims function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_dims, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_dims function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:unnest, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "unnest function not properly implemented"
       result -> result
     end
@@ -519,14 +530,14 @@ defmodule Selecto.Builder.Sql.Select do
     case Selecto.DialectSupport.render_collection_operation(selecto.adapter, fragment, selecto) do
       {:ok, {iodata, dialect_params}} -> {iodata, [], values_params ++ dialect_params}
       {:ok, iodata} -> {iodata, [], values_params}
-      {:error, %Error{} = error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+      {:error, %Error{} = error} -> ScopeRefusal.unsupported!(error)
       {:error, reason} -> raise ArgumentError, "unsupported array constructor: #{inspect(reason)}"
     end
   end
 
   def prep_selector(selecto, {:array_cat, _, _} = selector, _retarget_aliases) do
     # Delegate to Functions module
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_cat function not properly implemented"
       result -> result
     end
@@ -534,7 +545,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, {:array_to_string, _, _} = selector, _retarget_aliases) do
     # Delegate to Functions module
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_to_string function not properly implemented"
       result -> result
     end
@@ -542,63 +553,63 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, {:string_to_array, _, _} = selector, _retarget_aliases) do
     # Delegate to Functions module
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "string_to_array function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_append, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_append function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_prepend, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_prepend function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_fill, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_fill function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_remove, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_remove function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_position, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_position function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_positions, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_positions function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_replace, _, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_replace function not properly implemented"
       result -> result
     end
   end
 
   def prep_selector(selecto, {:array_position, _, _, _} = selector, _retarget_aliases) do
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil -> raise "array_position with start function not properly implemented"
       result -> result
     end
@@ -874,7 +885,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:selecto_internal, tag, selector}, aliases) do
-    unless Selecto.Builder.Provenance.generated_tag?(tag),
+    unless Provenance.generated_tag?(tag),
       do: raise(ArgumentError, "invalid internal selector provenance")
 
     prep_internal_selector(selecto, selector, aliases)
@@ -887,7 +898,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, {:related_rows, association, fields}, _aliases) do
     config = Selecto.RelatedRows.config(selecto, association, fields)
-    {sql, params} = Selecto.Builder.Subselect.build_collection_value(selecto, config)
+    {sql, params} = Subselect.build_collection_value(selecto, config)
     {sql, [:selecto_root], params}
   end
 
@@ -895,7 +906,7 @@ defmodule Selecto.Builder.Sql.Select do
     {sel_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
 
     {join_w, filters_iodata, param_w} =
-      Selecto.Builder.Sql.Where.build(selecto, {:and, List.wrap(filter)})
+      Where.build(selecto, {:and, List.wrap(filter)})
 
     func_name = sql_function_name(selecto, func)
 
@@ -915,7 +926,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(_selecto, {:raw_sql, sql}, _retarget_aliases) when is_binary(sql) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     # Trusted escape hatch for application-authored expressions. Never pass user input here.
     {[sql], :selecto_root, []}
   end
@@ -1035,7 +1046,7 @@ defmodule Selecto.Builder.Sql.Select do
         if to_string(id) == to_string(name), do: spec
       end) || raise ArgumentError, "unknown ratio measure"
 
-    get = &Selecto.Domain.Contract.Shared.Core.map_value/2
+    get = &ContractCore.map_value/2
     numerator = get.(get.(definition, :numerator), :field)
     denominator = get.(get.(definition, :denominator), :field)
     {n, nj, np} = prep_selector(selecto, {:sum, numerator}, aliases)
@@ -1057,7 +1068,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:computed_value, expression}, retarget_aliases) do
-    {:ok, normalized} = Selecto.Domain.Contract.ComputedValues.normalize(expression)
+    {:ok, normalized} = ComputedValues.normalize(expression)
     {iodata, joins, params} = compile_value(selecto, normalized, retarget_aliases)
     {["(", iodata, ")"], joins, params}
   end
@@ -1070,18 +1081,18 @@ defmodule Selecto.Builder.Sql.Select do
 
     mode =
       case host_exact_field(selecto, field) do
-        %{type: type} -> Selecto.Builder.ExactCompare.type_mode(type)
+        %{type: type} -> ExactCompare.type_mode(type)
         _ -> :server
       end
 
     if mode,
-      do: {Selecto.Builder.ExactCompare.bytes(sel, mode), join, params},
+      do: {ExactCompare.bytes(sel, mode), join, params},
       else: {sel, join, params}
   end
 
   def prep_selector(selecto, {:computed_predicate, expression}, _retarget_aliases) do
-    filter = Selecto.Domain.Contract.ComputedPredicates.to_filter(expression)
-    {joins, predicate, params} = Selecto.Builder.Sql.Where.build(selecto, filter)
+    filter = ComputedPredicates.to_filter(expression)
+    {joins, predicate, params} = Where.build(selecto, filter)
 
     fragment = %Selecto.Dialect.Query.Predicate{expression: predicate, params: params}
 
@@ -1090,7 +1101,7 @@ defmodule Selecto.Builder.Sql.Select do
         {scalar, joins, bound_params}
 
       {:error, error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       :not_implemented ->
         {["(", predicate, ")"], joins, params}
@@ -1123,7 +1134,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, selector, _retarget_aliases) do
     # Try advanced SQL functions first
-    case Selecto.SQL.Functions.prep_advanced_selector(selecto, selector) do
+    case Functions.prep_advanced_selector(selecto, selector) do
       nil ->
         # Not an advanced function, fall back to error
         raise "Unsupported selector type: #{inspect(selector)}. Supported types: atoms, tuples with functions, strings, and literals."
@@ -1175,7 +1186,7 @@ defmodule Selecto.Builder.Sql.Select do
         expression
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise ArgumentError, "unsupported elapsed-days operation: #{inspect(reason)}"
@@ -1189,7 +1200,7 @@ defmodule Selecto.Builder.Sql.Select do
     do: {iodata, joins, params}
 
   defp render_selector_fragment!({:error, %Error{} = error}, _joins, _params, _feature),
-    do: Selecto.Builder.ScopeRefusal.unsupported!(error)
+    do: ScopeRefusal.unsupported!(error)
 
   defp render_selector_fragment!({:error, reason}, _joins, _params, feature),
     do: raise(ArgumentError, "unsupported #{feature}: #{inspect(reason)}")
@@ -1223,7 +1234,7 @@ defmodule Selecto.Builder.Sql.Select do
         parts -> Enum.intersperse(parts, ", ")
       end
 
-    {[Selecto.Builder.Provenance.reference(sql_name), "(", args_iodata, ")"], join, param}
+    {[Provenance.reference(sql_name), "(", args_iodata, ")"], join, param}
   end
 
   # Handle structured JSON path selectors.
@@ -1281,7 +1292,7 @@ defmodule Selecto.Builder.Sql.Select do
         # For dynamic columns, use them directly without table qualification
         if Map.has_key?(dynamic_columns, selector) do
           # Dynamic columns from UNNEST don't need table qualification
-          {[Selecto.Builder.Provenance.reference(field_name)], :selecto_root, []}
+          {[Provenance.reference(field_name)], :selecto_root, []}
         else
           # Check if retargeting remaps this join alias.
           join_alias = Map.get(retarget_aliases, conf.requires_join, conf.requires_join)
@@ -1303,7 +1314,7 @@ defmodule Selecto.Builder.Sql.Select do
         # If the select value is a string, treat it as literal SQL
         # This handles cases like "string_agg(tags[name], ', ')" from tagging configurations
         unless Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\z/, sub),
-          do: Selecto.Builder.Provenance.mark()
+          do: Provenance.mark()
 
         {[sub], conf.requires_join || :selecto_root, []}
 
@@ -1625,7 +1636,7 @@ defmodule Selecto.Builder.Sql.Select do
       {function_call_iodata, join, param}
     else
       {join_w, filters_iodata, param_w} =
-        Selecto.Builder.Sql.Where.build(selecto, {:and, List.wrap(filter)})
+        Where.build(selecto, {:and, List.wrap(filter)})
 
       filter_iodata =
         build_filtered_aggregate_iodata(
@@ -1711,7 +1722,7 @@ defmodule Selecto.Builder.Sql.Select do
         sql
 
       {:error, error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       :not_implemented ->
         standard_filtered_aggregate_iodata(
@@ -1909,17 +1920,17 @@ defmodule Selecto.Builder.Sql.Select do
     case String.split(to_string(field_ref), ".", parts: 2) do
       [field] ->
         [
-          Selecto.Builder.Sql.Helpers.quote_identifier(selecto, "selecto_root"),
+          Helpers.quote_identifier(selecto, "selecto_root"),
           ".",
-          Selecto.Builder.Sql.Helpers.quote_identifier(selecto, field)
+          Helpers.quote_identifier(selecto, field)
         ]
         |> IO.iodata_to_binary()
 
       [source, field] ->
         [
-          Selecto.Builder.Sql.Helpers.quote_identifier(selecto, source),
+          Helpers.quote_identifier(selecto, source),
           ".",
-          Selecto.Builder.Sql.Helpers.quote_identifier(selecto, field)
+          Helpers.quote_identifier(selecto, field)
         ]
         |> IO.iodata_to_binary()
 
@@ -2129,8 +2140,8 @@ defmodule Selecto.Builder.Sql.Select do
           {parts ++ [["ELSE ", sql]], joins ++ j, params ++ p}
 
         [condition, value], {parts, joins, params} ->
-          filter = Selecto.Domain.Contract.ComputedPredicates.to_filter(condition)
-          {join_w, predicate, param_w} = Selecto.Builder.Sql.Where.build(selecto, filter)
+          filter = ComputedPredicates.to_filter(condition)
+          {join_w, predicate, param_w} = Where.build(selecto, filter)
           {sql, j, p} = compile_value(selecto, value, retarget_aliases)
 
           {parts ++ [["WHEN ", predicate, " THEN ", sql]], joins ++ List.wrap(join_w) ++ j,
@@ -2240,7 +2251,7 @@ defmodule Selecto.Builder.Sql.Select do
   defp render_computed_value!(selecto, fragment) do
     case Selecto.DialectSupport.render_computed_value(selecto.adapter, fragment, selecto) do
       {:ok, expression} -> expression
-      {:error, %Error{} = error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+      {:error, %Error{} = error} -> ScopeRefusal.unsupported!(error)
       {:error, reason} -> raise ArgumentError, "unsupported computed value: #{inspect(reason)}"
     end
   end

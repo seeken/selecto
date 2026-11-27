@@ -32,6 +32,10 @@ defmodule Selecto.Builder.ExactCompare do
   # 'a0ee... ' never equal 'a0ee...'. `false` is the plain comparison.
 
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.SetOperations
+  alias Selecto.Builder.TypedOperator
+  alias Selecto.Domain.Contract.ComputedPredicates
+  alias Selecto.Domain.Contract.ComputedValues
 
   @feature :exact_tenant_compare
 
@@ -96,7 +100,7 @@ defmodule Selecto.Builder.ExactCompare do
   # (query members, set operands) whose own selecto does not carry them.
   def with_storage_context(selecto, fun) do
     storage =
-      Map.take(Map.get(selecto, :set) || %{}, Selecto.Builder.SetOperations.storage_keys())
+      Map.take(Map.get(selecto, :set) || %{}, SetOperations.storage_keys())
 
     if map_size(storage) == 0 or Process.get(@storage_context) do
       fun.()
@@ -324,7 +328,7 @@ defmodule Selecto.Builder.ExactCompare do
   # an unresolved column counts (fails closed). R15.
   def computed_reads_timestamp?(selecto, expression, visited \\ MapSet.new()) do
     expression =
-      case Selecto.Domain.Contract.ComputedValues.normalize(expression) do
+      case ComputedValues.normalize(expression) do
         {:ok, normalized} -> normalized
         _ -> expression
       end
@@ -724,11 +728,11 @@ defmodule Selecto.Builder.ExactCompare do
 
     case conf do
       %{select: {:computed_predicate, expression}} ->
-        {:predicate, Selecto.Domain.Contract.ComputedPredicates.to_filter(expression)}
+        {:predicate, ComputedPredicates.to_filter(expression)}
 
       %{select: {:computed_value, expression}} ->
         expression =
-          case Selecto.Domain.Contract.ComputedValues.normalize(expression) do
+          case ComputedValues.normalize(expression) do
             {:ok, normalized} -> normalized
             _ -> expression
           end
@@ -755,7 +759,7 @@ defmodule Selecto.Builder.ExactCompare do
         {c, f} = value_parts(value)
 
         {conditions ++
-           [Selecto.Domain.Contract.ComputedPredicates.to_filter(condition)] ++ c, fields ++ f}
+           [ComputedPredicates.to_filter(condition)] ++ c, fields ++ f}
 
       _other, acc ->
         acc
@@ -900,8 +904,8 @@ defmodule Selecto.Builder.ExactCompare do
   # Plain: on PostgreSQL with loaded operator types, pg_catalog's operator
   # named explicitly (R46 FINAL-2; the compile's storage context).
   def eq(left, right, _exact?) do
-    if Selecto.Builder.TypedOperator.enabled?(nil),
-      do: Selecto.Builder.TypedOperator.compare_columns(nil, nil, left, "=", nil, right),
+    if TypedOperator.enabled?(nil),
+      do: TypedOperator.compare_columns(nil, nil, left, "=", nil, right),
       else: [left, " = ", right]
   end
 
@@ -942,8 +946,8 @@ defmodule Selecto.Builder.ExactCompare do
   end
 
   def in_list(left, values, _exact?) do
-    if Selecto.Builder.TypedOperator.enabled?(nil),
-      do: Selecto.Builder.TypedOperator.in_list(nil, nil, left, values, false),
+    if TypedOperator.enabled?(nil),
+      do: TypedOperator.in_list(nil, nil, left, values, false),
       else: [left, " IN (", Enum.intersperse(values, ", "), ")"]
   end
 
@@ -972,9 +976,9 @@ defmodule Selecto.Builder.ExactCompare do
     do: ["(", left, " IN ", plain, " AND ", bytes(left, mode), " IN ", bytes_subquery, ")"]
 
   def in_subquery(left, plain, _bytes_subquery, _exact?) do
-    if Selecto.Builder.TypedOperator.enabled?(nil),
+    if TypedOperator.enabled?(nil),
       do:
-        Selecto.Builder.TypedOperator.subquery(nil, nil, left, "=", "ANY", plain, [
+        TypedOperator.subquery(nil, nil, left, "=", "ANY", plain, [
           left,
           " IN ",
           plain

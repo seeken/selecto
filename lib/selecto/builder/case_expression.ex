@@ -8,6 +8,7 @@ defmodule Selecto.Builder.CaseExpression do
 
   require Logger
   alias Selecto.Advanced.CaseExpression.Spec
+  alias Selecto.Builder.Provenance
   alias Selecto.Builder.Sql.Where
 
   @doc """
@@ -56,7 +57,7 @@ defmodule Selecto.Builder.CaseExpression do
     # Combine into CASE expression
     case_parts = [
       "CASE ",
-      Selecto.Builder.Provenance.reference(spec.column),
+      Provenance.reference(spec.column),
       when_clauses_sql,
       else_sql,
       " END"

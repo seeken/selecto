@@ -15,13 +15,17 @@ defmodule Selecto.Builder.Sql.Where do
   alias Selecto.AdapterSQL
   alias Selecto.AdapterSupport
   alias Selecto.Builder.ExactCompare
-  alias Selecto.Builder.TypedOperator
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql
   alias Selecto.Builder.Sql.Select
+  alias Selecto.Builder.TypedOperator
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
-  alias Selecto.Dialect.Text.Normalization, as: TextNormalization
   alias Selecto.Dialect.Predicate.Comparison
+  alias Selecto.Dialect.Text.Normalization, as: TextNormalization
   alias Selecto.Error
   alias Selecto.Json
+  alias Selecto.SQL.Params
 
   # Predicate formats supported:
   #   {SELECTOR} # for boolean fields
@@ -64,7 +68,7 @@ defmodule Selecto.Builder.Sql.Where do
   # Every filter of a compile, nested ones too, passes here: the node count
   # a read is bounded by.
   def build(selecto, filter) do
-    Selecto.Builder.Provenance.count_filter()
+    Provenance.count_filter()
     do_build(selecto, filter)
   end
 
@@ -110,7 +114,7 @@ defmodule Selecto.Builder.Sql.Where do
         {List.wrap(conf.requires_join) ++ List.wrap(joins), [" ", rendered, " "], params}
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, _} ->
         raise ArgumentError, "Unsupported exact instant comparison"
@@ -171,10 +175,10 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp do_build(selecto, {field, {:subquery, :in, query, params}}) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
-    query_iodata = Selecto.SQL.Params.rebind_finalized(query, params, selecto.adapter)
+    query_iodata = Params.rebind_finalized(query, params, selecto.adapter)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
      in_subquery_clause(selecto, conf, field, sel, in_subquery_fragment(query_iodata), nil),
@@ -182,7 +186,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp do_build(selecto, {field, {:subquery, :in, query}}) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     query = verbatim_fragment(selecto, query)
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
@@ -212,10 +216,10 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query, params}})
        when agg in [:any, :all] do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
-    query_iodata = Selecto.SQL.Params.rebind_finalized(query, params, selecto.adapter)
+    query_iodata = Params.rebind_finalized(query, params, selecto.adapter)
     operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
@@ -231,7 +235,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query}}) when agg in [:any, :all] do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     query = verbatim_fragment(selecto, query)
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
@@ -255,13 +259,13 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp do_build(selecto, {:exists, query, params}) do
-    Selecto.Builder.Provenance.mark()
-    query_iodata = Selecto.SQL.Params.rebind_finalized(query, params, selecto.adapter)
+    Provenance.mark()
+    query_iodata = Params.rebind_finalized(query, params, selecto.adapter)
     {[], [" exists (", query_iodata, ") "], params}
   end
 
   defp do_build(selecto, {:exists, query}) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     {[], [" exists (", verbatim_fragment(selecto, query), ") "], []}
   end
 
@@ -291,8 +295,8 @@ defmodule Selecto.Builder.Sql.Where do
 
   # A filter Selecto built from what it was given (retarget, JSON).
   defp do_build(selecto, {:selecto_generated, tag, filter}) do
-    if Selecto.Builder.Provenance.generated_tag?(tag) do
-      Selecto.Builder.Provenance.generated(fn -> do_build(selecto, filter) end)
+    if Provenance.generated_tag?(tag) do
+      Provenance.generated(fn -> do_build(selecto, filter) end)
     else
       raise ArgumentError, "selecto_generated is internal to Selecto"
     end
@@ -300,8 +304,8 @@ defmodule Selecto.Builder.Sql.Where do
 
   # A segment's fixed filter, which may name a redacted source field.
   defp do_build(selecto, {:selecto_domain_filter, tag, filter}) do
-    if Selecto.Builder.Provenance.generated_tag?(tag) do
-      do_build(Selecto.Builder.Provenance.unredacted(selecto), filter)
+    if Provenance.generated_tag?(tag) do
+      do_build(Provenance.unredacted(selecto), filter)
     else
       raise ArgumentError, "selecto_domain_filter is internal to Selecto"
     end
@@ -309,7 +313,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   # Prebuilt SQL filters (used by JSON and other advanced operations).
   defp do_build(_selecto, {:raw_sql_filter, filter_iodata}) do
-    Selecto.Builder.Provenance.mark()
+    Provenance.mark()
     {[], [" ", filter_iodata, " "], []}
   end
 
@@ -1322,7 +1326,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   @spec invalid_filter_value!(term(), String.t()) :: no_return()
   defp invalid_filter_value!(type, message) do
-    Selecto.Builder.ScopeRefusal.unsupported!(
+    ScopeRefusal.unsupported!(
       Error.validation_error(message, %{type: type, unsupported_feature: :filter_value}),
       :invalid_filter_value
     )
@@ -1459,7 +1463,7 @@ defmodule Selecto.Builder.Sql.Where do
         {iodata, []}
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         ExactCompare.refuse(:datetime_part, "unsupported datetime predicate: #{inspect(reason)}")
@@ -1475,7 +1479,7 @@ defmodule Selecto.Builder.Sql.Where do
         {iodata, []}
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise ArgumentError, "unsupported text normalization: #{inspect(reason)}"
@@ -1488,7 +1492,7 @@ defmodule Selecto.Builder.Sql.Where do
         iodata
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise ArgumentError, "unsupported case-insensitive comparison: #{inspect(reason)}"
@@ -1990,7 +1994,7 @@ defmodule Selecto.Builder.Sql.Where do
         {joins, predicate, []}
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise_text_search_error(
@@ -2011,7 +2015,7 @@ defmodule Selecto.Builder.Sql.Where do
         unsupported_feature: unsupported_feature
       })
 
-    Selecto.Builder.ScopeRefusal.unsupported!(error)
+    ScopeRefusal.unsupported!(error)
   end
 
   defp normalize_text_search_spec(default_fields, opts) when is_list(opts) do
@@ -2042,7 +2046,7 @@ defmodule Selecto.Builder.Sql.Where do
     {sql, params} = Selecto.to_sql(query_selecto)
 
     sql = rewrite_subquery_root_alias(sql, build_subquery_root_alias(query_selecto))
-    Selecto.SQL.Params.rebind_finalized(sql, params, query_selecto.adapter)
+    Params.rebind_finalized(sql, params, query_selecto.adapter)
   end
 
   @doc false
@@ -2051,11 +2055,11 @@ defmodule Selecto.Builder.Sql.Where do
   def exact_subquery_iodata(%Selecto{} = query_selecto, mode \\ true) do
     {sql, _aliases, params} = Selecto.gen_sql(query_selecto, unique_projection_aliases: true)
     sql = rewrite_subquery_root_alias(sql, build_subquery_root_alias(query_selecto))
-    iodata = Selecto.SQL.Params.rebind_finalized(sql, params, query_selecto.adapter)
+    iodata = Params.rebind_finalized(sql, params, query_selecto.adapter)
 
     ExactCompare.bytes_subquery(
       ["(", iodata, ")"],
-      Selecto.Builder.Sql.projection_alias(1),
+      Sql.projection_alias(1),
       mode
     )
   end
@@ -2115,7 +2119,7 @@ defmodule Selecto.Builder.Sql.Where do
   # mode reads a placeholder in its code (Selecto.SQL.Params.rebind_finalized/3):
   # one would bind a value of the statement around it.
   defp verbatim_fragment(selecto, query) when is_binary(query),
-    do: Selecto.SQL.Params.rebind_finalized(query, [], selecto.adapter)
+    do: Params.rebind_finalized(query, [], selecto.adapter)
 
   # Iodata with {:param, value} markers: the markers are its params, so its
   # text may hold no placeholder of its own (one would bind a marker's or the
@@ -2123,7 +2127,7 @@ defmodule Selecto.Builder.Sql.Where do
   # literal, then kept with its markers.
   defp verbatim_fragment(%{adapter: adapter}, query)
        when is_list(query) and not is_nil(adapter) do
-    _text = Selecto.SQL.Params.rebind_finalized(neutral_text(query), [], adapter)
+    _text = Params.rebind_finalized(neutral_text(query), [], adapter)
     query
   end
 

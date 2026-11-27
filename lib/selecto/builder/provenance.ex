@@ -1,6 +1,8 @@
 defmodule Selecto.Builder.Provenance do
   @moduledoc false
 
+  alias Selecto.Domain.Relations
+
   # What a compile saw, in the building process: whether any builder emitted
   # text it did not generate, and how many filters it compiled. Text is unsafe
   # unless proved otherwise: a builder that takes text it does not resolve
@@ -104,7 +106,7 @@ defmodule Selecto.Builder.Provenance do
   # configured (Selecto.Domain.Relations.indexed?/1); else the domain is read.
   defp domain_text?(%{domain: domain, config: %{domain_text: text?}} = selecto)
        when is_boolean(text?) do
-    if Selecto.Domain.Relations.indexed?(selecto), do: text?, else: read_domain_text(domain)
+    if Relations.indexed?(selecto), do: text?, else: read_domain_text(domain)
   end
 
   defp domain_text?(%{domain: domain}), do: read_domain_text(domain)

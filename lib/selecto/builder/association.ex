@@ -2,6 +2,11 @@ defmodule Selecto.Builder.Association do
   @moduledoc false
 
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.OwnerKey
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.TypedOperator
+  alias Selecto.Domain.JoinConditions
 
   # Association predicates are domain-owned. Keep policy values bound while
   # sharing exactly the same relation boundary for flat joins and collections.
@@ -36,7 +41,7 @@ defmodule Selecto.Builder.Association do
     # association refuses them, Selecto.Domain.JoinConditions).
     conditions =
       [key] ++
-        Selecto.Domain.JoinConditions.sql(
+        JoinConditions.sql(
           selecto,
           value(association, :conditions),
           source_alias,
@@ -92,7 +97,7 @@ defmodule Selecto.Builder.Association do
             [
               column(selecto, bridge_alias, field),
               " <> ",
-              Selecto.Builder.OwnerKey.sql(
+              OwnerKey.sql(
                 selecto,
                 source_alias,
                 value(association, :owner_key),
@@ -151,7 +156,7 @@ defmodule Selecto.Builder.Association do
 
       case Selecto.DialectSupport.render_computed_value(selecto.adapter, fragment, selecto) do
         {:ok, sql} -> sql
-        {:error, %Selecto.Error{} = error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+        {:error, %Selecto.Error{} = error} -> ScopeRefusal.unsupported!(error)
         {:error, reason} -> raise ArgumentError, "unsupported key cast: #{inspect(reason)}"
       end
     else
@@ -248,8 +253,8 @@ defmodule Selecto.Builder.Association do
 
         ExactCompare.in_subquery(
           column(selecto, target_alias, field),
-          ["(", Selecto.Builder.Sql.Where.subquery_iodata(query), ")"],
-          if(mode, do: Selecto.Builder.Sql.Where.exact_subquery_iodata(query, mode)),
+          ["(", Where.subquery_iodata(query), ")"],
+          if(mode, do: Where.exact_subquery_iodata(query, mode)),
           mode
         )
 
@@ -387,10 +392,10 @@ defmodule Selecto.Builder.Association do
   # (Selecto.Builder.ExactCompare); other columns and adapters as before.
   defp equality(selecto, left_alias, left, right_alias, right, relation),
     do:
-      Selecto.Builder.TypedOperator.eq_aliases(
+      TypedOperator.eq_aliases(
         selecto,
         {left_alias, left, column(selecto, left_alias, left)},
-        {right_alias, right, Selecto.Builder.OwnerKey.sql(selecto, right_alias, right, relation)},
+        {right_alias, right, OwnerKey.sql(selecto, right_alias, right, relation)},
         ExactCompare.strongest([
           ExactCompare.column?(selecto, left),
           ExactCompare.column?(selecto, right),
@@ -407,7 +412,7 @@ defmodule Selecto.Builder.Association do
          {right_alias, right_relation, right}
        ),
        do:
-         Selecto.Builder.TypedOperator.eq_aliases(
+         TypedOperator.eq_aliases(
            selecto,
            {left_alias, left, column(selecto, left_alias, left)},
            {right_alias, right, column(selecto, right_alias, right)},

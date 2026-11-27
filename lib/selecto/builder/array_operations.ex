@@ -8,6 +8,8 @@ defmodule Selecto.Builder.ArrayOperations do
   """
 
   alias Selecto.Advanced.ArrayOperations.Spec
+  alias Selecto.Builder.Provenance
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.Collection.Operation
   alias Selecto.DialectSupport
   alias Selecto.Error
@@ -26,7 +28,7 @@ defmodule Selecto.Builder.ArrayOperations do
         {add_alias(sql, spec.alias, selecto.adapter), params_list}
 
       {:error, %Error{} = error} ->
-        Selecto.Builder.ScopeRefusal.unsupported!(error)
+        ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
         raise Error.to_exception(render_error(selecto, spec.operation, reason))
@@ -52,7 +54,7 @@ defmodule Selecto.Builder.ArrayOperations do
     case DialectSupport.render_collection_operation(selecto.adapter, fragment, selecto) do
       {:ok, {sql, params}} -> {sql, params}
       {:ok, sql} -> {sql, []}
-      {:error, %Error{} = error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+      {:error, %Error{} = error} -> ScopeRefusal.unsupported!(error)
       {:error, reason} -> raise Error.to_exception(render_error(selecto, operation, reason))
     end
   end
@@ -74,7 +76,7 @@ defmodule Selecto.Builder.ArrayOperations do
   defp options(nil), do: %{}
 
   defp options(options) do
-    if Access.get(options, :value_expression) != nil, do: Selecto.Builder.Provenance.mark()
+    if Access.get(options, :value_expression) != nil, do: Provenance.mark()
     options
   end
 
@@ -127,7 +129,7 @@ defmodule Selecto.Builder.ArrayOperations do
   end
 
   defp build_column_reference(column, _selecto),
-    do: column |> Selecto.Builder.Provenance.reference() |> to_string()
+    do: column |> Provenance.reference() |> to_string()
 
   defp build_order_by(nil, _selecto), do: []
 

@@ -8,6 +8,7 @@ defmodule Selecto.Builder.Sql.Group do
   """
 
   alias Selecto.AdapterSQL
+  alias Selecto.Builder.Sql.Select
 
   def group(selecto, rollup: groups) do
     {joins, clauses_iodata, params} = group(selecto, groups)
@@ -80,9 +81,9 @@ defmodule Selecto.Builder.Sql.Group do
   end
 
   defp group_expression(selecto, group_by) do
-    {c, j, p, _a} = Selecto.Builder.Sql.Select.build(selecto, group_by)
+    {c, j, p, _a} = Select.build(selecto, group_by)
 
-    case Selecto.Builder.Sql.Select.selected_position(selecto, group_by, p) do
+    case Select.selected_position(selecto, group_by, p) do
       nil -> {j, c, p}
       position -> {j, [Integer.to_string(position)], []}
     end

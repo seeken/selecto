@@ -1,5 +1,8 @@
 defmodule Selecto.Builder.OwnerKey do
   @moduledoc false
+  alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql.Select
   alias Selecto.Domain.Contract.Shared.Core, as: M
 
   @cache_key {__MODULE__, :compiled}
@@ -38,7 +41,7 @@ defmodule Selecto.Builder.OwnerKey do
   def relation(query, alias_name) do
     case M.fetch_key(Map.get(query.config, :joins, %{}), alias_name) do
       {:ok, config} ->
-        Selecto.Builder.ExactCompare.relation_for_table(query, Map.get(config, :source))
+        ExactCompare.relation_for_table(query, Map.get(config, :source))
 
       _ ->
         nil
@@ -60,7 +63,7 @@ defmodule Selecto.Builder.OwnerKey do
           }
 
           unless Selecto.ComputedOwnerKeys.errors(domain) == [] do
-            Selecto.Builder.ScopeRefusal.unsupported!(
+            ScopeRefusal.unsupported!(
               Selecto.Error.validation_error("invalid computed owner key", %{
                 code: :invalid_domain
               }),
@@ -72,7 +75,7 @@ defmodule Selecto.Builder.OwnerKey do
             Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
 
           {sql, _joins, _params} =
-            Selecto.Builder.Sql.Select.prep_selector(
+            Select.prep_selector(
               local,
               {:computed_value, M.map_value(computed, :expression)}
             )
