@@ -3,8 +3,20 @@ defmodule Selecto.Error do
   The error and exception returned at Selecto's public engine boundaries.
 
   Match `code` for the refusal identity, `type` for the existing error family,
-  and `details` for safe contextual information. Known codes are atoms; unknown
-  external codes remain strings without atom creation. The native
+  and `details` for safe contextual information. Codes have two namespaces:
+  Selecto-owned refusal codes are the finite atoms returned by `known_codes/0`;
+  external driver conditions remain strings, including `"unique_violation"`,
+  `"serialization_failure"` and `"query_canceled"`. External codes never create
+  atoms. Match a driver's retryable conditions as strings, for example:
+
+      case Selecto.execute(query) do
+        {:error, %Selecto.Error{code: code}}
+        when code in ["serialization_failure", "deadlock_detected"] -> :retry
+        result -> result
+      end
+
+  The host decides whether an operation is safe to retry; never replay an
+  uncertain commit. The native
   `:missing_tenant_scope` code also recognizes the legacy required-read spelling
   `tenant_scope_missing`; its wire detail spelling remains unchanged.
 
@@ -36,7 +48,7 @@ defmodule Selecto.Error do
   def exception(opts) when is_list(opts), do: __MODULE__ |> struct!(opts) |> normalize()
   def exception(message) when is_binary(message), do: new(:query_error, message)
 
-  @doc false
+  @doc "Returns the finite Selecto-owned refusal codes, represented as atoms."
   @spec known_codes() :: [atom()]
   defdelegate known_codes(), to: Selecto.Error.Codes, as: :all
 
@@ -505,8 +517,10 @@ defmodule Selecto.Error do
   defp driver_message(_type, _category), do: "Query execution failed"
 
   @doc """
-  Converts a Selecto.Error to an exception for raising.
+  Deprecated alias for `normalize/1`. `Selecto.Error` already is an exception;
+  raise the error directly when it has already been normalized.
   """
+  @deprecated "Use normalize/1, or raise an already-normalized Selecto.Error directly"
   @spec to_exception(t()) :: Exception.t()
   def to_exception(%__MODULE__{} = error), do: normalize(error)
 

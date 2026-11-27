@@ -31,7 +31,7 @@ defmodule Selecto.Builder.ArrayOperations do
         ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
-        raise Error.to_exception(render_error(selecto, spec.operation, reason))
+        raise Error.normalize(render_error(selecto, spec.operation, reason))
     end
   end
 
@@ -55,7 +55,7 @@ defmodule Selecto.Builder.ArrayOperations do
       {:ok, {sql, params}} -> {sql, params}
       {:ok, sql} -> {sql, []}
       {:error, %Error{} = error} -> ScopeRefusal.unsupported!(error)
-      {:error, reason} -> raise Error.to_exception(render_error(selecto, operation, reason))
+      {:error, reason} -> raise Error.normalize(render_error(selecto, operation, reason))
     end
   end
 

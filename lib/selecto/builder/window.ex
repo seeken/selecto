@@ -264,7 +264,7 @@ defmodule Selecto.Builder.Window do
   defp null_placed_order(_field, direction),
     do:
       raise(
-        Selecto.Error.to_exception(
+        Selecto.Error.normalize(
           Selecto.Error.validation_error("Unsupported window ordering direction", %{
             direction: direction,
             unsupported_feature: :window_order
@@ -317,7 +317,7 @@ defmodule Selecto.Builder.Window do
             expected: "positive numeric value followed by a supported time unit"
           })
 
-        raise Error.to_exception(error)
+        raise Error.normalize(error)
     end
   end
 
@@ -325,7 +325,7 @@ defmodule Selecto.Builder.Window do
     error =
       Error.validation_error("Invalid window frame boundary", %{boundary: inspect(boundary)})
 
-    raise Error.to_exception(error)
+    raise Error.normalize(error)
   end
 
   # Resolve field references (handle joins if needed)

@@ -42,9 +42,9 @@ defmodule Selecto.ErrorTest do
     refute Map.has_key?(result.details, :exception)
   end
 
-  test "to_exception keeps the unified typed identity" do
-    conn_ex = Error.connection_error("down") |> Error.to_exception()
-    generic_ex = Error.query_error("bad sql") |> Error.to_exception()
+  test "normalize keeps the unified typed identity" do
+    conn_ex = Error.connection_error("down") |> Error.normalize()
+    generic_ex = Error.query_error("bad sql") |> Error.normalize()
 
     assert %Error{code: :connection_error, message: "down"} = conn_ex
     assert %Error{code: :query_error, message: "bad sql"} = generic_ex

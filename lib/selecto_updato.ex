@@ -59,10 +59,15 @@ defmodule SelectoUpdato do
   @type executable :: t() | PlannedOperation.t() | %SelectoUpdato.NativeAction{}
   @typep compiler_result :: {:ok, term()} | {:error, Error.t() | Selecto.Error.t()}
 
-  @spec validate_domain(map()) :: :ok | {:error, SelectoUpdato.Error.t()}
-  def validate_domain(domain) when is_map(domain),
-    do: SelectoUpdato.WriteContract.validate_writes_shape(domain)
+  @doc "Validate a write-domain contract, returning a public Selecto.Error on refusal."
+  @spec validate_domain(map()) :: :ok | {:error, Selecto.Error.t()}
+  def validate_domain(domain) when is_map(domain) do
+    domain
+    |> SelectoUpdato.WriteContract.validate_writes_shape()
+    |> Selecto.Error.public_result()
+  end
 
+  @doc "Validate a write-domain contract, raising the same error returned by validate_domain/1."
   @spec validate_domain!(map()) :: :ok
   def validate_domain!(domain) when is_map(domain) do
     case validate_domain(domain) do
@@ -70,7 +75,7 @@ defmodule SelectoUpdato do
         :ok
 
       {:error, error} ->
-        raise ArgumentError, "invalid SelectoUpdato domain contract: #{error.message}"
+        raise error
     end
   end
 

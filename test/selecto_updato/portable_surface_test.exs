@@ -42,7 +42,7 @@ defmodule SelectoUpdato.PortableSurfaceTest do
         base_domain()
         |> put_in([:writes, :operations], %{operation => %{enabled: true}})
 
-      assert {:error, %SelectoUpdato.Error{details: %{errors: errors}}} =
+      assert {:error, %Selecto.Error{details: %{errors: errors}}} =
                SelectoUpdato.validate_domain(domain)
 
       assert {[:writes, :operations, operation], "is not a supported operation"} in errors

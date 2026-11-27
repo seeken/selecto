@@ -381,7 +381,7 @@ defmodule Selecto.Tenant do
   def ensure_scope!(selecto, opts \\ []) do
     case validate_scope(selecto, opts) do
       :ok -> :ok
-      {:error, error} -> raise Selecto.Error.to_exception(error)
+      {:error, error} -> raise Selecto.Error.normalize(error)
     end
   end
 

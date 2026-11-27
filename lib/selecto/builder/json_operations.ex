@@ -71,7 +71,7 @@ defmodule Selecto.Builder.JsonOperations do
         ScopeRefusal.unsupported!(error)
 
       {:error, reason} ->
-        raise Error.to_exception(render_error(adapter, spec.operation, reason))
+        raise Error.normalize(render_error(adapter, spec.operation, reason))
     end
   end
 

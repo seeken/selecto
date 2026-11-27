@@ -43,6 +43,11 @@ legacy required-read wire spelling `tenant_scope_missing` maps to native
 `:missing_tenant_scope` while its wire `details.code` is unchanged. Internal
 compiler/adapter-port error structures are implementation details. Bang
 construction and lazy stream failures raise `Selecto.Error` as well.
+`SelectoUpdato.validate_domain/1` now returns the public error, and
+`validate_domain!/1` raises that same error. `Selecto.Error.known_codes/0`
+lists Selecto-owned atom codes; driver conditions such as
+`"serialization_failure"` remain strings. `Selecto.Error.to_exception/1`
+is deprecated: use `normalize/1` or raise an already-normalized error directly.
 
 Use explicit rollback when your callback wants to abort:
 

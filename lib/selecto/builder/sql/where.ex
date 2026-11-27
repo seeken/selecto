@@ -812,7 +812,7 @@ defmodule Selecto.Builder.Sql.Where do
 
       {[], [" ", contains, " "], []}
     else
-      raise Error.to_exception(
+      raise Error.normalize(
               Error.validation_error("JSON containment requires a JSON column", %{
                 field: field,
                 unsupported_feature: :json_contains
@@ -2107,7 +2107,7 @@ defmodule Selecto.Builder.Sql.Where do
           allowed: ~w(= != <> < <= > >=)
         })
 
-      raise Error.to_exception(error)
+      raise Error.normalize(error)
     end
   end
 
