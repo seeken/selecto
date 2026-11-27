@@ -120,11 +120,12 @@ defmodule Selecto.Transaction do
      |> Error.normalize()}
   end
 
-  defp transaction_adapter?(adapter) do
-    is_atom(adapter) and not is_nil(adapter) and Code.ensure_loaded?(adapter) and
-      function_exported?(adapter, :transaction, 3) and
+  defp transaction_adapter?(adapter) when is_atom(adapter) and not is_nil(adapter) do
+    Code.ensure_loaded?(adapter) and function_exported?(adapter, :transaction, 3) and
       function_exported?(adapter, :rollback, 2)
   end
+
+  defp transaction_adapter?(_adapter), do: false
 
   defp bind_scope(selecto, connection, ref) do
     scoped = Selecto.with_runtime_connection(selecto, connection)
