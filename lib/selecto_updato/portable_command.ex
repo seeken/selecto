@@ -1856,7 +1856,11 @@ defmodule SelectoUpdato.PortableCommand do
   defp expected_cardinality(contract, operation) do
     contract.operations
     |> Map.fetch!(operation)
-    |> Map.get(:expected_cardinality, {:exactly, 1})
+    |> map_value(:expected_cardinality)
+    |> case do
+      nil -> {:exactly, 1}
+      cardinality -> cardinality
+    end
   end
 
   defp insert_admission(operation, contract, context, query_predicate, opts) do
