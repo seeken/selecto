@@ -39,6 +39,60 @@ defmodule Selecto.LateralProjectionAliasTest do
     |> Selecto.lateral_join(:left, fn _ -> child end, "stats")
   end
 
+  test "direct PostgreSQL laterals opt in to authored and stable aggregate output names" do
+    root = base(SelectoDBPostgreSQL.Adapter)
+    items = Selecto.select(root, X.as("id", "item_id"))
+    counts = Selecto.select(root, X.count())
+
+    query =
+      root
+      |> Selecto.lateral_join(:left, fn _ -> items end, "items",
+        preserve_projection_aliases: true
+      )
+      |> Selecto.lateral_join(:left, fn _ -> counts end, "counts",
+        preserve_projection_aliases: true
+      )
+      |> Selecto.select([X.lateral_field("items", "item_id"), X.lateral_field("counts", "count")])
+
+    {sql, []} = Selecto.to_sql(query)
+    assert sql =~ " AS item_id"
+    assert sql =~ "count(*) AS count"
+    assert sql =~ ~s("items"."item_id")
+    assert sql =~ ~s("counts"."count")
+    assert Enum.all?(query.set.lateral_joins, & &1.preserve_projection_aliases)
+  end
+
+  test "direct PostgreSQL lateral alias preservation stays off by default and explicitly false" do
+    query = lateral([X.as("id", "item_id")], SelectoDBPostgreSQL.Adapter)
+    {default_sql, _} = Selecto.to_sql(query)
+    refute default_sql =~ " AS item_id"
+    assert [%{preserve_projection_aliases: false}] = query.set.lateral_joins
+
+    root = base(SelectoDBPostgreSQL.Adapter)
+    child = Selecto.select(root, X.as("id", "item_id"))
+
+    explicit =
+      Selecto.lateral_join(root, :left, fn _ -> child end, "stats",
+        preserve_projection_aliases: false
+      )
+
+    {explicit_sql, []} = Selecto.to_sql(explicit)
+    refute explicit_sql =~ " AS item_id"
+  end
+
+  test "direct lateral projection alias option accepts booleans only" do
+    root = base(SelectoDBPostgreSQL.Adapter)
+    child = Selecto.select(root, X.count())
+
+    for invalid <- [nil, 1, "true", :enabled] do
+      assert_raise ArgumentError, ~r/preserve_projection_aliases.*boolean/, fn ->
+        Selecto.lateral_join(root, :left, fn _ -> child end, "stats",
+          preserve_projection_aliases: invalid
+        )
+      end
+    end
+  end
+
   test "an anonymous count publishes the stable column the outer query addresses" do
     query = lateral([X.count()])
     {sql, params} = Selecto.to_sql(query)

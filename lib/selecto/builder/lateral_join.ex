@@ -229,7 +229,8 @@ defmodule Selecto.Builder.LateralJoin do
     # A query-member lateral publishes its declared output names (`lat.s`),
     # so its projection aliases are kept on every adapter.
     preserve? =
-      AdapterSupport.supports_feature?(adapter, :lateral_projection_aliases) or
+      spec.preserve_projection_aliases or
+        AdapterSupport.supports_feature?(adapter, :lateral_projection_aliases) or
         Map.get(subquery.config || %{}, :preserve_projection_aliases) == true
 
     subquery =

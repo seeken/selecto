@@ -50,7 +50,9 @@ defmodule Selecto.Advanced.LateralJoin do
       # Boolean indicating if correlations have been validated
       :validated,
       # Stored public projection metadata inferred without rebuilding the child
-      :output_columns
+      :output_columns,
+      # Keep authored aliases and give anonymous projections stable names.
+      preserve_projection_aliases: false
     ]
 
     @type join_type :: :left | :inner | :right | :full
@@ -80,7 +82,8 @@ defmodule Selecto.Advanced.LateralJoin do
             table_function: table_function() | nil,
             alias: String.t(),
             correlation_refs: [correlation_ref()],
-            validated: boolean()
+            validated: boolean(),
+            preserve_projection_aliases: boolean()
           }
   end
 
@@ -130,7 +133,7 @@ defmodule Selecto.Advanced.LateralJoin do
   """
   def create_lateral_join(join_type, subquery_builder_or_function, alias_name, opts \\ [])
 
-  def create_lateral_join(join_type, subquery_builder, alias_name, _opts)
+  def create_lateral_join(join_type, subquery_builder, alias_name, opts)
       when is_function(subquery_builder) do
     %Spec{
       id: generate_lateral_id(alias_name),
@@ -139,11 +142,12 @@ defmodule Selecto.Advanced.LateralJoin do
       table_function: nil,
       alias: alias_name,
       correlation_refs: [],
-      validated: false
+      validated: false,
+      preserve_projection_aliases: projection_alias_option!(opts)
     }
   end
 
-  def create_lateral_join(join_type, table_function, alias_name, _opts)
+  def create_lateral_join(join_type, table_function, alias_name, opts)
       when is_tuple(table_function) do
     %Spec{
       id: generate_lateral_id(alias_name),
@@ -152,8 +156,16 @@ defmodule Selecto.Advanced.LateralJoin do
       table_function: table_function,
       alias: alias_name,
       correlation_refs: extract_correlation_refs(table_function),
-      validated: false
+      validated: false,
+      preserve_projection_aliases: projection_alias_option!(opts)
     }
+  end
+
+  defp projection_alias_option!(opts) do
+    case Keyword.get(opts, :preserve_projection_aliases, false) do
+      enabled when is_boolean(enabled) -> enabled
+      _ -> raise ArgumentError, ":preserve_projection_aliases must be a boolean"
+    end
   end
 
   @doc """

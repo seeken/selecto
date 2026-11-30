@@ -1895,7 +1895,10 @@ defmodule Selecto do
   - `join_type` - Type of join (:left, :inner, :right, :full)
   - `subquery_builder_or_function` - Function that builds correlated subquery or table function tuple
   - `alias_name` - Alias for the LATERAL join results
-  - `opts` - Additional options
+  - `opts` - Additional options. `preserve_projection_aliases: true` publishes
+    authored projection aliases and stable names for anonymous expressions in
+    a direct subquery lateral; it defaults to `false`. Use
+    `Selecto.Expr.lateral_field/2` to reference these derived columns.
 
   ## Examples
 
