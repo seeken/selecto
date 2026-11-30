@@ -34,6 +34,28 @@ defmodule Selecto.JsonWriteCardinalityTest do
              PortableCommand.compile(draft)
   end
 
+  test "JSON-loaded upserts publish the declared conflict targets to adapters" do
+    domain = load_domain("many", true)
+
+    domain =
+      put_in(domain, [:writes, "operations", "upsert"], %{
+        "enabled" => true,
+        "conflict_targets" => [["id"]]
+      })
+
+    domain = put_in(domain, [:writes, "fields", "id"], %{"insertable" => true})
+
+    domain =
+      put_in(domain, [:writes, "fields", "name"], %{"insertable" => true, "updatable" => true})
+
+    draft =
+      domain |> SelectoUpdato.new() |> SelectoUpdato.upsert(%{"id" => 2, "name" => "changed"})
+
+    assert {:ok, command, _} = PortableCommand.compile(draft)
+    assert command.metadata.conflict_target == ["id"]
+    assert command.metadata.declared_conflict_targets == [["id"]]
+  end
+
   defp load_domain(cardinality, bulk) do
     operation = %{"enabled" => true, "bulk" => bulk}
 

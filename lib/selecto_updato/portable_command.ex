@@ -2012,7 +2012,11 @@ defmodule SelectoUpdato.PortableCommand do
   defp declared_conflict_targets(contract) do
     contract.operations
     |> Map.fetch!(:upsert)
-    |> Map.get(:conflict_targets, [])
+    |> map_value(:conflict_targets)
+    |> case do
+      nil -> []
+      targets -> targets
+    end
   end
 
   defp portable_field_types(contract) do
