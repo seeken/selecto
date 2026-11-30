@@ -146,6 +146,31 @@ defmodule Selecto.QueryValidator do
     :ok
   end
 
+  defp validate_selector!(selecto, {:ref, field_ref}) when is_binary(field_ref) do
+    # A lateral aggregate is a derived output, rather than a stored field in
+    # the domain. Keep its qualified reference in the core grammar, bounded
+    # by a join alias already attached to this query. Other references keep
+    # the existing domain-field validation, including root secrecy.
+    lateral_aliases =
+      selecto.set
+      |> Map.get(:lateral_joins, [])
+      |> Enum.map(&to_string(Map.get(&1, :alias)))
+
+    case String.split(field_ref, ".") do
+      [alias_name, _column] ->
+        if alias_name in lateral_aliases and
+             alias_name not in ["selecto_root", Selecto.source_table(selecto)] and
+             Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\z/, field_ref) do
+          :ok
+        else
+          validate_field_reference!(selecto, field_ref)
+        end
+
+      _ ->
+        validate_field_reference!(selecto, field_ref)
+    end
+  end
+
   defp validate_selector!(_selecto, {:literal, _value}), do: :ok
   defp validate_selector!(_selecto, {:literal_position, _value}), do: :ok
   defp validate_selector!(_selecto, {:raw_sql, _sql}), do: :ok

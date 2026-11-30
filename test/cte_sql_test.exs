@@ -211,10 +211,10 @@ defmodule Selecto.CteSqlTest do
       end
     end
 
-    defp step_query do
+    defp step_query(join_id \\ :reports) do
       fn _cte_ref ->
         Selecto.configure!(employees(), nil, validate: false)
-        |> Selecto.join(:reports,
+        |> Selecto.join(join_id,
           source: "reports",
           type: :inner,
           owner_key: :manager_id,
@@ -225,12 +225,16 @@ defmodule Selecto.CteSqlTest do
       end
     end
 
-    defp recursive_sql(opts) do
+    defp recursive_sql(opts, join_id \\ :reports) do
       employees()
       |> Selecto.configure!(nil, validate: false)
       |> Selecto.with_recursive_cte(
         "reports",
-        [base_query: base_query(), recursive_query: step_query(), columns: ["id", "manager_id"]] ++
+        [
+          base_query: base_query(),
+          recursive_query: step_query(join_id),
+          columns: ["id", "manager_id"]
+        ] ++
           opts
       )
       |> Selecto.select(["name"])
@@ -246,6 +250,10 @@ defmodule Selecto.CteSqlTest do
       assert sql =~ ~r/select cte_reports\.id, cte_reports\.manager_id, 1 AS selecto_depth from/
       assert sql =~ "reports.selecto_depth + 1"
       assert sql =~ "reports.selecto_depth < 100"
+    end
+
+    test "binary recursive join identifiers retain the same depth bound and SQL" do
+      assert recursive_sql([max_depth: 3], "reports") == recursive_sql(max_depth: 3)
     end
 
     test "max_depth and cycle_detection are honored" do

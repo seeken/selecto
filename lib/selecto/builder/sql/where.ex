@@ -319,7 +319,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   # The step of a depth-bounded recursive CTE stops at max_depth.
   defp do_build(selecto, {:recursion_depth_below, join_id, max_depth})
-       when is_atom(join_id) and is_integer(max_depth) and max_depth > 0 do
+       when (is_atom(join_id) or is_binary(join_id)) and is_integer(max_depth) and max_depth > 0 do
     {[join_id],
      [
        " ",

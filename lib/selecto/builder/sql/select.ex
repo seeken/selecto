@@ -938,7 +938,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:recursion_depth, {:step, join_id}}, _retarget_aliases)
-      when is_atom(join_id) do
+      when is_atom(join_id) or is_binary(join_id) do
     {[build_join_string(selecto, join_id), ".selecto_depth + 1"], join_id, []}
   end
 
@@ -1920,10 +1920,20 @@ defmodule Selecto.Builder.Sql.Select do
   defp normalize_ref_field(selecto, field_ref) do
     case String.split(field_ref, ".", parts: 2) do
       [prefix, field_name] ->
-        if prefix in ["selecto_root", Selecto.source_table(selecto)] do
-          "__selecto_outer__.#{field_name}"
-        else
-          field_ref
+        cond do
+          prefix in ["selecto_root", Selecto.source_table(selecto)] ->
+            "__selecto_outer__.#{field_name}"
+
+          Enum.any?(Map.get(selecto.set, :lateral_joins, []), &(to_string(&1.alias) == prefix)) and
+              Enum.all?([prefix, field_name], &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, &1)) ->
+            [
+              selecto.adapter.quote_identifier(prefix),
+              ".",
+              selecto.adapter.quote_identifier(field_name)
+            ]
+
+          true ->
+            field_ref
         end
 
       _ ->

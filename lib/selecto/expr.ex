@@ -166,6 +166,26 @@ defmodule Selecto.Expr do
   @spec field(term()) :: tuple()
   def field(selector), do: {:field, normalize_selector_input(selector)}
 
+  @doc """
+  Reference a column produced by a declared lateral join.
+
+  The alias must already be attached to the query when this selector is added.
+  Both names are plain identifiers; the core owns reference rendering and the
+  database validates the derived row's output column at execution.
+  """
+  @spec lateral_field(atom() | String.t(), atom() | String.t()) :: tuple()
+  def lateral_field(alias_name, column)
+      when (is_atom(alias_name) or is_binary(alias_name)) and
+             (is_atom(column) or is_binary(column)) do
+    alias_name = to_string(alias_name)
+    column = to_string(column)
+
+    unless Enum.all?([alias_name, column], &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, &1)),
+      do: raise(ArgumentError, "Expected plain lateral alias and column names")
+
+    {:ref, alias_name <> "." <> column}
+  end
+
   @doc "Wraps a literal selector value."
   @spec lit(term()) :: tuple()
   def lit(value), do: {:literal, value}
