@@ -1,5 +1,7 @@
 # Selecto
 
+Optional telemetry.v1 hooks preserve native `:telemetry` events and units, with host-owned SDK/export and a separate read-audit sink. Query text is disabled by default; only an explicit compiler proof can enable it. See [telemetry](docs/telemetry.md).
+
 As of the breaking 0.6.0 alpha, `Selecto.select/2` appends in order and preserves
 duplicates; `Selecto.filter/2` ANDs filters in call order. Empty append is a no-op.
 Use `replace_select/2` / `clear_select/1` and `replace_filter/2` / `clear_filter/1`

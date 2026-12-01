@@ -31,3 +31,6 @@ selecto-*.tar
 /.vscode/
 
 .expert/
+
+# Local telemetry corpus, oracle reports and benchmark evidence.
+/.telemetry/

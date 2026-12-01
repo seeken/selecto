@@ -1,81 +1,123 @@
 defmodule Selecto.Telemetry.Stream do
   @moduledoc false
-
   alias Selecto.Telemetry.Context
-
-  defstruct [:enumerable, :metadata]
+  defstruct [:enumerable, :metadata, :context]
 
   def wrap(enumerable) do
     operation = Context.current_operation() || %{}
 
     %__MODULE__{
       enumerable: enumerable,
-      metadata: Map.take(operation, [:operation_id, :operation_kind, :adapter])
+      metadata: Map.take(operation, [:operation_id, :operation_kind, :adapter]),
+      context: Context.capture()
     }
   end
 end
 
 defimpl Enumerable, for: Selecto.Telemetry.Stream do
-  def reduce(%{enumerable: enumerable, metadata: metadata}, accumulator, reducer) do
-    ref = make_ref()
-    started_at = System.monotonic_time()
-    state = %{ref: ref, started_at: started_at, count: 0, metadata: metadata, reducer: reducer}
-    put_state(state)
+  alias Selecto.Telemetry.{Context, Runtime}
 
-    Selecto.Telemetry.emit_for(
-      [:selecto, :telemetry, :stream, :start],
-      %{system_time: System.system_time(), monotonic_time: started_at},
-      metadata
-    )
+  def reduce(stream, accumulator, reducer) do
+    Context.run(stream.context, fn ->
+      ref = make_ref()
+      started = System.monotonic_time()
+      system_time = System.system_time()
 
-    run(
-      fn -> Enumerable.reduce(enumerable, accumulator, wrapped_reducer(ref, reducer)) end,
-      state
-    )
+      runtime =
+        if Runtime.enabled?(),
+          do:
+            Runtime.start("stream", %{
+              native_clock: true,
+              started_native: started,
+              started_system: system_time
+            })
+
+      state = %{
+        ref: ref,
+        started_at: started,
+        count: 0,
+        metadata: Map.put(stream.metadata, :telemetry_span_context, ref),
+        runtime: runtime,
+        snapshot: if(runtime, do: Runtime.snapshot(runtime)),
+        context: stream.context
+      }
+
+      put_state(state)
+
+      Selecto.Telemetry.emit_for(
+        [:selecto, :telemetry, :stream, :start],
+        %{system_time: system_time, monotonic_time: state.started_at},
+        state.metadata
+      )
+
+      try do
+        run(
+          fn ->
+            Enumerable.reduce(stream.enumerable, accumulator, wrapped_reducer(ref, reducer))
+          end,
+          state
+        )
+      after
+        Runtime.release(runtime)
+      end
+    end)
   end
 
-  def member?(_stream, _value), do: {:error, __MODULE__}
-  def count(_stream), do: {:error, __MODULE__}
-  def slice(_stream), do: {:error, __MODULE__}
+  def member?(_, _), do: {:error, __MODULE__}
+  def count(_), do: {:error, __MODULE__}
+  def slice(_), do: {:error, __MODULE__}
 
   defp run(fun, state) do
-    case fun.() do
-      {:done, accumulator} ->
-        finish(state, :completed)
-        {:done, accumulator}
+    Context.run(state.context, fn ->
+      with_runtime(state, fn ->
+        try do
+          case fun.() do
+            {:done, accumulator} ->
+              finish(state, :completed)
+              {:done, accumulator}
 
-      {:halted, accumulator} ->
-        finish(state, :cancelled)
-        {:halted, accumulator}
+            {:halted, accumulator} ->
+              finish(state, :cancelled)
+              {:halted, accumulator}
 
-      {:suspended, accumulator, continuation} ->
-        suspended_state = current_state(state)
-        delete_state(state.ref)
+            {:suspended, accumulator, continuation} ->
+              state = current_state(state)
+              state = %{state | snapshot: if(state.runtime, do: Runtime.snapshot(state.runtime))}
 
-        {:suspended, accumulator,
-         fn next_accumulator ->
-           put_state(suspended_state)
+              if state.runtime do
+                Runtime.publish(state.runtime)
+                Runtime.open_evidence(state.runtime)
+              end
 
-           run(
-             fn -> continuation.(next_accumulator) end,
-             suspended_state
-           )
-         end}
-    end
-  rescue
-    exception ->
-      fail(state, :error, exception.__struct__)
-      reraise exception, __STACKTRACE__
-  catch
-    kind, reason ->
-      fail(state, kind, reason_type(reason))
-      :erlang.raise(kind, reason, __STACKTRACE__)
+              delete_state(state.ref)
+
+              {:suspended, accumulator,
+               fn next ->
+                 put_state(state)
+                 run(fn -> continuation.(next) end, state)
+               end}
+          end
+        rescue
+          exception ->
+            fail(state, :error, exception.__struct__)
+            reraise exception, __STACKTRACE__
+        catch
+          kind, reason ->
+            fail(state, kind, reason_type(reason))
+            :erlang.raise(kind, reason, __STACKTRACE__)
+        end
+      end)
+    end)
   end
+
+  defp with_runtime(%{runtime: nil}, fun), do: fun.()
+  defp with_runtime(state, fun), do: Runtime.resume(state.runtime, state.snapshot, fun)
 
   defp wrapped_reducer(ref, reducer) do
     fn item, accumulator ->
       state = Process.get({__MODULE__, ref})
       put_state(%{state | count: state.count + 1})
+      if state.runtime, do: Runtime.delivered(state.runtime, 1)
       reducer.(item, accumulator)
     end
   end
@@ -83,10 +125,21 @@ defimpl Enumerable, for: Selecto.Telemetry.Stream do
   defp finish(state, result) do
     state = current_state(state)
     delete_state(state.ref)
+    ended = System.monotonic_time()
+
+    if state.runtime do
+      Runtime.native_end([:selecto, :telemetry, :stream], ended)
+      Runtime.stream_result(state.runtime, to_string(result))
+
+      if Runtime.config()[:validated_intent],
+        do: Runtime.validated(state.runtime, Runtime.config().validated_intent)
+
+      Runtime.finish(state.runtime)
+    end
 
     Selecto.Telemetry.emit_for(
       [:selecto, :telemetry, :stream, :stop],
-      %{duration: System.monotonic_time() - state.started_at, row_count: state.count},
+      %{duration: ended - state.started_at, row_count: state.count},
       Map.merge(state.metadata, %{
         outcome: if(result == :completed, do: :ok, else: :cancelled),
         stream_result: result
@@ -94,18 +147,29 @@ defimpl Enumerable, for: Selecto.Telemetry.Stream do
     )
   end
 
-  defp fail(state, kind, reason_type) do
+  defp fail(state, kind, reason) do
     state = current_state(state)
     delete_state(state.ref)
+    ended = System.monotonic_time()
+
+    if state.runtime do
+      Runtime.native_end([:selecto, :telemetry, :stream], ended)
+      Runtime.fail(state.runtime, "error", "internal")
+
+      if Runtime.config()[:validated_intent],
+        do: Runtime.validated(state.runtime, Runtime.config().validated_intent)
+
+      Runtime.finish(state.runtime, :exception)
+    end
 
     Selecto.Telemetry.emit_for(
       [:selecto, :telemetry, :stream, :exception],
-      %{duration: System.monotonic_time() - state.started_at, row_count: state.count},
+      %{duration: ended - state.started_at, row_count: state.count},
       Map.merge(state.metadata, %{
         outcome: :error,
         error_category: :internal,
         stream_result: normalize_kind(kind),
-        status: reason_type
+        status: reason
       })
     )
   end
@@ -114,8 +178,8 @@ defimpl Enumerable, for: Selecto.Telemetry.Stream do
   defp put_state(state), do: Process.put({__MODULE__, state.ref}, state)
   defp delete_state(ref), do: Process.delete({__MODULE__, ref})
   defp normalize_kind(kind) when kind in [:error, :exit, :throw], do: kind
-  defp normalize_kind(_kind), do: :error
-  defp reason_type(%{__struct__: module}) when is_atom(module), do: module
+  defp normalize_kind(_), do: :error
+  defp reason_type(%{__struct__: module}), do: module
   defp reason_type(reason) when is_atom(reason), do: reason
-  defp reason_type(_reason), do: :unknown
+  defp reason_type(_), do: :unknown
 end

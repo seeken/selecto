@@ -155,41 +155,48 @@ defmodule SelectoUpdato do
 
   @doc "Execute a bound write/action, returning the shared Selecto.Error on refusal."
   @spec execute(executable()) :: result()
-  def execute(operation), do: write_result(operation, nil, fn -> do_execute(operation) end)
+  def execute(operation),
+    do: write_result(operation, nil, :execute, fn -> do_execute(operation) end)
 
   @spec execute(executable(), Selecto.t() | keyword()) :: result()
   def execute(operation, target),
-    do: write_result(operation, target, fn -> do_execute(operation, target) end)
+    do: write_result(operation, target, :execute, fn -> do_execute(operation, target) end)
 
   @spec execute(executable(), Selecto.t(), keyword()) :: result()
   def execute(operation, target, opts),
-    do: write_result(operation, target, fn -> do_execute(operation, target, opts) end)
+    do: write_result(operation, target, :execute, fn -> do_execute(operation, target, opts) end)
 
   @doc "Preview a bound write/action, returning the shared Selecto.Error on refusal."
   @spec preview(executable()) :: result()
-  def preview(operation), do: write_result(operation, nil, fn -> do_preview(operation) end)
+  def preview(operation),
+    do: write_result(operation, nil, :preview, fn -> do_preview(operation) end)
 
   @spec preview(executable(), Selecto.t() | keyword()) :: result()
   def preview(operation, target),
-    do: write_result(operation, target, fn -> do_preview(operation, target) end)
+    do: write_result(operation, target, :preview, fn -> do_preview(operation, target) end)
 
   @spec preview(executable(), Selecto.t(), keyword()) :: result()
   def preview(operation, target, opts),
-    do: write_result(operation, target, fn -> do_preview(operation, target, opts) end)
+    do: write_result(operation, target, :preview, fn -> do_preview(operation, target, opts) end)
 
   @doc "Validate a write without executing it."
   @spec dry_run(executable(), Selecto.t()) :: result()
   def dry_run(operation, target),
-    do: write_result(operation, target, fn -> do_dry_run(operation, target) end)
+    do: write_result(operation, target, :preview, fn -> do_dry_run(operation, target) end)
 
-  defp write_result(operation, target, callback) do
+  defp write_result(operation, target, callback),
+    do: write_result(operation, target, :execute, callback)
+
+  defp write_result(operation, target, phase, callback) do
     engine =
       case target do
         %Selecto{} -> target
         _ -> if is_map(operation), do: Map.get(operation, :engine), else: nil
       end
 
-    Selecto.Transaction.public_operation(engine, callback)
+    Selecto.Telemetry.Write.operation(phase, engine, fn ->
+      Selecto.Transaction.public_operation(engine, callback)
+    end)
   end
 
   defp do_preview(%Operation{engine: %Selecto{} = engine} = operation),

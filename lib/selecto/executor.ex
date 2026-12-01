@@ -2201,15 +2201,17 @@ defmodule Selecto.Executor do
     adapter = runtime_adapter(selecto)
     adapter_opts = task_deadline_options(adapter_opts)
 
-    Selecto.Telemetry.span([:adapter], %{adapter: adapter}, fn ->
-      execute_with_adapter(
-        adapter,
-        runtime_connection(selecto),
-        query,
-        params,
-        aliases,
-        read_opts(selecto, adapter_opts)
-      )
+    Selecto.Telemetry.adapter_query(selecto, query, fn ->
+      Selecto.Telemetry.span([:adapter], %{adapter: adapter}, fn ->
+        execute_with_adapter(
+          adapter,
+          runtime_connection(selecto),
+          query,
+          params,
+          aliases,
+          read_opts(selecto, adapter_opts)
+        )
+      end)
     end)
   end
 

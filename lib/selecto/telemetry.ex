@@ -13,13 +13,58 @@ defmodule Selecto.Telemetry do
   @spec operation(atom(), Selecto.t(), (-> result)) :: result when result: term()
   def operation(kind, selecto, fun) when is_atom(kind) and is_function(fun, 0) do
     context = %{
-      operation_id: operation_id(),
+      operation_id: {__MODULE__, correlated_operation_id()},
       operation_kind: kind,
       adapter: adapter_name(selecto),
       schema_version: @schema_version
     }
 
-    span([:operation], context, fun)
+    if Selecto.Telemetry.Runtime.enabled?() do
+      options = Selecto.Telemetry.Runtime.config()
+
+      options =
+        options
+        |> Map.put_new(:shape, Selecto.Telemetry.QueryShape.of(selecto))
+        |> Map.put(:native_query, selecto)
+
+      Selecto.Telemetry.Runtime.scope(options, fn -> span([:operation], context, fun) end)
+    else
+      span([:operation], context, fun)
+    end
+  end
+
+  @doc false
+  def adapter_query(selecto, sql, fun) do
+    if Selecto.Telemetry.Runtime.enabled?() do
+      options = Selecto.Telemetry.Runtime.config()
+
+      proof =
+        if options[:capture_query_text],
+          do:
+            Selecto.Telemetry.QueryText.native(
+              selecto,
+              sql,
+              options[:fields] || [],
+              options[:tables] || []
+            )
+
+      Selecto.Telemetry.Runtime.scope(Map.put(options, :query_text_proof, proof), fun)
+    else
+      fun.()
+    end
+  end
+
+  @doc false
+  def write_dispatch(fun) do
+    if Selecto.Telemetry.Runtime.enabled?() do
+      Selecto.Telemetry.Runtime.run("execute", %{db_operation: "OTHER"}, fn ref ->
+        result = fun.()
+        Selecto.Telemetry.Native.annotate(ref, result)
+        result
+      end)
+    else
+      fun.()
+    end
   end
 
   @spec span([atom()], map(), (-> result)) :: result when result: term()
@@ -31,18 +76,35 @@ defmodule Selecto.Telemetry do
   @doc "Emits a safe span in another Selecto Elixir package namespace."
   def span_for(event, metadata, fun)
       when is_list(event) and is_map(metadata) and is_function(fun, 0) do
-    inherited = Context.current_operation() || %{}
+    if Selecto.Telemetry.Runtime.enabled?() do
+      Selecto.Telemetry.Native.run(
+        event,
+        Map.merge(Context.current_operation() || %{}, sanitize_metadata(metadata)),
+        fn -> native_span(event, metadata, fun) end
+      )
+    else
+      native_span(event, metadata, fun)
+    end
+  end
+
+  defp native_span(event, metadata, fun) do
+    inherited = Context.current_operation() || Selecto.Telemetry.Native.operation_context()
 
     metadata =
       inherited |> Map.merge(sanitize_metadata(metadata)) |> Map.put_new(:schema_version, 1)
 
     started_at = System.monotonic_time()
+    system_time = System.system_time()
+
+    if Selecto.Telemetry.Runtime.enabled?(),
+      do: Selecto.Telemetry.Runtime.native_clock(event, started_at, system_time)
+
     span_context = make_ref()
     metadata = Map.put(metadata, :telemetry_span_context, span_context)
 
     :telemetry.execute(
       event ++ [:start],
-      %{system_time: System.system_time(), monotonic_time: started_at},
+      %{system_time: system_time, monotonic_time: started_at},
       metadata
     )
 
@@ -50,12 +112,16 @@ defmodule Selecto.Telemetry do
       try do
         result = fun.()
         stop = Map.merge(metadata, result_metadata(result))
+        ended_at = System.monotonic_time()
+
+        if Selecto.Telemetry.Runtime.enabled?(),
+          do: Selecto.Telemetry.Runtime.native_end(event, ended_at)
 
         :telemetry.execute(
           event ++ [:stop],
           %{
-            duration: System.monotonic_time() - started_at,
-            monotonic_time: System.monotonic_time()
+            duration: ended_at - started_at,
+            monotonic_time: ended_at
           },
           stop
         )
@@ -79,7 +145,12 @@ defmodule Selecto.Telemetry do
 
   @doc "Emits a safe single event in another Selecto Elixir package namespace."
   def emit_for(event, measurements, metadata \\ %{}) do
-    inherited = Context.current_operation() || %{}
+    if event == [:selecto, :telemetry, :cache, :lookup] and
+         Selecto.Telemetry.Runtime.enabled?() and metadata[:cache_result] in [:hit, :miss] do
+      Selecto.Telemetry.Runtime.cache(to_string(metadata.cache_result))
+    end
+
+    inherited = Context.current_operation() || Selecto.Telemetry.Native.operation_context()
 
     :telemetry.execute(
       event,
@@ -110,17 +181,35 @@ defmodule Selecto.Telemetry do
   def result_metadata(_result), do: %{outcome: :ok}
 
   defp emit_exception(event, started_at, metadata, kind, reason_type) do
+    ended_at = System.monotonic_time()
+
+    if Selecto.Telemetry.Runtime.enabled?(),
+      do: Selecto.Telemetry.Runtime.native_end(event, ended_at)
+
     :telemetry.execute(
       event ++ [:exception],
-      %{duration: System.monotonic_time() - started_at, monotonic_time: System.monotonic_time()},
+      %{duration: ended_at - started_at, monotonic_time: ended_at},
       Map.merge(metadata, %{
         outcome: :error,
         error_category: :internal,
         kind: normalize_kind(kind),
-        reason_type: reason_type
+        reason_type: safe_reason_type(reason_type)
       })
     )
   end
+
+  defp safe_reason_type(type)
+       when type in [
+              RuntimeError,
+              ArgumentError,
+              FunctionClauseError,
+              MatchError,
+              KeyError,
+              ArithmeticError
+            ],
+       do: type
+
+  defp safe_reason_type(_), do: :unknown
 
   defp outcome(type) when type in [:validation_error, :no_results, :multiple_results],
     do: :rejected
@@ -149,35 +238,79 @@ defmodule Selecto.Telemetry do
   defp adapter_name(_), do: :unknown
 
   defp sanitize_metadata(metadata) do
-    allowed = [
-      :adapter,
-      :attempt,
-      :cache_result,
-      :error_category,
-      :operation_id,
-      :operation_kind,
-      :outcome,
-      :parent_span_id,
-      :schema_version,
-      :stream_result,
-      :authoritative,
-      :result,
-      :status
-    ]
+    vocabularies = %{
+      outcome: [:ok, :rejected, :timeout, :error, :cancelled],
+      error_category: [
+        :validation,
+        :connection,
+        :query,
+        :transformation,
+        :configuration,
+        :unknown,
+        :internal
+      ],
+      operation_kind: [
+        :execute,
+        :execute_with_metadata,
+        :count,
+        :execute_one,
+        :stream_open,
+        :validate,
+        :projection_sum,
+        :write_preview,
+        :write_execute,
+        :dry_run
+      ],
+      cache_result: [:hit, :miss],
+      stream_result: [:completed, :cancelled, :error, :exit, :throw],
+      result: [:committed, :rolled_back, :replayed, :previewed, :rejected, :error],
+      status: [:ok, :error, :unknown],
+      authoritative: [true, false]
+    }
 
-    metadata
-    |> Map.take(allowed)
-    |> Enum.reduce(%{}, fn {key, value}, acc -> Map.put(acc, key, sanitize_value(value)) end)
+    Enum.reduce(metadata, %{}, fn {key, value}, acc ->
+      cond do
+        Map.has_key?(vocabularies, key) and value in vocabularies[key] ->
+          Map.put(acc, key, value)
+
+        key == :status and
+            value in [
+              RuntimeError,
+              ArgumentError,
+              FunctionClauseError,
+              MatchError,
+              KeyError,
+              ArithmeticError
+            ] ->
+          Map.put(acc, key, value)
+
+        key == :telemetry_span_context and is_reference(value) ->
+          Map.put(acc, key, value)
+
+        key == :schema_version and value == 1 ->
+          Map.put(acc, key, value)
+
+        key == :attempt and is_integer(value) and value > 0 ->
+          Map.put(acc, key, value)
+
+        key == :operation_id and match?({__MODULE__, id} when is_binary(id), value) ->
+          {__MODULE__, id} = value
+          Map.put(acc, key, id)
+
+        key == :adapter and is_atom(value) ->
+          Map.put(acc, key, value)
+
+        true ->
+          acc
+      end
+    end)
   end
-
-  defp sanitize_value(value) when is_atom(value), do: normalize_atom(value)
-  defp sanitize_value(value) when is_integer(value) or is_boolean(value), do: value
-  defp sanitize_value(value) when is_binary(value), do: String.slice(value, 0, 128)
-  defp sanitize_value(_value), do: :unknown
 
   defp sanitize_measurements(measurements) when is_map(measurements) do
     Enum.reduce(measurements, %{}, fn
-      {key, value}, acc when is_atom(key) and (is_integer(value) or is_float(value)) ->
+      {key, value}, acc
+      when key in [:duration, :system_time, :monotonic_time, :count, :row_count, :byte_count] and
+             (is_integer(value) or is_float(value)) ->
         Map.put(acc, key, value)
 
       _entry, acc ->
@@ -194,5 +327,20 @@ defmodule Selecto.Telemetry do
   defp reason_type(%{__struct__: module}) when is_atom(module), do: module
   defp reason_type(reason) when is_atom(reason), do: reason
   defp reason_type(_reason), do: :unknown
+
+  defp correlated_operation_id do
+    case Selecto.Telemetry.Runtime.current() do
+      nil ->
+        operation_id()
+
+      ref ->
+        data = Selecto.Telemetry.Runtime.snapshot(ref)
+
+        if data.record.role == "operation",
+          do: data.attributes["selecto.operation.id"],
+          else: operation_id()
+    end
+  end
+
   defp operation_id, do: :crypto.strong_rand_bytes(16) |> Base.url_encode64(padding: false)
 end

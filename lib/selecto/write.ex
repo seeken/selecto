@@ -47,7 +47,9 @@ defmodule Selecto.Write do
     protocol_operation(selecto, fn ->
       with :ok <- Authorization.check(command, opts),
            :ok <- preflight(adapter, connection, command, :execute_write, opts) do
-        adapter.execute_write(connection, command, opts)
+        Selecto.Telemetry.write_dispatch(fn ->
+          adapter.execute_write(connection, command, opts)
+        end)
       end
     end)
   after
@@ -70,7 +72,9 @@ defmodule Selecto.Write do
       ) do
     protocol_operation(selecto, fn ->
       with :ok <- preflight(adapter, connection, command, :execute_write_unsafe, opts) do
-        adapter.execute_write_unsafe(connection, command, opts)
+        Selecto.Telemetry.write_dispatch(fn ->
+          adapter.execute_write_unsafe(connection, command, opts)
+        end)
       end
     end)
   end
@@ -97,7 +101,9 @@ defmodule Selecto.Write do
     protocol_operation(selecto, fn ->
       with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
         Authorization.dispatch_prepared(prepare_fun, fn checked ->
-          adapter.execute_prepared_write(connection, checked, opts)
+          Selecto.Telemetry.write_dispatch(fn ->
+            adapter.execute_prepared_write(connection, checked, opts)
+          end)
         end)
       end
     end)
@@ -124,7 +130,9 @@ defmodule Selecto.Write do
       when is_function(prepare_fun, 1) do
     protocol_operation(selecto, fn ->
       with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
-        adapter.execute_prepared_write_unsafe(connection, prepare_fun, opts)
+        Selecto.Telemetry.write_dispatch(fn ->
+          adapter.execute_prepared_write_unsafe(connection, prepare_fun, opts)
+        end)
       end
     end)
   end

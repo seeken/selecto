@@ -20,7 +20,8 @@ defmodule Selecto.Telemetry.Context do
     %{
       operation: current_operation(),
       logger: Logger.metadata(),
-      provider: capture_provider()
+      provider: capture_provider(),
+      runtime: Selecto.Telemetry.Runtime.capture()
     }
   end
 
@@ -32,7 +33,7 @@ defmodule Selecto.Telemetry.Context do
     provider_token = attach_provider(captured.provider)
 
     try do
-      fun.()
+      Selecto.Telemetry.Runtime.attach(captured.runtime, fun)
     after
       detach_provider(provider_token)
       Logger.reset_metadata(previous_logger)

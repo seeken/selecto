@@ -1,5 +1,7 @@
 ## 0.6.0 alpha — unified engine errors and configuration (unreleased)
 
+- Add optional telemetry.v1 observer/metric/audit binding, W3C task/stream context, typed privacy boundaries, compiler-proven query-text opt-in and explicit write phases. Canonical event names and native units remain compatible.
+
 - Breaking: domain action targets for an integer primary key are checked at
   planning. An integer or canonical base-10 string in the signed 64-bit range,
   or an integral float or `Decimal` within +/-(2^53 - 1), normalizes to the
