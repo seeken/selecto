@@ -294,8 +294,8 @@ defmodule Selecto.Rule.FieldRules do
   end
 
   defp locations(specs, kind, action, operation, r, o) when is_list(specs) do
-    {lowered, r, o} = locations(registry(specs), kind, action, operation, r, o)
-    {restore_registry(lowered, specs), r, o}
+    {lowered, r, o} = locations(registry(specs, kind == :inputs), kind, action, operation, r, o)
+    {restore_registry(lowered, specs, kind == :inputs), r, o}
   end
 
   defp locations(specs, _, _, _, r, o), do: {specs, r, o}
@@ -612,15 +612,16 @@ defmodule Selecto.Rule.FieldRules do
 
   defp map_or_empty(v) when is_map(v), do: v
   defp map_or_empty(_), do: %{}
-  defp registry(v) when is_map(v), do: v
+  defp registry(v, input_alias? \\ false)
+  defp registry(v, _) when is_map(v), do: v
 
-  defp registry(v) when is_list(v) do
+  defp registry(v, input_alias?) when is_list(v) do
     Enum.reduce(v, %{}, fn
       {k, spec}, acc ->
         Map.put(acc, k, spec)
 
       %{} = spec, acc ->
-        id = get(spec, :id)
+        id = registry_id(spec, input_alias?)
         if is_nil(id) or Map.has_key?(acc, id), do: fail("registry entries require unique ids")
         Map.put(acc, id, spec)
 
@@ -629,16 +630,21 @@ defmodule Selecto.Rule.FieldRules do
     end)
   end
 
-  defp registry(_), do: %{}
+  defp registry(_, _), do: %{}
 
-  defp restore_registry(map, original) when is_list(original) do
+  defp registry_id(spec, true), do: get(spec, :id) || get(spec, :name)
+  defp registry_id(spec, false), do: get(spec, :id)
+
+  defp restore_registry(map, original, input_alias? \\ false)
+
+  defp restore_registry(map, original, input_alias?) when is_list(original) do
     Enum.map(original, fn
       {k, _} -> {k, Map.fetch!(map, k)}
-      spec -> Map.fetch!(map, get(spec, :id))
+      spec -> Map.fetch!(map, registry_id(spec, input_alias?))
     end)
   end
 
-  defp restore_registry(map, _), do: map
+  defp restore_registry(map, _, _), do: map
 
   defp object(v) when is_map(v), do: v
 

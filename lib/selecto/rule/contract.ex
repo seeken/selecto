@@ -106,8 +106,10 @@ defmodule Selecto.Rule.Contract do
   end
 
   @doc "Returns the canonical authored artifact, without derived export fields."
-  def authored(%__MODULE__{} = contract) do
-    exported = project(contract)
+  def authored(%__MODULE__{} = contract), do: contract |> project() |> authored()
+
+  def authored(exported) when is_map(exported) do
+    exported = portable(exported)
 
     %{
       "schema" => @schema,
