@@ -137,7 +137,7 @@ defmodule SelectoUpdato.DirectWrite do
          :ok <- command_shape(type, command),
          {:ok, filter} <- predicate(command["predicate"]),
          {:ok, operation} <- builder(domain, type, command, filter, opts),
-         {:ok, compiled, _context} <- PortableCommand.compile(operation),
+         {:ok, compiled, _context} <- PortableCommand.compile_flat(operation),
          :ok <- update_fields(type, command["upsert_update_fields"], compiled) do
       {:ok, operation}
     else
@@ -389,6 +389,7 @@ defmodule SelectoUpdato.DirectWrite do
   end
 
   defp update_fields(:upsert, requested, command) when is_list(requested) do
+    requested = Enum.map(requested, &to_string/1)
     allowed = Map.get(command.metadata, :upsert_update_fields, []) |> Enum.map(&to_string/1)
 
     cond do
@@ -436,7 +437,7 @@ defmodule SelectoUpdato.DirectWrite do
            ),
          operation = SelectoUpdato.Tenant.apply_execution_scope(operation, compile_opts),
          {:ok, %Selecto.Write.Graph{} = graph, context} <-
-           PortableCommand.compile(operation, compile_opts) do
+           PortableCommand.compile_internal(operation, compile_opts) do
       graph = %{graph | metadata: Map.put(graph.metadata, :catalog_inferred_edges, edges)}
       SelectoUpdato.GovernedWrite.prepared(graph, context)
     else

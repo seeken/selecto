@@ -14,6 +14,8 @@ defmodule SelectoUpdato.Executor do
   def execute(operation, selecto, opts \\ [])
 
   def execute(%Operation{} = operation, %Selecto{} = selecto, opts) do
+    opts = PortableCommand.public_options(opts)
+
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          :ok <-
            SharedContract.preflight(
@@ -288,6 +290,8 @@ defmodule SelectoUpdato.Executor do
   @spec preview(Operation.t(), Selecto.t(), keyword()) ::
           {:ok, Selecto.Write.Preview.t()} | {:error, Error.t()}
   def preview(%Operation{} = operation, %Selecto{} = selecto, opts \\ []) do
+    opts = PortableCommand.public_options(opts)
+
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts) do
       Selecto.DBContext.preview(selecto, opts, fn scoped, opts ->
@@ -338,12 +342,12 @@ defmodule SelectoUpdato.Executor do
           |> Keyword.put(:protected_upsert_candidates?, protected_upsert?)
           |> Keyword.put(:native_rule_candidate?, native_candidates?)
 
-        PortableCommand.compile(operation, prepared_opts)
+        PortableCommand.compile_internal(operation, prepared_opts)
       end
 
       selecto.adapter.preview_prepared_write(selecto.connection, prepare, opts)
     else
-      with {:ok, command, context} <- PortableCommand.compile(operation, compile_opts) do
+      with {:ok, command, context} <- PortableCommand.compile_internal(operation, compile_opts) do
         write_opts =
           opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
 
@@ -373,7 +377,7 @@ defmodule SelectoUpdato.Executor do
     # execution scope apply (lesson 47).
     with {:ok, opts} <- engine_tenant_opts(operation, selecto, []),
          operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts),
-         {:ok, command, _context} <- PortableCommand.compile(operation, opts),
+         {:ok, command, _context} <- PortableCommand.compile_internal(operation, opts),
          do: {:ok, command}
   end
 
@@ -420,7 +424,7 @@ defmodule SelectoUpdato.Executor do
          details: %{code: :upsert_rule_strategy_unsupported}
        )}
     else
-      with {:ok, command, context} <- PortableCommand.compile(operation, compile_opts) do
+      with {:ok, command, context} <- PortableCommand.compile_internal(operation, compile_opts) do
         write_opts =
           opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
 
@@ -437,7 +441,7 @@ defmodule SelectoUpdato.Executor do
   end
 
   defp prepare_candidate_write(operation, prepared_opts) do
-    case PortableCommand.compile(operation, prepared_opts) do
+    case PortableCommand.compile_internal(operation, prepared_opts) do
       {:ok, write, context} ->
         GovernedWrite.prepared(write, context)
 

@@ -335,38 +335,26 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   @spec field_writable?(map(), atom(), atom()) :: boolean()
-  def field_writable?(domain, field, :insert) when is_map(domain) and is_atom(field) do
+  def field_writable?(domain, field, operation) when is_map(domain) and is_atom(field) do
     domain = DomainInput.canonical_domain(domain)
+    spec = Map.get(field_specs(domain), field, %{})
+    forbidden = Map.get(spec, :forbidden_on, []) |> Enum.map(&to_string/1)
+    base = Map.get(spec, :server_managed, false) != true and to_string(operation) not in forbidden
 
-    case field_specs(domain) do
-      specs when map_size(specs) > 0 ->
-        spec = Map.get(specs, field, %{})
+    case operation do
+      :insert ->
+        base and Map.get(spec, :insertable, field in writable_fields(domain)) == true
 
-        Map.get(spec, :server_managed, false) != true and
-          Map.get(spec, :insertable, false) == true
+      :update ->
+        base and Map.get(spec, :immutable, false) != true and
+          Map.get(spec, :updatable, field in writable_fields(domain)) == true
+
+      :upsert ->
+        base and field_writable?(domain, field, :insert)
 
       _ ->
-        field in writable_fields(domain)
+        false
     end
-  end
-
-  def field_writable?(domain, field, :update) when is_map(domain) and is_atom(field) do
-    domain = DomainInput.canonical_domain(domain)
-
-    case field_specs(domain) do
-      specs when map_size(specs) > 0 ->
-        spec = Map.get(specs, field, %{})
-        Map.get(spec, :server_managed, false) != true and Map.get(spec, :updatable, false) == true
-
-      _ ->
-        field in writable_fields(domain)
-    end
-  end
-
-  def field_writable?(domain, field, _operation) when is_map(domain) and is_atom(field) do
-    domain = DomainInput.canonical_domain(domain)
-
-    field in writable_fields(domain)
   end
 
   @spec field_config(map(), atom()) :: map()
@@ -1634,7 +1622,7 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   defp validate_listed_operation(op, acc, path, key, operation_name) do
-    if op in @known_operations do
+    if op in [:insert, :update, :upsert] do
       acc
     else
       [{path ++ [key, operation_name], "is not a supported operation"} | acc]

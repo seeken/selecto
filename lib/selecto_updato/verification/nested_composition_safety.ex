@@ -38,7 +38,10 @@ defmodule SelectoUpdato.Verification.NestedCompositionSafety do
         identity?: identity?,
         tenant_override?: tenant_override?,
         result:
-          SelectoUpdato.PortableCommand.compile(operation,
+          SelectoUpdato.PortableCommand.compile_internal(operation,
+            column_metadata_provider: fn _ ->
+              %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+            end,
             candidate_state_provider: fn _ ->
               {:ok,
                SelectoUpdato.CandidateState.complete(

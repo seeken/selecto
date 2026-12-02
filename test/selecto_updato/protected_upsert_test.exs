@@ -133,14 +133,14 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
     ]
 
     assert {:error, %{type: :foreign_key_source_mismatch}} =
-             PortableCommand.compile(operation(authored, %{id: 1, name: "new"}), opts)
+             PortableCommand.compile_internal(operation(authored, %{id: 1, name: "new"}), opts)
 
     assert_receive {:project, %UpsertCandidateRequest{prior: nil} = first}
     assert assignment(first.command, "extra") == " extra "
     refute_receive {:project, %UpsertCandidateRequest{}}
 
     assert {:ok, command, _} =
-             PortableCommand.compile(
+             PortableCommand.compile_internal(
                operation(authored, %{id: 1, name: "new"}),
                Keyword.put(opts, :context, %{parent_key: "extra"})
              )
@@ -196,7 +196,7 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
 
     for _ <- 1..2 do
       assert {:ok, command, _} =
-               PortableCommand.compile(operation(domain(:name), %{id: 1, name: "new"}),
+               PortableCommand.compile_internal(operation(domain(:name), %{id: 1, name: "new"}),
                  protected_upsert_candidates?: true,
                  upsert_candidate_provider: loader(prior()),
                  protected_upsert_subject: caller_subject,
@@ -222,7 +222,7 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
           [protected_upsert_candidates?: true]
         ] do
       assert {:error, %{details: %{code: :upsert_rule_strategy_unsupported}}} =
-               PortableCommand.compile(operation, opts)
+               PortableCommand.compile_internal(operation, opts)
     end
   end
 
@@ -267,7 +267,10 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
 
   test "ordinary upserts remain independent of protected branch capability" do
     authored = Map.delete(domain(:name), :rules)
-    assert {:ok, command, _} = PortableCommand.compile(operation(authored, %{id: 1, name: "new"}))
+
+    assert {:ok, command, _} =
+             PortableCommand.compile_internal(operation(authored, %{id: 1, name: "new"}))
+
     refute :protected_upsert_candidates in command.required_capabilities
     refute Map.has_key?(command.metadata, :protected_upsert_receipt)
   end
@@ -290,7 +293,7 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
 
     for operation <- [update, operation(authored, %{id: 1, name: "new"})] do
       assert {:ok, command, _} =
-               PortableCommand.compile(operation,
+               PortableCommand.compile_internal(operation,
                  record_state_provider: optional_loader,
                  require_protected_record_state: true
                )
@@ -313,10 +316,10 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
       |> SelectoUpdato.update(%{name: "new"})
 
     assert {:error, %{details: %{code: :record_state_unavailable}}} =
-             PortableCommand.compile(update, require_protected_record_state: true)
+             PortableCommand.compile_internal(update, require_protected_record_state: true)
 
     assert {:error, %{details: %{code: :record_state_unavailable}}} =
-             PortableCommand.compile(update,
+             PortableCommand.compile_internal(update,
                require_protected_record_state: true,
                record_state_provider: fn %Selecto.Write.RecordRequest{} ->
                  {:ok, %Selecto.Write.RecordState{values: prior(), complete?: false}}
@@ -324,12 +327,12 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
              )
 
     # Standalone inspection retains its existing submitted-only semantics.
-    assert {:ok, _command, _} = PortableCommand.compile(update)
+    assert {:ok, _command, _} = PortableCommand.compile_internal(update)
 
     upsert = operation(domain(:name), %{id: 1, name: "new"})
 
     assert {:error, %{details: %{code: :upsert_rule_strategy_unsupported}}} =
-             PortableCommand.compile(upsert,
+             PortableCommand.compile_internal(upsert,
                require_protected_record_state: true,
                record_state_provider: fn _ -> flunk("upserts need their own branch proof") end
              )
@@ -487,7 +490,7 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
     end
 
     operation = choice_operation(authored, %{id: 1, name: "new"}, resolver)
-    assert {:ok, command, _} = PortableCommand.compile(operation)
+    assert {:ok, command, _} = PortableCommand.compile_internal(operation)
     assert assignment(command, "name") == "NEW"
     assert_receive {:membership, %{field: :name, value: "NEW"}}
     refute_receive {:membership, _}
@@ -495,7 +498,7 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
 
   defp compile(operation, provider),
     do:
-      PortableCommand.compile(operation,
+      PortableCommand.compile_internal(operation,
         protected_upsert_candidates?: true,
         upsert_candidate_provider: provider
       )

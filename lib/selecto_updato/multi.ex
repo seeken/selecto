@@ -25,6 +25,8 @@ defmodule SelectoUpdato.Multi do
   def run(multi, selecto, opts \\ [])
 
   def run(%__MODULE__{operations: operations}, %Selecto{} = selecto, opts) do
+    opts = PortableCommand.public_options(opts)
+
     compile_opts =
       opts
       |> Keyword.put(:action_phase, :execute)
@@ -207,7 +209,7 @@ defmodule SelectoUpdato.Multi do
   # Only our prepared callback can select this path. Caller-supplied providers
   # cannot claim that a batch has an adapter-owned protected loader.
   defp compile_batch_operation(_name, operation, opts, true),
-    do: PortableCommand.compile(operation, opts)
+    do: PortableCommand.compile_internal(operation, opts)
 
   defp compile_batch_operation(name, operation, opts, false) do
     if PortableCommand.requires_prepared_record_state?(operation) or
@@ -223,7 +225,7 @@ defmodule SelectoUpdato.Multi do
          }
        )}
     else
-      PortableCommand.compile(operation, opts)
+      PortableCommand.compile_internal(operation, opts)
     end
   end
 

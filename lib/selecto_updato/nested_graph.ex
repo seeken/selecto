@@ -40,14 +40,18 @@ defmodule SelectoUpdato.NestedGraph do
 
       {:ok, contract,
        Enum.any?(Map.keys(payload), &MapSet.member?(relationship_keys, to_string(&1))) or
-         SelectoUpdato.DeclaredFlags.collections?(contract)}
+         (operation.type == :upsert and SelectoUpdato.DeclaredFlags.collections?(contract))}
     else
       _ -> :error
     end
   end
 
   @spec compile(Operation.t(), keyword()) :: {:ok, Graph.t(), map()} | {:error, Error.t()}
-  def compile(%Operation{} = operation, opts \\ []) when is_list(opts) do
+  def compile(operation, opts \\ []),
+    do: compile_internal(operation, PortableCommand.public_options(opts))
+
+  @doc false
+  def compile_internal(%Operation{} = operation, opts) when is_list(opts) do
     with {:ok, domain} <- DomainInput.normalize_write_authoring(operation.domain),
          operation = %{operation | domain: domain},
          :ok <- SelectoUpdato.WriteContract.validate_writes_shape(domain),
@@ -55,8 +59,10 @@ defmodule SelectoUpdato.NestedGraph do
          {:ok, flat_payload, nested_payload} <- split_payload(payload(operation), contract),
          :ok <- ensure_root_changes(operation, flat_payload),
          {:ok, root_operation} <- put_payload(operation, flat_payload),
-         {:ok, root_command, context} <- PortableCommand.compile_flat(root_operation, opts),
+         {:ok, root_command, context} <-
+           PortableCommand.compile_flat_internal(root_operation, opts),
          {:ok, root_key} <- primary_key(operation.domain),
+         {:ok, root_command} <- resolve_root_upsert(root_command, root_key, contract, opts),
          root_command = ensure_returning(root_command, [root_key]),
          root_row = %Row{id: "root", path: [], command: root_command},
          root_node = %Node{
@@ -82,7 +88,7 @@ defmodule SelectoUpdato.NestedGraph do
              operation.domain,
              contract,
              nested_payload,
-             operation.type,
+             root_command.operation,
              {"root", "root", root_key},
              [],
              graph_opts,
@@ -94,7 +100,7 @@ defmodule SelectoUpdato.NestedGraph do
              metadata: %{
                contract_fingerprint: contract.fingerprint,
                root_returning: operation.returning || :none,
-               membership_parent_lock: membership_parent_lock(operation.type, root_key)
+               membership_parent_lock: membership_parent_lock(root_command.operation, root_key)
              }
            ) do
       {:ok, graph, context}
@@ -106,6 +112,59 @@ defmodule SelectoUpdato.NestedGraph do
         {:error, error}
     end
   end
+
+  defp resolve_root_upsert(%Command{operation: :upsert} = command, key, contract, opts) do
+    loader = Keyword.get(opts, :candidate_state_provider)
+
+    if is_function(loader, 1) do
+      opts = Keyword.put(opts, :collection_parent_field_types, field_types(contract))
+
+      with {:ok, branch, scoped} <-
+             SelectoUpdato.DeclaredFlags.parent_branch(:upsert, command, key, loader, opts) do
+        case branch do
+          :insert ->
+            {:ok,
+             %{
+               command
+               | operation: :insert,
+                 metadata: strip_upsert(command.metadata),
+                 required_capabilities: [:insert]
+             }}
+
+          :update ->
+            fields =
+              Map.get(command.metadata, :upsert_update_fields, []) |> Enum.map(&to_string/1)
+
+            assignments = Enum.filter(command.assignments, &(to_string(&1.field) in fields))
+
+            {:ok,
+             %{
+               scoped
+               | assignments: assignments,
+                 metadata: strip_upsert(command.metadata),
+                 required_capabilities: [:update]
+             }}
+        end
+      end
+    else
+      {:error,
+       Error.new(:validation, "Nested upsert needs protected branch state",
+         details: %{code: :required_data_rule_pending, path: [], stage: :candidate}
+       )}
+    end
+  end
+
+  defp resolve_root_upsert(command, _key, _contract, _opts), do: {:ok, command}
+
+  defp strip_upsert(metadata),
+    do:
+      Map.drop(metadata, [
+        :conflict_target,
+        :declared_conflict_targets,
+        :upsert_update_fields,
+        :protected_upsert_receipt,
+        :protected_upsert_subject
+      ])
 
   # A nested update or delete changes the membership of a collection that is
   # owned by the selected root row.  The portable graph makes that obligation
@@ -180,11 +239,19 @@ defmodule SelectoUpdato.NestedGraph do
                {:ok, relation} <- relation([], child_contract, path),
                {:ok, key} <- child_key(spec, path),
                {:ok, identity} <- identity_fields(spec, domain, operation, path),
-               {:ok, scope} <- collection_scope_predicate(child_contract, domain, opts) do
+               {:ok, scope} <- collection_scope_predicate(child_contract, domain, opts),
+               {:ok, required} <-
+                 QueryEnforcement.compile(%Operation{domain: domain}, child_contract) do
+            scope = combine_scope_predicates(scope, required)
+
             collection_opts =
               opts
               |> Keyword.put(:collection_field_types, field_types(child_contract))
               |> Keyword.put(:collection_scope_predicate, scope)
+              |> Keyword.put(
+                :collection_scope_columns,
+                QueryEnforcement.candidate_columns(%Operation{domain: domain}, opts)
+              )
 
             SelectoUpdato.DeclaredFlags.validate(
               spec,
@@ -247,7 +314,24 @@ defmodule SelectoUpdato.NestedGraph do
          collection_opts =
            opts
            |> Keyword.put(:collection_field_types, field_types(child_contract))
-           |> Keyword.put(:collection_scope_predicate, collection_scope),
+           |> Keyword.put(:collection_scope_predicate, collection_scope)
+           |> Keyword.put(
+             :collection_scope_columns,
+             QueryEnforcement.candidate_columns(%Operation{domain: child_domain}, opts)
+           ),
+         {:ok, entries} <-
+           prepare_upserts(
+             entries,
+             child_domain,
+             child_contract,
+             parent_operation,
+             relationship,
+             identity_fields,
+             parent_key,
+             child_relation,
+             child_key,
+             collection_opts
+           ),
          {:ok, entries} <-
            SelectoUpdato.RuleValidation.validate_nested_collection(
              parent_operation,
@@ -353,6 +437,119 @@ defmodule SelectoUpdato.NestedGraph do
     end
   end
 
+  defp prepare_upserts(
+         entries,
+         domain,
+         contract,
+         operation,
+         relationship,
+         identity,
+         parent_key,
+         relation,
+         child_key,
+         opts
+       ) do
+    if Enum.any?(entries, &(&1.operation == :upsert)) do
+      parent = Keyword.fetch!(opts, :candidate_parent_command)
+
+      with {:ok, state, owner} <-
+             SelectoUpdato.DeclaredFlags.prior(
+               operation,
+               parent,
+               relationship,
+               identity,
+               Map.keys(field_types(contract)),
+               parent_key,
+               relation,
+               child_key,
+               opts
+             ) do
+        Enum.reduce_while(entries, {:ok, []}, fn entry, {:ok, result} ->
+          if entry.operation == :upsert do
+            with {:ok, op} <-
+                   SelectoUpdato.Upsert.apply_domain_conflict_policy(
+                     SelectoUpdato.upsert(SelectoUpdato.new(domain), entry.attrs)
+                   ) do
+              target = op.conflict_target
+              attrs = Map.put(entry.attrs, to_string(child_key), owner)
+
+              matches =
+                Enum.filter(state.rows, fn row ->
+                  Enum.all?(target, fn f ->
+                    key = to_string(f)
+                    value = Map.get(attrs, key, Map.get(attrs, f))
+                    not is_nil(value) and Map.get(row, key, Map.get(row, f)) == value
+                  end)
+                end)
+
+              case matches do
+                [] ->
+                  {:cont,
+                   {:ok,
+                    result ++ [Map.merge(entry, %{conflict_target: target, owned_prior: nil})]}}
+
+                [row] ->
+                  {:cont,
+                   {:ok,
+                    result ++ [Map.merge(entry, %{conflict_target: target, owned_prior: row})]}}
+
+                _ ->
+                  {:halt,
+                   {:error, graph_error("ambiguous child conflict identity", [relationship], %{})}}
+              end
+            else
+              error -> {:halt, error}
+            end
+          else
+            {:cont, {:ok, result ++ [entry]}}
+          end
+        end)
+      end
+    else
+      {:ok, entries}
+    end
+  end
+
+  # Split only the execution command after upsert governance has approved both
+  # branches. Existing owned rows receive an identity-and-parent guarded update;
+  # absent rows use plain INSERT so a foreign conflict can never be updated.
+  defp scope_child_upsert(%Command{operation: :upsert} = command, entry, identity) do
+    metadata =
+      Map.drop(command.metadata, [
+        :conflict_target,
+        :declared_conflict_targets,
+        :upsert_update_fields,
+        :protected_upsert_receipt,
+        :protected_upsert_subject
+      ])
+
+    case Map.get(entry, :owned_prior) do
+      nil ->
+        %{command | operation: :insert, metadata: metadata, required_capabilities: [:insert]}
+
+      prior ->
+        fields = Map.get(command.metadata, :upsert_update_fields, []) |> Enum.map(&to_string/1)
+        assignments = Enum.filter(command.assignments, &(to_string(&1.field) in fields))
+
+        predicate =
+          Enum.map(identity, fn field ->
+            {:eq, {:field, to_string(field)},
+             {:literal, Map.get(prior, to_string(field), Map.get(prior, field))}}
+          end)
+
+        %{
+          command
+          | operation: :update,
+            assignments: assignments,
+            predicate: {:and, predicate},
+            metadata: metadata,
+            required_capabilities: [:update]
+        }
+    end
+  end
+
+  defp scope_child_upsert(command, _entry, _identity), do: command
+
   defp final_collection_candidate(
          operation,
          contract,
@@ -452,7 +649,9 @@ defmodule SelectoUpdato.NestedGraph do
                parent_key: parent_key,
                child_key: child_key
              }),
-           {:ok, command, _context} <- PortableCommand.compile_flat(child_operation, child_opts) do
+           {:ok, command, _context} <-
+             PortableCommand.compile_flat_internal(child_operation, child_opts) do
+        command = scope_child_upsert(command, entry, identity_fields)
         command = ensure_returning(command, identity_fields)
         command = ensure_returning_for_nested(command, child_domain, nested_payload)
 
@@ -472,7 +671,10 @@ defmodule SelectoUpdato.NestedGraph do
             identity: identity_values(attrs, identity_fields),
             client_identity: Map.get(entry, :client_identity),
             semantic_operation:
-              effective_semantic_operation(semantic_operation, command.operation)
+              if(semantic_operation == :upsert,
+                do: :upsert,
+                else: effective_semantic_operation(semantic_operation, command.operation)
+              )
           }
         }
 
@@ -487,12 +689,11 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp compile_descendants(nested_by_row, child_domain, child_contract, node_id, opts, depth) do
     Enum.reduce_while(nested_by_row, {:ok, []}, fn
-      {_row_id, _row_path, _operation, nested, _command}, {:ok, nodes}
-      when map_size(nested) == 0 ->
-        {:cont, {:ok, nodes}}
-
       {row_id, row_path, operation, nested, command}, {:ok, nodes} ->
-        nested_opts = Keyword.put(opts, :candidate_parent_command, command)
+        nested_opts =
+          opts
+          |> Keyword.put(:candidate_parent_command, command)
+          |> Keyword.put(:collection_parent_field_types, field_types(child_contract))
 
         with {:ok, parent_key} <- primary_key(child_domain),
              {:ok, child_nodes} <-

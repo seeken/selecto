@@ -11,7 +11,7 @@ defmodule SelectoUpdato.MutationTest do
       |> SelectoUpdato.filter({"id", 1})
       |> SelectoUpdato.update(%{"quantity" => Mutation.divide(Mutation.field("quantity"), 2)})
 
-    assert {:ok, command, _} = PortableCommand.compile(operation)
+    assert {:ok, command, _} = PortableCommand.compile_internal(operation)
 
     assert [
              %{
@@ -55,11 +55,14 @@ defmodule SelectoUpdato.MutationTest do
       |> SelectoUpdato.upsert(%{key => 1, "name" => "ok"})
       |> SelectoUpdato.conflict_target([key])
 
-    assert {:ok, command, _} = PortableCommand.compile(operation)
+    assert {:ok, command, _} = PortableCommand.compile_internal(operation)
     assert command.metadata.conflict_target == [key]
 
     assert {:error, %{details: %{code: :conflict_target_not_declared}}} =
-             PortableCommand.compile(%{operation | conflict_target: [%{"forged" => "key"}]})
+             PortableCommand.compile_internal(%{
+               operation
+               | conflict_target: [%{"forged" => "key"}]
+             })
 
     assert_raise ArgumentError, fn -> String.to_existing_atom(key) end
   end
@@ -71,7 +74,7 @@ defmodule SelectoUpdato.MutationTest do
       |> SelectoUpdato.filter({"id", 1})
       |> SelectoUpdato.update(%{"name" => Mutation.null(:string)})
 
-    assert {:ok, command, _} = PortableCommand.compile(operation)
+    assert {:ok, command, _} = PortableCommand.compile_internal(operation)
     assert [%{value: {:mutation, {:literal, nil, :string}}}] = command.assignments
 
     for expression <- [
@@ -84,7 +87,7 @@ defmodule SelectoUpdato.MutationTest do
           Mutation.add("text", 1)
         ] do
       assert {:error, _} =
-               PortableCommand.compile(%{operation | changes: %{"name" => expression}})
+               PortableCommand.compile_internal(%{operation | changes: %{"name" => expression}})
     end
   end
 

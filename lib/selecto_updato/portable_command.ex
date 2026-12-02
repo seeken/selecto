@@ -26,7 +26,12 @@ defmodule SelectoUpdato.PortableCommand do
           {:ok, Command.t() | Selecto.Write.Graph.t(), map()} | {:error, Error.t()}
   def compile(operation, opts \\ [])
 
-  def compile(%Operation{} = operation, opts) when is_list(opts) do
+  def compile(operation, opts), do: compile_internal(operation, public_options(opts))
+
+  @doc false
+  def compile_internal(operation, opts \\ [])
+
+  def compile_internal(%Operation{} = operation, opts) when is_list(opts) do
     result =
       with :ok <-
              SharedContract.preflight(
@@ -39,11 +44,36 @@ defmodule SelectoUpdato.PortableCommand do
     invalidate_rejected_action(operation, result)
   end
 
-  def compile(%PlannedOperation{}, _opts) do
+  def compile_internal(%PlannedOperation{}, _opts) do
     {:error,
      Error.new(:authorization, "Opaque planned operations cannot be compiled directly",
        details: %{code: :opaque_planned_operation}
      )}
+  end
+
+  @doc false
+  def public_options(opts) do
+    Keyword.drop(opts, [
+      :graph_bound_fields,
+      :candidate_state_provider,
+      :record_state_provider,
+      :rule_candidate_provider,
+      :upsert_candidate_provider,
+      :protected_upsert_candidates?,
+      :native_rule_candidate?,
+      :require_protected_record_state,
+      :record_state_ownership,
+      :record_state_request,
+      :candidate_parent_command,
+      :collection_field_types,
+      :collection_parent_field_types,
+      :collection_scope_predicate,
+      :graph_root_tenant,
+      :rule_candidate_types,
+      :rule_candidate_relation,
+      :rule_candidate_dependency_fields,
+      :upsert_choice_candidate?
+    ])
   end
 
   @doc false
@@ -65,6 +95,17 @@ defmodule SelectoUpdato.PortableCommand do
   @spec compile_flat(Operation.t(), keyword()) ::
           {:ok, Command.t(), map()} | {:error, Error.t()}
   def compile_flat(%Operation{} = operation, opts \\ []) when is_list(opts) do
+    result =
+      with {:ok, contract} <- compile_contract(operation.domain),
+           :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
+        compile_flat_internal(operation, public_options(opts))
+      end
+
+    invalidate_rejected_action(operation, result)
+  end
+
+  @doc false
+  def compile_flat_internal(%Operation{} = operation, opts) when is_list(opts) do
     # Public entry point: always compile the contract from the operation's own
     # domain. Caller-supplied contracts are never trusted.
     result =
@@ -1980,7 +2021,10 @@ defmodule SelectoUpdato.PortableCommand do
       |> Map.put(:declared_conflict_targets, declared_conflict_targets(contract))
       |> Map.put(
         :upsert_update_fields,
-        operation.upsert_update_fields || upsert_update_fields(contract, assignments)
+        if(is_list(operation.upsert_update_fields),
+          do: Enum.map(operation.upsert_update_fields, &to_string/1),
+          else: upsert_update_fields(contract, assignments)
+        )
       )
     else
       metadata
@@ -2073,7 +2117,7 @@ defmodule SelectoUpdato.PortableCommand do
        when is_list(fields) do
     allowed = upsert_update_fields(contract, assignments)
 
-    case Enum.find(fields, &(to_string(&1) not in allowed)) do
+    case Enum.find(fields, &(not (is_atom(&1) or is_binary(&1)) or to_string(&1) not in allowed)) do
       nil ->
         :ok
 
@@ -2082,11 +2126,21 @@ defmodule SelectoUpdato.PortableCommand do
          Error.new(:write_field_not_writable, "Upsert conflict field is protected",
            details: %{
              field: to_string(field),
-             reason: field_write_denial(contract, :update, to_string(field)) || :write_once
+             reason:
+               field_write_denial(contract, :update, to_string(field)) ||
+                 if(Enum.any?(assignments, &(to_string(&1.field) == to_string(field))),
+                   do: :write_once,
+                   else: :unassigned_field
+                 )
            }
          )}
     end
   end
+
+  defp validate_upsert_field_mask(%Operation{type: :upsert, upsert_update_fields: fields}, _, _)
+       when not is_nil(fields),
+       do:
+         {:error, Error.new(:invalid_write, "upsert_update_fields must be a list of field names")}
 
   defp validate_upsert_field_mask(%Operation{}, _contract, _assignments), do: :ok
 
@@ -3088,7 +3142,7 @@ defmodule SelectoUpdato.PortableCommand do
               :unsupported_feature,
               "nested host-bound writes are unsupported"
             ),
-          else: NestedGraph.compile(operation, opts)
+          else: NestedGraph.compile_internal(operation, opts)
 
       {:ok, contract, false} ->
         # Contract was compiled from this operation's own domain within this
@@ -3101,7 +3155,7 @@ defmodule SelectoUpdato.PortableCommand do
       :error ->
         # Nested detection could not even compile the contract; let the flat
         # path surface the precise contract error.
-        compile_flat(operation, opts)
+        compile_flat_internal(operation, opts)
     end
   end
 

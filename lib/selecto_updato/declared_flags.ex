@@ -55,30 +55,33 @@ defmodule SelectoUpdato.DeclaredFlags do
     if collection?(spec) do
       parent = Keyword.fetch!(opts, :candidate_parent_command)
 
-      complete =
-        representation in [:full_set, :replace_one] and
-          Enum.all?(entries, &(&1.operation != :upsert))
+      # A full_set describes submitted membership, not deletion authority.
+      # Existing rows are needed even for partial auto updates and non-PK upserts.
+      new_set? =
+        representation == :full_set and deletes_missing?(spec) and
+          Enum.all?(entries, fn e ->
+            e.operation in [:create, :insert, :link] or
+              (e.operation == :auto and
+                 not Enum.all?(
+                   identity,
+                   &(Map.has_key?(e.attrs, &1) or Map.has_key?(e.attrs, to_string(&1)))
+                 ))
+          end)
 
       load =
-        if complete do
-          {:ok, [],
-           assigned(parent, parent_key) || predicate_value(parent.predicate, parent_key) ||
-             :generated_parent}
-        else
-          prior(
-            operation,
-            parent,
-            relationship,
-            identity,
-            fields,
-            parent_key,
-            child_relation,
-            child_key,
-            opts
-          )
-        end
+        prior(
+          if(new_set?, do: :insert, else: operation),
+          parent,
+          relationship,
+          identity,
+          fields,
+          parent_key,
+          child_relation,
+          child_key,
+          opts
+        )
 
-      with {:ok, prior, owner} <-
+      with {:ok, state, owner} <-
              load,
            entries =
              Enum.map(entries, fn entry ->
@@ -100,18 +103,13 @@ defmodule SelectoUpdato.DeclaredFlags do
            {:ok, final, _} <-
              SelectoUpdato.CandidateState.materialize(
                fn _ ->
-                 {:ok, %CandidateState{rows: prior, complete?: true, protection: :locked}}
+                 {:ok, state}
                end,
                request,
-               if(complete,
-                 do:
-                   Enum.filter(entries, &(&1.operation not in [:delete, :unlink]))
-                   |> Enum.map(&%{&1 | operation: :create}),
-                 else: entries
-               )
+               entries
              ),
            final =
-             if(representation in [:full_set, :replace_one],
+             if(representation == :full_set and deletes_missing?(spec),
                do: kept(final, entries, identity),
                else: final
              ),
@@ -124,16 +122,19 @@ defmodule SelectoUpdato.DeclaredFlags do
     end
   end
 
-  defp prior(:insert, parent, _rel, _identity, _fields, parent_key, _relation, _key, _opts),
-    do: {:ok, [], assigned(parent, parent_key) || :generated_parent}
+  def prior(:insert, parent, _rel, _identity, _fields, parent_key, _relation, _key, _opts),
+    do:
+      {:ok, %CandidateState{rows: [], complete?: true, protection: :locked},
+       assigned(parent, parent_key) || :generated_parent}
 
-  defp prior(operation, parent, rel, identity, fields, parent_key, relation, key, opts) do
+  def prior(operation, parent, rel, identity, fields, parent_key, relation, key, opts) do
     loader = Keyword.get(opts, :candidate_state_provider)
 
     with true <- is_function(loader, 1),
          {:ok, branch, parent} <- parent_branch(operation, parent, parent_key, loader, opts) do
       if branch == :insert do
-        {:ok, [], assigned(parent, parent_key) || :generated_parent}
+        {:ok, %CandidateState{rows: [], complete?: true, protection: :locked},
+         assigned(parent, parent_key) || :generated_parent}
       else
         request = %CandidateRequest{
           operation: "update",
@@ -152,24 +153,36 @@ defmodule SelectoUpdato.DeclaredFlags do
         }
 
         case loader.(request) do
-          {:ok, %CandidateState{complete?: true, rows: rows, revision: revision}}
-          when length(rows) <= 1000 ->
+          {:ok,
+           %CandidateState{
+             complete?: true,
+             rows: rows,
+             revision: revision,
+             protection: protection
+           } = state}
+          when is_list(rows) and length(rows) <= 1000 and
+                 protection in [:snapshot, :locked, :serializable, :native_constraint] ->
             owner = if is_map(revision), do: Map.get(revision, :parent_id), else: nil
 
-            {:ok, rows,
-             owner || assigned(parent, parent_key) ||
-               predicate_value(parent.predicate, parent_key)}
+            owner =
+              owner || assigned(parent, parent_key) ||
+                predicate_value(parent.predicate, parent_key)
+
+            with {:ok, owner} <- resolve_owner(owner, parent, parent_key, loader, opts),
+                 {:ok, rows} <- scoped_rows(rows, request.scope_predicate, opts) do
+              {:ok, %{state | rows: rows}, owner}
+            end
 
           _ ->
-            pending()
+            pending([to_string(rel)])
         end
       end
     else
-      _ -> pending()
+      _ -> pending([to_string(rel)])
     end
   end
 
-  defp parent_branch(:upsert, parent, key, loader, opts) do
+  def parent_branch(:upsert, parent, key, loader, opts) do
     target = Map.get(parent.metadata, :conflict_target, [])
 
     terms =
@@ -180,7 +193,8 @@ defmodule SelectoUpdato.DeclaredFlags do
     if terms == [] or Enum.any?(target, &is_nil(assigned(parent, &1))) do
       pending()
     else
-      predicate = if length(terms) == 1, do: hd(terms), else: {:and, terms}
+      identity = if length(terms) == 1, do: hd(terms), else: {:and, terms}
+      predicate = conjunction([parent.predicate, identity])
 
       request = %RecordRequest{
         operation: :upsert,
@@ -192,7 +206,8 @@ defmodule SelectoUpdato.DeclaredFlags do
 
       branch_result =
         case loader.(request) do
-          {:ok, %RecordState{complete?: true, exists?: exists}} ->
+          {:ok, %RecordState{complete?: true, exists?: exists, protection: protection}}
+          when protection in [:locked, :serializable] ->
             {:ok, if(exists, do: :update, else: :insert)}
 
           _ ->
@@ -205,8 +220,14 @@ defmodule SelectoUpdato.DeclaredFlags do
             }
 
             case loader.(native) do
-              {:ok, %Selecto.Write.UpsertCandidateState{complete?: true, branch: branch}} ->
-                {:ok, branch}
+              {:ok,
+               %Selecto.Write.UpsertCandidateState{
+                 complete?: true,
+                 branch: branch,
+                 protection: protection
+               }}
+              when protection in [:locked, :serializable] ->
+                {:ok, if(branch == :conflict, do: :update, else: branch)}
 
               _ ->
                 pending()
@@ -220,7 +241,7 @@ defmodule SelectoUpdato.DeclaredFlags do
     end
   end
 
-  defp parent_branch(_, parent, _key, _loader, _opts), do: {:ok, :update, parent}
+  def parent_branch(_, parent, _key, _loader, _opts), do: {:ok, :update, parent}
 
   defp assigned(parent, field) do
     Enum.find_value(parent.assignments, fn
@@ -238,11 +259,76 @@ defmodule SelectoUpdato.DeclaredFlags do
   defp predicate_value(_, _), do: nil
 
   defp kept(rows, entries, identity) do
-    keys = MapSet.new(entries, fn e -> Enum.map(identity, &Map.get(e.attrs, to_string(&1))) end)
-
     Enum.filter(rows, fn row ->
-      MapSet.member?(keys, Enum.map(identity, &Map.get(row, to_string(&1))))
+      Enum.any?(entries, fn e ->
+        attrs = Map.new(e.attrs, fn {k, v} -> {to_string(k), v} end)
+
+        fields =
+          if e.operation == :upsert, do: Map.get(e, :conflict_target, identity), else: identity
+
+        if Enum.all?(fields, &Map.has_key?(attrs, to_string(&1))) do
+          Enum.all?(fields, &(Map.get(row, to_string(&1)) == Map.get(attrs, to_string(&1))))
+        else
+          Enum.all?(attrs, fn {k, v} -> Map.fetch(row, k) == {:ok, v} end)
+        end
+      end)
     end)
+  end
+
+  defp deletes_missing?(spec) do
+    Core.map_value(spec, :delete_missing) == true or
+      Core.map_value(Core.map_value(spec, :write) || %{}, :omission) in [
+        :delete_missing,
+        "delete_missing"
+      ]
+  end
+
+  defp scoped_rows(rows, nil, _opts), do: {:ok, rows}
+
+  defp scoped_rows(rows, scope, opts) do
+    columns = Keyword.get(opts, :collection_scope_columns, %{})
+
+    Enum.reduce_while(rows, {:ok, []}, fn row, {:ok, kept} ->
+      row = Map.new(row, fn {k, v} -> {to_string(k), v} end)
+
+      case SelectoUpdato.QueryEnforcement.evaluate_candidate(scope, row, columns) do
+        {:ok, true} -> {:cont, {:ok, kept ++ [row]}}
+        {:ok, _} -> {:cont, {:ok, kept}}
+        _ -> {:halt, pending()}
+      end
+    end)
+  end
+
+  defp resolve_owner(owner, _parent, _key, _loader, _opts) when not is_nil(owner),
+    do: {:ok, owner}
+
+  defp resolve_owner(nil, parent, key, loader, opts) do
+    request = %RecordRequest{
+      operation: :update,
+      relation: parent.relation,
+      predicate: parent.predicate,
+      fields: [to_string(key)],
+      context: Keyword.get(opts, :context, %{})
+    }
+
+    case loader.(request) do
+      {:ok, %RecordState{complete?: true, values: values, protection: protection}}
+      when protection in [:locked, :serializable] ->
+        case Map.get(values, to_string(key), Map.get(values, key)) do
+          nil -> pending()
+          value -> {:ok, value}
+        end
+
+      _ ->
+        pending()
+    end
+  end
+
+  defp conjunction(terms) do
+    case Enum.reject(terms, &is_nil/1) do
+      [one] -> one
+      terms -> {:and, terms}
+    end
   end
 
   defp bounds(spec, rows) do
@@ -256,13 +342,16 @@ defmodule SelectoUpdato.DeclaredFlags do
   end
 
   defp unique(spec, rows) do
-    Enum.reduce_while(Core.map_value(spec, :unique_by) || [], :ok, fn fields, :ok ->
-      keys = Enum.map(rows, fn row -> Enum.map(fields, &Map.fetch(row, to_string(&1))) end)
+    Enum.reduce_while(option(spec, :unique_by) || [], :ok, fn fields, :ok ->
+      keys =
+        Enum.map(rows, fn row ->
+          Enum.map(fields, &unique_value(Map.fetch(row, to_string(&1))))
+        end)
 
       cond do
         Enum.any?(keys, fn tuple ->
           Enum.any?(tuple, fn
-            {:ok, v} -> is_struct(v) or is_tuple(v) or is_map(v)
+            {:ok, v} -> is_tuple(v) or is_map(v) or is_list(v)
             :error -> true
           end)
         end) ->
@@ -277,13 +366,26 @@ defmodule SelectoUpdato.DeclaredFlags do
     end)
   end
 
-  defp invalid(message), do: {:error, Error.new(:invalid_graph, message)}
+  defp unique_value({:ok, %Decimal{} = v}),
+    do: {:ok, Decimal.to_string(Decimal.normalize(v), :normal)}
 
-  defp pending,
+  defp unique_value({:ok, %Date{} = v}), do: {:ok, Date.to_iso8601(v)}
+  defp unique_value({:ok, %NaiveDateTime{} = v}), do: {:ok, NaiveDateTime.to_iso8601(v)}
+  defp unique_value({:ok, %DateTime{} = v}), do: {:ok, DateTime.to_unix(v, :microsecond)}
+  defp unique_value(value), do: value
+
+  defp invalid(message),
+    do: {:error, Error.new(:invalid_graph, message, details: %{code: :invalid_graph, path: []})}
+
+  defp pending(path \\ []),
     do:
       {:error,
-       Error.new(
-         :required_data_rule_pending,
-         "Complete protected collection state is unavailable"
+       Error.new(:validation, "Complete protected collection state is unavailable",
+         details: %{
+           code: :required_data_rule_pending,
+           path: path,
+           stage: :candidate,
+           disposition: :pending
+         }
        )}
 end

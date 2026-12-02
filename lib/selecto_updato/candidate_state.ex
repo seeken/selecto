@@ -92,26 +92,46 @@ defmodule SelectoUpdato.CandidateState do
     Enum.reduce_while(entries, {:ok, rows}, fn entry, {:ok, current} ->
       attrs = entry |> Map.fetch!(:attrs) |> string_keys()
 
-      case entry.operation do
-        operation when operation in [:create, :insert, :link] ->
-          {:cont, add_row(current, attrs, request)}
+      result =
+        case entry.operation do
+          operation when operation in [:create, :insert, :link] ->
+            add_row(current, attrs, request)
 
-        :upsert ->
-          identity = optional_identity(attrs, request.identity_fields)
+          :upsert ->
+            fields = Map.get(entry, :conflict_target, request.identity_fields)
+            identity = optional_identity(attrs, fields)
 
-          if not is_nil(identity) and
-               Enum.any?(current, &(identity_key(&1, request.identity_fields) == identity)),
-             do: {:cont, update_row(current, attrs, request)},
-             else: {:cont, add_row(current, attrs, request)}
+            matches =
+              if identity,
+                do:
+                  Enum.with_index(current)
+                  |> Enum.filter(fn {row, _} -> identity_key(row, fields) == identity end),
+                else: []
 
-        operation when operation in [:update, :auto] ->
-          {:cont, update_row(current, attrs, request)}
+            case matches do
+              [] -> add_row(current, attrs, request)
+              [{_row, index}] -> {:ok, List.update_at(current, index, &Map.merge(&1, attrs))}
+              _ -> ambiguous_state(request)
+            end
 
-        operation when operation in [:delete, :unlink] ->
-          {:cont, delete_row(current, attrs, request)}
+          :auto ->
+            if optional_identity(attrs, request.identity_fields),
+              do: update_row(current, attrs, request),
+              else: add_row(current, attrs, request)
 
-        _operation ->
-          {:halt, invalid_state(request)}
+          :update ->
+            update_row(current, attrs, request)
+
+          operation when operation in [:delete, :unlink] ->
+            delete_row(current, attrs, request)
+
+          _operation ->
+            invalid_state(request)
+        end
+
+      case result do
+        {:ok, _} -> {:cont, result}
+        {:error, _} -> {:halt, result}
       end
     end)
   end
