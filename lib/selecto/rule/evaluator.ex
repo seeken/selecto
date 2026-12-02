@@ -259,10 +259,19 @@ defmodule Selecto.Rule.Evaluator do
         if Keyword.get(opts, :portable_subject, false),
           do: preflight_consumed_text!(related, budget)
 
-        if test["comparison"] in ["gt", "gte", "lt", "lte"] and exact_numeric?(value) and
-             exact_numeric?(related) do
-          decimal(value, opts)
-          decimal(related, opts)
+        if test["comparison"] in ["gt", "gte", "lt", "lte"] do
+          # Standalone tests need the same admission before missing/type diagnostics.
+          # Portable bindings already checked both consumed operands above.
+          unless Keyword.get(opts, :portable_subject, false) do
+            for operand <- [value, related], is_binary(operand) do
+              Budget.pattern_text(operand, budget)
+            end
+          end
+
+          if exact_numeric?(value) and exact_numeric?(related) do
+            decimal(value, opts)
+            decimal(related, opts)
+          end
         end
 
       String.starts_with?(op, "number.") or (op == "type.is" and test["type"] == "decimal") ->

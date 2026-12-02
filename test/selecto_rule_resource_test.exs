@@ -3,6 +3,42 @@ defmodule Selecto.Rule.ResourceTest do
 
   alias Selecto.Rule.{Contract, Evaluator}
 
+  test "standalone related text ordering accepts the 4096-byte boundary" do
+    assert {:ok, test} =
+             Contract.compile_test(%{op: "value.compare_path", comparison: "gt", path: [:other]})
+
+    for text <- [String.duplicate("x", 4096), String.duplicate("é", 2048)] do
+      assert :passed = Evaluator.evaluate_test(test, text, values: %{other: "a"})
+      assert :passed = Evaluator.evaluate_test(test, "😀", values: %{other: text})
+    end
+  end
+
+  test "standalone related text ordering refuses either operand over 4096 bytes" do
+    for comparison <- ~w(gt gte lt lte),
+        text <- [String.duplicate("x", 4097), String.duplicate("é", 2048) <> "a"] do
+      assert {:ok, test} =
+               Contract.compile_test(%{
+                 op: "value.compare_path",
+                 comparison: comparison,
+                 path: [:other]
+               })
+
+      assert {:error, %{code: :evaluation_limit}} =
+               Evaluator.evaluate_test(test, text, values: %{other: "a"})
+
+      assert {:error, %{code: :evaluation_limit}} =
+               Evaluator.evaluate_test(test, "a", values: %{other: text})
+
+      for values <- [%{}, %{other: nil}] do
+        assert {:error, %{code: :evaluation_limit}} =
+                 Evaluator.evaluate_test(test, text, values: values)
+      end
+
+      assert {:error, %{code: :evaluation_limit}} =
+               Evaluator.evaluate_test(test, nil, values: %{other: text})
+    end
+  end
+
   test "text length counts Unicode scalars rather than grapheme clusters or UTF-8 bytes" do
     assert :passed = check(%{op: "text.length", exact: 2}, "e\u0301")
     assert :passed = check(%{op: "text.length", exact: 2}, "🇺🇸")

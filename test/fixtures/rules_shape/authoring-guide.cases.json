@@ -28,47 +28,22 @@
           "primary_key": "id",
           "fields": [
             "id",
-            "quantity",
-            "status",
-            "start_date",
-            "today",
-            "total",
-            "email"
+            "quantity"
           ],
           "columns": {
             "id": {
               "type": "integer"
             },
             "quantity": {
-              "type": "unknown"
-            },
-            "status": {
-              "type": "unknown"
-            },
-            "start_date": {
-              "type": "unknown"
-            },
-            "today": {
-              "type": "unknown"
-            },
-            "total": {
-              "type": "unknown"
-            },
-            "email": {
-              "type": "unknown"
+              "type": "integer"
             }
-          },
-          "associations": {}
+          }
         },
         "schemas": {},
         "writes": {
           "operations": {
             "insert": {
               "enabled": true
-            },
-            "update": {
-              "enabled": true,
-              "require_filter": true
             }
           },
           "fields": {
@@ -79,8 +54,7 @@
                   "message": "Quantity must be greater than zero."
                 }
               ],
-              "insertable": true,
-              "updatable": true
+              "insertable": true
             }
           }
         }
@@ -844,70 +818,6 @@
         "writes": {
           "relationships": {
             "lines": {
-              "enabled": true,
-              "writable": true,
-              "cardinality": "many",
-              "allowed_ops": [
-                "insert",
-                "update",
-                "delete"
-              ],
-              "ownership": "owned",
-              "domain": {
-                "schema_version": 1,
-                "name": "Order items",
-                "source": {
-                  "source_table": "guide_items",
-                  "primary_key": "id",
-                  "fields": [
-                    "id",
-                    "order_id",
-                    "product_id",
-                    "line_total"
-                  ],
-                  "columns": {
-                    "id": {
-                      "type": "integer"
-                    },
-                    "order_id": {
-                      "type": "integer"
-                    },
-                    "product_id": {
-                      "type": "integer"
-                    },
-                    "line_total": {
-                      "type": "decimal"
-                    }
-                  },
-                  "associations": {}
-                },
-                "schemas": {},
-                "writes": {
-                  "operations": {
-                    "insert": {
-                      "enabled": true
-                    },
-                    "update": {
-                      "enabled": true
-                    }
-                  },
-                  "fields": {
-                    "product_id": {
-                      "insertable": true,
-                      "updatable": true
-                    },
-                    "line_total": {
-                      "insertable": true,
-                      "updatable": true
-                    }
-                  }
-                }
-              },
-              "child_key": "order_id",
-              "parent_key": "id",
-              "identity_fields": [
-                "id"
-              ],
               "rules": [
                 {
                   "count": {
@@ -1318,70 +1228,6 @@
         "writes": {
           "relationships": {
             "lines": {
-              "enabled": true,
-              "writable": true,
-              "cardinality": "many",
-              "allowed_ops": [
-                "insert",
-                "update",
-                "delete"
-              ],
-              "ownership": "owned",
-              "domain": {
-                "schema_version": 1,
-                "name": "Order items",
-                "source": {
-                  "source_table": "guide_items",
-                  "primary_key": "id",
-                  "fields": [
-                    "id",
-                    "order_id",
-                    "product_id",
-                    "line_total"
-                  ],
-                  "columns": {
-                    "id": {
-                      "type": "integer"
-                    },
-                    "order_id": {
-                      "type": "integer"
-                    },
-                    "product_id": {
-                      "type": "integer"
-                    },
-                    "line_total": {
-                      "type": "decimal"
-                    }
-                  },
-                  "associations": {}
-                },
-                "schemas": {},
-                "writes": {
-                  "operations": {
-                    "insert": {
-                      "enabled": true
-                    },
-                    "update": {
-                      "enabled": true
-                    }
-                  },
-                  "fields": {
-                    "product_id": {
-                      "insertable": true,
-                      "updatable": true
-                    },
-                    "line_total": {
-                      "insertable": true,
-                      "updatable": true
-                    }
-                  }
-                }
-              },
-              "child_key": "order_id",
-              "parent_key": "id",
-              "identity_fields": [
-                "id"
-              ],
               "rules": [
                 {
                   "sum": {
@@ -1594,70 +1440,6 @@
         "writes": {
           "relationships": {
             "open_items": {
-              "enabled": true,
-              "writable": true,
-              "cardinality": "many",
-              "allowed_ops": [
-                "insert",
-                "update",
-                "delete"
-              ],
-              "ownership": "owned",
-              "domain": {
-                "schema_version": 1,
-                "name": "Order items",
-                "source": {
-                  "source_table": "guide_items",
-                  "primary_key": "id",
-                  "fields": [
-                    "id",
-                    "order_id",
-                    "product_id",
-                    "line_total"
-                  ],
-                  "columns": {
-                    "id": {
-                      "type": "integer"
-                    },
-                    "order_id": {
-                      "type": "integer"
-                    },
-                    "product_id": {
-                      "type": "integer"
-                    },
-                    "line_total": {
-                      "type": "decimal"
-                    }
-                  },
-                  "associations": {}
-                },
-                "schemas": {},
-                "writes": {
-                  "operations": {
-                    "insert": {
-                      "enabled": true
-                    },
-                    "update": {
-                      "enabled": true
-                    }
-                  },
-                  "fields": {
-                    "product_id": {
-                      "insertable": true,
-                      "updatable": true
-                    },
-                    "line_total": {
-                      "insertable": true,
-                      "updatable": true
-                    }
-                  }
-                }
-              },
-              "child_key": "order_id",
-              "parent_key": "id",
-              "identity_fields": [
-                "id"
-              ],
               "rules": [
                 {
                   "count": {
@@ -2220,7 +2002,7 @@
       "id": "12",
       "title": "Discount allowed only for a role",
       "status": "not in v1",
-      "note": "Use a capability and action authorization resolved from trusted context, and govern direct writes too. The fixture checks only a numeric bound; it never grants a role. Authorization denial uses the host authorization diagnostic, not numeric_bound. Caller role fields are not trusted evidence.",
+      "note": "Use a capability and action authorization resolved from trusted context, and govern direct writes too. The fixture checks only a numeric bound; it never grants a role. Authorization denial uses the host authorization diagnostic, not numeric_range. Caller role fields are not trusted evidence.",
       "fragment": {
         "writes": {
           "fields": {
