@@ -58,6 +58,17 @@ defmodule SelectoUpdato.DeclaredWriteFlagsTest do
     end
   end
 
+  test "an explicit upsert-only field mask is enforced on the insert bundle" do
+    operation =
+      domain(:forbidden_on, [:upsert])
+      |> SelectoUpdato.new()
+      |> SelectoUpdato.upsert(%{id: 4, name: "caller"})
+
+    assert {:error, error} = PortableCommand.compile(operation)
+    assert Map.get(error.details, :code, error.type) == :write_field_not_writable
+    assert error.details.reason == :forbidden_on
+  end
+
   test "unknown and no-op operation masks refuse during domain admission" do
     for flag <- [:required_on, :forbidden_on], op <- [:misspelled, :delete] do
       assert {:error, _} = Selecto.Domain.WriteContract.compile(domain(flag, [op]))

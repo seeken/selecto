@@ -520,10 +520,12 @@ defmodule SelectoUpdato.PortableCommand do
         {field, Mutation.input_value(value)}
       end)
 
-    type = if operation.type == :upsert, do: :insert, else: operation.type
+    type = operation.type
+    assignment_type = if type == :upsert, do: :insert, else: type
 
     with :ok <- validate_required_fields(values, type, contract),
-         {:ok, validated} <- assignment_list(values, type, operation, contract, context) do
+         {:ok, validated} <-
+           assignment_list(values, assignment_type, operation, contract, context) do
       by_field = Map.new(validated, &{to_string(&1.field), &1})
       {:ok, Enum.map(assignments, &Map.fetch!(by_field, to_string(&1.field)))}
     end
@@ -3286,7 +3288,13 @@ defmodule SelectoUpdato.PortableCommand do
     permission =
       if governed_insert?,
         do: :ok,
-        else: assignment_permission_step(contract, operation_type, field_id, field)
+        else:
+          assignment_permission_step(
+            contract,
+            if(operation.type == :upsert, do: :upsert, else: operation_type),
+            field_id,
+            field
+          )
 
     with :ok <- permission,
          {:ok, value} <- Mutation.assignment(value, operation_type, contract, field_id) do
