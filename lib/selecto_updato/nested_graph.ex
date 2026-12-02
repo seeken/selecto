@@ -236,7 +236,10 @@ defmodule SelectoUpdato.NestedGraph do
     submitted = MapSet.new(Map.keys(payload), &to_string/1)
 
     Enum.reduce_while(contract.relationships, :ok, fn {name, spec}, :ok ->
-      if (SelectoUpdato.DeclaredFlags.collection?(spec) or
+      # Bounds describe the collection of a retained parent. Deleting that
+      # parent does not mutate its omitted descendants into an empty candidate.
+      # Explicitly applicable rule bindings still follow their operation masks.
+      if ((operation != :delete and SelectoUpdato.DeclaredFlags.collection?(spec)) or
             SelectoUpdato.RuleValidation.relationship_rules?(contract, name, operation)) and
            not MapSet.member?(submitted, to_string(name)) do
         result =
