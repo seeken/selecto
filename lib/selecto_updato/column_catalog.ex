@@ -99,7 +99,7 @@ defmodule SelectoUpdato.ColumnCatalog do
     # child targets as writes.relationships. Resolve them before opening the
     # prepared transaction, so scope checks receive verified catalog columns.
     domain =
-      case SelectoUpdato.DomainInput.normalize_write_authoring(operation.domain) do
+      case normalize_domain(operation.domain) do
         {:ok, domain} -> SelectoUpdato.DomainInput.canonical_domain(domain)
         {:error, _} -> %{}
       end
@@ -125,6 +125,11 @@ defmodule SelectoUpdato.ColumnCatalog do
   end
 
   defp with_nested_catalogs(operation, _depth), do: [operation]
+
+  defp normalize_domain(domain) when is_map(domain),
+    do: SelectoUpdato.DomainInput.normalize_write_authoring(domain)
+
+  defp normalize_domain(_domain), do: {:ok, %{}}
 
   # Only inserts reach the portable candidate check.
   defp needs_catalog?(%Operation{type: :insert} = operation) do

@@ -3,6 +3,24 @@ defmodule Selecto.Rule.EvaluatorTest do
 
   alias Selecto.Rule.{Contract, Evaluator}
 
+  test "blocking outcomes share native and portable enforcement semantics" do
+    for disposition <- [:failed, :pending, :unsupported, :error, :passed, :not_applicable],
+        enforcement <- [:required, :advisory] do
+      outcome = %{disposition: disposition, enforcement: enforcement}
+
+      expected =
+        disposition == :error or
+          (enforcement == :required and disposition in [:failed, :pending, :unsupported])
+
+      assert Selecto.Rule.Result.blocking_outcome?(outcome) == expected
+
+      portable =
+        Map.new(outcome, fn {key, value} -> {Atom.to_string(key), Atom.to_string(value)} end)
+
+      assert Selecto.Rule.Result.blocking_outcome?(portable) == expected
+    end
+  end
+
   test "normalizes and evaluates numeric, regex, and collection rules" do
     assert {:ok, contract} = Contract.compile(domain())
 

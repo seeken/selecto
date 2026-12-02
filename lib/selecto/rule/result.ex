@@ -24,4 +24,22 @@ defmodule Selecto.Rule.Result do
             values: %{},
             outcomes: [],
             obligations: []
+
+  @doc """
+  Whether an outcome blocks acceptance. Evaluation errors always block;
+  failed, pending and unsupported outcomes block when required. Atom and
+  portable string keys/values are accepted; omitted enforcement defaults to
+  required, as at contract load.
+  """
+  @spec blocking_outcome?(map()) :: boolean()
+  def blocking_outcome?(outcome) when is_map(outcome) do
+    disposition = Map.get(outcome, :disposition, Map.get(outcome, "disposition"))
+    enforcement = Map.get(outcome, :enforcement, Map.get(outcome, "enforcement", "required"))
+
+    disposition in [:error, "error"] or
+      (enforcement in [:required, "required"] and
+         disposition in [:failed, "failed", :pending, "pending", :unsupported, "unsupported"])
+  end
+
+  def blocking_outcome?(_outcome), do: false
 end

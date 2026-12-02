@@ -278,19 +278,23 @@ defmodule SelectoUpdato.NestedGraph do
                      key,
                      collection_opts
                    ) do
-              SelectoUpdato.DeclaredFlags.validate(
-                spec,
-                [],
-                operation,
-                :delta,
-                name,
-                identity,
-                Map.keys(field_types(child_contract)),
-                parent_key,
-                relation,
-                key,
-                collection_opts
-              )
+              if operation == :delete do
+                :ok
+              else
+                SelectoUpdato.DeclaredFlags.validate(
+                  spec,
+                  [],
+                  operation,
+                  :delta,
+                  name,
+                  identity,
+                  Map.keys(field_types(child_contract)),
+                  parent_key,
+                  relation,
+                  key,
+                  collection_opts
+                )
+              end
             end
           end
 
@@ -1898,7 +1902,7 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp identity_fields(spec, domain, operation, path)
-       when operation in [:insert, :update, :upsert] do
+       when operation in [:insert, :update, :upsert, :delete] do
     case value(spec, :identity_fields, []) |> List.wrap() do
       [] ->
         case primary_key(domain) do

@@ -401,17 +401,14 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp overall_disposition(outcomes, obligations) do
-    required = Enum.filter(outcomes, &(&1.enforcement == "required"))
+    blocking = Enum.filter(outcomes, &Result.blocking_outcome?/1)
     required_obligations = Enum.filter(obligations, &(&1.enforcement == "required"))
 
     cond do
-      Enum.any?(outcomes, &(&1.disposition == :error and &1.code == :evaluation_limit)) ->
+      Enum.any?(blocking, &(&1.disposition == :error)) ->
         :error
 
-      Enum.any?(outcomes, &(&1.disposition == :error)) ->
-        :error
-
-      Enum.any?(required, &(&1.disposition == :failed)) ->
+      Enum.any?(blocking, &(&1.disposition == :failed)) ->
         :failed
 
       required_obligations != [] ->

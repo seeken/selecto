@@ -97,17 +97,26 @@ defmodule SelectoUpdato.NestedGraphTest do
               schema: "selecto.data_rules.v1",
               definitions: %{empty: %{version: 1, test: %{op: "collection.count", max: 0}}},
               normalizers: %{},
-              bindings: %{empty: %{subject: %{scope: :input, path: ["allocations"]},
-                operations: [], rule: %{id: "empty", version: 1}}}
+              bindings: %{
+                empty: %{
+                  subject: %{scope: :input, path: ["allocations"]},
+                  operations: [],
+                  rule: %{id: "empty", version: 1}
+                }
+              }
             })
         end
 
       domain = put_in(order_domain(), [:writes, :relationships, :items, :domain], child)
+
       operation =
         domain
         |> SelectoUpdato.new(tenant: %{tenant_id: 7})
         |> SelectoUpdato.filter({:id, 42})
-        |> SelectoUpdato.update(%{reference: "SO-RULE-DELETE", items: %{mode: :delta, delete: [%{id: 11}]}})
+        |> SelectoUpdato.update(%{
+          reference: "SO-RULE-DELETE",
+          items: %{mode: :delta, delete: [%{id: 11}]}
+        })
 
       assert {:ok, %Graph{nodes: nodes}, _} = SelectoUpdato.PortableCommand.compile(operation)
       assert Enum.map(nodes, & &1.id) == ["root", "items"]
@@ -116,17 +125,55 @@ defmodule SelectoUpdato.NestedGraphTest do
       rejected =
         case authoring do
           :short ->
-            put_in(domain, [:writes, :relationships, :items, :domain, :writes,
-              :relationships, :allocations, :rules], [[count: [min: 1], on: [:delete], stage: :input]])
+            put_in(
+              domain,
+              [
+                :writes,
+                :relationships,
+                :items,
+                :domain,
+                :writes,
+                :relationships,
+                :allocations,
+                :rules
+              ],
+              [[count: [min: 1], on: [:delete], stage: :input]]
+            )
+
           :top_level ->
-            put_in(domain, [:writes, :relationships, :items, :domain, :rules,
-              :definitions, :empty, :test], %{op: "collection.count", min: 1})
+            put_in(
+              domain,
+              [:writes, :relationships, :items, :domain, :rules, :definitions, :empty, :test],
+              %{op: "collection.count", min: 1}
+            )
         end
 
       assert {:error, %{details: %{code: :data_rule_failed, outcomes: outcomes}}} =
                SelectoUpdato.PortableCommand.compile(%{operation | domain: rejected})
+
       assert Enum.any?(outcomes, &(&1.code == :invalid_collection_count))
     end
+  end
+
+  test "candidate relationship rules on delete refuse without a post-delete strategy" do
+    child =
+      item_domain()
+      |> put_in([:writes, :operations, :delete], %{enabled: true, require_filter: true})
+      |> put_in([:writes, :relationships, :allocations, :rules], [
+        [count: [max: 0], on: [:delete]]
+      ])
+
+    operation =
+      put_in(order_domain(), [:writes, :relationships, :items, :domain], child)
+      |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+      |> SelectoUpdato.filter({:id, 42})
+      |> SelectoUpdato.update(%{
+        reference: "SO-CANDIDATE-DELETE",
+        items: %{mode: :delta, delete: [%{id: 11}]}
+      })
+
+    assert {:error, %{details: %{code: :delete_rule_strategy_unsupported}}} =
+             SelectoUpdato.PortableCommand.compile(operation)
   end
 
   test "does not duplicate generated keys already requested by the caller" do
