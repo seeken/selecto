@@ -45,7 +45,8 @@ defmodule Selecto.Write do
 
   def execute(%Selecto{adapter: adapter, connection: connection} = selecto, command, opts) do
     protocol_operation(selecto, fn ->
-      with :ok <- Authorization.check(command, opts),
+      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+           :ok <- Authorization.check(command, opts),
            :ok <- preflight(adapter, connection, command, :execute_write, opts) do
         Selecto.Telemetry.write_dispatch(fn ->
           adapter.execute_write(connection, command, opts)
@@ -71,7 +72,8 @@ defmodule Selecto.Write do
         opts \\ []
       ) do
     protocol_operation(selecto, fn ->
-      with :ok <- preflight(adapter, connection, command, :execute_write_unsafe, opts) do
+      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+           :ok <- preflight(adapter, connection, command, :execute_write_unsafe, opts) do
         Selecto.Telemetry.write_dispatch(fn ->
           adapter.execute_write_unsafe(connection, command, opts)
         end)
@@ -99,7 +101,8 @@ defmodule Selecto.Write do
       )
       when is_function(prepare_fun, 1) do
     protocol_operation(selecto, fn ->
-      with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
+      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+           :ok <- prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
         Authorization.dispatch_prepared(prepare_fun, fn checked ->
           Selecto.Telemetry.write_dispatch(fn ->
             adapter.execute_prepared_write(connection, checked, opts)
@@ -129,7 +132,8 @@ defmodule Selecto.Write do
       )
       when is_function(prepare_fun, 1) do
     protocol_operation(selecto, fn ->
-      with :ok <- prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
+      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+           :ok <- prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
         Selecto.Telemetry.write_dispatch(fn ->
           adapter.execute_prepared_write_unsafe(connection, prepare_fun, opts)
         end)

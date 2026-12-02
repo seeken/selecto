@@ -540,6 +540,10 @@ defmodule Selecto.Types do
         ]
 
   @type execute_options :: [
+          db_context:
+            keyword()
+            | %{optional(:role) => String.t(), optional(:settings) => %{String.t() => String.t()}}
+            | nil,
           timeout: timeout(),
           log: boolean(),
           max_rows: pos_integer(),

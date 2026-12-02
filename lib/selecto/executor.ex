@@ -81,7 +81,8 @@ defmodule Selecto.Executor do
     start_time = System.monotonic_time(:millisecond)
     query_id = query_id()
 
-    with :ok <- Selecto.Tenant.validate_scope(selecto, opts),
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto, compile} <- prepare_read(selecto, execution_compile?(opts)) do
       try do
         execute_safe(selecto, opts, query_id, start_time, compile)
@@ -1316,7 +1317,7 @@ defmodule Selecto.Executor do
         if compiled, do: Keyword.put(hook_options, :compiled, compiled), else: hook_options
 
       work = fn deadline ->
-        execute_with_hooks(selecto, hook_options, query_id, start_time, deadline)
+        execute_with_hooks(selecto, hook_options, query_id, start_time, deadline, opts)
       end
 
       result =
@@ -1659,7 +1660,8 @@ defmodule Selecto.Executor do
   end
 
   defp do_execute_with_metadata_without_revisions(selecto, opts) do
-    with :ok <- Selecto.Tenant.validate_scope(selecto, opts),
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto) do
       guarded(selecto, opts, fn -> execute_with_metadata_work(selecto, opts) end)
     else
@@ -1685,7 +1687,13 @@ defmodule Selecto.Executor do
 
       # Handle different execution contexts: adapters, repos, or direct connections
       result =
-        execute_for_context(selecto, query, params, aliases)
+        execute_for_context(
+          selecto,
+          query,
+          params,
+          aliases,
+          Keyword.take(opts, [:selecto_db_context])
+        )
 
       # Calculate execution time
       duration = System.monotonic_time(:millisecond) - start_time
@@ -1799,7 +1807,8 @@ defmodule Selecto.Executor do
   defp execute_projection_sum_query(selecto, adapter, column, opts) do
     start_time = System.monotonic_time(:millisecond)
 
-    with :ok <- Selecto.Tenant.validate_scope(selecto, opts),
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto) do
       guarded(selecto, opts, fn ->
         try do
@@ -1828,7 +1837,15 @@ defmodule Selecto.Executor do
                 "AS selecto_projection_sum FROM (" <>
                 String.trim_trailing(query, ";") <> ") AS selecto_projection_source"
 
-            result = execute_for_context(selecto, sum_query, params, ["selecto_projection_sum"])
+            result =
+              execute_for_context(
+                selecto,
+                sum_query,
+                params,
+                ["selecto_projection_sum"],
+                Keyword.take(opts, [:selecto_db_context])
+              )
+
             duration = System.monotonic_time(:millisecond) - start_time
             metadata = %{sql: sum_query, params: params, execution_time: duration}
 
@@ -1887,7 +1904,8 @@ defmodule Selecto.Executor do
   defp do_execute_count_with_metadata(selecto, opts) do
     start_time = System.monotonic_time(:millisecond)
 
-    with :ok <- Selecto.Tenant.validate_scope(selecto, opts),
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto) do
       guarded(selecto, opts, fn ->
         try do
@@ -1897,7 +1915,15 @@ defmodule Selecto.Executor do
             "SELECT COUNT(*) AS selecto_total_count FROM (" <>
               String.trim_trailing(query, ";") <> ") AS selecto_count_source"
 
-          result = execute_for_context(selecto, count_query, params, ["selecto_total_count"])
+          result =
+            execute_for_context(
+              selecto,
+              count_query,
+              params,
+              ["selecto_total_count"],
+              Keyword.take(opts, [:selecto_db_context])
+            )
+
           duration = System.monotonic_time(:millisecond) - start_time
           metadata = %{sql: count_query, params: params, execution_time: duration}
 
@@ -1952,7 +1978,8 @@ defmodule Selecto.Executor do
   # lazily by the caller, so the task timeout of execute/2 cannot bound it;
   # adapters bound row delivery (for example `:receive_timeout`).
   defp do_execute_stream(selecto, opts) do
-    with :ok <- Selecto.Tenant.validate_scope(selecto, opts),
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto),
          :ok <- check_query_complexity(selecto, opts, query_id()) do
       try do
@@ -2133,7 +2160,7 @@ defmodule Selecto.Executor do
   # `deadline` (`{monotonic milliseconds, :caller | :default}`) is set when the
   # adapter enforces the timeout itself; it then receives the time remaining as
   # `:timeout`, with `selecto_default_timeout: true` when the caller gave none.
-  defp execute_with_hooks(selecto, hook_options, query_id, start_time, deadline) do
+  defp execute_with_hooks(selecto, hook_options, query_id, start_time, deadline, opts) do
     Hooks.with_hooks(
       selecto,
       fn _selecto, sql, params, context ->
@@ -2142,7 +2169,16 @@ defmodule Selecto.Executor do
         result =
           :telemetry.span(@query_execution_event, %{query_id: query_id}, fn ->
             result =
-              execute_for_context(selecto, sql, params, aliases, deadline_options(deadline))
+              execute_for_context(
+                selecto,
+                sql,
+                params,
+                aliases,
+                Keyword.merge(
+                  Keyword.take(opts, [:selecto_db_context]),
+                  deadline_options(deadline)
+                )
+              )
 
             duration = System.monotonic_time(:millisecond) - start_time
 
@@ -2187,6 +2223,8 @@ defmodule Selecto.Executor do
   # The execute options that reach the compiler.
   defp gen_sql_opts(opts) do
     Keyword.drop(opts, [
+      :db_context,
+      :selecto_db_context,
       :timeout,
       :analyze_complexity,
       :format,
@@ -2197,7 +2235,7 @@ defmodule Selecto.Executor do
     ])
   end
 
-  defp execute_for_context(selecto, query, params, aliases, adapter_opts \\ []) do
+  defp execute_for_context(selecto, query, params, aliases, adapter_opts) do
     adapter = runtime_adapter(selecto)
     adapter_opts = task_deadline_options(adapter_opts)
 

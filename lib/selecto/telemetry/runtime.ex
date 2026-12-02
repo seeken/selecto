@@ -29,12 +29,20 @@ defmodule Selecto.Telemetry.Runtime do
   }
   @shapes ~w(detail aggregate grouping_sets pivot window set_operation nested other)
   @kinds ~w(execute execute_with_metadata count execute_one stream_open validate write_preview write_execute)
-  @refusals ~w(invalid_intent invalid_field unauthorized fingerprint_mismatch budget_exhausted rate_limited write_conflict write_not_allowed other)
+  @refusals ~w(invalid_intent invalid_field unauthorized fingerprint_mismatch budget_exhausted rate_limited write_conflict write_not_allowed invalid_db_context db_context_required db_context_role_refused db_context_tenant_mismatch db_context_mismatch db_context_refused other)
   @categories ~w(validation connection query transformation configuration unknown internal)
   @dimensions ~w(selecto.surface selecto.operation.kind selecto.query.shape selecto.outcome selecto.error.category error.type selecto.refusal.code selecto.budget.exhausted selecto.cache.result selecto.stream.result selecto.write.phase selecto.write.result db.system.name db.operation.name http.request.method http.route http.response.status_code url.scheme mcp.method.name gen_ai.tool.name gen_ai.operation.name network.transport mcp.protocol.version)
 
   def config, do: Process.get({__MODULE__, :config}, %{})
   def enabled?, do: map_size(config()) > 0
+  @doc false
+  def db_context_role(role) when is_binary(role) do
+    if ref = current(), do: put(ref, "selecto.db_context.role", role)
+    :ok
+  end
+
+  def db_context_role(_), do: :ok
+
   def current, do: Process.get({__MODULE__, :span})
 
   def scope(options, fun) when is_map(options) do
@@ -82,7 +90,7 @@ defmodule Selecto.Telemetry.Runtime do
         ref ->
           Map.take(
             get(ref).attributes,
-            ~w(selecto.schema.version selecto.surface selecto.operation.id selecto.operation.kind selecto.domain selecto.domain.fingerprint selecto.query.shape selecto.tenant.hash)
+            ~w(selecto.schema.version selecto.surface selecto.operation.id selecto.operation.kind selecto.domain selecto.domain.fingerprint selecto.query.shape selecto.tenant.hash selecto.db_context.role)
           )
       end
 
@@ -571,10 +579,17 @@ defmodule Selecto.Telemetry.Runtime do
         })
 
       record =
-        Enum.reduce([{"selecto.rows", :rows}, {"selecto.bytes", :bytes}], record, fn {key, out},
-                                                                                     acc ->
-          if Map.has_key?(attrs, key), do: Map.put(acc, out, attrs[key]), else: acc
-        end)
+        Enum.reduce(
+          [
+            {"selecto.rows", :rows},
+            {"selecto.bytes", :bytes},
+            {"selecto.db_context.role", :db_context_role}
+          ],
+          record,
+          fn {key, out}, acc ->
+            if Map.has_key?(attrs, key), do: Map.put(acc, out, attrs[key]), else: acc
+          end
+        )
 
       safe(config()[:audit], record)
     end

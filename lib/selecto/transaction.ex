@@ -16,7 +16,8 @@ defmodule Selecto.Transaction do
           {:ok, term()} | {:error, Error.t()}
   def run(%Selecto{} = selecto, callback, opts) when is_function(callback, 1) do
     result =
-      with :ok <- validate_scope(selecto) do
+      with :ok <- validate_scope(selecto),
+           {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts) do
         do_run(selecto, callback, opts)
       end
 

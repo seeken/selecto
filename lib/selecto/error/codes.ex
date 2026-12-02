@@ -5,6 +5,12 @@ defmodule Selecto.Error.Codes do
   # compiler. Keep external strings out of atom creation, including strings
   # that happen to name unrelated atoms already present in the host VM.
   @known_codes ~w(
+    invalid_db_context
+    db_context_required
+    db_context_role_refused
+    db_context_tenant_mismatch
+    db_context_mismatch
+    db_context_refused
     action_authorization_denied
     action_authorization_mismatch
     action_authorization_phase_mismatch

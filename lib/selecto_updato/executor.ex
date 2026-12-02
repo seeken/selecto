@@ -14,7 +14,8 @@ defmodule SelectoUpdato.Executor do
   def execute(operation, selecto, opts \\ [])
 
   def execute(%Operation{} = operation, %Selecto{} = selecto, opts) do
-    with :ok <-
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <-
            SharedContract.preflight(
              operation,
              Selecto.AdapterSupport.adapter_name(selecto.adapter)
@@ -127,6 +128,9 @@ defmodule SelectoUpdato.Executor do
     else
       {:error, %Selecto.Write.Error{} = error} ->
         {:error, from_write_error(UniqueKeys.normalize(error, operation.domain))}
+
+      {:error, %Selecto.Error{} = error} ->
+        {:error, error}
 
       {:error, %Error{} = error} ->
         {:error, error}

@@ -1,5 +1,10 @@
 ## 0.6.0 alpha — unified engine errors and configuration (unreleased)
 
+- Add declared database row-policy context for reads, streams and governed writes,
+  required/optional admission, tenant binding and unsupported-backend refusals.
+  PostgreSQL applies context transaction-locally and verifies caller-owned state;
+  telemetry and audit expose only the selected role. See `docs/db_context.md`.
+
 - Add optional telemetry.v1 observer/metric/audit binding, W3C task/stream context, typed privacy boundaries, compiler-proven query-text opt-in and explicit write phases. Canonical event names and native units remain compatible.
 
 - Breaking: domain action targets for an integer primary key are checked at

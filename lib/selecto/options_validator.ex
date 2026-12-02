@@ -21,6 +21,7 @@ defmodule Selecto.OptionsValidator do
   ]
 
   @execute_option_keys [
+    :db_context,
     :timeout,
     :log,
     :max_rows,
@@ -37,6 +38,7 @@ defmodule Selecto.OptionsValidator do
   ]
 
   @execute_schema [
+    db_context: [type: :any],
     timeout: [type: {:or, [:non_neg_integer, {:in, [nil]}]}],
     log: [type: :boolean],
     max_rows: [type: :pos_integer],

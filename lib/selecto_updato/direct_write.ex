@@ -56,7 +56,7 @@ defmodule SelectoUpdato.DirectWrite do
         prepare_graph(loader, domain, values, opts, target)
       end
 
-      Selecto.Write.execute_prepared(target, prepare, [])
+      Selecto.Write.execute_prepared(target, prepare, Keyword.take(opts, [:db_context]))
     else
       {:error, _} = error -> error
       _ -> invalid()
@@ -90,7 +90,7 @@ defmodule SelectoUpdato.DirectWrite do
 
   defp do_execute(domain, target, command, opts) do
     with {:ok, operation} <- build(domain, command, opts) do
-      SelectoUpdato.execute(operation, target)
+      SelectoUpdato.execute(operation, target, Keyword.take(opts, [:db_context]))
     end
   end
 
@@ -111,8 +111,15 @@ defmodule SelectoUpdato.DirectWrite do
       end
     end)
     |> case do
-      {:ok, operations} -> SelectoUpdato.run(%SelectoUpdato.Multi{operations: operations}, target)
-      error -> error
+      {:ok, operations} ->
+        SelectoUpdato.run(
+          %SelectoUpdato.Multi{operations: operations},
+          target,
+          Keyword.take(opts, [:db_context])
+        )
+
+      error ->
+        error
     end
   end
 

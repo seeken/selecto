@@ -97,6 +97,10 @@ defmodule Selecto.Configuration do
     validate? = Keyword.get(opts, :validate, true)
     use_pool? = Keyword.get(opts, :pool, false)
     adapter = resolve_adapter!(opts, connection_input)
+
+    {connection_input, db_context_config} =
+      Selecto.DBContext.split_connection_options(connection_input)
+
     pool_options = opts |> Keyword.get(:pool_options, []) |> Keyword.put_new(:adapter, adapter)
 
     extension_specs = Selecto.Extensions.from_domain(domain)
@@ -141,8 +145,20 @@ defmodule Selecto.Configuration do
         connection_input
       end
 
-    connection = initialize_connection!(adapter, final_connection_input)
-    runtime = runtime_context(adapter, connection, final_connection_input)
+    connected = initialize_connection!(adapter, final_connection_input)
+
+    {connection, runtime} =
+      case connected do
+        %Context{adapter: ^adapter, connection: connection} = runtime -> {connection, runtime}
+        connection -> {connection, runtime_context(adapter, connection, final_connection_input)}
+      end
+
+    runtime =
+      if db_context_config do
+        %{runtime | metadata: Map.put(runtime.metadata, :db_context_config, db_context_config)}
+      else
+        runtime
+      end
 
     rollup_sort_fix = resolve_rollup_sort_fix(adapter, connection, opts)
 

@@ -33,13 +33,17 @@ defmodule SelectoUpdato.Multi do
     # The batch is one write transaction: one catalog scope, so each table's
     # catalog is read at most once for all of its operations.
     SelectoUpdato.ColumnCatalog.scoped(fn ->
-      with :ok <- validate_operation_names(operations),
+      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+           :ok <- validate_operation_names(operations),
            {:ok, results} <- execute_operations(operations, selecto, compile_opts, opts),
            {:ok, named_results} <- map_results(operations, results) do
         {:ok, named_results}
       else
         {:error, %Selecto.Write.Error{} = error} ->
           {:error, Error.new(error.type, error.message, details: error.details)}
+
+        {:error, %Selecto.Error{} = error} ->
+          {:error, error}
 
         {:error, %Error{} = error} ->
           {:error, error}
