@@ -127,14 +127,16 @@ defmodule SelectoUpdato.NestedGraph do
          opts,
          depth
        ) do
-    with :ok <- validate_nesting_depth(depth, parent_path) do
-      nested_payload =
-        Enum.reduce(contract.relationships, nested_payload, fn {name, spec}, acc ->
-          if SelectoUpdato.DeclaredFlags.collection?(spec),
-            do: Map.put_new(acc, name, %{mode: :delta}),
-            else: acc
-        end)
-
+    with :ok <- validate_nesting_depth(depth, parent_path),
+         :ok <-
+           validate_omitted_collections(
+             contract,
+             nested_payload,
+             parent_operation,
+             parent_ref,
+             parent_path,
+             opts
+           ) do
       nested_payload
       |> Enum.sort_by(fn {relationship, _value} -> to_string(relationship) end)
       |> Enum.reduce_while({:ok, []}, fn {relationship, value}, {:ok, nodes} ->
@@ -157,6 +159,53 @@ defmodule SelectoUpdato.NestedGraph do
         end
       end)
     end
+  end
+
+  defp validate_omitted_collections(
+         contract,
+         payload,
+         operation,
+         {_node, _row, parent_key},
+         path,
+         opts
+       ) do
+    submitted = MapSet.new(Map.keys(payload), &to_string/1)
+
+    Enum.reduce_while(contract.relationships, :ok, fn {name, spec}, :ok ->
+      if SelectoUpdato.DeclaredFlags.collection?(spec) and
+           not MapSet.member?(submitted, to_string(name)) do
+        result =
+          with {:ok, domain} <- child_domain(spec, path),
+               {:ok, child_contract} <- compile_contract(domain),
+               {:ok, relation} <- relation([], child_contract, path),
+               {:ok, key} <- child_key(spec, path),
+               {:ok, identity} <- identity_fields(spec, domain, operation, path),
+               {:ok, scope} <- collection_scope_predicate(child_contract, domain, opts) do
+            collection_opts =
+              opts
+              |> Keyword.put(:collection_field_types, field_types(child_contract))
+              |> Keyword.put(:collection_scope_predicate, scope)
+
+            SelectoUpdato.DeclaredFlags.validate(
+              spec,
+              [],
+              operation,
+              :delta,
+              name,
+              identity,
+              Map.keys(field_types(child_contract)),
+              parent_key,
+              relation,
+              key,
+              collection_opts
+            )
+          end
+
+        if result == :ok, do: {:cont, :ok}, else: {:halt, result}
+      else
+        {:cont, :ok}
+      end
+    end)
   end
 
   defp compile_relationship(
