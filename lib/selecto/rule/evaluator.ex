@@ -231,7 +231,9 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp preflight_test!(%{"op" => op} = test, value, root, opts) do
-    Budget.spend(Keyword.fetch!(opts, :rule_budget))
+    budget = Keyword.fetch!(opts, :rule_budget)
+    Budget.spend(budget)
+    if Keyword.get(opts, :portable_subject, false), do: preflight_consumed_text!(value, budget)
 
     cond do
       op in ["all", "any"] ->
@@ -254,6 +256,9 @@ defmodule Selecto.Rule.Evaluator do
       op == "value.compare_path" ->
         related = fetch_path(root, test["path"], opts)
 
+        if Keyword.get(opts, :portable_subject, false),
+          do: preflight_consumed_text!(related, budget)
+
         if test["comparison"] in ["gt", "gte", "lt", "lte"] and exact_numeric?(value) and
              exact_numeric?(related) do
           decimal(value, opts)
@@ -270,6 +275,23 @@ defmodule Selecto.Rule.Evaluator do
         :ok
     end
   end
+
+  # The subject envelope permits unrelated long text. Values consumed by a rule,
+  # including deferred/advisory checks, retain the portable text ceiling.
+  defp preflight_consumed_text!(value, budget) when is_binary(value),
+    do: Budget.pattern_text(value, budget)
+
+  defp preflight_consumed_text!(value, budget) when is_list(value),
+    do: Enum.each(value, &preflight_consumed_text!(&1, budget))
+
+  defp preflight_consumed_text!(value, budget) when is_map(value) and not is_struct(value),
+    do:
+      Enum.each(value, fn {key, child} ->
+        preflight_consumed_text!(key, budget)
+        preflight_consumed_text!(child, budget)
+      end)
+
+  defp preflight_consumed_text!(_value, _budget), do: :ok
 
   defp normalize_locations(contract, bindings, values, opts) do
     bindings

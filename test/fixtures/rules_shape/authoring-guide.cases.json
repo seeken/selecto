@@ -1,0 +1,2805 @@
+{
+  "schema": "selecto.data_rules.authoring_guide.cases.v1",
+  "cases": [
+    {
+      "id": "01",
+      "title": "Positive quantity",
+      "status": "expressible",
+      "note": "Numeric text can pass an exact numeric bound. Add integer: true if the value must have integer kind.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "quantity": {
+              "rules": [
+                {
+                  "gt": 0,
+                  "message": "Quantity must be greater than zero."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Positive quantity",
+        "source": {
+          "source_table": "guide_01",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "quantity",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "quantity": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "quantity": {
+              "rules": [
+                {
+                  "gt": 0,
+                  "message": "Quantity must be greater than zero."
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "positive",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "quantity": 1
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "zero",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "quantity": 0
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "numeric_bound",
+              "path": [
+                "quantity"
+              ],
+              "message": "Quantity must be greater than zero."
+            }
+          }
+        },
+        {
+          "id": "null",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "quantity": null
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_type",
+              "path": [
+                "quantity"
+              ],
+              "message": "Quantity must be greater than zero."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "02",
+      "title": "Required trimmed uppercase reference",
+      "status": "expressible",
+      "note": "The full-match ASCII pattern requires a value and rejects null or wrong types. ASCII uppercase refuses non-ASCII input with normalization_error.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "reference": {
+              "rules": [
+                {
+                  "pattern": "[A-Z][A-Z0-9-]{3,11}",
+                  "message": "Use 4–12 uppercase letters, digits or hyphens, starting with a letter."
+                }
+              ],
+              "normalize": [
+                "trim",
+                "uppercase"
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Required trimmed uppercase reference",
+        "source": {
+          "source_table": "guide_02",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "reference",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "reference": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "reference": {
+              "rules": [
+                {
+                  "pattern": "[A-Z][A-Z0-9-]{3,11}",
+                  "message": "Use 4–12 uppercase letters, digits or hyphens, starting with a letter."
+                }
+              ],
+              "normalize": [
+                "trim",
+                "uppercase"
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "normalized",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "reference": " ab12 "
+          },
+          "expected": {
+            "disposition": "passed"
+          },
+          "values": {
+            "reference": "AB12"
+          }
+        },
+        {
+          "id": "bad_format",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "reference": "!bad"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "pattern_mismatch",
+              "path": [
+                "reference"
+              ],
+              "message": "Use 4–12 uppercase letters, digits or hyphens, starting with a letter."
+            }
+          }
+        },
+        {
+          "id": "missing",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {},
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_type",
+              "path": [
+                "reference"
+              ],
+              "message": "Use 4–12 uppercase letters, digits or hyphens, starting with a letter."
+            }
+          }
+        },
+        {
+          "id": "blank",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "reference": "   "
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "pattern_mismatch",
+              "path": [
+                "reference"
+              ],
+              "message": "Use 4–12 uppercase letters, digits or hyphens, starting with a letter."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "03",
+      "title": "Email-like text",
+      "status": "expressible",
+      "note": "This is ASCII syntax only. It does not prove mailbox existence or delivery; there is no built-in email check.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "email": {
+              "rules": [
+                {
+                  "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}",
+                  "message": "Enter an address such as name@example.test."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Email-like text",
+        "source": {
+          "source_table": "guide_03",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "email",
+            "status",
+            "start_date",
+            "today",
+            "total"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "email": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "email": {
+              "rules": [
+                {
+                  "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}",
+                  "message": "Enter an address such as name@example.test."
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "address",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "email": "name@example.test"
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "bad_format",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "email": "abc"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "pattern_mismatch",
+              "path": [
+                "email"
+              ],
+              "message": "Enter an address such as name@example.test."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "04",
+      "title": "End date after start date",
+      "status": "partly",
+      "note": "For already calendar-validated fixed-width ISO dates, text ordering gives the desired order. v1 does not validate calendar dates; temporal operators remain outside portable v1. A trusted host must validate dates first.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "end_date": {
+              "rules": [
+                {
+                  "compare_field": {
+                    "field": "start_date",
+                    "op": "gt"
+                  },
+                  "message": "End date must be after start date."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "End date after start date",
+        "source": {
+          "source_table": "guide_04",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "end_date",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "end_date": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "end_date": {
+              "rules": [
+                {
+                  "compare_field": {
+                    "field": "start_date",
+                    "op": "gt"
+                  },
+                  "message": "End date must be after start date."
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "later",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-02"
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "equal",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-01"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "related_value_comparison",
+              "path": [
+                "end_date"
+              ],
+              "message": "End date must be after start date."
+            }
+          }
+        },
+        {
+          "id": "missing_start",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "end_date": "2026-12-02"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "missing_related_value",
+              "path": [
+                "end_date"
+              ],
+              "message": "End date must be after start date."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "05",
+      "title": "Tracking required when shipped",
+      "status": "expressible",
+      "note": "when tests one field at the stage root. Nonblank rejects missing, null and nontext as well as blank text.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "tracking_number": {
+              "rules": [
+                {
+                  "nonblank": true,
+                  "when": {
+                    "field": "status",
+                    "eq": "shipped"
+                  },
+                  "message": "Enter a tracking number before shipping."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Tracking required when shipped",
+        "source": {
+          "source_table": "guide_05",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "tracking_number",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "tracking_number": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "tracking_number": {
+              "rules": [
+                {
+                  "nonblank": true,
+                  "when": {
+                    "field": "status",
+                    "eq": "shipped"
+                  },
+                  "message": "Enter a tracking number before shipping."
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "shipped",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "status": "shipped",
+            "tracking_number": "PKG1"
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "draft",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "status": "draft"
+          },
+          "expected": {
+            "disposition": "not_applicable"
+          }
+        },
+        {
+          "id": "blank",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "status": "shipped",
+            "tracking_number": "   "
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "blank",
+              "path": [
+                "tracking_number"
+              ],
+              "message": "Enter a tracking number before shipping."
+            }
+          }
+        },
+        {
+          "id": "missing",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "status": "shipped"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_type",
+              "path": [
+                "tracking_number"
+              ],
+              "message": "Enter a tracking number before shipping."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "06",
+      "title": "Dynamic category choices",
+      "status": "not in v1",
+      "note": "Dynamic choice membership is not a Data Rule. Use choice_sources with a trusted governed membership resolver. This fixture checks only the supported frozen literal-list alternative, not dynamic eligibility. Missing resolver and ineligible-choice diagnostics belong to that integration, not a portable rule code.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "category_id": {
+              "rules": [
+                {
+                  "one_of": [
+                    1,
+                    2
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Dynamic category choices",
+        "source": {
+          "source_table": "guide_06",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "category_id",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "category_id": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "category_id": {
+              "rules": [
+                {
+                  "one_of": [
+                    1,
+                    2
+                  ]
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "literal_member",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "category_id": 1
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "outside_literal_list",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "category_id": 3
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "not_included",
+              "path": [
+                "category_id"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "07",
+      "title": "One to fifty lines with unique products",
+      "status": "expressible",
+      "note": "Relationship rules read complete collections. Child Domains validate child fields. Partial updates need complete governed stored state; no provider means required_data_rule_pending at the write boundary. A snapshot alone does not protect membership through commit.",
+      "fragment": {
+        "writes": {
+          "relationships": {
+            "lines": {
+              "enabled": true,
+              "writable": true,
+              "cardinality": "many",
+              "allowed_ops": [
+                "insert",
+                "update",
+                "delete"
+              ],
+              "ownership": "owned",
+              "domain": {
+                "schema_version": 1,
+                "name": "Order items",
+                "source": {
+                  "source_table": "guide_items",
+                  "primary_key": "id",
+                  "fields": [
+                    "id",
+                    "order_id",
+                    "product_id",
+                    "line_total"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "order_id": {
+                      "type": "integer"
+                    },
+                    "product_id": {
+                      "type": "integer"
+                    },
+                    "line_total": {
+                      "type": "decimal"
+                    }
+                  },
+                  "associations": {}
+                },
+                "schemas": {},
+                "writes": {
+                  "operations": {
+                    "insert": {
+                      "enabled": true
+                    },
+                    "update": {
+                      "enabled": true
+                    }
+                  },
+                  "fields": {
+                    "product_id": {
+                      "insertable": true,
+                      "updatable": true
+                    },
+                    "line_total": {
+                      "insertable": true,
+                      "updatable": true
+                    }
+                  }
+                }
+              },
+              "child_key": "order_id",
+              "parent_key": "id",
+              "identity_fields": [
+                "id"
+              ],
+              "rules": [
+                {
+                  "count": {
+                    "min": 1,
+                    "max": 50
+                  }
+                },
+                {
+                  "unique_by": [
+                    "product_id"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "One to fifty lines with unique products",
+        "source": {
+          "source_table": "guide_07",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {},
+          "relationships": {
+            "lines": {
+              "enabled": true,
+              "writable": true,
+              "cardinality": "many",
+              "allowed_ops": [
+                "insert",
+                "update",
+                "delete"
+              ],
+              "ownership": "owned",
+              "domain": {
+                "schema_version": 1,
+                "name": "Order items",
+                "source": {
+                  "source_table": "guide_items",
+                  "primary_key": "id",
+                  "fields": [
+                    "id",
+                    "order_id",
+                    "product_id",
+                    "line_total"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "order_id": {
+                      "type": "integer"
+                    },
+                    "product_id": {
+                      "type": "integer"
+                    },
+                    "line_total": {
+                      "type": "decimal"
+                    }
+                  },
+                  "associations": {}
+                },
+                "schemas": {},
+                "writes": {
+                  "operations": {
+                    "insert": {
+                      "enabled": true
+                    },
+                    "update": {
+                      "enabled": true
+                    }
+                  },
+                  "fields": {
+                    "product_id": {
+                      "insertable": true,
+                      "updatable": true
+                    },
+                    "line_total": {
+                      "insertable": true,
+                      "updatable": true
+                    }
+                  }
+                }
+              },
+              "child_key": "order_id",
+              "parent_key": "id",
+              "identity_fields": [
+                "id"
+              ],
+              "rules": [
+                {
+                  "count": {
+                    "min": 1,
+                    "max": 50
+                  }
+                },
+                {
+                  "unique_by": [
+                    "product_id"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "one",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "lines": [
+              {
+                "product_id": 1
+              }
+            ]
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "empty",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "lines": []
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_collection_count",
+              "path": [
+                "lines"
+              ]
+            }
+          }
+        },
+        {
+          "id": "duplicate",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "lines": [
+              {
+                "product_id": 1
+              },
+              {
+                "product_id": 1
+              }
+            ]
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "duplicate_collection_value",
+              "path": [
+                "lines"
+              ]
+            }
+          }
+        },
+        {
+          "id": "missing_product",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "lines": [
+              {}
+            ]
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "missing_unique_field",
+              "path": [
+                "lines"
+              ]
+            }
+          }
+        },
+        {
+          "id": "too_many",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "lines": [
+              {
+                "product_id": 0
+              },
+              {
+                "product_id": 1
+              },
+              {
+                "product_id": 2
+              },
+              {
+                "product_id": 3
+              },
+              {
+                "product_id": 4
+              },
+              {
+                "product_id": 5
+              },
+              {
+                "product_id": 6
+              },
+              {
+                "product_id": 7
+              },
+              {
+                "product_id": 8
+              },
+              {
+                "product_id": 9
+              },
+              {
+                "product_id": 10
+              },
+              {
+                "product_id": 11
+              },
+              {
+                "product_id": 12
+              },
+              {
+                "product_id": 13
+              },
+              {
+                "product_id": 14
+              },
+              {
+                "product_id": 15
+              },
+              {
+                "product_id": 16
+              },
+              {
+                "product_id": 17
+              },
+              {
+                "product_id": 18
+              },
+              {
+                "product_id": 19
+              },
+              {
+                "product_id": 20
+              },
+              {
+                "product_id": 21
+              },
+              {
+                "product_id": 22
+              },
+              {
+                "product_id": 23
+              },
+              {
+                "product_id": 24
+              },
+              {
+                "product_id": 25
+              },
+              {
+                "product_id": 26
+              },
+              {
+                "product_id": 27
+              },
+              {
+                "product_id": 28
+              },
+              {
+                "product_id": 29
+              },
+              {
+                "product_id": 30
+              },
+              {
+                "product_id": 31
+              },
+              {
+                "product_id": 32
+              },
+              {
+                "product_id": 33
+              },
+              {
+                "product_id": 34
+              },
+              {
+                "product_id": 35
+              },
+              {
+                "product_id": 36
+              },
+              {
+                "product_id": 37
+              },
+              {
+                "product_id": 38
+              },
+              {
+                "product_id": 39
+              },
+              {
+                "product_id": 40
+              },
+              {
+                "product_id": 41
+              },
+              {
+                "product_id": 42
+              },
+              {
+                "product_id": 43
+              },
+              {
+                "product_id": 44
+              },
+              {
+                "product_id": 45
+              },
+              {
+                "product_id": 46
+              },
+              {
+                "product_id": 47
+              },
+              {
+                "product_id": 48
+              },
+              {
+                "product_id": 49
+              },
+              {
+                "product_id": 50
+              }
+            ]
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_collection_count",
+              "path": [
+                "lines"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "08",
+      "title": "Line totals equal order total",
+      "status": "not in v1",
+      "note": "sum accepts literal bounds, not another field. The fixture checks the fixed-100 alternative only. A dynamic sibling total needs a separately declared trusted check; do not rebuild the rule from submitted totals. There is no portable diagnostic for the full requested invariant.",
+      "fragment": {
+        "writes": {
+          "relationships": {
+            "lines": {
+              "enabled": true,
+              "writable": true,
+              "cardinality": "many",
+              "allowed_ops": [
+                "insert",
+                "update",
+                "delete"
+              ],
+              "ownership": "owned",
+              "domain": {
+                "schema_version": 1,
+                "name": "Order items",
+                "source": {
+                  "source_table": "guide_items",
+                  "primary_key": "id",
+                  "fields": [
+                    "id",
+                    "order_id",
+                    "product_id",
+                    "line_total"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "order_id": {
+                      "type": "integer"
+                    },
+                    "product_id": {
+                      "type": "integer"
+                    },
+                    "line_total": {
+                      "type": "decimal"
+                    }
+                  },
+                  "associations": {}
+                },
+                "schemas": {},
+                "writes": {
+                  "operations": {
+                    "insert": {
+                      "enabled": true
+                    },
+                    "update": {
+                      "enabled": true
+                    }
+                  },
+                  "fields": {
+                    "product_id": {
+                      "insertable": true,
+                      "updatable": true
+                    },
+                    "line_total": {
+                      "insertable": true,
+                      "updatable": true
+                    }
+                  }
+                }
+              },
+              "child_key": "order_id",
+              "parent_key": "id",
+              "identity_fields": [
+                "id"
+              ],
+              "rules": [
+                {
+                  "sum": {
+                    "field": "line_total",
+                    "is": "100.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Line totals equal order total",
+        "source": {
+          "source_table": "guide_08",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {},
+          "relationships": {
+            "lines": {
+              "enabled": true,
+              "writable": true,
+              "cardinality": "many",
+              "allowed_ops": [
+                "insert",
+                "update",
+                "delete"
+              ],
+              "ownership": "owned",
+              "domain": {
+                "schema_version": 1,
+                "name": "Order items",
+                "source": {
+                  "source_table": "guide_items",
+                  "primary_key": "id",
+                  "fields": [
+                    "id",
+                    "order_id",
+                    "product_id",
+                    "line_total"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "order_id": {
+                      "type": "integer"
+                    },
+                    "product_id": {
+                      "type": "integer"
+                    },
+                    "line_total": {
+                      "type": "decimal"
+                    }
+                  },
+                  "associations": {}
+                },
+                "schemas": {},
+                "writes": {
+                  "operations": {
+                    "insert": {
+                      "enabled": true
+                    },
+                    "update": {
+                      "enabled": true
+                    }
+                  },
+                  "fields": {
+                    "product_id": {
+                      "insertable": true,
+                      "updatable": true
+                    },
+                    "line_total": {
+                      "insertable": true,
+                      "updatable": true
+                    }
+                  }
+                }
+              },
+              "child_key": "order_id",
+              "parent_key": "id",
+              "identity_fields": [
+                "id"
+              ],
+              "rules": [
+                {
+                  "sum": {
+                    "field": "line_total",
+                    "is": "100.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "fixed_sum",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "total": "100.00",
+            "lines": [
+              {
+                "line_total": "40.00"
+              },
+              {
+                "line_total": "60.00"
+              }
+            ]
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "wrong_fixed_sum",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "total": "90.00",
+            "lines": [
+              {
+                "line_total": "90.00"
+              }
+            ]
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_collection_sum",
+              "path": [
+                "lines"
+              ]
+            }
+          }
+        },
+        {
+          "id": "missing_summand",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "lines": [
+              {}
+            ]
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "missing_sum_field",
+              "path": [
+                "lines"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "09",
+      "title": "At most three open items per customer",
+      "status": "partly",
+      "note": "The count predicate is supported. The host must scope the customer, select open rows, overlay the proposed change and protect membership through commit. No rule performs that query or lock. These probes supply synthetic authoritative subjects, not database evidence.",
+      "fragment": {
+        "writes": {
+          "relationships": {
+            "open_items": {
+              "enabled": true,
+              "writable": true,
+              "cardinality": "many",
+              "allowed_ops": [
+                "insert",
+                "update",
+                "delete"
+              ],
+              "ownership": "owned",
+              "domain": {
+                "schema_version": 1,
+                "name": "Order items",
+                "source": {
+                  "source_table": "guide_items",
+                  "primary_key": "id",
+                  "fields": [
+                    "id",
+                    "order_id",
+                    "product_id",
+                    "line_total"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "order_id": {
+                      "type": "integer"
+                    },
+                    "product_id": {
+                      "type": "integer"
+                    },
+                    "line_total": {
+                      "type": "decimal"
+                    }
+                  },
+                  "associations": {}
+                },
+                "schemas": {},
+                "writes": {
+                  "operations": {
+                    "insert": {
+                      "enabled": true
+                    },
+                    "update": {
+                      "enabled": true
+                    }
+                  },
+                  "fields": {
+                    "product_id": {
+                      "insertable": true,
+                      "updatable": true
+                    },
+                    "line_total": {
+                      "insertable": true,
+                      "updatable": true
+                    }
+                  }
+                }
+              },
+              "child_key": "order_id",
+              "parent_key": "id",
+              "identity_fields": [
+                "id"
+              ],
+              "rules": [
+                {
+                  "count": {
+                    "max": 3
+                  },
+                  "stage": "transaction",
+                  "on": [
+                    "insert",
+                    "update"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "At most three open items per customer",
+        "source": {
+          "source_table": "guide_09",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {},
+          "relationships": {
+            "open_items": {
+              "enabled": true,
+              "writable": true,
+              "cardinality": "many",
+              "allowed_ops": [
+                "insert",
+                "update",
+                "delete"
+              ],
+              "ownership": "owned",
+              "domain": {
+                "schema_version": 1,
+                "name": "Order items",
+                "source": {
+                  "source_table": "guide_items",
+                  "primary_key": "id",
+                  "fields": [
+                    "id",
+                    "order_id",
+                    "product_id",
+                    "line_total"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "order_id": {
+                      "type": "integer"
+                    },
+                    "product_id": {
+                      "type": "integer"
+                    },
+                    "line_total": {
+                      "type": "decimal"
+                    }
+                  },
+                  "associations": {}
+                },
+                "schemas": {},
+                "writes": {
+                  "operations": {
+                    "insert": {
+                      "enabled": true
+                    },
+                    "update": {
+                      "enabled": true
+                    }
+                  },
+                  "fields": {
+                    "product_id": {
+                      "insertable": true,
+                      "updatable": true
+                    },
+                    "line_total": {
+                      "insertable": true,
+                      "updatable": true
+                    }
+                  }
+                }
+              },
+              "child_key": "order_id",
+              "parent_key": "id",
+              "identity_fields": [
+                "id"
+              ],
+              "rules": [
+                {
+                  "count": {
+                    "max": 3
+                  },
+                  "stage": "transaction",
+                  "on": [
+                    "insert",
+                    "update"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "no_authority",
+          "stage": "transaction",
+          "operation": "insert",
+          "subject": {
+            "open_items": [
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          "expected": {
+            "disposition": "pending",
+            "obligation": {
+              "stage": "transaction",
+              "binding_id": "open_items.count",
+              "enforcement": "required"
+            }
+          }
+        },
+        {
+          "id": "three",
+          "stage": "transaction",
+          "operation": "insert",
+          "subject": {
+            "open_items": [
+              {},
+              {},
+              {}
+            ]
+          },
+          "expected": {
+            "disposition": "passed"
+          },
+          "authoritative_stage": "transaction"
+        },
+        {
+          "id": "four",
+          "stage": "transaction",
+          "operation": "insert",
+          "subject": {
+            "open_items": [
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_collection_count",
+              "path": [
+                "open_items"
+              ]
+            }
+          },
+          "authoritative_stage": "transaction"
+        }
+      ]
+    },
+    {
+      "id": "10",
+      "title": "Cancel with a required reason",
+      "status": "partly",
+      "note": "The action-input rule checks the reason. Keep writes.transitions and action.transition for the allowed edge and source-state precondition. Those are separate policies, not proved by these pure probes. To require a stored reason through every write path, also put a conditional candidate rule on cancellation_reason.",
+      "fragment": {
+        "actions": {
+          "cancel": {
+            "type": "detail_action",
+            "inputs": {
+              "reason": {
+                "type": "string",
+                "rules": [
+                  {
+                    "nonblank": true,
+                    "message": "Give a cancellation reason."
+                  }
+                ]
+              }
+            },
+            "execution": {
+              "kind": "updato",
+              "operation": "update",
+              "set": {
+                "status": "cancelled",
+                "cancellation_reason": [
+                  "input",
+                  "reason"
+                ]
+              }
+            },
+            "transition": {
+              "field": "status",
+              "from": "draft",
+              "to": "cancelled"
+            }
+          }
+        },
+        "writes": {
+          "fields": {
+            "status": {},
+            "cancellation_reason": {}
+          },
+          "transitions": {
+            "status": {
+              "draft": [
+                "cancelled"
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Cancel with a required reason",
+        "source": {
+          "source_table": "guide_10",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "status",
+            "cancellation_reason",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "cancellation_reason": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "status": {
+              "insertable": true,
+              "updatable": true
+            },
+            "cancellation_reason": {
+              "insertable": true,
+              "updatable": true
+            }
+          },
+          "transitions": {
+            "status": {
+              "draft": [
+                "cancelled"
+              ]
+            }
+          }
+        },
+        "actions": {
+          "cancel": {
+            "type": "detail_action",
+            "inputs": {
+              "reason": {
+                "type": "string",
+                "rules": [
+                  {
+                    "nonblank": true,
+                    "message": "Give a cancellation reason."
+                  }
+                ]
+              }
+            },
+            "execution": {
+              "kind": "updato",
+              "operation": "update",
+              "set": {
+                "status": "cancelled",
+                "cancellation_reason": [
+                  "input",
+                  "reason"
+                ]
+              }
+            },
+            "transition": {
+              "field": "status",
+              "from": "draft",
+              "to": "cancelled"
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "reason",
+          "stage": "action_input",
+          "operation": "update",
+          "subject": {
+            "reason": "Customer requested cancellation."
+          },
+          "expected": {
+            "disposition": "passed"
+          },
+          "action": "cancel"
+        },
+        {
+          "id": "blank",
+          "stage": "action_input",
+          "operation": "update",
+          "subject": {
+            "reason": "   "
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "blank",
+              "path": [
+                "reason"
+              ]
+            }
+          },
+          "action": "cancel"
+        },
+        {
+          "id": "missing",
+          "stage": "action_input",
+          "operation": "update",
+          "subject": {},
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "invalid_type",
+              "path": [
+                "reason"
+              ]
+            }
+          },
+          "action": "cancel"
+        }
+      ]
+    },
+    {
+      "id": "11",
+      "title": "Date not in the past",
+      "status": "partly",
+      "note": "There is no portable clock or temporal operator. The supported alternative compares calendar-validated ISO text against a trusted host date in its chosen timezone. A submitted today value cannot establish authority; the frozen fixture date is not a live-clock claim.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "requested_date": {
+              "rules": [
+                {
+                  "compare_field": {
+                    "field": "today",
+                    "op": "gte"
+                  },
+                  "stage": "transaction"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Date not in the past",
+        "source": {
+          "source_table": "guide_11",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "requested_date",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "requested_date": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "requested_date": {
+              "rules": [
+                {
+                  "compare_field": {
+                    "field": "today",
+                    "op": "gte"
+                  },
+                  "stage": "transaction"
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "today",
+          "stage": "transaction",
+          "operation": "insert",
+          "subject": {
+            "requested_date": "2026-12-02",
+            "today": "2026-12-02"
+          },
+          "expected": {
+            "disposition": "passed"
+          },
+          "authoritative_stage": "transaction"
+        },
+        {
+          "id": "past",
+          "stage": "transaction",
+          "operation": "insert",
+          "subject": {
+            "requested_date": "2026-12-01",
+            "today": "2026-12-02"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "related_value_comparison",
+              "path": [
+                "requested_date"
+              ]
+            }
+          },
+          "authoritative_stage": "transaction"
+        },
+        {
+          "id": "no_authority",
+          "stage": "transaction",
+          "operation": "insert",
+          "subject": {
+            "requested_date": "2026-12-02",
+            "today": "2026-12-02"
+          },
+          "expected": {
+            "disposition": "pending",
+            "obligation": {
+              "stage": "transaction",
+              "binding_id": "requested_date.compare_field",
+              "enforcement": "required"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "12",
+      "title": "Discount allowed only for a role",
+      "status": "not in v1",
+      "note": "Use a capability and action authorization resolved from trusted context, and govern direct writes too. The fixture checks only a numeric bound; it never grants a role. Authorization denial uses the host authorization diagnostic, not numeric_bound. Caller role fields are not trusted evidence.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "discount_amount": {
+              "rules": [
+                {
+                  "between": {
+                    "min": "0",
+                    "max": "100"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Discount allowed only for a role",
+        "source": {
+          "source_table": "guide_12",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "discount_amount",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "discount_amount": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "discount_amount": {
+              "rules": [
+                {
+                  "between": {
+                    "min": "0",
+                    "max": "100"
+                  }
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "bounded",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "discount_amount": "10"
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "too_high",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "discount_amount": "101"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "numeric_range",
+              "path": [
+                "discount_amount"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "13",
+      "title": "Confirmation matches email",
+      "status": "expressible",
+      "note": "Both location pipelines finish before comparison. Keep confirmation as an action input. Equality preserves kinds and two nulls compare equal; add presence/type checks if null must be forbidden.",
+      "fragment": {
+        "actions": {
+          "change_email": {
+            "type": "detail_action",
+            "inputs": {
+              "email": {
+                "type": "string",
+                "normalize": [
+                  "trim",
+                  "lowercase"
+                ]
+              },
+              "email_confirmation": {
+                "type": "string",
+                "normalize": [
+                  "trim",
+                  "lowercase"
+                ],
+                "rules": [
+                  {
+                    "equals_field": "email",
+                    "message": "Confirmation must match email."
+                  }
+                ]
+              }
+            },
+            "execution": {
+              "kind": "updato",
+              "operation": "update",
+              "set": {
+                "email": [
+                  "input",
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "writes": {
+          "fields": {
+            "email": {}
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Confirmation matches email",
+        "source": {
+          "source_table": "guide_13",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "email",
+            "status",
+            "start_date",
+            "today",
+            "total"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "email": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "email": {
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        },
+        "actions": {
+          "change_email": {
+            "type": "detail_action",
+            "inputs": {
+              "email": {
+                "type": "string",
+                "normalize": [
+                  "trim",
+                  "lowercase"
+                ]
+              },
+              "email_confirmation": {
+                "type": "string",
+                "normalize": [
+                  "trim",
+                  "lowercase"
+                ],
+                "rules": [
+                  {
+                    "equals_field": "email",
+                    "message": "Confirmation must match email."
+                  }
+                ]
+              }
+            },
+            "execution": {
+              "kind": "updato",
+              "operation": "update",
+              "set": {
+                "email": [
+                  "input",
+                  "email"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "matching",
+          "stage": "action_input",
+          "operation": "update",
+          "subject": {
+            "email": " A@EXAMPLE.TEST ",
+            "email_confirmation": "a@example.test"
+          },
+          "expected": {
+            "disposition": "passed"
+          },
+          "values": {
+            "email": "a@example.test",
+            "email_confirmation": "a@example.test"
+          },
+          "action": "change_email"
+        },
+        {
+          "id": "different",
+          "stage": "action_input",
+          "operation": "update",
+          "subject": {
+            "email": "a@example.test",
+            "email_confirmation": "b@example.test"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "related_value_comparison",
+              "path": [
+                "email_confirmation"
+              ]
+            }
+          },
+          "action": "change_email"
+        },
+        {
+          "id": "missing_related",
+          "stage": "action_input",
+          "operation": "update",
+          "subject": {
+            "email_confirmation": "a@example.test"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "missing_related_value",
+              "path": [
+                "email_confirmation"
+              ]
+            }
+          },
+          "action": "change_email"
+        }
+      ]
+    },
+    {
+      "id": "14",
+      "title": "Photo evidence approval",
+      "status": "partly",
+      "note": "The verdict predicate is supported, not the review workflow. A trusted host must bind authoritative evidence to the exact proposed change, immutable photo version and rule release. The synthetic authority flag in these pure probes installs no provider, review queue, expiry policy or authenticity check.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "photo_verdict": {
+              "rules": [
+                {
+                  "eq": "accepted",
+                  "stage": "evidence",
+                  "message": "The photo needs approval before this change can be applied."
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Photo evidence approval",
+        "source": {
+          "source_table": "guide_14",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "photo_verdict",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "photo_verdict": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "photo_verdict": {
+              "rules": [
+                {
+                  "eq": "accepted",
+                  "stage": "evidence",
+                  "message": "The photo needs approval before this change can be applied."
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "accepted",
+          "stage": "evidence",
+          "operation": "insert",
+          "subject": {
+            "photo_verdict": "accepted"
+          },
+          "expected": {
+            "disposition": "passed"
+          },
+          "authoritative_stage": "evidence"
+        },
+        {
+          "id": "rejected",
+          "stage": "evidence",
+          "operation": "insert",
+          "subject": {
+            "photo_verdict": "rejected"
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "not_equal",
+              "path": [
+                "photo_verdict"
+              ],
+              "message": "The photo needs approval before this change can be applied."
+            }
+          },
+          "authoritative_stage": "evidence"
+        },
+        {
+          "id": "untrusted",
+          "stage": "evidence",
+          "operation": "insert",
+          "subject": {
+            "photo_verdict": "accepted"
+          },
+          "expected": {
+            "disposition": "pending",
+            "obligation": {
+              "stage": "evidence",
+              "binding_id": "photo_verdict.eq",
+              "enforcement": "required"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "15",
+      "title": "Reference an existing product row",
+      "status": "not in v1",
+      "note": "Data Rules cannot query row existence. Use writes.constraints.foreign_keys with actual governed adapter/native FK support; add a choice source for eligibility. This fixture checks ID shape only, not existence. A missing row gives an adapter reference-guard/native failure with adapter-dependent code/path, not a portable Data Rule outcome. Rules do not install DDL.",
+      "fragment": {
+        "writes": {
+          "fields": {
+            "product_id": {
+              "rules": [
+                {
+                  "all": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "gt": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "domain": {
+        "schema_version": 1,
+        "name": "Reference an existing product row",
+        "source": {
+          "source_table": "guide_15",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "product_id",
+            "status",
+            "start_date",
+            "today",
+            "total",
+            "email"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "product_id": {
+              "type": "unknown"
+            },
+            "status": {
+              "type": "unknown"
+            },
+            "start_date": {
+              "type": "unknown"
+            },
+            "today": {
+              "type": "unknown"
+            },
+            "total": {
+              "type": "unknown"
+            },
+            "email": {
+              "type": "unknown"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "writes": {
+          "operations": {
+            "insert": {
+              "enabled": true
+            },
+            "update": {
+              "enabled": true,
+              "require_filter": true
+            }
+          },
+          "fields": {
+            "product_id": {
+              "rules": [
+                {
+                  "all": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "gt": 0
+                    }
+                  ]
+                }
+              ],
+              "insertable": true,
+              "updatable": true
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "well_formed_id",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "product_id": 1
+          },
+          "expected": {
+            "disposition": "passed"
+          }
+        },
+        {
+          "id": "invalid_id",
+          "stage": "candidate",
+          "operation": "insert",
+          "subject": {
+            "product_id": 0
+          },
+          "expected": {
+            "disposition": "failed",
+            "outcome": {
+              "disposition": "failed",
+              "code": "numeric_bound",
+              "path": [
+                "product_id"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
