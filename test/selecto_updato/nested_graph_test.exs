@@ -44,6 +44,35 @@ defmodule SelectoUpdato.NestedGraphTest do
              allocation.bindings
   end
 
+  test "explicit child deletion does not validate omitted descendant collection bounds" do
+    child =
+      item_domain()
+      |> put_in([:writes, :operations, :delete], %{enabled: true, require_filter: true})
+      |> put_in([:writes, :relationships, :allocations, :write], %{max_items: 100})
+
+    domain = put_in(order_domain(), [:writes, :relationships, :items, :domain], child)
+
+    operation =
+      domain
+      |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+      |> SelectoUpdato.filter({:id, 42})
+      |> SelectoUpdato.update(%{reference: "SO-DELETE", items: %{mode: :delta, delete: [%{id: 11}]}})
+
+    assert {:ok, %Graph{} = graph, _context} =
+             SelectoUpdato.PortableCommand.compile(operation)
+
+    assert ["root", "items"] == Enum.map(graph.nodes, & &1.id)
+    assert [%Row{command: %Command{operation: :delete} = command}] =
+             Enum.find(graph.nodes, &(&1.id == "items")).rows
+
+    assert {:eq, {:field, "id"}, {:literal, 11}} in predicates(command.predicate)
+    assert {:eq, {:field, :tenant_id}, {:literal, 7}} in predicates(command.predicate)
+
+    denied = put_in(domain, [:writes, :relationships, :items, :allowed_ops], [:update])
+    assert {:error, %{type: :write_operation_not_enabled}} =
+             SelectoUpdato.PortableCommand.compile(%{operation | domain: denied})
+  end
+
   test "does not duplicate generated keys already requested by the caller" do
     operation =
       order_domain()
