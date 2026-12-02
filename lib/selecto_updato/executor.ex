@@ -288,9 +288,11 @@ defmodule SelectoUpdato.Executor do
   @spec preview(Operation.t(), Selecto.t(), keyword()) ::
           {:ok, Selecto.Write.Preview.t()} | {:error, Error.t()}
   def preview(%Operation{} = operation, %Selecto{} = selecto, opts \\ []) do
-    case engine_tenant_opts(operation, selecto, opts) do
-      {:ok, opts} -> do_preview(operation, selecto, opts)
-      {:error, _error} = error -> error
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         {:ok, opts} <- engine_tenant_opts(operation, selecto, opts) do
+      Selecto.DBContext.preview(selecto, opts, fn scoped, opts ->
+        do_preview(operation, scoped, opts)
+      end)
     end
   end
 

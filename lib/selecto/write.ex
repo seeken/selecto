@@ -160,14 +160,19 @@ defmodule Selecto.Write do
 
   @spec preview(Selecto.t(), command(), keyword()) ::
           {:ok, Preview.t()} | {:error, Error.t() | Selecto.Error.t()}
-  def preview(%Selecto{adapter: adapter, connection: connection} = selecto, command, opts \\ []) do
+  def preview(%Selecto{} = selecto, command, opts \\ []) do
     protocol_operation(selecto, fn ->
-      with :ok <- validate_command(command),
-           :ok <- ensure_callback(adapter, :preview_write, 3),
-           {:ok, capabilities} <- adapter_capabilities(adapter, connection),
-           :ok <- Capabilities.require(capabilities, command) do
-        adapter.preview_write(connection, command, opts)
-      end
+      Selecto.DBContext.preview(selecto, opts, fn scoped, opts ->
+        adapter = scoped.adapter
+        connection = scoped.connection
+
+        with :ok <- validate_command(command),
+             :ok <- ensure_callback(adapter, :preview_write, 3),
+             {:ok, capabilities} <- adapter_capabilities(adapter, connection),
+             :ok <- Capabilities.require(capabilities, command) do
+          adapter.preview_write(connection, command, opts)
+        end
+      end)
     end)
   end
 

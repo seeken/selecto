@@ -72,6 +72,7 @@ defmodule Selecto.OptionsValidator do
   ]
 
   @diagnostic_option_keys [
+    :db_context,
     :analyze,
     :verbose,
     :buffers,
@@ -85,6 +86,7 @@ defmodule Selecto.OptionsValidator do
   ]
 
   @diagnostic_schema [
+    db_context: [type: :any],
     analyze: [type: :boolean],
     verbose: [type: :boolean],
     buffers: [type: :boolean],

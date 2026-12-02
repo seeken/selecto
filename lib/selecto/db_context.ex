@@ -2,7 +2,7 @@ defmodule Selecto.DBContext do
   @moduledoc """
   Trusted database row-policy declarations and per-execution admission.
 
-  `configure/3` wraps an existing adapter connection in a runtime context. Pass
+  `configure!/3` wraps an existing adapter connection in a runtime context. Pass
   that context to `Selecto.configure/3`. Declarations are host configuration;
   request options supply only `db_context: [role: name, settings: map]`.
   """
@@ -10,9 +10,19 @@ defmodule Selecto.DBContext do
   @keys [:allowed_roles, :allowed_settings, :db_context, :tenant_binding]
   @reserved ~w(role session_authorization transaction_read_only statement_timeout client_encoding)
 
+  @type request ::
+          %{
+            optional(:role) => String.t() | nil,
+            optional(:settings) => %{String.t() => String.t()}
+          }
+          | keyword()
+  @type declaration :: keyword()
+  @spec keys() :: [atom()]
   def keys, do: @keys
 
   @doc "Executes a direct library-owned read through a declared adapter runtime."
+  @spec execute(Context.t(), iodata(), list(), keyword()) ::
+          {:ok, term()} | {:error, Selecto.Error.t()}
   def execute(
         %Context{adapter: adapter, connection: connection} = runtime,
         sql,
@@ -24,6 +34,8 @@ defmodule Selecto.DBContext do
   end
 
   @doc "Opens a direct read stream after declaration, backend and tenant admission."
+  @spec stream(Context.t(), iodata(), list(), keyword()) ::
+          {:ok, Enumerable.t()} | {:error, Selecto.Error.t()}
   def stream(
         %Context{adapter: adapter, connection: connection} = runtime,
         sql,
@@ -35,6 +47,7 @@ defmodule Selecto.DBContext do
   end
 
   @doc false
+  @spec split_connection_options(term()) :: {term(), map() | nil}
   def split_connection_options(options) when is_map(options) and not is_struct(options) do
     if Enum.any?(@keys, &Map.has_key?(options, &1)) do
       {Map.drop(options, @keys), declaration!(options |> Map.take(@keys) |> Map.to_list())}
@@ -53,12 +66,27 @@ defmodule Selecto.DBContext do
 
   def split_connection_options(options), do: {options, nil}
 
+  @doc "Wraps a connection with trusted declarations, returning an error for invalid input."
+  @spec configure(module(), term(), declaration()) ::
+          {:ok, Context.t()} | {:error, Selecto.Error.t()}
   def configure(adapter, connection, opts) do
+    {:ok, configure!(adapter, connection, opts)}
+  rescue
+    error in Selecto.Error -> {:error, error}
+  end
+
+  @doc "Wraps a connection with trusted declarations, raising on invalid input."
+  @spec configure!(module(), term(), declaration()) :: Context.t()
+  def configure!(adapter, connection, opts) do
     config = declaration!(opts)
     Context.new(adapter, connection, %{db_context_config: config})
   end
 
+  @spec declaration!(declaration()) :: map()
   def declaration!(opts) do
+    unless unique_keyword?(opts) and Keyword.keys(opts) -- @keys == [],
+      do: raise(error(:invalid_db_context))
+
     roles = Keyword.get(opts, :allowed_roles, [])
     settings = Keyword.get(opts, :allowed_settings, [])
     mode = Keyword.get(opts, :db_context, :optional)
@@ -84,6 +112,7 @@ defmodule Selecto.DBContext do
   defp binding?(nil), do: true
 
   defp binding?(binding) when is_map(binding) or is_list(binding) do
+    if is_list(binding) and not unique_keyword?(binding), do: raise(error(:invalid_db_context))
     binding = Map.new(binding)
 
     Map.keys(binding) -- [:setting, :path] == [] and
@@ -121,6 +150,7 @@ defmodule Selecto.DBContext do
       end)
 
   @doc false
+  @spec prepare(map(), keyword()) :: {:ok, keyword()} | {:error, Selecto.Error.t()}
   def prepare(selecto, opts) do
     config =
       case Map.get(selecto, :runtime) do
@@ -134,7 +164,8 @@ defmodule Selecto.DBContext do
     # An execution cannot supply a prevalidated context or trusted declarations.
     opts = Keyword.delete(opts, :selecto_db_context)
 
-    with :ok <- backend_admission(selecto, Keyword.get(opts, :db_context)),
+    with :ok <- request_keys(Keyword.get(opts, :db_context)),
+         :ok <- backend_admission(selecto, Keyword.get(opts, :db_context)),
          {:ok, context} <- normalize(Keyword.get(opts, :db_context), config),
          :ok <- supported(selecto, context),
          :ok <- tenant(context, config.tenant_binding, Selecto.Tenant.tenant(selecto)) do
@@ -154,9 +185,39 @@ defmodule Selecto.DBContext do
     end
   end
 
+  @doc false
+  @spec preview(Selecto.t(), keyword(), (Selecto.t(), keyword() -> term())) :: term()
+  def preview(selecto, opts, fun) do
+    with {:ok, opts} <- prepare(selecto, opts) do
+      if opts[:selecto_db_context] do
+        adapter = Context.adapter(selecto)
+
+        if Selecto.AdapterSupport.callback_available?(adapter, :with_db_context_preview, 3) do
+          adapter.with_db_context_preview(Context.connection(selecto), opts, fn connection ->
+            fun.(Selecto.with_runtime_connection(selecto, connection), opts)
+          end)
+        else
+          {:error, error(:db_context_refused)}
+        end
+      else
+        fun.(selecto, opts)
+      end
+    end
+  end
+
+  defp request_keys(context) when is_list(context) do
+    if unique_keyword?(context), do: :ok, else: {:error, error(:invalid_db_context)}
+  end
+
+  defp request_keys(_), do: :ok
+
   defp backend_admission(selecto, context) when is_map(context) or is_list(context) do
     context = Map.new(context)
-    empty? = map_size(context) == 0 or context == %{settings: %{}}
+
+    empty? =
+      Map.keys(context) -- [:role, :settings] == [] and is_nil(context[:role]) and
+        Map.get(context, :settings, %{}) == %{}
+
     if empty?, do: :ok, else: supported(selecto, context)
   rescue
     _ -> :ok
@@ -168,6 +229,7 @@ defmodule Selecto.DBContext do
   defp normalize(nil, _), do: {:ok, nil}
 
   defp normalize(context, config) when is_map(context) or is_list(context) do
+    if is_list(context) and not unique_keyword?(context), do: raise(error(:invalid_db_context))
     context = Map.new(context)
     role = Map.get(context, :role)
     settings = Map.get(context, :settings, %{})
@@ -176,7 +238,7 @@ defmodule Selecto.DBContext do
       Map.keys(context) -- [:role, :settings] != [] ->
         {:error, error(:invalid_db_context)}
 
-      Map.has_key?(context, :role) and (not name?(role) or role not in config.allowed_roles) ->
+      not is_nil(role) and (not name?(role) or role not in config.allowed_roles) ->
         {:error, error(:invalid_db_context)}
 
       not is_map(settings) or not Enum.all?(settings, &setting?(&1, config.allowed_settings)) ->
@@ -223,7 +285,6 @@ defmodule Selecto.DBContext do
          adapter.supports?(:db_context), do: :ok, else: {:error, error(:unsupported_feature)}
   end
 
-  defp tenant(nil, _, _), do: :ok
   defp tenant(_, nil, _), do: :ok
 
   defp tenant(context, binding, trusted) do
@@ -257,6 +318,12 @@ defmodule Selecto.DBContext do
 
   defp json_path(_, _), do: nil
 
+  defp unique_keyword?(value),
+    do:
+      Keyword.keyword?(value) and
+        length(Keyword.keys(value)) == length(Enum.uniq(Keyword.keys(value)))
+
+  @spec error(atom()) :: Selecto.Error.t()
   def error(code),
     do:
       Selecto.Error.new(:query_enforcement, "Database context refused",

@@ -5,6 +5,11 @@
   PostgreSQL applies context transaction-locally and verifies caller-owned state;
   telemetry and audit expose only the selected role. See `docs/db_context.md`.
 
+- Fix database context admission on EXPLAIN, previews, raw adapter requests and
+  Ecto caller transactions with hooks or metadata. Reject ambiguous declarations;
+  add tagged `DBContext.configure/3` and raising `configure!/3`, accept optional
+  nil roles, and preserve role-only write telemetry.
+
 - Add optional telemetry.v1 observer/metric/audit binding, W3C task/stream context, typed privacy boundaries, compiler-proven query-text opt-in and explicit write phases. Canonical event names and native units remain compatible.
 
 - Breaking: domain action targets for an integer primary key are checked at

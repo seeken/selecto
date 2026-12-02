@@ -11,7 +11,7 @@ defmodule Selecto.DBContextTest do
   end
 
   defp engine(opts \\ [], adapter \\ PolicyAdapter) do
-    %{runtime: DBContext.configure(adapter, :no_dispatch, opts), tenant: nil}
+    %{runtime: DBContext.configure!(adapter, :no_dispatch, opts), tenant: nil}
   end
 
   defp context, do: [role: "app_user", settings: %{"app.tenant_id" => "7"}]
@@ -36,7 +36,6 @@ defmodule Selecto.DBContextTest do
 
     for bad <- [
           [role: "APP_USER"],
-          [role: nil],
           [role: " app_user"],
           [unknown: true],
           [settings: %{"app.tenant_id" => nil}],
@@ -138,12 +137,60 @@ defmodule Selecto.DBContextTest do
 
   test "direct adapter runtime reads and streams refuse before any connection callback" do
     for mode <- [:optional, :required], path <- [:execute, :stream] do
-      runtime = DBContext.configure(UnsupportedAdapter, :never_dispatch, db_context: mode)
+      runtime = DBContext.configure!(UnsupportedAdapter, :never_dispatch, db_context: mode)
       context = if mode == :optional, do: context(), else: [settings: %{}]
       expected = if mode == :optional, do: :unsupported_feature, else: :db_context_required
 
       assert {:error, %{code: ^expected}} =
                apply(DBContext, path, [runtime, "SELECT 1", [], [db_context: context]])
     end
+  end
+
+  test "configure returns tagged errors while configure! raises static errors" do
+    assert {:ok, %Selecto.Runtime.Context{}} =
+             DBContext.configure(PolicyAdapter, :connection, config())
+
+    for invalid <- [
+          nil,
+          %{},
+          [:not_a_keyword],
+          [db_contexts: :required],
+          [db_context: :required, db_context: :optional],
+          [allowed_settings: ["app."], tenant_binding: [setting: "app.a", setting: "app.b"]]
+        ] do
+      assert {:error, %{code: :invalid_db_context}} =
+               DBContext.configure(PolicyAdapter, :connection, invalid)
+
+      assert_raise Selecto.Error, fn ->
+        DBContext.configure!(PolicyAdapter, :connection, invalid)
+      end
+    end
+  end
+
+  test "nil roles have the same empty and settings-only semantics as omitted roles" do
+    for adapter <- [PolicyAdapter, UnsupportedAdapter],
+        empty <- [[role: nil], [role: nil, settings: %{}]] do
+      assert {:ok, _} = DBContext.prepare(engine([], adapter), db_context: empty)
+
+      assert {:error, %{code: :db_context_required}} =
+               DBContext.prepare(engine([db_context: :required], adapter), db_context: empty)
+    end
+
+    for adapter <- [PolicyAdapter, UnsupportedAdapter] do
+      assert {:error, %{code: :invalid_db_context}} =
+               DBContext.prepare(engine(config(), adapter),
+                 db_context: [role: "bad", role: "app_user"]
+               )
+    end
+
+    assert {:ok, _} =
+             DBContext.prepare(engine(config()),
+               db_context: [role: nil, settings: %{"app.tenant_id" => "7"}]
+             )
+  end
+
+  test "a binding refuses absent context even in optional mode" do
+    e = engine(allowed_settings: ["app."], tenant_binding: %{setting: "app.tenant_id"})
+    assert {:error, %{code: :db_context_tenant_mismatch}} = DBContext.prepare(e, [])
   end
 end

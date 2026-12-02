@@ -27,7 +27,8 @@ defmodule SelectoUpdato.NativeAction do
   end
 
   defp do_dispatch(action, opts, phase) do
-    with {:ok, context} <- bound_context(action.engine, opts),
+    with {:ok, opts} <- Selecto.DBContext.prepare(action.engine, opts),
+         {:ok, context} <- bound_context(action.engine, opts),
          {:ok, plan} <-
            SelectoUpdato.plan_domain_action(
              required_scope(action.engine),

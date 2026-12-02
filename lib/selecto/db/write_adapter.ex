@@ -64,6 +64,10 @@ defmodule Selecto.DB.WriteAdapter do
           (prepared_state_loader() ->
              {:ok, command(), map()} | {:error, Selecto.Write.Error.t()} | {:error, term()})
 
+  @doc "Runs preview metadata/state reads under context, rolling back owned transactions and verifying borrowed ones."
+  @callback with_db_context_preview(connection(), keyword(), (connection() -> term())) :: term()
+  @optional_callbacks with_db_context_preview: 3
+
   @callback write_capabilities(connection()) :: map()
 
   @callback preview_write(connection(), command(), keyword()) ::

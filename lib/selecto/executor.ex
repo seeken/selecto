@@ -179,8 +179,8 @@ defmodule Selecto.Executor do
   # A read's statement as it would execute: the adapter's prepare_read/2
   # applied, compiled, with the options the adapter's read path takes. For
   # entry points that run the statement another way (EXPLAIN).
-  def read_statement(selecto, to_sql_opts) do
-    with {:ok, selecto, opts} <- read_context(selecto) do
+  def read_statement(selecto, to_sql_opts, opts \\ []) do
+    with {:ok, selecto, opts} <- read_context(selecto, opts) do
       {sql, params} = Selecto.to_sql(selecto, to_sql_opts)
       {:ok, sql, params, opts}
     end
@@ -192,9 +192,9 @@ defmodule Selecto.Executor do
   # The query as prepare_read/2 leaves it, and the adapter options of a read
   # over it: for a caller that wraps the compiled statement (a count), then
   # runs it through the adapter's guarded read path.
-  def read_context(selecto) do
+  def read_context(selecto, opts \\ []) do
     with {:ok, selecto} <- prepare_read(selecto) do
-      {:ok, selecto, read_opts(selecto, [])}
+      {:ok, selecto, read_opts(selecto, opts)}
     end
   end
 
@@ -1291,7 +1291,7 @@ defmodule Selecto.Executor do
     query_id = query_id()
 
     with :ok <- check_query_complexity(selecto, opts, query_id) do
-      if transaction_engine?(selecto) do
+      if transaction_engine?(selecto) or adapter_enforces_timeout?(runtime_adapter(selecto)) do
         with_adapter_timeout(opts, query_id, start_time, fn deadline ->
           with_execution_deadline(deadline, work)
         end)
@@ -1536,10 +1536,8 @@ defmodule Selecto.Executor do
     end
   end
 
-  defp run_in_caller?(selecto, opts, hook_snapshot) do
-    transaction_engine?(selecto) or
-      (!opts[:cache] and Hooks.empty_snapshot?(hook_snapshot) and
-         adapter_enforces_timeout?(runtime_adapter(selecto)))
+  defp run_in_caller?(selecto, _opts, _hook_snapshot) do
+    transaction_engine?(selecto) or adapter_enforces_timeout?(runtime_adapter(selecto))
   end
 
   # Transaction engines and their hooks belong to the callback process. A

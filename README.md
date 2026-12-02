@@ -531,7 +531,7 @@ The canonical nested-detail API uses this option after scalar parent lookahead.
 
 ## Database row-policy context
 
-Declare trusted role/setting allow lists with `Selecto.DBContext.configure/3`, then
+Declare trusted role/setting allow lists with `Selecto.DBContext.configure!/3` (or tagged `configure/3`), then
 pass `db_context: [role: name, settings: map]` to reads, streams and governed
 writes. PostgreSQL applies it in library-owned transactions and verifies it in
 caller-owned ones; other backends refuse it. See [the context guide](docs/db_context.md).

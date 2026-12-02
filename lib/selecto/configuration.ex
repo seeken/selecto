@@ -101,6 +101,14 @@ defmodule Selecto.Configuration do
     {connection_input, db_context_config} =
       Selecto.DBContext.split_connection_options(connection_input)
 
+    {opts, option_context_config} = Selecto.DBContext.split_connection_options(opts)
+    runtime_declared? = match?(%Context{metadata: %{db_context_config: _}}, connection_input)
+
+    if option_context_config && (db_context_config || runtime_declared?),
+      do: raise(Selecto.DBContext.error(:invalid_db_context))
+
+    db_context_config = db_context_config || option_context_config
+
     pool_options = opts |> Keyword.get(:pool_options, []) |> Keyword.put_new(:adapter, adapter)
 
     extension_specs = Selecto.Extensions.from_domain(domain)

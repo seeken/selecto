@@ -165,7 +165,7 @@ defmodule Selecto.ExecuteEntryPointTest do
       assert opts[:selecto_default_timeout] == true
     end
 
-    test "in a task when performance hooks are registered or the cache is on" do
+    test "in the caller when the adapter enforces deadlines, including hooks and cache" do
       Hooks.register(:before_execution, fn context -> context end)
       on_exit(fn -> Hooks.unregister(:before_execution) end)
 
@@ -184,7 +184,7 @@ defmodule Selecto.ExecuteEntryPointTest do
 
       assert timeout > 0
 
-      refute hooked_pid == self()
+      assert hooked_pid == self()
 
       Hooks.unregister(:before_execution)
 
@@ -202,7 +202,7 @@ defmodule Selecto.ExecuteEntryPointTest do
                timeout: _
              ] = Enum.sort(cached_opts)
 
-      refute cached_pid == self()
+      assert cached_pid == self()
     end
   end
 
