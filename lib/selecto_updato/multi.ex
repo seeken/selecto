@@ -61,6 +61,7 @@ defmodule SelectoUpdato.Multi do
     protected? =
       Enum.any?(operations, fn {_name, operation} ->
         PortableCommand.requires_prepared_record_state?(operation) or
+          SelectoUpdato.NestedGraph.nested?(operation) or
           native_storage_rules?(operation, compile_opts)
       end)
 
@@ -195,9 +196,13 @@ defmodule SelectoUpdato.Multi do
 
   defp compile_member(name, operation, opts, protected?, commands, context) do
     case compile_batch_operation(name, operation, opts, protected?) do
-      {:ok, command, operation_context} ->
-        case merge_context(context, operation_context) do
-          {:ok, context} -> {:cont, {:ok, commands ++ [command], context}}
+      {:ok, write, operation_context} ->
+        with {:ok, command} <- batch_command(write) do
+          case merge_context(context, operation_context) do
+            {:ok, context} -> {:cont, {:ok, commands ++ [command], context}}
+            {:error, error} -> {:halt, {:error, error}}
+          end
+        else
           {:error, error} -> {:halt, {:error, error}}
         end
 
@@ -205,6 +210,14 @@ defmodule SelectoUpdato.Multi do
         {:halt, {:error, error}}
     end
   end
+
+  defp batch_command(%Selecto.Write.Command{} = command), do: {:ok, command}
+
+  defp batch_command(%Selecto.Write.Graph{nodes: [%{rows: [%{command: command}]}]}),
+    do: {:ok, command}
+
+  defp batch_command(%Selecto.Write.Graph{}),
+    do: {:error, Error.new(:unsupported_operation, "Atomic batches require flat operations")}
 
   # Only our prepared callback can select this path. Caller-supplied providers
   # cannot claim that a batch has an adapter-owned protected loader.

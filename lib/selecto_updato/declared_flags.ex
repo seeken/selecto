@@ -52,73 +52,84 @@ defmodule SelectoUpdato.DeclaredFlags do
         child_key,
         opts
       ) do
-    if collection?(spec) do
-      parent = Keyword.fetch!(opts, :candidate_parent_command)
+    result =
+      if collection?(spec) do
+        parent = Keyword.fetch!(opts, :candidate_parent_command)
 
-      # A full_set describes submitted membership, not deletion authority.
-      # Existing rows are needed even for partial auto updates and non-PK upserts.
-      new_set? =
-        representation == :full_set and deletes_missing?(spec) and
-          Enum.all?(entries, fn e ->
-            e.operation in [:create, :insert, :link] or
-              (e.operation == :auto and
-                 not Enum.all?(
-                   identity,
-                   &(Map.has_key?(e.attrs, &1) or Map.has_key?(e.attrs, to_string(&1)))
-                 ))
-          end)
+        # A full_set describes submitted membership, not deletion authority.
+        # Existing rows are needed even for partial auto updates and non-PK upserts.
+        new_set? =
+          representation == :full_set and deletes_missing?(spec) and
+            Enum.all?(entries, fn e ->
+              e.operation in [:create, :insert, :link] or
+                (e.operation == :auto and
+                   not Enum.all?(
+                     identity,
+                     &(Map.has_key?(e.attrs, &1) or Map.has_key?(e.attrs, to_string(&1)))
+                   ))
+            end)
 
-      load =
-        prior(
-          if(new_set?, do: :insert, else: operation),
-          parent,
-          relationship,
-          identity,
-          fields,
-          parent_key,
-          child_relation,
-          child_key,
-          opts
-        )
+        load =
+          prior(
+            if(new_set?, do: :insert, else: operation),
+            parent,
+            relationship,
+            identity,
+            fields,
+            parent_key,
+            child_relation,
+            child_key,
+            opts
+          )
 
-      with {:ok, state, owner} <-
-             load,
-           entries =
-             Enum.map(entries, fn entry ->
-               %{entry | attrs: Map.put(entry.attrs, to_string(child_key), owner)}
-             end),
-           request = %CandidateRequest{
-             operation: to_string(operation),
-             representation: representation,
-             relationship: to_string(relationship),
-             path: [to_string(relationship)],
-             parent_command: parent,
-             parent_key: parent_key,
-             child_relation: child_relation,
-             child_key: child_key,
-             identity_fields: Enum.map(identity, &to_string/1),
-             fields: Enum.map(fields, &to_string/1),
-             max_rows: 1000
-           },
-           {:ok, final, _} <-
-             SelectoUpdato.CandidateState.materialize(
-               fn _ ->
-                 {:ok, state}
-               end,
-               request,
-               entries
-             ),
-           final =
-             if(representation == :full_set and deletes_missing?(spec),
-               do: kept(final, entries, identity),
-               else: final
-             ),
-           :ok <- bounds(spec, final),
-           :ok <- unique(spec, final) do
+        with {:ok, state, owner} <-
+               load,
+             entries =
+               Enum.map(entries, fn entry ->
+                 %{entry | attrs: Map.put(entry.attrs, to_string(child_key), owner)}
+               end),
+             request = %CandidateRequest{
+               operation: to_string(operation),
+               representation: representation,
+               relationship: to_string(relationship),
+               path: [to_string(relationship)],
+               parent_command: parent,
+               parent_key: parent_key,
+               child_relation: child_relation,
+               child_key: child_key,
+               identity_fields: Enum.map(identity, &to_string/1),
+               fields: Enum.map(fields, &to_string/1),
+               max_rows: 1000
+             },
+             {:ok, final, _} <-
+               SelectoUpdato.CandidateState.materialize(
+                 fn _ ->
+                   {:ok, state}
+                 end,
+                 request,
+                 entries
+               ),
+             final =
+               if(representation == :full_set and deletes_missing?(spec),
+                 do: kept(final, entries, identity),
+                 else: final
+               ),
+             :ok <- bounds(spec, final),
+             :ok <- unique(spec, final, Keyword.get(opts, :collection_field_types, %{})) do
+          :ok
+        end
+      else
         :ok
       end
-    else
-      :ok
+
+    case result do
+      {:error, %Error{} = error} ->
+        path = Keyword.get(opts, :collection_path, [to_string(relationship)])
+        details = error.details |> Map.put(:path, path) |> Map.put_new(:code, error.type)
+        {:error, %{error | details: details}}
+
+      other ->
+        other
     end
   end
 
@@ -341,11 +352,14 @@ defmodule SelectoUpdato.DeclaredFlags do
       else: :ok
   end
 
-  defp unique(spec, rows) do
+  defp unique(spec, rows, types) do
     Enum.reduce_while(option(spec, :unique_by) || [], :ok, fn fields, :ok ->
       keys =
         Enum.map(rows, fn row ->
-          Enum.map(fields, &unique_value(Map.fetch(row, to_string(&1))))
+          Enum.map(
+            fields,
+            &typed_unique_value(Map.fetch(row, to_string(&1)), Map.get(types, to_string(&1)))
+          )
         end)
 
       cond do
@@ -365,6 +379,25 @@ defmodule SelectoUpdato.DeclaredFlags do
       end
     end)
   end
+
+  defp typed_unique_value({:ok, value}, type)
+       when type in [:decimal, :numeric, "decimal", "numeric"] and not is_nil(value) do
+    value = if is_float(value), do: Decimal.from_float(value), else: Decimal.new(value)
+    unique_value({:ok, value})
+  rescue
+    _ -> :error
+  end
+
+  defp typed_unique_value({:ok, value}, type) when type in [:boolean, "boolean"] do
+    case value do
+      v when v in [true, 1] -> {:ok, true}
+      v when v in [false, 0] -> {:ok, false}
+      nil -> {:ok, nil}
+      _ -> :error
+    end
+  end
+
+  defp typed_unique_value(value, _type), do: unique_value(value)
 
   defp unique_value({:ok, %Decimal{} = v}),
     do: {:ok, Decimal.to_string(Decimal.normalize(v), :normal)}

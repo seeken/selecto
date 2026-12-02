@@ -2,7 +2,7 @@ defmodule SelectoUpdato.CandidateState do
   @moduledoc """
   Typed host boundary for hydrating a complete nested collection candidate.
 
-  The provider is configured by trusted host code at the governed execution
+  The library derives the provider from the adapter-owned prepared execution
   boundary. It returns prior rows only; this module applies the submitted delta
   so callers cannot claim that a partial collection is complete.
   """

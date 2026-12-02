@@ -68,6 +68,8 @@ defmodule SelectoUpdato.PortableCommand do
       :collection_field_types,
       :collection_parent_field_types,
       :collection_scope_predicate,
+      :collection_scope_columns,
+      :collection_path,
       :graph_root_tenant,
       :rule_candidate_types,
       :rule_candidate_relation,
@@ -106,8 +108,8 @@ defmodule SelectoUpdato.PortableCommand do
 
   @doc false
   def compile_flat_internal(%Operation{} = operation, opts) when is_list(opts) do
-    # Public entry point: always compile the contract from the operation's own
-    # domain. Caller-supplied contracts are never trusted.
+    # Library-only path for graph bindings and adapter-derived state. Compile
+    # the contract from the operation's own domain on every call.
     result =
       with {:ok, contract} <- compile_contract(operation.domain) do
         do_compile_flat(operation, contract, opts)
@@ -2115,6 +2117,19 @@ defmodule SelectoUpdato.PortableCommand do
          assignments
        )
        when is_list(fields) do
+    if Enum.all?(fields, &field_name?/1),
+      do: validate_upsert_field_names(fields, contract, assignments),
+      else: {:error, Error.new(:invalid_write, "upsert_update_fields must contain field names")}
+  end
+
+  defp validate_upsert_field_mask(%Operation{type: :upsert, upsert_update_fields: fields}, _, _)
+       when not is_nil(fields),
+       do:
+         {:error, Error.new(:invalid_write, "upsert_update_fields must be a list of field names")}
+
+  defp validate_upsert_field_mask(%Operation{}, _contract, _assignments), do: :ok
+
+  defp validate_upsert_field_names(fields, contract, assignments) do
     allowed = upsert_update_fields(contract, assignments)
 
     case Enum.find(fields, &(not (is_atom(&1) or is_binary(&1)) or to_string(&1) not in allowed)) do
@@ -2136,13 +2151,6 @@ defmodule SelectoUpdato.PortableCommand do
          )}
     end
   end
-
-  defp validate_upsert_field_mask(%Operation{type: :upsert, upsert_update_fields: fields}, _, _)
-       when not is_nil(fields),
-       do:
-         {:error, Error.new(:invalid_write, "upsert_update_fields must be a list of field names")}
-
-  defp validate_upsert_field_mask(%Operation{}, _contract, _assignments), do: :ok
 
   defp upsert_update_fields(contract, assignments) do
     assignments

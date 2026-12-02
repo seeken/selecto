@@ -247,6 +247,7 @@ defmodule SelectoUpdato.NestedGraph do
             collection_opts =
               opts
               |> Keyword.put(:collection_field_types, field_types(child_contract))
+              |> Keyword.put(:collection_path, path ++ [normalize_path_segment(name)])
               |> Keyword.put(:collection_scope_predicate, scope)
               |> Keyword.put(
                 :collection_scope_columns,
@@ -314,6 +315,7 @@ defmodule SelectoUpdato.NestedGraph do
          collection_opts =
            opts
            |> Keyword.put(:collection_field_types, field_types(child_contract))
+           |> Keyword.put(:collection_path, path)
            |> Keyword.put(:collection_scope_predicate, collection_scope)
            |> Keyword.put(
              :collection_scope_columns,
@@ -395,6 +397,7 @@ defmodule SelectoUpdato.NestedGraph do
            ),
          delete_missing? =
            strategy == :sync and delete_missing?(spec, representation),
+         strategy = if(strategy == :sync and not delete_missing?, do: :ordered, else: strategy),
          :ok <- validate_child_operations(spec, rows, path),
          :ok <- validate_delete_missing_policy(spec, delete_missing?, path),
          {:ok, sync_predicate} <-
@@ -678,7 +681,7 @@ defmodule SelectoUpdato.NestedGraph do
           }
         }
 
-        nested_row = {row_id, row_path, child_operation.type, nested_payload, command}
+        nested_row = {row_id, row_path, command.operation, nested_payload, command}
         {:cont, {:ok, rows ++ [{row, nested_row}]}}
       else
         {:error, %Error{} = error} ->
@@ -689,6 +692,10 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp compile_descendants(nested_by_row, child_domain, child_contract, node_id, opts, depth) do
     Enum.reduce_while(nested_by_row, {:ok, []}, fn
+      {_row_id, _row_path, _operation, nested, _command}, {:ok, nodes}
+      when map_size(nested) == 0 and map_size(child_contract.relationships) == 0 ->
+        {:cont, {:ok, nodes}}
+
       {row_id, row_path, operation, nested, command}, {:ok, nodes} ->
         nested_opts =
           opts
@@ -2129,6 +2136,7 @@ defmodule SelectoUpdato.NestedGraph do
         value when value in [:insert, "insert", :nested_insert, "nested_insert"] -> :create
         value when value in [:update, "update", :nested_update, "nested_update"] -> :update
         value when value in [:delete, "delete"] -> :delete
+        value when value in [:upsert, "upsert"] -> :upsert
         _value -> nil
       end)
       |> Enum.reject(&is_nil/1)

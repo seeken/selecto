@@ -137,7 +137,11 @@ defmodule SelectoUpdato.WriteFlagsReviewTest do
   test "E-13 explicit masks validate type, normalize atoms and identify unassigned fields" do
     d = domain("review_parents", [:name, :note])
     op = d |> SelectoUpdato.new() |> SelectoUpdato.upsert(%{id: 1, name: "A"})
-    assert {:error, _} = PortableCommand.compile(%{op | upsert_update_fields: "name"})
+
+    for mask <- ["name", true, [%{}], [1], [nil]] do
+      assert {:error, _} = PortableCommand.compile(%{op | upsert_update_fields: mask})
+    end
+
     assert {:ok, cmd, _} = PortableCommand.compile(%{op | upsert_update_fields: [:name]})
     assert cmd.metadata.upsert_update_fields == ["name"]
     assert {:error, e} = PortableCommand.compile(%{op | upsert_update_fields: ["note"]})
@@ -245,7 +249,7 @@ defmodule SelectoUpdato.WriteFlagsReviewTest do
                candidate_state_provider: loader
              )
 
-    assert error.details.path == ["children"]
+    assert Enum.map(error.details.path, &to_string/1) == ["children"]
   end
 
   test "E-6 scoped parent upsert refuses before hydration" do
@@ -258,5 +262,57 @@ defmodule SelectoUpdato.WriteFlagsReviewTest do
       |> SelectoUpdato.upsert(%{id: 1, name: "first", children: []})
 
     assert code(PortableCommand.compile(op)) == :query_enforcement_unsupported_operation
+  end
+
+  test "E-6 an existing parent upsert carries the normal protected membership lock" do
+    d = family(%{max_items: 5})
+    op = d |> SelectoUpdato.new() |> SelectoUpdato.upsert(%{id: 1, name: "first", children: []})
+
+    loader = fn
+      %Selecto.Write.RecordRequest{} ->
+        {:ok,
+         %Selecto.Write.RecordState{values: %{"id" => 1}, complete?: true, protection: :locked}}
+
+      %Selecto.Write.CandidateRequest{} ->
+        {:ok,
+         SelectoUpdato.CandidateState.complete([], protection: :locked, revision: %{parent_id: 1})}
+    end
+
+    assert {:ok, graph, _} =
+             PortableCommand.compile_internal(op, candidate_state_provider: loader)
+
+    assert graph.metadata.membership_parent_lock == %{parent_key: :id}
+    assert hd(hd(graph.nodes).rows).command.operation == :update
+  end
+
+  test "E-8 native temporal and decimal values form stable uniqueness tuples" do
+    for {type, first, same, other} <- [
+          {:date, ~D[2026-01-01], ~D[2026-01-01], ~D[2026-01-02]},
+          {:naive_datetime, ~N[2026-01-01 12:00:00], ~N[2026-01-01 12:00:00],
+           ~N[2026-01-02 12:00:00]},
+          {:utc_datetime, ~U[2026-01-01 12:00:00Z], ~U[2026-01-01 12:00:00Z],
+           ~U[2026-01-02 12:00:00Z]},
+          {:decimal, Decimal.new("1.0"), Decimal.new("1.00"), Decimal.new("2.0")}
+        ] do
+      d =
+        family(%{unique_by: [[:day]]})
+        |> put_in(
+          [:writes, :relationships, :children, :domain, :source, :columns, :day, :type],
+          type
+        )
+
+      op = fn value ->
+        d
+        |> SelectoUpdato.new()
+        |> SelectoUpdato.insert(%{
+          id: 3,
+          name: "typed",
+          children: [%{id: 31, sku: "A", day: first}, %{id: 32, sku: "B", day: value}]
+        })
+      end
+
+      assert code(PortableCommand.compile(op.(same))) == :invalid_graph
+      assert {:ok, _, _} = PortableCommand.compile(op.(other))
+    end
   end
 end

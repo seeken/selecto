@@ -137,7 +137,7 @@ defmodule SelectoUpdato.DirectWrite do
          :ok <- command_shape(type, command),
          {:ok, filter} <- predicate(command["predicate"]),
          {:ok, operation} <- builder(domain, type, command, filter, opts),
-         {:ok, compiled, _context} <- PortableCommand.compile_flat(operation),
+         {:ok, compiled, _context} <- compile_bridge(operation),
          :ok <- update_fields(type, command["upsert_update_fields"], compiled) do
       {:ok, operation}
     else
@@ -151,6 +151,13 @@ defmodule SelectoUpdato.DirectWrite do
         invalid()
     end
   end
+
+  # Upsert collection requirements depend on its protected insert/conflict
+  # branch. Build validates scalar intent; execute resolves that branch.
+  defp compile_bridge(%{type: :upsert} = operation),
+    do: PortableCommand.compile_flat_internal(operation, [])
+
+  defp compile_bridge(operation), do: PortableCommand.compile_flat(operation)
 
   defp root(%{"relation" => "root"}), do: :ok
 
