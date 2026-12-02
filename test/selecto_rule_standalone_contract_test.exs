@@ -65,7 +65,7 @@ defmodule Selecto.Rule.StandaloneContractTest do
       |> put_in([:bindings, :quantity, :rule, :version], 900_719_925_474_099_312_345)
 
     assert {:ok, contract} = Contract.compile_rules(rules)
-    assert contract.definitions["positive"].version == 900_719_925_474_099_312_345
+    assert contract.definitions["positive"].version == "900719925474099312345"
     assert contract.bindings["quantity"].rule.version == contract.definitions["positive"].version
 
     for version <- ["0", "01", "+1", "1.0", "1e0", " 1", "1\n", String.duplicate("1", 4097)] do
@@ -214,7 +214,7 @@ defmodule Selecto.Rule.StandaloneContractTest do
              Evaluator.evaluate(contract, :candidate, %{"reference" => " ab12 "})
 
     assert %{
-             disposition: :passed,
+             disposition: :not_applicable,
              values: %{"reference" => "ZZ99"},
              outcomes: [%{disposition: :not_applicable}]
            } =

@@ -2,9 +2,12 @@ defmodule Selecto.Rule.TypeTest do
   use ExUnit.Case, async: true
   alias Selecto.Rule.{Contract, Evaluator}
 
-  test "type predicates preserve text even when it is an exact numeric operand" do
+  test "decimal accepts exact decimal text without changing delivered integer membership" do
     for value <- ["0.1", "1", "-2", "1e3", "+1", " 2 "] do
-      assert {:failed, %{code: :invalid_type}} = check("decimal", value)
+      if value in ["0.1", "1", "-2"],
+        do: assert(:passed == check("decimal", value)),
+        else: assert(match?({:failed, %{code: :invalid_type}}, check("decimal", value)))
+
       assert {:failed, %{code: :invalid_type}} = check("integer", value)
       assert :passed = check("text", value)
     end
@@ -14,11 +17,12 @@ defmodule Selecto.Rule.TypeTest do
   end
 
   test "genuine numeric kinds retain decimal membership without changing integer membership" do
-    for value <- [0, -2, 0.1, Decimal.new("0.1")] do
+    for value <- [0, -2, Decimal.new("0.1")] do
       assert :passed = check("decimal", value)
       assert {:failed, %{code: :invalid_type}} = check("text", value)
     end
 
+    assert {:failed, %{code: :invalid_type}} = check("decimal", 0.1)
     assert :passed = check("integer", 1)
     assert {:failed, %{code: :invalid_type}} = check("integer", 1.0)
     assert {:failed, %{code: :invalid_type}} = check("integer", Decimal.new(1))

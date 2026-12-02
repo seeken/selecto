@@ -8,7 +8,7 @@ defmodule Selecto.Rule.Budget do
 
   @work 2_000_000
   @bytes 4096
-  @text_bytes 16_384
+  @text_bytes 4096
   @items 1000
   @max_integer String.duplicate("9", @bytes) |> String.to_integer()
 
@@ -64,6 +64,7 @@ defmodule Selecto.Rule.Budget do
     integer(coef, counter)
     if abs(exponent) > @bytes, do: refuse()
     digits = byte_size(Integer.to_string(coef))
+    if digits > 1024, do: refuse()
     size = if exponent < 0, do: max(digits, 1 - exponent) + 2, else: digits + exponent
     if size + if(sign < 0, do: 1, else: 0) > @bytes, do: refuse()
     spend(counter, size)

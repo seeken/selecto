@@ -134,12 +134,10 @@ defmodule Selecto.Rule.ResourceTest do
 
     assert %{
              disposition: :error,
-             values: %{subject: original},
+             values: %{},
              outcomes: [%{code: :evaluation_limit}]
            } =
              Evaluator.evaluate(contract, :candidate, %{subject: String.duplicate(" ", 17_000)})
-
-    assert byte_size(original) == 17_000
 
     assert {:error, %{code: :evaluation_limit}} =
              Evaluator.normalize([%{"op" => "text.trim"}], String.duplicate(" ", 17_000))
@@ -201,8 +199,21 @@ defmodule Selecto.Rule.ResourceTest do
 
     assert {:ok, contract} = Contract.compile_rules(authored)
 
-    assert %{disposition: :error, outcomes: [_, %{code: :evaluation_limit}]} =
+    # Equal location pipelines run once, independently of sibling bindings.
+    assert %{disposition: :not_applicable, outcomes: [_, _]} =
              Evaluator.evaluate(contract, :candidate, %{subject: String.duplicate("a", 4000)})
+
+    excessive =
+      put_in(
+        authored,
+        [:normalizers, :trim, :steps],
+        List.duplicate(%{op: "text.trim", profile: "ascii_v1"}, 600)
+      )
+
+    assert {:ok, costly} = Contract.compile_rules(excessive)
+
+    assert %{disposition: :error} =
+             Evaluator.evaluate(costly, :candidate, %{subject: String.duplicate("a", 4000)})
 
     ordinary =
       put_in(authored, [:normalizers, :trim, :steps], [%{op: "text.trim", profile: "ascii_v1"}])
@@ -250,15 +261,16 @@ defmodule Selecto.Rule.ResourceTest do
 
     assert {:ok, contract} = Contract.compile_rules(authored)
 
-    assert %{disposition: :error, values: %{subject: "a"}, outcomes: outcomes} =
+    assert %{disposition: :error, values: %{}, outcomes: outcomes} =
              Evaluator.evaluate(contract, :candidate, %{
                subject: String.duplicate(" ", 5000) <> "a"
              })
 
     assert List.last(outcomes).code == :evaluation_limit
 
-    # Non-pattern scalar rules preserve the existing declared document limit.
-    assert :passed = check(%{op: "text.length", exact: 16_384}, String.duplicate("x", 16_384))
+    # Portable text admission has the same 4096-byte ceiling in every branch.
+    assert {:error, %{code: :evaluation_limit}} =
+             check(%{op: "text.length", exact: 16_384}, String.duplicate("x", 16_384))
 
     assert {:error, %{code: :evaluation_limit}} =
              check(pattern("x*"), String.duplicate("x", 4097))
@@ -329,12 +341,12 @@ defmodule Selecto.Rule.ResourceTest do
 
   test "long literals inside Selecto's bounds stay exact beyond Decimal's decimal128 defaults" do
     # Decimal 3 parses and rounds at 34 significant digits by default. Rule
-    # literals and values are bounded by Selecto (4096 bytes and the work
-    # budget), so a 60-digit or 4096-byte literal must still compile and
+    # literals and values are bounded by Selecto (1024 digits and the work
+    # budget), so a 60-digit or 1024-digit literal must still compile and
     # evaluate exactly.
     integer = String.duplicate("9", 60)
     fraction = "0." <> String.duplicate("0", 58) <> "1"
-    widest = String.duplicate("7", 4096)
+    widest = String.duplicate("7", 1024)
 
     assert :passed = check(%{op: "number.lte", bound: integer}, integer)
 

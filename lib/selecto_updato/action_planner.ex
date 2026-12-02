@@ -327,7 +327,8 @@ defmodule SelectoUpdato.ActionPlanner do
            RuleValidation.validate_action_inputs(
              rule_contract,
              id(map_get(action, :id)),
-             inputs
+             inputs,
+             map_get(map_get(action, :execution) || %{}, :operation)
            ),
          {:ok, execution} <- selected_execution(action, selected_variant),
          {:ok, execution_case, execution} <- select_execution_case(execution, inputs),

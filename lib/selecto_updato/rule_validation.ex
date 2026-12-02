@@ -68,8 +68,7 @@ defmodule SelectoUpdato.RuleValidation do
     values = Map.new(assignments, &{&1.field, literal(&1.value)})
     rules = rules_for_fields(contract)
 
-    with {:ok, values} <- validate_legacy_fields(contract, values),
-         {:ok, candidate_values} <- candidate_values(operation, values, opts),
+    with {:ok, candidate_values} <- candidate_values(operation, values, opts),
          candidate_result <-
            Evaluator.evaluate(rules, :candidate, candidate_values, operation: operation),
          {:ok, normalized} <- accept(candidate_result),
@@ -114,10 +113,7 @@ defmodule SelectoUpdato.RuleValidation do
       subject: subject
     }
 
-    submitted = Map.new(assignments, &{&1.field, literal(&1.value)})
-
-    with {:ok, _values} <- validate_legacy_fields(contract, submitted),
-         {:ok, state} <- project_upsert(request, opts),
+    with {:ok, state} <- project_upsert(request, opts),
          {:ok, request, state} <- choice_upsert_state(request, state, rules, opts),
          {:ok, normalized} <-
            rules |> Evaluator.evaluate(:candidate, state.values, operation: :upsert) |> accept(),
@@ -552,12 +548,16 @@ defmodule SelectoUpdato.RuleValidation do
 
   @spec validate_action_inputs(Contract.t(), atom() | String.t(), map()) ::
           {:ok, map()} | {:error, map()}
-  def validate_action_inputs(%Contract{} = contract, action, values) do
+  def validate_action_inputs(%Contract{} = contract, action, values, operation \\ nil) do
     contract
-    |> Evaluator.evaluate(:action_input, values, action: action)
+    |> Evaluator.evaluate(:action_input, values, action: action, operation: operation)
     |> case do
-      %{disposition: :passed, values: normalized} -> {:ok, normalized}
-      result -> {:error, action_error(result)}
+      %{disposition: disposition, values: normalized}
+      when disposition in [:passed, :not_applicable] ->
+        {:ok, normalized}
+
+      result ->
+        {:error, action_error(result)}
     end
   end
 
@@ -581,23 +581,6 @@ defmodule SelectoUpdato.RuleValidation do
       {:error, error} when is_map(error) ->
         {:error, error}
     end
-  end
-
-  defp validate_legacy_fields(contract, values) do
-    Enum.reduce_while(values, {:ok, values}, fn {field, value}, {:ok, current} ->
-      validators =
-        contract
-        |> WriteContract.field_spec(field)
-        |> case do
-          %{} = spec -> Map.get(spec, :validators, [])
-          nil -> []
-        end
-
-      case evaluate_legacy_validators(validators, value, [field]) do
-        :ok -> {:cont, {:ok, current}}
-        {:error, error} -> {:halt, {:error, error}}
-      end
-    end)
   end
 
   defp candidate_values(operation, submitted, opts) do
@@ -913,7 +896,8 @@ defmodule SelectoUpdato.RuleValidation do
     end
   end
 
-  defp accept_nested(%{disposition: :passed, values: values}, _path), do: {:ok, values}
+  defp accept_nested(%{disposition: disposition, values: values}, _path)
+       when disposition in [:passed, :not_applicable], do: {:ok, values}
 
   defp accept_nested(result, path) do
     {:error,
@@ -928,19 +912,14 @@ defmodule SelectoUpdato.RuleValidation do
      )}
   end
 
-  defp evaluate_legacy_validators(validators, value, path) do
-    Enum.reduce_while(validators, :ok, fn validator, :ok ->
-      evaluate_legacy_validator(validator, value, path)
-    end)
-  end
-
   defp evaluate_inline_tests(tests, value, path) do
     Enum.reduce_while(tests, :ok, fn test, :ok ->
       evaluate_inline_test(test, value, path)
     end)
   end
 
-  defp accept(%{disposition: :passed, values: values}), do: {:ok, values}
+  defp accept(%{disposition: disposition, values: values})
+       when disposition in [:passed, :not_applicable], do: {:ok, values}
 
   defp accept(result) do
     {:error,
@@ -952,12 +931,6 @@ defmodule SelectoUpdato.RuleValidation do
          obligations: result.obligations
        }
      )}
-  end
-
-  defp write_error(path, result) do
-    Error.new(:validation, "write field validation failed",
-      details: %{code: :data_rule_failed, path: path, result: result}
-    )
   end
 
   defp action_error(result) do
@@ -1001,23 +974,6 @@ defmodule SelectoUpdato.RuleValidation do
   defp disposition_code(:pending), do: :required_data_rule_pending
   defp disposition_code(:failed), do: :data_rule_failed
   defp disposition_code(_disposition), do: :data_rule_error
-
-  defp evaluate_legacy_validator(validator, value, path) do
-    case Legacy.field_test(validator) do
-      {:ok, test} ->
-        case Evaluator.evaluate_test(test, value) do
-          :passed -> {:cont, :ok}
-          result -> {:halt, {:error, write_error(path, result)}}
-        end
-
-      :unsupported ->
-        {:halt,
-         {:error,
-          Error.new(:validation, "write field validator is unsupported",
-            details: %{code: :unsupported_write_rule, path: path, validator: inspect(validator)}
-          )}}
-    end
-  end
 
   defp evaluate_inline_test(test, value, path) do
     case Contract.compile_test(test) do

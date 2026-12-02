@@ -42,7 +42,8 @@ defmodule Selecto.Rule.Contract do
             normalizers: %{},
             bindings: %{},
             fingerprint: nil,
-            required_features: []
+            required_features: [],
+            origins: %{}
 
   @type t :: %__MODULE__{}
 
@@ -54,8 +55,10 @@ defmodule Selecto.Rule.Contract do
   def compile(%{domain: %{}, schema_version: _} = normalized), do: compile_normalized(normalized)
 
   def compile(input) when is_map(input) do
-    {:ok, normalized, _diagnostics} = Domain.normalize(input)
-    compile_normalized(normalized)
+    case Domain.normalize(input) do
+      {:ok, normalized, _diagnostics} -> compile_normalized(normalized)
+      {:error, diagnostics} -> {:error, diagnostics.errors}
+    end
   end
 
   def compile(_input),
@@ -101,6 +104,108 @@ defmodule Selecto.Rule.Contract do
     end
   end
 
+  @doc "Returns the canonical authored artifact, without derived export fields."
+  def authored(%__MODULE__{} = contract) do
+    exported = project(contract)
+
+    %{
+      "schema" => @schema,
+      "definitions" =>
+        Map.new(exported["definitions"], fn {id, d} ->
+          d = Map.drop(d, ["id"])
+          d = if d["message"] == %{}, do: Map.delete(d, "message"), else: d
+          {id, Map.update!(d, "test", &authored_test/1)}
+        end),
+      "normalizers" =>
+        Map.new(exported["normalizers"], fn {id, n} -> {id, Map.delete(n, "id")} end),
+      "bindings" =>
+        Map.new(exported["bindings"], fn {id, b} ->
+          b = Map.drop(b, ["id", "stage"]) |> Map.reject(fn {_k, v} -> is_nil(v) end)
+          b = if b["condition"], do: Map.update!(b, "condition", &authored_test/1), else: b
+          {id, b}
+        end)
+    }
+  end
+
+  @doc "Explains bindings as portable AST rows; origins never affect fingerprints."
+  def explain(%__MODULE__{} = contract) do
+    contract.bindings
+    |> Enum.sort()
+    |> Enum.map(fn {id, b} ->
+      d = Map.fetch!(contract.definitions, b.rule.id)
+
+      %{
+        "id" => id,
+        "path" => b.subject.path,
+        "stage" => b.stage,
+        "operations" => b.operations,
+        "enforcement" => b.enforcement,
+        "test" => authored_test(portable(d.test)),
+        "message" => portable(d.message),
+        "origin" => Map.get(contract.origins, id, "top-level"),
+        "host_requirements" =>
+          case b.stage do
+            "candidate" -> ["complete_candidate"]
+            "transaction" -> ["authoritative_transaction"]
+            "evidence" -> ["authoritative_evidence"]
+            _ -> []
+          end
+      }
+    end)
+  end
+
+  defp authored_test(%{"type" => "integer", "value" => v, "decimal" => _}),
+    do: String.to_integer(v)
+
+  defp authored_test(%{"type" => "decimal", "value" => v, "decimal" => _}), do: v
+  defp authored_test(v) when is_map(v), do: Map.new(v, fn {k, v} -> {k, authored_test(v)} end)
+  defp authored_test(v) when is_list(v), do: Enum.map(v, &authored_test/1)
+  defp authored_test(v), do: v
+
+  defp portable_tests(definitions, bindings) do
+    tests =
+      Enum.map(definitions, fn {_, d} -> d.test end) ++
+        Enum.map(bindings, fn {_, b} -> b.condition end)
+
+    if Enum.any?(tests, &extension_test?/1),
+      do:
+        {:error,
+         error(:unsupported_rule_operator, [:rules], "unsupported portable rule operator")},
+      else: :ok
+  end
+
+  defp extension_test?(%{"op" => op})
+       when op in ~w(object.shape temporal.date temporal.time temporal.instant temporal.compare_path),
+       do: true
+
+  defp extension_test?(v) when is_map(v), do: Enum.any?(Map.values(v), &extension_test?/1)
+  defp extension_test?(v) when is_list(v), do: Enum.any?(v, &extension_test?/1)
+  defp extension_test?(_), do: false
+
+  defp consistent_normalizers(bindings, normalizers) do
+    bindings
+    |> Enum.group_by(fn {_, b} -> {b.stage, b.subject[:action], b.subject.path} end)
+    |> Enum.reduce_while(:ok, fn {_, bs}, :ok ->
+      pipelines =
+        bs
+        |> Enum.flat_map(fn {_, b} ->
+          if b.normalizer, do: [Map.fetch!(normalizers, b.normalizer.id).steps], else: []
+        end)
+        |> Enum.uniq()
+
+      if length(pipelines) > 1,
+        do:
+          {:halt,
+           {:error,
+            error(
+              :conflicting_normalizers,
+              [:rules],
+              "two different normalizer pipelines on the same location; use one normalize pipeline"
+            )}},
+        else: {:cont, :ok}
+    end)
+  end
+
   defp portable_diagnostic(%{code: code} = diagnostic) do
     portable_code =
       case code do
@@ -110,7 +215,9 @@ defmodule Selecto.Rule.Contract do
                :invalid_text_pattern,
                :evaluation_limit,
                :unknown_rule_option,
-               :unsupported_rule_operator
+               :unsupported_rule_operator,
+               :invalid_related_value_rule,
+               :conflicting_normalizers
              ] ->
           code
 
@@ -181,7 +288,7 @@ defmodule Selecto.Rule.Contract do
     case compile_authored_rules(rules) do
       {:ok, contract} ->
         case resolve_subjects(contract, normalized) do
-          {:ok, contract} -> {:ok, contract}
+          {:ok, contract} -> {:ok, %{contract | origins: Map.get(normalized, :rule_origins, %{})}}
           {:error, error} -> {:error, [error]}
         end
 
@@ -263,7 +370,9 @@ defmodule Selecto.Rule.Contract do
          {:ok, definitions} <- compile_registry(value(rules, :definitions, %{}), :definition),
          {:ok, normalizers} <- compile_registry(value(rules, :normalizers, %{}), :normalizer),
          {:ok, bindings} <- compile_registry(value(rules, :bindings, %{}), :binding),
-         :ok <- validate_bindings(bindings, definitions, normalizers) do
+         :ok <- validate_bindings(bindings, definitions, normalizers),
+         :ok <- portable_tests(definitions, bindings),
+         :ok <- consistent_normalizers(bindings, normalizers) do
       {:ok,
        finish(%__MODULE__{
          definitions: definitions,
@@ -428,7 +537,7 @@ defmodule Selecto.Rule.Contract do
       key = value(message, :key)
       default = value(message, :default)
 
-      if Enum.all?([key, default], &(is_nil(&1) or (is_binary(&1) and String.trim(&1) != ""))) do
+      if Enum.all?([key, default], &(is_nil(&1) or is_binary(&1))) do
         {:ok, compact(%{key: key, default: default})}
       else
         {:error,
@@ -562,7 +671,8 @@ defmodule Selecto.Rule.Contract do
         compile_logical_test(test, path, depth, op)
 
       op == "not" ->
-        with {:ok, child} <- compile_test(value(test, :rule), path ++ [:rule], depth + 1) do
+        with :ok <- known_keys(test, ~w(op rule), path),
+             {:ok, child} <- compile_test(value(test, :rule), path ++ [:rule], depth + 1) do
           {:ok, %{"op" => op, "rule" => child}}
         end
 
@@ -621,7 +731,7 @@ defmodule Selecto.Rule.Contract do
     with :ok <- known_keys(test, ~w(op type), path),
          type when is_binary(type) <- value(test, :type) do
       if type in supported do
-        {:ok, %{"op" => "type.is", "type" => type}}
+        {:ok, %{"op" => "type.is", "type" => if(type == "string", do: "text", else: type)}}
       else
         invalid_type_rule(path, supported)
       end
@@ -1232,7 +1342,7 @@ defmodule Selecto.Rule.Contract do
     "sha256:#{digest}"
   end
 
-  defp canonical_json(value),
+  def canonical_json(value),
     do: value |> portable() |> encode_canonical_json() |> IO.iodata_to_binary()
 
   defp encode_canonical_json(map) when is_map(map) do
@@ -1254,9 +1364,14 @@ defmodule Selecto.Rule.Contract do
        do: Jason.encode!(value)
 
   defp test_features(%{"op" => op} = test) when op in ["all", "any"],
-    do: ["rule:logic"] ++ Enum.flat_map(test["rules"], &test_features/1)
+    do: ["rule:logic", "rule:#{op}"] ++ Enum.flat_map(test["rules"], &test_features/1)
 
-  defp test_features(%{"op" => "not", "rule" => rule}), do: ["rule:logic" | test_features(rule)]
+  defp test_features(%{"op" => "not", "rule" => rule}),
+    do: ["rule:logic", "rule:not" | test_features(rule)]
+
+  defp test_features(%{"op" => "path.test", "test" => test}),
+    do: ["rule:path.test" | test_features(test)]
+
   defp test_features(%{"op" => op}), do: ["rule:#{op}"]
 
   defp known_keys(map, allowed, path) do
@@ -1271,11 +1386,17 @@ defmodule Selecto.Rule.Contract do
   end
 
   defp positive_version(version, _path) when is_integer(version) and version > 0,
-    do: {:ok, version}
+    do: {:ok, if(version <= 9_007_199_254_740_991, do: version, else: Integer.to_string(version))}
 
   defp positive_version(version, path) when is_binary(version) and byte_size(version) <= 4096 do
     if Regex.match?(~r/\A[1-9][0-9]*\z/, version),
-      do: {:ok, String.to_integer(version)},
+      do:
+        {:ok,
+         if(
+           byte_size(version) < 16 or (byte_size(version) == 16 and version <= "9007199254740991"),
+           do: String.to_integer(version),
+           else: version
+         )},
       else: invalid_version(path)
   end
 
@@ -1534,6 +1655,9 @@ defmodule Selecto.Rule.Contract do
   defp string_keys(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
   defp compact(map), do: Map.reject(map, fn {_key, value} -> is_nil(value) end)
 
+  defp portable(%{type: type, value: value, decimal: %Decimal{}}),
+    do: %{"type" => type, "value" => value, "decimal" => value}
+
   defp portable(%Decimal{} = value), do: Decimal.to_string(value, :normal)
 
   defp portable(map) when is_map(map),
@@ -1573,23 +1697,25 @@ defmodule Selecto.Rule.Contract do
   defp compile_logical_test(test, path, depth, op) do
     children = value(test, :rules)
 
-    if is_list(children) and children != [] do
-      children
-      |> Enum.with_index()
-      |> Enum.reduce_while({:ok, []}, fn {child, index}, {:ok, acc} ->
-        compile_logical_child(child, path, index, depth, acc)
-      end)
-      |> case do
-        {:ok, compiled} -> {:ok, %{"op" => op, "rules" => compiled}}
-        error -> error
+    with :ok <- known_keys(test, ~w(op rules), path) do
+      if is_list(children) and children != [] do
+        children
+        |> Enum.with_index()
+        |> Enum.reduce_while({:ok, []}, fn {child, index}, {:ok, acc} ->
+          compile_logical_child(child, path, index, depth, acc)
+        end)
+        |> case do
+          {:ok, compiled} -> {:ok, %{"op" => op, "rules" => compiled}}
+          error -> error
+        end
+      else
+        {:error,
+         error(
+           :invalid_logical_rule,
+           path ++ [:rules],
+           "all/any require a non-empty rules list"
+         )}
       end
-    else
-      {:error,
-       error(
-         :invalid_logical_rule,
-         path ++ [:rules],
-         "all/any require a non-empty rules list"
-       )}
     end
   end
 

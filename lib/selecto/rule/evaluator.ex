@@ -32,15 +32,60 @@ defmodule Selecto.Rule.Evaluator do
       |> Keyword.put(:rule_budget, Budget.new())
       |> Keyword.put(:rule_original_values, values)
 
-    {values, outcomes, obligations} =
+    bindings =
       contract.bindings
-      |> Enum.sort_by(fn {id, _binding} -> id end)
-      |> Enum.reduce({values, [], []}, fn {_id, binding}, {current, outcomes, obligations} ->
-        if applies?(binding, scope, opts) do
-          evaluate_binding(contract, binding, current, outcomes, obligations, opts)
-        else
-          {current, outcomes, obligations}
-        end
+      |> Enum.sort()
+      |> Enum.map(&elem(&1, 1))
+      |> Enum.filter(&applies?(&1, scope, opts))
+
+    errors =
+      Map.new(bindings, fn binding ->
+        definition = Map.fetch!(contract.definitions, binding.rule.id)
+        result = preflight_binding(definition, binding, values, opts)
+        {binding.id, result}
+      end)
+
+    if Enum.any?(errors, fn {_, r} -> match?({:error, %{code: :evaluation_limit}}, r) end),
+      do: Budget.refuse()
+
+    {values, normalization_errors} = normalize_locations(contract, bindings, values, opts)
+
+    {outcomes, obligations} =
+      Enum.reduce(bindings, {[], []}, fn binding, {outcomes, obligations} ->
+        definition = Map.fetch!(contract.definitions, binding.rule.id)
+        location = {binding.stage, binding.subject[:action], binding.subject.path}
+
+        result =
+          cond do
+            errors[binding.id] != :ok ->
+              errors[binding.id]
+
+            unavailable?(binding, opts) ->
+              :pending
+
+            normalization_errors[location] ->
+              normalization_errors[location]
+
+            true ->
+              value = fetch_path(values, binding.subject.path, opts)
+
+              evaluation_opts =
+                opts |> Keyword.put(:values, values) |> Keyword.put(:condition_values, values)
+
+              evaluate_normalized_condition(binding, value, evaluation_opts, values, definition)
+          end
+
+        obligation = %{
+          binding_id: binding.id,
+          stage: binding.stage,
+          rule: binding.rule,
+          enforcement: binding.enforcement
+        }
+
+        {if(result == :pending,
+           do: outcomes,
+           else: outcomes ++ [outcome(binding, definition, result)]
+         ), if(result == :pending, do: obligations ++ [obligation], else: obligations)}
       end)
 
     %Result{
@@ -49,6 +94,26 @@ defmodule Selecto.Rule.Evaluator do
       obligations: obligations,
       disposition: overall_disposition(outcomes, obligations)
     }
+  rescue
+    Budget.Limit ->
+      binding =
+        contract.bindings
+        |> Enum.sort()
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.find(&applies?(&1, to_string(scope), opts))
+
+      outcomes =
+        if binding,
+          do: [
+            outcome(
+              binding,
+              Map.fetch!(contract.definitions, binding.rule.id),
+              evaluation_limit()
+            )
+          ],
+          else: []
+
+      %Result{disposition: :error, values: %{}, outcomes: outcomes}
   end
 
   @doc "Evaluates one compiled test against one value."
@@ -73,11 +138,15 @@ defmodule Selecto.Rule.Evaluator do
   defp normalize_steps(steps, value, opts) do
     Budget.artifact(steps, Keyword.fetch!(opts, :rule_budget))
 
-    Enum.reduce_while(steps, {:ok, value}, fn step, {:ok, current} ->
-      case safe_normalize_step(step, current, opts) do
-        {:ok, normalized} -> {:cont, {:ok, normalized}}
-        {:error, error} -> {:halt, {:error, error}}
-      end
+    Enum.reduce_while(steps, {:ok, value}, fn
+      _step, {:ok, nil} ->
+        {:halt, {:ok, nil}}
+
+      step, {:ok, current} ->
+        case safe_normalize_step(step, current, opts) do
+          {:ok, normalized} -> {:cont, {:ok, normalized}}
+          {:error, error} -> {:halt, {:error, error}}
+        end
     end)
   rescue
     Budget.Limit -> evaluation_limit()
@@ -92,45 +161,66 @@ defmodule Selecto.Rule.Evaluator do
       (is_nil(binding.subject[:action]) or binding.subject.action == action)
   end
 
-  defp evaluate_binding(contract, binding, values, outcomes, obligations, opts) do
-    if binding.stage in ["transaction", "evidence"] and
-         Keyword.get(opts, :authoritative_stage) != binding.stage do
-      obligation = %{
-        binding_id: binding.id,
-        stage: binding.stage,
-        rule: binding.rule,
-        enforcement: binding.enforcement
-      }
+  defp unavailable?(binding, opts),
+    do:
+      binding.stage in ["transaction", "evidence"] and
+        Keyword.get(opts, :authoritative_stage) != binding.stage
 
-      {values, outcomes, obligations ++ [obligation]}
-    else
-      definition = Map.fetch!(contract.definitions, binding.rule.id)
-      normalizer = binding.normalizer && Map.fetch!(contract.normalizers, binding.normalizer.id)
+  defp preflight_binding(definition, binding, values, opts) do
+    with :ok <- guarded_values(values, opts),
+         :ok <- guarded_original_patterns(definition.test, binding, opts) do
+      value = fetch_path(values, binding.subject.path, opts)
+      opts = opts |> Keyword.put(:values, values) |> Keyword.put(:condition_values, values)
 
-      with :ok <- guarded_values(values, opts),
-           value = fetch_path(values, binding.subject.path, opts),
-           :ok <- guarded_original_patterns(definition.test, binding, opts),
-           {:ok, normalized} <- apply_normalizer(normalizer, value, opts) do
-        updated =
-          normalized_values(normalizer, value, values, binding, normalized, opts)
+      results =
+        [safe_evaluate(definition.test, value, opts)] ++
+          if(binding.condition, do: [safe_evaluate(binding.condition, value, opts)], else: [])
 
-        evaluation_opts = Keyword.put(opts, :values, updated)
-
-        result =
-          evaluate_normalized_condition(binding, normalized, evaluation_opts, updated, definition)
-
-        outcome = outcome(binding, definition, result)
-        {updated, outcomes ++ [outcome], obligations}
-      else
-        {:error, error} ->
-          outcome = outcome(binding, definition, {:error, error})
-          {values, outcomes ++ [outcome], obligations}
-      end
+      Enum.find(results, :ok, &match?({:error, %{code: :evaluation_limit}}, &1))
     end
   rescue
-    Budget.Limit ->
-      definition = Map.fetch!(contract.definitions, binding.rule.id)
-      {values, outcomes ++ [outcome(binding, definition, evaluation_limit())], obligations}
+    Budget.Limit -> evaluation_limit()
+  end
+
+  defp normalize_locations(contract, bindings, values, opts) do
+    bindings
+    |> Enum.group_by(fn b -> {b.stage, b.subject[:action], b.subject.path} end)
+    |> Enum.sort()
+    |> Enum.reduce({values, %{}}, fn {location, bs}, {values, errors} ->
+      binding = Enum.find(bs, & &1.normalizer)
+
+      if binding && not unavailable?(binding, opts) &&
+           not Keyword.get(opts, :skip_normalization, false) do
+        normalizer = Map.fetch!(contract.normalizers, binding.normalizer.id)
+
+        try do
+          value = fetch_path(values, binding.subject.path, opts)
+
+          case apply_normalizer(normalizer, value, opts) do
+            {:ok, normalized} ->
+              {if(value == @missing,
+                 do: values,
+                 else: put_path(values, binding.subject.path, normalized, opts)
+               ), errors}
+
+            {:error, %{code: :evaluation_limit}} = error ->
+              {values, Map.put(errors, location, error)}
+
+            {:error, error} ->
+              {values,
+               Map.put(
+                 errors,
+                 location,
+                 {:failed, %{code: :normalization_error, message: error.message}}
+               )}
+          end
+        rescue
+          Budget.Limit -> {values, Map.put(errors, location, evaluation_limit())}
+        end
+      else
+        {values, errors}
+      end
+    end)
   end
 
   defp evaluate_condition(nil, _values, _opts), do: :passed
@@ -145,6 +235,7 @@ defmodule Selecto.Rule.Evaluator do
 
   defp apply_normalizer(nil, value, _opts), do: {:ok, value}
   defp apply_normalizer(_normalizer, @missing, _opts), do: {:ok, @missing}
+  defp apply_normalizer(_normalizer, nil, _opts), do: {:ok, nil}
 
   defp apply_normalizer(normalizer, value, opts),
     do: normalize_steps(normalizer.steps, value, opts)
@@ -195,6 +286,7 @@ defmodule Selecto.Rule.Evaluator do
       case result do
         :passed -> {:passed, %{}}
         :not_applicable -> {:not_applicable, %{}}
+        :pending -> {:pending, %{}}
         {:failed, details} -> {:failed, details}
         {:error, details} -> {:error, details}
       end
@@ -207,8 +299,13 @@ defmodule Selecto.Rule.Evaluator do
       enforcement: binding.enforcement,
       disposition: disposition,
       code: Map.get(diagnostic, :code),
-      message: definition.message[:default] || Map.get(diagnostic, :message),
-      details: Map.drop(diagnostic, [:code, :message])
+      message:
+        if(disposition in [:passed, :not_applicable],
+          do: nil,
+          else: definition.message[:default] || Map.get(diagnostic, :message)
+        ),
+      message_key: definition.message[:key],
+      details: %{}
     }
   end
 
@@ -217,11 +314,23 @@ defmodule Selecto.Rule.Evaluator do
     required_obligations = Enum.filter(obligations, &(&1.enforcement == "required"))
 
     cond do
-      Enum.any?(outcomes, &(&1.disposition == :error and &1.code == :evaluation_limit)) -> :error
-      Enum.any?(required, &(&1.disposition == :error)) -> :error
-      Enum.any?(required, &(&1.disposition == :failed)) -> :failed
-      required_obligations != [] -> :pending
-      true -> :passed
+      Enum.any?(outcomes, &(&1.disposition == :error and &1.code == :evaluation_limit)) ->
+        :error
+
+      Enum.any?(outcomes, &(&1.disposition == :error)) ->
+        :error
+
+      Enum.any?(required, &(&1.disposition == :failed)) ->
+        :failed
+
+      required_obligations != [] ->
+        :pending
+
+      outcomes != [] and Enum.all?(outcomes, &(&1.disposition == :not_applicable)) ->
+        :not_applicable
+
+      true ->
+        :passed
     end
   end
 
@@ -237,9 +346,13 @@ defmodule Selecto.Rule.Evaluator do
     if value == @missing, do: :passed, else: failed(:forbidden, "value must be absent")
   end
 
-  defp evaluate_node(%{"op" => "type.is", "type" => type}, value, _opts) do
+  defp evaluate_node(%{"op" => op}, @missing, _opts)
+       when op not in ["all", "any", "not", "path.test"],
+       do: failed(:invalid_type, "value is missing")
+
+  defp evaluate_node(%{"op" => "type.is", "type" => type}, value, opts) do
     valid =
-      portable_type?(type, value)
+      portable_type?(type, value, opts)
 
     if valid, do: :passed, else: failed(:invalid_type, "value has the wrong portable type")
   end
@@ -475,7 +588,11 @@ defmodule Selecto.Rule.Evaluator do
   defp evaluate_node(%{"op" => "path.test", "path" => path, "test" => nested_test}, value, opts) do
     do_evaluate(
       nested_test,
-      fetch_path(Keyword.get(opts, :condition_values, value), path, opts),
+      fetch_path(
+        Keyword.get(opts, :condition_values, Keyword.get(opts, :values, value)),
+        path,
+        opts
+      ),
       opts
     )
   end
@@ -562,7 +679,7 @@ defmodule Selecto.Rule.Evaluator do
     cond do
       Enum.any?(results, &match?({:error, _}, &1)) -> Enum.find(results, &match?({:error, _}, &1))
       Enum.any?(results, &(&1 == :passed)) -> :passed
-      true -> hd(results)
+      true -> failed(:no_rule_matched, "no rule matched")
     end
   end
 
@@ -740,23 +857,44 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp compare_related(left, right, comparison, opts) do
-    with {:ok, left} <- decimal(left, opts),
-         {:ok, right} <- decimal(right, opts) do
-      valid =
-        case comparison do
-          "gt" -> compare(left, right, :gt, opts)
-          "gte" -> compare(left, right, :gte, opts)
-          "lt" -> compare(left, right, :lt, opts)
-          "lte" -> compare(left, right, :lte, opts)
-        end
+    cond do
+      exact_numeric?(left) and exact_numeric?(right) ->
+        {:ok, a} = decimal(left, opts)
+        {:ok, b} = decimal(right, opts)
+        valid = compare(a, b, String.to_existing_atom(comparison), opts)
 
-      if valid,
-        do: :passed,
-        else: failed(:related_value_comparison, "value violates its related-field comparison")
-    else
-      :error -> failed(:invalid_related_value_type, "related comparison requires exact numbers")
+        if valid,
+          do: :passed,
+          else: failed(:related_value_comparison, "value violates its related-field comparison")
+
+      is_binary(left) and is_binary(right) ->
+        Budget.pattern_text(left, Keyword.fetch!(opts, :rule_budget))
+        Budget.pattern_text(right, Keyword.fetch!(opts, :rule_budget))
+
+        valid =
+          case comparison do
+            "gt" -> left > right
+            "gte" -> left >= right
+            "lt" -> left < right
+            "lte" -> left <= right
+          end
+
+        if valid,
+          do: :passed,
+          else: failed(:related_value_comparison, "value violates its related-field comparison")
+
+      true ->
+        failed(:invalid_related_value_type, "related comparison requires exact numbers or text")
     end
   end
+
+  defp exact_numeric?(v) when is_integer(v), do: true
+  defp exact_numeric?(%Decimal{}), do: true
+
+  defp exact_numeric?(v) when is_binary(v),
+    do: Regex.match?(~r/\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\z/, v)
+
+  defp exact_numeric?(_), do: false
 
   defp temporal_kind("date"), do: :date
   defp temporal_kind("time"), do: :time
@@ -827,6 +965,9 @@ defmodule Selecto.Rule.Evaluator do
 
   defp decimal(value, opts) when is_binary(value) do
     Budget.pattern_text(value, Keyword.fetch!(opts, :rule_budget))
+
+    if exact_numeric?(value) and byte_size(String.replace(value, ["-", "."], "")) > 1024,
+      do: Budget.refuse()
 
     if Regex.match?(~r/\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\z/, value) do
       case Budget.parse_number(value) do
@@ -904,12 +1045,6 @@ defmodule Selecto.Rule.Evaluator do
   defp maybe_string(nil), do: nil
   defp maybe_string(value), do: to_string(value)
 
-  defp normalized_values(normalizer, value, values, binding, normalized, opts) do
-    if normalizer && value != @missing,
-      do: put_path(values, binding.subject.path, normalized, opts),
-      else: values
-  end
-
   defp evaluate_normalized_condition(binding, normalized, evaluation_opts, updated, definition) do
     case evaluate_condition(
            binding.condition,
@@ -922,11 +1057,11 @@ defmodule Selecto.Rule.Evaluator do
     end
   end
 
-  defp portable_type?(type, value) do
+  defp portable_type?(type, value, opts) do
     case type do
       type when type in ["text", "string"] -> is_binary(value)
       "integer" -> is_integer(value)
-      "decimal" -> is_number(value) or match?(%Decimal{}, value)
+      "decimal" -> match?({:ok, _}, decimal(value, opts))
       "boolean" -> is_boolean(value)
       "collection" -> is_list(value)
       "object" -> is_map(value) and not is_struct(value)

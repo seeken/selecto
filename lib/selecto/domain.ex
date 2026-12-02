@@ -155,6 +155,17 @@ defmodule Selecto.Domain do
   end
 
   defp normalize_version_1(domain) do
+    case Selecto.Rule.FieldRules.lower(domain) do
+      {:ok, lowered, origins} ->
+        {:ok, normalized, diagnostics} = normalize_lowered(lowered)
+        {:ok, Map.put(normalized, :rule_origins, origins), diagnostics}
+
+      {:error, errors} ->
+        {:error, Diagnostics.new(errors: errors)}
+    end
+  end
+
+  defp normalize_lowered(domain) do
     {schema_version, schema_version_inferred, schema_version_warnings} = schema_version(domain)
     domain_version = domain_version(domain)
     domain_fingerprint = domain_fingerprint(domain)
