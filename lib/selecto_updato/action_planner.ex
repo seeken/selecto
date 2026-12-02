@@ -379,26 +379,10 @@ defmodule SelectoUpdato.ActionPlanner do
   # API contracts carry compiled projection metadata for consumers. Action
   # planning recompiles the authored portable members; the derived fingerprint,
   # feature list, and authority markers are never treated as author input.
-  defp authored_rule_contract(rules) when is_map(rules) do
-    rules
-    |> Map.drop([
-      "fingerprint",
-      "required_features",
-      "evaluation",
-      :fingerprint,
-      :required_features,
-      :evaluation
-    ])
-    |> drop_projected_registry_ids()
-  end
+  defp authored_rule_contract(rules) when is_map(rules) and map_size(rules) > 0,
+    do: RuleContract.authored(rules)
 
   defp authored_rule_contract(_rules), do: %{}
-
-  defp drop_projected_registry_ids(rules) do
-    Enum.reduce([:definitions, :normalizers, :bindings], rules, fn registry, current ->
-      drop_registry_ids(current, registry)
-    end)
-  end
 
   defp submitted_action_inputs(action, intent) do
     declared_ids =
@@ -1703,20 +1687,6 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp validation_error(code, path, message, validation) do
     error(code, path, message, validation: validation)
-  end
-
-  defp drop_registry_ids(current, registry) do
-    case map_get(current, registry) do
-      entries when is_map(entries) ->
-        derived_keys =
-          if registry == :bindings, do: ["id", :id, "stage", :stage], else: ["id", :id]
-
-        entries = Map.new(entries, fn {id, entry} -> {id, Map.drop(entry, derived_keys)} end)
-        current |> Map.delete(to_string(registry)) |> Map.put(registry, entries)
-
-      _ ->
-        current
-    end
   end
 
   defp normalize_variant_inputs(variant, submitted_inputs) do
