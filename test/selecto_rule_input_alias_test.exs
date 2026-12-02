@@ -72,6 +72,87 @@ defmodule Selecto.RuleInputAliasTest do
     end
   end
 
+  test "name aliases compile and plan through the public domain boundary" do
+    d = domain([%{name: :zeta, type: :integer, rules: [%{gte: 0}]}])
+    assert {:ok, _, _} = SelectoUpdato.DomainContract.build(d)
+
+    assert {:ok, _} =
+             SelectoUpdato.plan_domain_action(d, %{
+               action: :review,
+               target: %{id: 42},
+               inputs: %{zeta: 1}
+             })
+
+    assert {:error, %{code: :data_rule_failed}} =
+             SelectoUpdato.plan_domain_action(d, %{
+               action: :review,
+               target: %{id: 42},
+               inputs: %{zeta: -1}
+             })
+  end
+
+  test "normalized input identities refuse duplicates and invalid identifiers" do
+    cases = [
+      [%{name: :miles, rules: [%{gte: 0}]}, %{"id" => "miles", "rules" => [%{"lte" => 10}]}],
+      [{:miles, %{type: :integer}}, {"miles", %{type: :integer}}],
+      %{"miles" => %{type: :integer}, miles: %{type: :integer}}
+    ]
+
+    cases =
+      cases ++
+        Enum.map(["", 123, %{}, [], true, false], fn id ->
+          [%{id: id, name: "valid", rules: [%{gte: 0}]}]
+        end)
+
+    for inputs <- cases do
+      assert {:error, _} = SelectoUpdato.DomainContract.build(domain(inputs))
+    end
+  end
+
+  test "malformed contract rules refuse with structured errors" do
+    assert {:ok, contract, _} = SelectoUpdato.DomainContract.build(domain(%{}))
+
+    rules = [
+      %{
+        "schema" => "selecto.data_rules.v99",
+        "definitions" => %{},
+        "normalizers" => %{},
+        "bindings" => %{}
+      },
+      %{
+        "schema" => "selecto.data_rules.v1",
+        "extra" => true,
+        "definitions" => %{},
+        "normalizers" => %{},
+        "bindings" => %{}
+      },
+      %{},
+      %{"definitions" => %{}},
+      %{"schema" => "selecto.data_rules.v1", "definitions" => []},
+      %{"schema" => "selecto.data_rules.v1", "definitions" => %{"bad" => %{}}},
+      %{"schema" => "selecto.data_rules.v1", "definitions" => %{"bad" => 1}},
+      %{"schema" => "selecto.data_rules.v1", "normalizers" => 2},
+      %{"schema" => "selecto.data_rules.v1", "bindings" => 2},
+      [1],
+      "bad"
+    ]
+
+    for rules <- rules, rules != %{} do
+      assert {:error, %{code: :invalid_data_rules}} =
+               SelectoUpdato.plan_domain_action(Map.put(contract, :rules, rules), %{
+                 action: :review,
+                 target: %{id: 42}
+               })
+    end
+
+    # Omitted registries are valid empty registries in Data Rules v1.
+    assert {:ok, _} =
+             SelectoUpdato.plan_domain_action(
+               Map.put(contract, :rules, %{"schema" => "selecto.data_rules.v1"}),
+               %{action: :review, target: %{id: 42}}
+             )
+  end
+
   defp domain(inputs) do
     Selecto.Domain.Examples.work_items()
     |> Map.put(:actions, %{

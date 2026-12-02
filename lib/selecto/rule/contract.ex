@@ -111,23 +111,36 @@ defmodule Selecto.Rule.Contract do
   def authored(exported) when is_map(exported) do
     exported = portable(exported)
 
-    %{
-      "schema" => @schema,
-      "definitions" =>
-        Map.new(exported["definitions"], fn {id, d} ->
-          d = Map.drop(d, ["id"])
-          d = if d["message"] == %{}, do: Map.delete(d, "message"), else: d
-          {id, Map.update!(d, "test", &authored_test/1)}
-        end),
-      "normalizers" =>
-        Map.new(exported["normalizers"], fn {id, n} -> {id, Map.delete(n, "id")} end),
-      "bindings" =>
-        Map.new(exported["bindings"], fn {id, b} ->
-          b = Map.drop(b, ["id", "stage"]) |> Map.reject(fn {_k, v} -> is_nil(v) end)
-          b = if b["condition"], do: Map.update!(b, "condition", &authored_test/1), else: b
-          {id, b}
-        end)
-    }
+    exported
+    |> Map.drop(["fingerprint", "required_features", "evaluation"])
+    |> authored_registry("definitions", fn d ->
+      d = Map.drop(d, ["id"])
+      d = if d["message"] == %{}, do: Map.delete(d, "message"), else: d
+      if Map.has_key?(d, "test"), do: Map.update!(d, "test", &authored_test/1), else: d
+    end)
+    |> authored_registry("normalizers", &Map.delete(&1, "id"))
+    |> authored_registry("bindings", fn b ->
+      b = Map.drop(b, ["id", "stage"]) |> Map.reject(fn {_k, v} -> is_nil(v) end)
+      if b["condition"], do: Map.update!(b, "condition", &authored_test/1), else: b
+    end)
+  end
+
+  def authored(other), do: other
+
+  defp authored_registry(exported, key, transform) do
+    case Map.fetch(exported, key) do
+      {:ok, registry} when is_map(registry) ->
+        Map.put(
+          exported,
+          key,
+          Map.new(registry, fn {id, spec} ->
+            {id, if(is_map(spec), do: transform.(spec), else: spec)}
+          end)
+        )
+
+      _ ->
+        exported
+    end
   end
 
   @doc "Explains bindings as portable AST rows; origins never affect fingerprints."
@@ -1299,14 +1312,20 @@ defmodule Selecto.Rule.Contract do
   defp entry_ids(_entries), do: MapSet.new([], &to_string/1)
 
   defp find_entry(entries, id) when is_map(entries) do
-    case Enum.find(entries, fn {candidate, _value} -> to_string(candidate) == id end) do
+    case Enum.find(entries, fn {candidate, _value} ->
+           Selecto.Rule.Identity.normalize(candidate) == id
+         end) do
       {_key, value} -> value
       nil -> nil
     end
   end
 
   defp find_entry(entries, id) when is_list(entries) do
-    Enum.find(entries, fn entry -> is_map(entry) and maybe_id(value(entry, :id)) == id end)
+    Enum.find_value(entries, fn
+      {key, spec} -> if Selecto.Rule.Identity.normalize(key) == id, do: spec
+      %{} = spec -> if Selecto.Rule.Identity.entry(spec, true) == id, do: spec
+      _ -> nil
+    end)
   end
 
   defp find_entry(_entries, _id), do: nil

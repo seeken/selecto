@@ -356,12 +356,17 @@ defmodule SelectoUpdato.ActionPlanner do
       |> map_get(:rules, %{})
       |> authored_rule_contract()
 
-    case RuleContract.compile(%{
-           source: map_get(contract, :source, %{}),
-           schemas: %{},
-           actions: map_get(contract, :actions, []),
-           rules: rules
-         }) do
+    result =
+      with {:ok, _} <- RuleContract.compile_rules(complete_rule_registries(rules)),
+           do:
+             RuleContract.compile(%{
+               source: map_get(contract, :source, %{}),
+               schemas: %{},
+               actions: map_get(contract, :actions, []),
+               rules: rules
+             })
+
+    case result do
       {:ok, rule_contract} ->
         {:ok, rule_contract}
 
@@ -376,13 +381,22 @@ defmodule SelectoUpdato.ActionPlanner do
     end
   end
 
+  defp complete_rule_registries(rules) when is_map(rules) and map_size(rules) > 0 do
+    Enum.reduce(["definitions", "normalizers", "bindings"], rules, &Map.put_new(&2, &1, %{}))
+  end
+
+  defp complete_rule_registries(rules) when rules in [nil, %{}],
+    do: %{schema: "selecto.data_rules.v1", definitions: %{}, normalizers: %{}, bindings: %{}}
+
+  defp complete_rule_registries(rules), do: rules
+
   # API contracts carry compiled projection metadata for consumers. Action
   # planning recompiles the authored portable members; the derived fingerprint,
   # feature list, and authority markers are never treated as author input.
   defp authored_rule_contract(rules) when is_map(rules) and map_size(rules) > 0,
     do: RuleContract.authored(rules)
 
-  defp authored_rule_contract(_rules), do: %{}
+  defp authored_rule_contract(rules), do: rules
 
   defp submitted_action_inputs(action, intent) do
     declared_ids =

@@ -592,7 +592,7 @@ defmodule SelectoUpdato.DomainContract do
 
   defp input_entry(%{} = input) do
     %{
-      id: field_id_or_nil(map_value(input, :id) || map_value(input, :name)),
+      id: Selecto.Rule.Identity.entry(input, true),
       type: map_value(input, :type),
       required: map_value(input, :required),
       default: map_value(input, :default),

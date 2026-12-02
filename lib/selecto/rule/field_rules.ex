@@ -128,6 +128,8 @@ defmodule Selecto.Rule.FieldRules do
     do: put(map, key, append(get(map, key, %{}), rest, entry))
 
   defp locations(specs, kind, action, operation, rules, origins) when is_map(specs) do
+    _ = if kind == :inputs, do: registry(specs, true)
+
     Enum.reduce(
       Enum.sort_by(specs, fn {id, _} -> to_string(id) end),
       {%{}, rules, origins},
@@ -613,34 +615,33 @@ defmodule Selecto.Rule.FieldRules do
   defp map_or_empty(v) when is_map(v), do: v
   defp map_or_empty(_), do: %{}
   defp registry(v, input_alias? \\ false)
-  defp registry(v, _) when is_map(v), do: v
 
-  defp registry(v, input_alias?) when is_list(v) do
-    Enum.reduce(v, %{}, fn
-      {k, spec}, acc ->
-        Map.put(acc, k, spec)
+  defp registry(v, false) when is_map(v), do: v
 
-      %{} = spec, acc ->
-        id = registry_id(spec, input_alias?)
-        if is_nil(id) or Map.has_key?(acc, id), do: fail("registry entries require unique ids")
-        Map.put(acc, id, spec)
+  defp registry(v, input_alias?) when is_map(v) or is_list(v) do
+    Enum.reduce(v, %{}, fn entry, acc ->
+      {id, spec} =
+        case entry do
+          {key, spec} -> {Selecto.Rule.Identity.normalize(key), spec}
+          %{} = spec -> {Selecto.Rule.Identity.entry(spec, input_alias?), spec}
+          _ -> fail("registry entries must be maps with ids")
+        end
 
-      _, _ ->
-        fail("registry entries must be maps with ids")
+      if is_nil(id) or Map.has_key?(acc, id),
+        do: fail("registry entries require unique non-empty string ids")
+
+      Map.put(acc, id, spec)
     end)
   end
 
   defp registry(_, _), do: %{}
 
-  defp registry_id(spec, true), do: get(spec, :id) || get(spec, :name)
-  defp registry_id(spec, false), do: get(spec, :id)
-
   defp restore_registry(map, original, input_alias? \\ false)
 
   defp restore_registry(map, original, input_alias?) when is_list(original) do
     Enum.map(original, fn
-      {k, _} -> {k, Map.fetch!(map, k)}
-      spec -> Map.fetch!(map, registry_id(spec, input_alias?))
+      {k, _} -> {k, Map.fetch!(map, Selecto.Rule.Identity.normalize(k))}
+      spec -> Map.fetch!(map, Selecto.Rule.Identity.entry(spec, input_alias?))
     end)
   end
 
