@@ -204,7 +204,10 @@ defmodule SelectoUpdato.DataRuleValidationTest do
     assert {:error,
             %SelectoUpdato.Error{
               type: :validation,
-              details: %{code: :data_rule_failed, path: ["quantity"]}
+              details: %{
+                code: :data_rule_failed,
+                outcomes: [%{path: ["quantity"], code: :numeric_bound}]
+              }
             }} = PortableCommand.compile(operation)
   end
 
@@ -286,7 +289,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
     assert {:ok, %Command{}, _context} = PortableCommand.compile(valid)
   end
 
-  test "temporal candidate rules reject an invalid inserted range before dispatch" do
+  test "portable domains refuse temporal extensions at load" do
     domain =
       related_field_domain()
       |> put_in([:rules, :definitions, :finish_after_start, :test], %{
@@ -302,14 +305,13 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.new()
       |> SelectoUpdato.insert(%{start: "2026-09-06", finish: "2026-09-06"})
 
-    assert {:error, %SelectoUpdato.Error{details: %{code: :data_rule_failed}}} =
+    assert {:error, %SelectoUpdato.Error{type: :invalid_domain, details: %{errors: errors}}} =
              PortableCommand.compile(invalid)
 
-    valid = %Operation{invalid | attrs: %{start: "2026-09-06", finish: "2026-09-07"}}
-    assert {:ok, %Command{}, _context} = PortableCommand.compile(valid)
+    assert Enum.any?(errors, &(&1.code == :unsupported_rule_operator))
   end
 
-  test "structured object candidate rules reject invalid values before dispatch" do
+  test "portable domains refuse object shape extensions at load" do
     domain =
       candidate_domain()
       |> update_in([:source, :fields], &(&1 ++ [:vehicle]))
@@ -347,19 +349,10 @@ defmodule SelectoUpdato.DataRuleValidationTest do
         vehicle: %{vin: "1HGCM82633A004352"}
       })
 
-    assert {:error, %SelectoUpdato.Error{details: %{code: :data_rule_failed, outcomes: outcomes}}} =
+    assert {:error, %SelectoUpdato.Error{type: :invalid_domain, details: %{errors: errors}}} =
              PortableCommand.compile(invalid)
 
-    assert Enum.any?(outcomes, &(&1.code == :missing_object_key and &1.path == ["vehicle"]))
-
-    %Operation{} =
-      valid =
-      %Operation{
-        invalid
-        | attrs: %{invalid.attrs | vehicle: %{vin: "1HGCM82633A004352", year: 2026}}
-      }
-
-    assert {:ok, %Command{}, _context} = PortableCommand.compile(valid)
+    assert Enum.any?(errors, &(&1.code == :unsupported_rule_operator))
   end
 
   test "conditional candidate rules use a related input path before dispatch" do
@@ -541,7 +534,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
         type: :string,
         required: true,
         nonblank: true,
-        rules: [%{op: "type.is", type: "text"}]
+        rules: [[type: :text]]
       })
 
     for note <- [nil, 42, "   "] do
@@ -563,12 +556,12 @@ defmodule SelectoUpdato.DataRuleValidationTest do
         validators: [{:host_callback, :unsafe}]
       })
 
-    assert {:error, %{code: :unsupported_action_input_rule}} =
-             SelectoUpdato.plan_domain_action(domain, %{
-               action: :choose_products,
-               target: %{id: 1},
-               inputs: %{selected_products: [1, 2, 3], note: "hello"}
-             })
+    assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+
+    assert Enum.any?(
+             diagnostics.errors,
+             &(&1.code == :invalid_field_rules and String.contains?(&1.message, "use rules"))
+           )
   end
 
   defp candidate_domain do

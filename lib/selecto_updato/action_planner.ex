@@ -46,11 +46,7 @@ defmodule SelectoUpdato.ActionPlanner do
   def plan(input, intent, opts \\ [])
 
   def plan(input, intent, opts) when is_map(intent) do
-    with {:ok, contract, diagnostics} <- contract(input),
-         {:ok, action} <- validate_and_fetch_action(contract, intent, opts),
-         {:ok, runtime} <- action_runtime(contract, action, intent) do
-      plan_runtime(input, contract, action, runtime, intent, diagnostics, opts)
-    end
+    Selecto.Rule.Budget.with_scope(fn -> plan_scoped(input, intent, opts) end)
   end
 
   def plan(_input, _intent, _opts) do
@@ -60,6 +56,14 @@ defmodule SelectoUpdato.ActionPlanner do
        [:intent],
        "Action planning requires an intent map with an action id."
      )}
+  end
+
+  defp plan_scoped(input, intent, opts) do
+    with {:ok, contract, diagnostics} <- contract(input),
+         {:ok, action} <- validate_and_fetch_action(contract, intent, opts),
+         {:ok, runtime} <- action_runtime(contract, action, intent) do
+      plan_runtime(input, contract, action, runtime, intent, diagnostics, opts)
+    end
   end
 
   defp plan_runtime(input, contract, action, runtime, intent, diagnostics, opts) do
@@ -1708,7 +1712,7 @@ defmodule SelectoUpdato.ActionPlanner do
           if registry == :bindings, do: ["id", :id, "stage", :stage], else: ["id", :id]
 
         entries = Map.new(entries, fn {id, entry} -> {id, Map.drop(entry, derived_keys)} end)
-        Map.put(current, registry, entries)
+        current |> Map.delete(to_string(registry)) |> Map.put(registry, entries)
 
       _ ->
         current

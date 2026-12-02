@@ -27,16 +27,7 @@ defmodule SelectoUpdato.PortableCommand do
   def compile(operation, opts \\ [])
 
   def compile(%Operation{} = operation, opts) when is_list(opts) do
-    result =
-      with :ok <-
-             SharedContract.preflight(
-               operation,
-               Keyword.get(opts, :storage_backend)
-             ) do
-        compile_nested_or_flat(operation, opts)
-      end
-
-    invalidate_rejected_action(operation, result)
+    Selecto.Rule.Budget.with_scope(fn -> compile_scoped(operation, opts) end)
   end
 
   def compile(%PlannedOperation{}, _opts) do
@@ -65,11 +56,28 @@ defmodule SelectoUpdato.PortableCommand do
   @spec compile_flat(Operation.t(), keyword()) ::
           {:ok, Command.t(), map()} | {:error, Error.t()}
   def compile_flat(%Operation{} = operation, opts \\ []) when is_list(opts) do
+    Selecto.Rule.Budget.with_scope(fn -> compile_flat_scoped(operation, opts) end)
+  end
+
+  defp compile_flat_scoped(%Operation{} = operation, opts) do
     # Public entry point: always compile the contract from the operation's own
     # domain. Caller-supplied contracts are never trusted.
     result =
       with {:ok, contract} <- compile_contract(operation.domain) do
         do_compile_flat(operation, contract, opts)
+      end
+
+    invalidate_rejected_action(operation, result)
+  end
+
+  defp compile_scoped(%Operation{} = operation, opts) do
+    result =
+      with :ok <-
+             SharedContract.preflight(
+               operation,
+               Keyword.get(opts, :storage_backend)
+             ) do
+        compile_nested_or_flat(operation, opts)
       end
 
     invalidate_rejected_action(operation, result)

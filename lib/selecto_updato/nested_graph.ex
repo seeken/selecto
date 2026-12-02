@@ -48,6 +48,15 @@ defmodule SelectoUpdato.NestedGraph do
 
   @spec compile(Operation.t(), keyword()) :: {:ok, Graph.t(), map()} | {:error, Error.t()}
   def compile(%Operation{} = operation, opts \\ []) when is_list(opts) do
+    Selecto.Rule.Budget.with_scope(fn -> compile_scoped(operation, opts) end)
+  end
+
+  # A nested update or delete changes the membership of a collection that is
+  # owned by the selected root row.  The portable graph makes that obligation
+  # explicit so an adapter can acquire the same parent lock even when no
+  # candidate rule happened to request prior child rows.  Inserts create their
+  # parent inside this graph, so there is no existing membership to protect.
+  defp compile_scoped(%Operation{} = operation, opts) do
     with {:ok, domain} <- DomainInput.normalize_write_authoring(operation.domain),
          operation = %{operation | domain: domain},
          :ok <- SelectoUpdato.WriteContract.validate_writes_shape(domain),
@@ -107,11 +116,6 @@ defmodule SelectoUpdato.NestedGraph do
     end
   end
 
-  # A nested update or delete changes the membership of a collection that is
-  # owned by the selected root row.  The portable graph makes that obligation
-  # explicit so an adapter can acquire the same parent lock even when no
-  # candidate rule happened to request prior child rows.  Inserts create their
-  # parent inside this graph, so there is no existing membership to protect.
   defp membership_parent_lock(operation, root_key) when operation in [:update, :delete],
     do: %{parent_key: root_key}
 

@@ -8,7 +8,7 @@ defmodule Selecto.Rule.Budget do
 
   @work 2_000_000
   @bytes 4096
-  @text_bytes 4096
+  @text_bytes 16_384
   @items 1000
   @max_integer String.duplicate("9", @bytes) |> String.to_integer()
 
@@ -26,12 +26,33 @@ defmodule Selecto.Rule.Budget do
     traps: [:invalid_operation, :division_by_zero, :inexact, :overflow, :underflow]
   }
 
-  # One invocation owns this in-memory counter. It is never stored in the
-  # process dictionary, returned in results, or shared with another invocation.
+  # A native write scope shares one bounded counter across stages and child
+  # compilations in the calling process. It never crosses operation boundaries,
+  # enters results, or comes from request options.
   def new do
     counter = :atomics.new(1, signed: true)
     :atomics.put(counter, 1, @work)
     counter
+  end
+
+  @scope_key {__MODULE__, :native_scope}
+
+  @doc false
+  def invocation, do: Process.get(@scope_key) || new()
+
+  @doc false
+  def with_scope(fun) when is_function(fun, 0) do
+    if Process.get(@scope_key) do
+      fun.()
+    else
+      Process.put(@scope_key, new())
+
+      try do
+        fun.()
+      after
+        Process.delete(@scope_key)
+      end
+    end
   end
 
   def spend(counter, amount \\ 1) when is_integer(amount) and amount >= 0 do
@@ -64,7 +85,6 @@ defmodule Selecto.Rule.Budget do
     integer(coef, counter)
     if abs(exponent) > @bytes, do: refuse()
     digits = byte_size(Integer.to_string(coef))
-    if digits > 1024, do: refuse()
     size = if exponent < 0, do: max(digits, 1 - exponent) + 2, else: digits + exponent
     if size + if(sign < 0, do: 1, else: 0) > @bytes, do: refuse()
     spend(counter, size)

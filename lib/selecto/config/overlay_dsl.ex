@@ -782,6 +782,21 @@ defmodule Selecto.Config.OverlayDSL do
     end
   end
 
+  @doc "Builds one short field rule from a keyword list or map and binding options."
+  defdelegate rule(check, opts \\ []), to: Selecto.Rule.FieldRules
+  @doc "Appends a field rule without replacing existing grants or rules."
+  defdelegate field_rule(domain, field, check, opts \\ []), to: Selecto.Rule.FieldRules
+  @doc "Appends a relationship collection rule."
+  defdelegate relationship_rule(domain, relationship, check, opts \\ []),
+    to: Selecto.Rule.FieldRules
+
+  @doc "Appends an action input rule."
+  defdelegate input_rule(domain, action, input, check, opts \\ []), to: Selecto.Rule.FieldRules
+  @doc "Appends field normalization steps in authored order."
+  defdelegate normalize_field(domain, field, steps), to: Selecto.Rule.FieldRules
+  @doc "Appends action input normalization steps in authored order."
+  defdelegate normalize_input(domain, action, input, steps), to: Selecto.Rule.FieldRules
+
   @doc """
   Defines a write relationship under `writes.relationships`.
   """

@@ -2,9 +2,9 @@ defmodule Selecto.Rule.Result do
   @moduledoc """
   Deterministic result from evaluating a compiled Selecto data-rule contract.
 
-  `:passed` is the only disposition that authorizes a required rule boundary.
-  Other dispositions remain distinct so hosts cannot turn pending, unsupported,
-  or failed work into truthy success.
+  Hosts accept `:passed` or an explicitly condition-skipped `:not_applicable`
+  boundary. Pending, unsupported, failed and error results never authorize work.
+  Advisory failures stay visible without changing an otherwise passing boundary.
   """
 
   @type disposition ::
@@ -18,6 +18,7 @@ defmodule Selecto.Rule.Result do
           obligations: [map()]
         }
 
+  @derive Jason.Encoder
   defstruct schema: "selecto.rule_evaluation_result.v1",
             disposition: :passed,
             values: %{},

@@ -9,19 +9,57 @@ defmodule Selecto.Rule.Evaluator do
   alias Selecto.Rule.{Budget, Contract, Pattern, Result}
 
   @missing :__selecto_rule_missing__
+  @messages %{
+    required: "value is required",
+    null: "value must not be null",
+    forbidden: "value must be absent",
+    invalid_type: "value has the wrong type",
+    blank: "text must not be blank",
+    invalid_text_length: "text length is outside its declared bounds",
+    pattern_mismatch: "text does not match its declared pattern",
+    text_mismatch: "text does not contain the declared text",
+    numeric_bound: "number violates its declared bound",
+    numeric_range: "number is outside its declared range",
+    not_integer: "number must be an integer",
+    not_multiple: "number is not a declared multiple",
+    not_included: "value is not included",
+    excluded: "value is excluded",
+    not_equal: "value is not equal",
+    equal_to_excluded: "value equals the excluded value",
+    invalid_collection_count: "collection count is outside its declared bounds",
+    invalid_collection_sum: "collection sum is outside its declared bounds",
+    missing_sum_field: "collection item is missing the sum field",
+    missing_unique_field: "collection item is missing a unique field",
+    invalid_collection_item: "collection item must be an object",
+    duplicate_collection_value: "collection values must be unique",
+    missing_related_value: "related value is missing",
+    invalid_related_value_type: "related values cannot be ordered",
+    related_value_comparison: "value does not satisfy its related comparison",
+    no_rule_matched: "no rule matched",
+    negated_rule_matched: "negated rule matched",
+    normalization_error: "value could not be normalized",
+    evaluation_limit: "rule evaluation exceeds its finite resource budget"
+  }
 
   @spec evaluate(Contract.t(), atom() | String.t(), term(), keyword()) :: Result.t()
   def evaluate(contract, scope, values, opts \\ [])
 
-  def evaluate(%Contract{bindings: bindings}, _scope, values, _opts)
+  def evaluate(%Contract{bindings: bindings} = contract, scope, _values, opts)
       when map_size(bindings) > 1000 do
-    %Result{
-      values: values,
-      disposition: :error,
-      outcomes: [
-        %{disposition: :error, code: :evaluation_limit, enforcement: "required", path: []}
-      ]
-    }
+    binding =
+      bindings
+      |> Enum.sort()
+      |> Enum.map(&elem(&1, 1))
+      |> Enum.find(&applies?(&1, to_string(scope), opts))
+
+    outcomes =
+      if binding,
+        do: [
+          outcome(binding, Map.fetch!(contract.definitions, binding.rule.id), evaluation_limit())
+        ],
+        else: []
+
+    %Result{values: %{}, disposition: :error, outcomes: outcomes}
   end
 
   def evaluate(%Contract{} = contract, scope, values, opts) do
@@ -29,14 +67,20 @@ defmodule Selecto.Rule.Evaluator do
 
     opts =
       opts
-      |> Keyword.put(:rule_budget, Budget.new())
+      |> Keyword.put(:rule_budget, Budget.invocation())
       |> Keyword.put(:rule_original_values, values)
+      |> Keyword.put(:portable_subject, true)
 
     bindings =
       contract.bindings
       |> Enum.sort()
       |> Enum.map(&elem(&1, 1))
       |> Enum.filter(&applies?(&1, scope, opts))
+
+    if bindings != [] do
+      Budget.value(values, Keyword.fetch!(opts, :rule_budget))
+      portable_subject!(values)
+    end
 
     errors =
       Map.new(bindings, fn binding ->
@@ -119,19 +163,26 @@ defmodule Selecto.Rule.Evaluator do
   @doc "Evaluates one compiled test against one value."
   @spec evaluate_test(map(), term(), keyword()) :: :passed | {:failed, map()} | {:error, map()}
   def evaluate_test(test, value, opts \\ []) when is_map(test) do
-    opts = Keyword.put(opts, :rule_budget, Budget.new())
+    opts =
+      opts |> Keyword.put(:rule_budget, Budget.invocation()) |> Keyword.put_new(:values, value)
+
+    opts = Keyword.put_new(opts, :condition_values, Keyword.fetch!(opts, :values))
 
     with :ok <- guarded_values(value, opts),
          :ok <- guarded_values(Keyword.get(opts, :values, %{}), opts),
          :ok <- guarded_values(Keyword.get(opts, :condition_values, %{}), opts) do
+      Budget.artifact(test, Keyword.fetch!(opts, :rule_budget))
+      preflight_test!(test, value, Keyword.fetch!(opts, :condition_values), opts)
       safe_evaluate(test, value, opts)
     end
+  rescue
+    Budget.Limit -> evaluation_limit()
   end
 
   @doc "Applies a compiled normalizer pipeline to one value."
   @spec normalize([map()], term()) :: {:ok, term()} | {:error, map()}
   def normalize(steps, value) when is_list(steps) do
-    opts = [rule_budget: Budget.new()]
+    opts = [rule_budget: Budget.invocation()]
     with :ok <- guarded_values(value, opts), do: normalize_steps(steps, value, opts)
   end
 
@@ -172,14 +223,53 @@ defmodule Selecto.Rule.Evaluator do
       value = fetch_path(values, binding.subject.path, opts)
       opts = opts |> Keyword.put(:values, values) |> Keyword.put(:condition_values, values)
 
-      results =
-        [safe_evaluate(definition.test, value, opts)] ++
-          if(binding.condition, do: [safe_evaluate(binding.condition, value, opts)], else: [])
-
-      Enum.find(results, :ok, &match?({:error, %{code: :evaluation_limit}}, &1))
+      preflight_test!(definition.test, value, values, opts)
+      if binding.condition, do: preflight_test!(binding.condition, value, values, opts)
+      :ok
     end
   rescue
     Budget.Limit -> evaluation_limit()
+  end
+
+  defp preflight_test!(%{"op" => op} = test, value, root, opts) do
+    Budget.spend(Keyword.fetch!(opts, :rule_budget))
+
+    cond do
+      op in ["all", "any"] ->
+        Enum.each(test["rules"], &preflight_test!(&1, value, root, opts))
+
+      op == "not" ->
+        preflight_test!(test["rule"], value, root, opts)
+
+      op == "path.test" ->
+        preflight_test!(test["test"], fetch_path(root, test["path"], opts), root, opts)
+
+      op == "object.shape" and is_map(value) ->
+        Enum.each(test["properties"], fn {key, child} ->
+          preflight_test!(child, fetch_path(value, [key], opts), root, opts)
+        end)
+
+      op == "collection.sum" and is_list(value) ->
+        Enum.each(value, fn row -> decimal(fetch_path(row, test["path"], opts), opts) end)
+
+      op == "value.compare_path" ->
+        related = fetch_path(root, test["path"], opts)
+
+        if test["comparison"] in ["gt", "gte", "lt", "lte"] and exact_numeric?(value) and
+             exact_numeric?(related) do
+          decimal(value, opts)
+          decimal(related, opts)
+        end
+
+      String.starts_with?(op, "number.") or (op == "type.is" and test["type"] == "decimal") ->
+        decimal(value, opts)
+
+      op == "text.pattern" and is_binary(value) ->
+        Budget.pattern_text(value, Keyword.fetch!(opts, :rule_budget))
+
+      true ->
+        :ok
+    end
   end
 
   defp normalize_locations(contract, bindings, values, opts) do
@@ -302,7 +392,9 @@ defmodule Selecto.Rule.Evaluator do
       message:
         if(disposition in [:passed, :not_applicable],
           do: nil,
-          else: definition.message[:default] || Map.get(diagnostic, :message)
+          else:
+            definition.message[:default] ||
+              Map.get(@messages, Map.get(diagnostic, :code), Map.get(diagnostic, :message))
         ),
       message_key: definition.message[:key],
       details: %{}
@@ -549,17 +641,21 @@ defmodule Selecto.Rule.Evaluator do
 
   defp evaluate_node(%{"op" => "collection.unique_by", "paths" => paths}, value, opts)
        when is_list(value) do
-    Budget.value(paths, Keyword.fetch!(opts, :rule_budget))
-    keys = Enum.map(value, fn item -> Enum.map(paths, &fetch_path(item, &1, opts)) end)
-    Budget.value(keys, Keyword.fetch!(opts, :rule_budget))
+    if Enum.any?(value, &(not is_map(&1) or is_struct(&1))) do
+      failed(:invalid_collection_item, "collection item must be an object")
+    else
+      Budget.value(paths, Keyword.fetch!(opts, :rule_budget))
+      keys = Enum.map(value, fn item -> Enum.map(paths, &fetch_path(item, &1, opts)) end)
+      Budget.value(keys, Keyword.fetch!(opts, :rule_budget))
 
-    if Enum.any?(keys, fn key -> Enum.any?(key, &(&1 == @missing)) end),
-      do: failed(:missing_unique_field, "collection uniqueness fields are missing"),
-      else:
-        if(length(keys) == length(Enum.uniq(keys)),
-          do: :passed,
-          else: failed(:duplicate_collection_value, "collection contains duplicate values")
-        )
+      if Enum.any?(keys, fn key -> Enum.any?(key, &(&1 == @missing)) end),
+        do: failed(:missing_unique_field, "collection uniqueness fields are missing"),
+        else:
+          if(length(keys) == length(Enum.uniq(keys)),
+            do: :passed,
+            else: failed(:duplicate_collection_value, "collection contains duplicate values")
+          )
+    end
   end
 
   defp evaluate_node(%{"op" => "collection.unique_by"}, _value, _opts),
@@ -966,8 +1062,9 @@ defmodule Selecto.Rule.Evaluator do
   defp decimal(value, opts) when is_binary(value) do
     Budget.pattern_text(value, Keyword.fetch!(opts, :rule_budget))
 
-    if exact_numeric?(value) and byte_size(String.replace(value, ["-", "."], "")) > 1024,
-      do: Budget.refuse()
+    if Keyword.get(opts, :portable_subject, false) and exact_numeric?(value) and
+         byte_size(String.replace(value, ["-", "."], "")) > 1024,
+       do: Budget.refuse()
 
     if Regex.match?(~r/\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\z/, value) do
       case Budget.parse_number(value) do
@@ -988,8 +1085,19 @@ defmodule Selecto.Rule.Evaluator do
   defp equal?(left, right, opts) do
     Budget.value(left, Keyword.fetch!(opts, :rule_budget))
     Budget.value(right, Keyword.fetch!(opts, :rule_budget))
-    left == right
+    json_equal?(left, right)
   end
+
+  defp json_equal?(a, b) when is_map(a) and is_map(b) and not is_struct(a) and not is_struct(b) do
+    a = Map.new(a, fn {k, v} -> {to_string(k), v} end)
+    b = Map.new(b, fn {k, v} -> {to_string(k), v} end)
+
+    map_size(a) == map_size(b) and
+      Enum.all?(a, fn {k, v} -> Map.has_key?(b, k) and json_equal?(v, b[k]) end)
+  end
+
+  defp json_equal?([a | as], [b | bs]), do: json_equal?(a, b) and json_equal?(as, bs)
+  defp json_equal?(a, b), do: a === b
 
   defp fetch_path(value, [], _opts), do: value
 
@@ -1024,6 +1132,20 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp put_path(value, _path, _replacement, _opts), do: value
+
+  defp portable_subject!(v) when is_binary(v) do
+    if byte_size(v) > 4096, do: Budget.refuse()
+  end
+
+  defp portable_subject!(v) when is_map(v) and not is_struct(v),
+    do:
+      Enum.each(v, fn {k, v} ->
+        portable_subject!(k)
+        portable_subject!(v)
+      end)
+
+  defp portable_subject!(v) when is_list(v), do: Enum.each(v, &portable_subject!/1)
+  defp portable_subject!(_), do: :ok
 
   defp guarded_values(values, opts) do
     Budget.value(values, Keyword.fetch!(opts, :rule_budget))

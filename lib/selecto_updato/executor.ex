@@ -14,17 +14,7 @@ defmodule SelectoUpdato.Executor do
   def execute(operation, selecto, opts \\ [])
 
   def execute(%Operation{} = operation, %Selecto{} = selecto, opts) do
-    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
-         :ok <-
-           SharedContract.preflight(
-             operation,
-             Selecto.AdapterSupport.adapter_name(selecto.adapter)
-           ) do
-      case engine_tenant_opts(operation, selecto, opts) do
-        {:ok, opts} -> do_execute(operation, selecto, opts)
-        {:error, _error} = error -> error
-      end
-    end
+    Selecto.Rule.Budget.with_scope(fn -> execute_scoped(operation, selecto, opts) end)
   end
 
   def execute(%Operation{}, _target, _opts) do
@@ -82,6 +72,20 @@ defmodule SelectoUpdato.Executor do
   # when the operation has no tenant), so injection never makes two agreeing
   # tenants conflict on the field alone. The engine's own field was checked
   # against the declared one above; the tenant ids are still compared exactly.
+  defp execute_scoped(%Operation{} = operation, %Selecto{} = selecto, opts) do
+    with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <-
+           SharedContract.preflight(
+             operation,
+             Selecto.AdapterSupport.adapter_name(selecto.adapter)
+           ) do
+      case engine_tenant_opts(operation, selecto, opts) do
+        {:ok, opts} -> do_execute(operation, selecto, opts)
+        {:error, _error} = error -> error
+      end
+    end
+  end
+
   defp inject_engine_tenant(context, tenant_id, declared, operation) do
     field =
       case operation

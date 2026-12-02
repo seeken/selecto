@@ -26,22 +26,23 @@ defmodule Selecto.Rule.FieldRules do
 
   def lower(domain) when is_map(domain) do
     try do
-      writes = get(domain, :writes, %{})
+      writes = map_or_empty(get(domain, :writes, %{}))
       refuse(writes)
       source = get(domain, :source, %{})
 
       if has?(source, :table) and
-           (map_size(writes) > 0 or map_size(get(domain, :actions, %{})) > 0),
+           (map_size(writes) > 0 or get(domain, :actions, %{}) not in [nil, %{}, []]),
          do: fail("simple source.table writes are unsupported; use canonical source.source_table")
 
       rules =
         syntax(
-          get(domain, :rules, %{
-            schema: "selecto.data_rules.v1",
-            definitions: %{},
-            normalizers: %{},
-            bindings: %{}
-          })
+          get(domain, :rules) ||
+            %{
+              schema: "selecto.data_rules.v1",
+              definitions: %{},
+              normalizers: %{},
+              bindings: %{}
+            }
         )
 
       origins =
@@ -54,8 +55,8 @@ defmodule Selecto.Rule.FieldRules do
         end)
 
       {actions, rules, origins} =
-        Enum.reduce(get(domain, :actions, %{}), {%{}, rules, origins}, fn {action, spec},
-                                                                          {a, r, o} ->
+        Enum.reduce(registry(get(domain, :actions, %{})), {%{}, rules, origins}, fn {action, spec},
+                                                                                    {a, r, o} ->
           operation = get(get(spec, :execution, %{}), :operation)
 
           {inputs, r, o} =
@@ -68,8 +69,12 @@ defmodule Selecto.Rule.FieldRules do
            ), r, o}
         end)
 
-      domain = if has?(domain, :writes), do: put(domain, :writes, writes), else: domain
-      domain = if has?(domain, :actions), do: put(domain, :actions, actions), else: domain
+      domain = if is_map(get(domain, :writes)), do: put(domain, :writes, writes), else: domain
+
+      domain =
+        if get(domain, :actions),
+          do: put(domain, :actions, restore_registry(actions, get(domain, :actions))),
+          else: domain
 
       domain =
         if map_size(get(rules, :bindings, %{})) > 0 or has?(domain, :rules),
@@ -84,7 +89,14 @@ defmodule Selecto.Rule.FieldRules do
             ),
           else: domain
 
-      {:ok, domain, origins}
+      if Enum.any?(origins, fn {_, o} -> o != "top-level" end) do
+        case Selecto.Rule.Contract.compile_rules(rules, diagnostics: :portable) do
+          {:ok, _} -> {:ok, domain, origins}
+          {:error, errors} -> {:error, errors}
+        end
+      else
+        {:ok, domain, origins}
+      end
     catch
       {:field_rules, error} -> {:error, [error]}
     end
@@ -150,6 +162,13 @@ defmodule Selecto.Rule.FieldRules do
           entries =
             Enum.map(entries, &{&1, "field rule"}) ++
               Enum.map(aliases(get(spec, :validators, [])), &{&1, "validator alias"})
+
+          if action && is_nil(operation) && (entries != [] or has?(spec, :normalize)),
+            do:
+              fail(
+                "action #{action} field rules require execution.operation so they can apply",
+                :rule_never_applies
+              )
 
           prefix = if action, do: "#{action}.#{field}", else: to_string(field)
           stage = if action, do: "action_input", else: "candidate"
@@ -228,7 +247,7 @@ defmodule Selecto.Rule.FieldRules do
                     :rule_never_applies
                   )
 
-              version = Map.get(entry, "version", 1)
+              version = version(Map.get(entry, "version", 1))
               definition = %{"version" => version, "test" => test}
 
               definition =
@@ -272,6 +291,11 @@ defmodule Selecto.Rule.FieldRules do
         end
       end
     )
+  end
+
+  defp locations(specs, kind, action, operation, r, o) when is_list(specs) do
+    {lowered, r, o} = locations(registry(specs), kind, action, operation, r, o)
+    {restore_registry(lowered, specs), r, o}
   end
 
   defp locations(specs, _, _, _, r, o), do: {specs, r, o}
@@ -390,10 +414,34 @@ defmodule Selecto.Rule.FieldRules do
       else: ast
   end
 
+  defp version(v) when is_integer(v) and v > 0 do
+    if v <= 9_007_199_254_740_991, do: v, else: Integer.to_string(v)
+  end
+
+  defp version(v) when is_binary(v) and byte_size(v) <= 4096 do
+    if not Regex.match?(~r/\A[1-9][0-9]*\z/, v),
+      do:
+        fail(
+          "rule versions must be positive canonical integers or digit strings",
+          :invalid_rule_version
+        )
+
+    if byte_size(v) < 16 or (byte_size(v) == 16 and v <= "9007199254740991"),
+      do: String.to_integer(v),
+      else: v
+  end
+
+  defp version(_),
+    do:
+      fail(
+        "rule versions must be positive canonical integers or digit strings",
+        :invalid_rule_version
+      )
+
   defp integer_bound(n) when is_integer(n) and n >= 0 and n <= 9_007_199_254_740_991, do: n
 
   defp integer_bound(n) when is_binary(n) and byte_size(n) <= 4096 do
-    if not Regex.match?(~r/\A(?:0|[1-9][0-9]*)(?:\.0+)?\z/, n),
+    if not Regex.match?(~r/\A(?:-?0|[1-9][0-9]*)(?:\.0+)?\z/, n),
       do: fail("length/count bounds must be nonnegative portable exact integers")
 
     integer_bound(n |> String.split(".") |> hd() |> String.to_integer())
@@ -562,10 +610,44 @@ defmodule Selecto.Rule.FieldRules do
     end
   end
 
+  defp map_or_empty(v) when is_map(v), do: v
+  defp map_or_empty(_), do: %{}
+  defp registry(v) when is_map(v), do: v
+
+  defp registry(v) when is_list(v) do
+    Enum.reduce(v, %{}, fn
+      {k, spec}, acc ->
+        Map.put(acc, k, spec)
+
+      %{} = spec, acc ->
+        id = get(spec, :id)
+        if is_nil(id) or Map.has_key?(acc, id), do: fail("registry entries require unique ids")
+        Map.put(acc, id, spec)
+
+      _, _ ->
+        fail("registry entries must be maps with ids")
+    end)
+  end
+
+  defp registry(_), do: %{}
+
+  defp restore_registry(map, original) when is_list(original) do
+    Enum.map(original, fn
+      {k, _} -> {k, Map.fetch!(map, k)}
+      spec -> Map.fetch!(map, get(spec, :id))
+    end)
+  end
+
+  defp restore_registry(map, _), do: map
+
   defp object(v) when is_map(v), do: v
 
   defp object(v) when is_list(v) do
     if not Keyword.keyword?(v), do: fail("field rule must be an object or keyword list")
+
+    if length(Enum.uniq_by(v, &elem(&1, 0))) != length(v),
+      do: fail("duplicate field rule option; use one value per option")
+
     v |> Map.new() |> syntax()
   end
 
@@ -578,7 +660,15 @@ defmodule Selecto.Rule.FieldRules do
       )
 
   defp syntax(%Regex{} = v), do: v
-  defp syntax(v) when is_map(v), do: Map.new(v, fn {k, v} -> {to_string(k), syntax(v)} end)
+
+  defp syntax(v) when is_map(v) do
+    pairs = Enum.map(v, fn {k, v} -> {to_string(k), syntax(v)} end)
+
+    if length(Enum.uniq_by(pairs, &elem(&1, 0))) != length(pairs),
+      do: fail("duplicate normalized field rule option")
+
+    Map.new(pairs)
+  end
 
   defp syntax(v) when is_list(v) do
     if v != [] and Keyword.keyword?(v), do: syntax(Map.new(v)), else: Enum.map(v, &syntax/1)
@@ -586,8 +676,17 @@ defmodule Selecto.Rule.FieldRules do
 
   defp syntax(v) when is_atom(v) and v not in [true, false, nil], do: Atom.to_string(v)
   defp syntax(v), do: v
-  defp get(map, key, default \\ nil), do: Map.get(map, key, Map.get(map, to_string(key), default))
-  defp has?(map, key), do: Map.has_key?(map, key) or Map.has_key?(map, to_string(key))
+  defp get(map, key, default \\ nil)
+
+  defp get(map, key, default) when is_map(map),
+    do: Map.get(map, key, Map.get(map, to_string(key), default))
+
+  defp get(_map, _key, default), do: default
+
+  defp has?(map, key) when is_map(map),
+    do: Map.has_key?(map, key) or Map.has_key?(map, to_string(key))
+
+  defp has?(_, _), do: false
 
   defp put(map, key, value),
     do:

@@ -143,7 +143,7 @@ defmodule SelectoUpdato.DomainContract do
       rules: rules,
       relationships: relationship_entries(writes),
       validations: write_list(writes, :validations),
-      constraints: write_list(writes, :constraints),
+      constraints: map_value(writes, :constraints, %{}),
       transitions: transition_entries(writes),
       scope: scope_entry(projection),
       hooks: hook_entries(writes),

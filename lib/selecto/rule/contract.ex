@@ -341,8 +341,16 @@ defmodule Selecto.Rule.Contract do
 
     semantic = %{
       schema: @schema,
-      definitions: Map.take(contract.definitions, MapSet.to_list(definition_ids)),
-      normalizers: Map.take(contract.normalizers, MapSet.to_list(normalizer_ids)),
+      definitions:
+        if(Keyword.has_key?(opts, :stages),
+          do: Map.take(contract.definitions, MapSet.to_list(definition_ids)),
+          else: contract.definitions
+        ),
+      normalizers:
+        if(Keyword.has_key?(opts, :stages),
+          do: Map.take(contract.normalizers, MapSet.to_list(normalizer_ids)),
+          else: contract.normalizers
+        ),
       bindings: bindings,
       required_features: required_features(contract, bindings)
     }
@@ -966,6 +974,9 @@ defmodule Selecto.Rule.Contract do
          {:ok, related_path} <- semantic_path(value(test, :path), path ++ [:path]) do
       {:ok, %{"op" => "value.compare_path", "comparison" => comparison, "path" => related_path}}
     else
+      {:error, error} ->
+        {:error, error}
+
       _ ->
         {:error,
          error(

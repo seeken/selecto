@@ -1,5 +1,16 @@
 ## 0.6.0 alpha — unified engine errors and configuration (unreleased)
 
+## Unreleased: field rules
+
+Field-local rules and normalization now lower at Domain load into canonical
+Data Rules v1. Write-field validators are deprecated aliases; unsupported
+aliases and unenforced declarations refuse at load. Aliases apply to complete
+candidates, including unchanged values. Decimal type accepts exact integers and
+decimal strings and refuses floats. Normalization runs once per location before
+all conditions; result envelopes include message keys, obligations and explain
+rows. See [the authoring guide](docs/field-rules-authoring.md).
+
+
 - Add declared database row-policy context for reads, streams and governed writes,
   required/optional admission, tenant binding and unsupported-backend refusals.
   PostgreSQL applies context transaction-locally and verifies caller-owned state;

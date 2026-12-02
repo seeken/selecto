@@ -52,8 +52,8 @@ defmodule SelectoUpdato.DomainContractTest do
              }
            ] = contract.relationships
 
-    assert contract.validations == [{:required_if, :title, :state, "open"}]
-    assert contract.constraints == [{:require_relationship, :comments}]
+    assert contract.validations == []
+    assert contract.constraints == %{}
 
     assert [
              %{
@@ -454,8 +454,8 @@ defmodule SelectoUpdato.DomainContractTest do
     assert %{"id" => "state", "type" => "string", "required_on" => ["insert"]} =
              Enum.find(document["fields"], &(&1["id"] == "state"))
 
-    assert document["validations"] == [["required_if", "title", "state", "open"]]
-    assert document["constraints"] == [["require_relationship", "comments"]]
+    assert document["validations"] == []
+    assert document["constraints"] == %{}
 
     assert [%{"field" => "state", "raw" => %{"draft" => ["open"], "open" => ["closed"]}}] =
              document["transitions"]
@@ -513,8 +513,7 @@ defmodule SelectoUpdato.DomainContractTest do
           foreign_key: :work_item_id
         }
       },
-      validations: [{:required_if, :title, :state, "open"}],
-      constraints: [{:require_relationship, :comments}],
+      constraints: %{},
       transitions: %{
         state: %{
           draft: [:open],

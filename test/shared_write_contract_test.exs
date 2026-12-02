@@ -119,17 +119,21 @@ defmodule Selecto.SharedWriteContractTest do
     end
   end
 
-  test "database timestamps remain pending for submitted-literal validators" do
+  test "submitted presence cannot be satisfied by a database timestamp" do
     domain =
       domain()
       |> update_in([:writes], &Map.delete(&1, :row_revision))
       |> put_in([:writes, :host_bound_fields], %{created_at: %{mode: :created_at}})
-      |> put_in([:writes, :fields, :created_at], %{validators: [:required]})
+      |> put_in([:writes, :fields, :created_at], %{rules: [[present: true, stage: :input]]})
 
     operation =
       SelectoUpdato.Operation.new(domain) |> SelectoUpdato.Insert.insert(%{id: 1, name: "Next"})
 
-    assert {:error, %{type: :required_data_rule_pending}} =
+    assert {:error,
+            %{
+              type: :validation,
+              details: %{code: :data_rule_failed, outcomes: [%{code: :required}]}
+            }} =
              SelectoUpdato.PortableCommand.compile(operation)
   end
 

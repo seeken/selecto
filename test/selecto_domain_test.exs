@@ -1694,8 +1694,7 @@ defmodule Selecto.DomainTest do
           total: %{writable: true}
         },
         relationships: %{},
-        validations: [],
-        constraints: []
+        constraints: %{}
       }
     })
   end

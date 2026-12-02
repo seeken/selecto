@@ -207,17 +207,15 @@ defmodule Selecto.Domain.CompositionFixtures do
         columns: columns
       },
       schemas: %{},
-      writes:
-        %{
-          operations: %{
-            insert: %{enabled: true, expected_cardinality: {:exactly, 1}},
-            update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}}
-          },
-          fields: root_write_fields(columns),
-          scope: %{tenant: %{required: true, field: "tenant_id"}},
-          relationships: relationships
-        }
-        |> maybe_put_optimistic_lock(columns)
+      writes: %{
+        operations: %{
+          insert: %{enabled: true, expected_cardinality: {:exactly, 1}},
+          update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}}
+        },
+        fields: root_write_fields(columns),
+        scope: %{tenant: %{required: true, field: "tenant_id"}},
+        relationships: relationships
+      }
     }
   end
 
@@ -297,13 +295,5 @@ defmodule Selecto.Domain.CompositionFixtures do
     columns
     |> Map.drop(["id", "tenant_id"])
     |> Map.new(fn {field, _spec} -> {field, %{insertable: true, updatable: true}} end)
-  end
-
-  defp maybe_put_optimistic_lock(writes, columns) do
-    if Map.has_key?(columns, "lock_version") do
-      Map.put(writes, :constraints, %{optimistic_lock: %{field: "lock_version"}})
-    else
-      writes
-    end
   end
 end

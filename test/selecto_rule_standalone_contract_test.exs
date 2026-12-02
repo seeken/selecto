@@ -220,7 +220,10 @@ defmodule Selecto.Rule.StandaloneContractTest do
            } =
              Evaluator.evaluate(contract, :candidate, %{"reference" => " zz99 "})
 
-    assert %{disposition: :error, outcomes: [%{disposition: :error}]} =
+    assert %{
+             disposition: :failed,
+             outcomes: [%{disposition: :failed, code: :normalization_error}]
+           } =
              Evaluator.evaluate(contract, :candidate, %{"reference" => "éclair"})
 
     rules =
@@ -241,7 +244,7 @@ defmodule Selecto.Rule.StandaloneContractTest do
                "kind" => "coupon"
              })
 
-    assert %{disposition: :passed, outcomes: [%{disposition: :not_applicable}]} =
+    assert %{disposition: :not_applicable, outcomes: [%{disposition: :not_applicable}]} =
              Evaluator.evaluate(contract, :candidate, %{
                "reference" => " ab12 ",
                "kind" => "standard"

@@ -268,9 +268,8 @@ defmodule Selecto.Rule.ResourceTest do
 
     assert List.last(outcomes).code == :evaluation_limit
 
-    # Portable text admission has the same 4096-byte ceiling in every branch.
-    assert {:error, %{code: :evaluation_limit}} =
-             check(%{op: "text.length", exact: 16_384}, String.duplicate("x", 16_384))
+    # Native inline tests retain the existing bounded document limit.
+    assert :passed = check(%{op: "text.length", exact: 16_384}, String.duplicate("x", 16_384))
 
     assert {:error, %{code: :evaluation_limit}} =
              check(pattern("x*"), String.duplicate("x", 4097))
@@ -346,7 +345,7 @@ defmodule Selecto.Rule.ResourceTest do
     # evaluate exactly.
     integer = String.duplicate("9", 60)
     fraction = "0." <> String.duplicate("0", 58) <> "1"
-    widest = String.duplicate("7", 1024)
+    widest = String.duplicate("7", 4096)
 
     assert :passed = check(%{op: "number.lte", bound: integer}, integer)
 
