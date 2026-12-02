@@ -90,6 +90,9 @@ defmodule Selecto.Write.SharedContract do
       Enum.filter([:row_revision, :host_bound_fields], &match?({:ok, _}, M.fetch_key(writes, &1)))
 
     cond do
+      :row_revision in declarations and operation.type == :upsert ->
+        error(:row_revision_upsert_unsupported, "upserts cannot enforce row revisions")
+
       declarations != [] and backend == :duckdb ->
         error(:write_capability_missing, "adapter refuses shared governed write declarations", %{
           missing: declarations

@@ -153,3 +153,27 @@ token. This is entry metadata, removed before candidate evaluation and assignmen
 The child Domain must declare `writes.row_revision`; its normal governed check
 runs inside the parent graph's protected preparation. A stale token refuses the
 entire graph. The token does not grant permission or update the revision column.
+
+## Inherited shared-case execution boundaries
+
+Omitted relationships still evaluate their applicable collection rules. An update
+loads the protected stored collection; an insert evaluates the empty collection.
+A preview that needs protected stored collection state refuses with
+`required_data_rule_pending` before adapter preview work or row locking.
+
+Ordinary field rules at the transaction stage can run during adapter-owned
+prepared execution against the protected prospective row. Public compiler options
+cannot supply that transaction authority. Evidence-stage obligations still require
+their external authority, and transaction normalization must preserve the approved
+candidate values.
+
+An upsert must supply values required on either insert or update, and fields
+required on update must appear in the conflict-update mask. Domains declaring row
+revisions refuse upserts with `row_revision_upsert_unsupported`. A literal filter
+on an assigned conflict key is enforceable when its value exactly matches that
+assignment; other unsupported upsert filters retain their refusal.
+
+A PostgreSQL deadlock (`40P01`) or serialization abort (`40001`) reported while
+loading protected candidate state preserves `deadlock_detected` or
+`serialization_failure` at the public error boundary, with `retryable: true`.
+The caller retries the whole aborted transaction, including its reads and writes.

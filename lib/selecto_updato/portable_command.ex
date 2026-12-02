@@ -45,6 +45,7 @@ defmodule SelectoUpdato.PortableCommand do
   @doc false
   def public_options(opts) do
     Keyword.drop(opts, [
+      :protected_rule_transaction?,
       :graph_bound_fields,
       :candidate_state_provider,
       :record_state_provider,
@@ -173,6 +174,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, assignments} <-
            apply_foreign_key_sources(assignments, operation, contract, context),
          :ok <- required_assignment_fields(assignments, operation.type, contract),
+         :ok <- validate_upsert_required_mask(operation, contract, assignments),
          :ok <- validate_upsert_field_mask(operation, contract, assignments),
          {:ok, foreign_key_guards} <-
            foreign_key_guards(operation, contract, assignments, context),
@@ -1045,8 +1047,8 @@ defmodule SelectoUpdato.PortableCommand do
 
   # An upsert has no mutation predicate: its conflict branch updates whichever
   # row owns the conflicting key. A caller or host filter on an upsert would
-  # therefore be silently ignored, so only the trusted tenant filter (which the
-  # tenant assignment and tenant-bearing conflict target already enforce) may
+  # therefore be silently ignored, so only exact conflict-key assignments and
+  # the trusted tenant filter (which the tenant assignment and tenant-bearing conflict target already enforce) may
   # accompany one. Any other filter refuses the upsert, as a required predicate
   # does (specification 2.20.0).
   defp validate_upsert_filters(%Operation{type: :upsert} = operation, contract, context) do
@@ -1056,10 +1058,12 @@ defmodule SelectoUpdato.PortableCommand do
     unenforced =
       Enum.reject(operation.filters || [], fn
         {field, value} ->
-          trusted_tenant_filter?(field, value, tenant_field, tenant_id)
+          trusted_tenant_filter?(field, value, tenant_field, tenant_id) or
+            conflict_identity_filter?(operation, field, value)
 
         {field, comparator, value} when comparator in [:eq, "eq", "="] ->
-          trusted_tenant_filter?(field, value, tenant_field, tenant_id)
+          trusted_tenant_filter?(field, value, tenant_field, tenant_id) or
+            conflict_identity_filter?(operation, field, value)
 
         _filter ->
           false
@@ -1084,6 +1088,12 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   defp validate_upsert_filters(%Operation{}, _contract, _context), do: :ok
+
+  defp conflict_identity_filter?(operation, field, value) do
+    not is_nil(value) and
+      to_string(field) in Enum.map(operation.conflict_target || [], &to_string/1) and
+      value_for_field(operation.attrs || %{}, to_string(field)) === value
+  end
 
   # An upsert's conflict branch updates whichever row owns the conflicting
   # key, so under a bound tenant (lesson 47) the conflict target must include
@@ -1647,7 +1657,7 @@ defmodule SelectoUpdato.PortableCommand do
           Enum.any?(
             required_on,
             &(to_string(&1) == to_string(operation) or
-                (operation == :upsert and to_string(&1) == "insert"))
+                (operation == :upsert and to_string(&1) in ["insert", "update"]))
           )
       end)
       |> Enum.map(fn {field, _spec} -> field end)
@@ -2119,6 +2129,25 @@ defmodule SelectoUpdato.PortableCommand do
         %{}
     end
   end
+
+  defp validate_upsert_required_mask(%Operation{type: :upsert} = operation, contract, assignments) do
+    fields = operation.upsert_update_fields || upsert_update_fields(contract, assignments)
+
+    if is_list(fields) and Enum.all?(fields, &field_name?/1) do
+      selected = MapSet.new(fields, &to_string/1)
+
+      values =
+        assignments
+        |> Enum.filter(&MapSet.member?(selected, to_string(&1.field)))
+        |> Map.new(&{&1.field, Mutation.input_value(&1.value)})
+
+      validate_required_fields(values, :update, contract)
+    else
+      :ok
+    end
+  end
+
+  defp validate_upsert_required_mask(_, _, _), do: :ok
 
   defp validate_upsert_field_mask(
          %Operation{type: :upsert, upsert_update_fields: fields},

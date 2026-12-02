@@ -70,6 +70,19 @@ defmodule Selecto.Error do
 
   @doc "Normalize an internal or adapter refusal to the single public error identity."
   @spec normalize(term()) :: t()
+  def normalize(%__MODULE__{type: type, details: %{sqlstate: sqlstate}} = error)
+      when type in [:candidate_state_load_failed, :record_state_load_failed, :query_error] and
+             sqlstate in ["40001", "40P01"] do
+    category = if sqlstate == "40P01", do: "deadlock_detected", else: "serialization_failure"
+
+    %{
+      error
+      | code: category,
+        message: "Transaction aborted",
+        details: Map.merge(error.details, %{category: category, retryable: true})
+    }
+  end
+
   def normalize(%__MODULE__{} = error) do
     details = if is_map(error.details), do: error.details, else: %{}
     code = error.code || Map.get(details, :code) || Map.get(details, "code") || error.type

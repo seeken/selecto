@@ -162,7 +162,7 @@ defmodule SelectoUpdato.RuleValidation do
          true <- state.branch == proof.state.branch,
          true <- state.prior_values === proof.state.prior_values,
          true <- proof.normalized === state.values,
-         :ok <- reject_obligations_values(:upsert, contract, state.values) do
+         :ok <- reject_obligations_values(:upsert, contract, state.values, opts) do
       metadata =
         command.metadata
         |> Map.put(:protected_upsert_receipt, state.receipt)
@@ -423,17 +423,31 @@ defmodule SelectoUpdato.RuleValidation do
     values = Map.new(assignments, &{&1.field, literal(&1.value)})
 
     with {:ok, values} <- candidate_values(operation, values, opts) do
-      reject_obligations_values(operation, contract, values)
+      reject_obligations_values(operation, contract, values, opts)
     end
   end
 
-  defp reject_obligations_values(operation, contract, values) do
+  defp reject_obligations_values(operation, contract, values, opts) do
     rules = rules_for_fields(contract)
 
     Enum.reduce_while([:transaction, :evidence], :ok, fn stage, :ok ->
-      result = Evaluator.evaluate(rules, stage, values, operation: operation)
+      authority =
+        if stage == :transaction and Keyword.get(opts, :protected_rule_transaction?, false) and
+             is_function(Keyword.get(opts, :record_state_provider), 1),
+           do: "transaction"
 
-      obligation_outcome(result)
+      result =
+        Evaluator.evaluate(rules, stage, values,
+          operation: operation,
+          authoritative_stage: authority
+        )
+
+      with {:ok, normalized} <- accept(result),
+           :ok <- stable_normalization(values, normalized) do
+        {:cont, :ok}
+      else
+        error -> {:halt, error}
+      end
     end)
   end
 
@@ -740,6 +754,35 @@ defmodule SelectoUpdato.RuleValidation do
   defp native_constraint_category("foreign_key_violation"), do: :foreign_key_violation
   defp native_constraint_category("not_null_violation"), do: :not_null_violation
   defp native_constraint_category("check_violation"), do: :check_violation
+
+  @doc false
+  def relationship_rules?(contract, relationship, operation) do
+    rules = rules_for_relationship(contract, to_string(relationship))
+
+    Enum.any?(rules.bindings, fn {_id, binding} ->
+      binding.operations == [] or to_string(operation) in binding.operations
+    end)
+  end
+
+  @doc false
+  def collection_rules?(contract, operation) do
+    Enum.any?(contract.relationships, fn {name, _spec} ->
+      relationship_rules?(contract, name, operation)
+    end)
+  end
+
+  @doc false
+  def protected_collection_rules?(contract, operation) do
+    Enum.any?(contract.relationships, fn {name, _spec} ->
+      rules = rules_for_relationship(contract, to_string(name))
+
+      Enum.any?(rules.bindings, fn {_id, binding} ->
+        binding.enforcement == "required" and
+          binding.stage in ["candidate", "transaction", "evidence"] and
+          (binding.operations == [] or to_string(operation) in binding.operations)
+      end)
+    end)
+  end
 
   defp rules_for_relationship(%WriteContract{rules: rules}, relationship) do
     select_rule_bindings(rules, &(first_subject_segment(&1) == relationship))
@@ -1072,16 +1115,6 @@ defmodule SelectoUpdato.RuleValidation do
       # Retain insert-only attributes for the native INSERT checks. They
       # do not replace protected values in the conflict candidate.
       assignment
-    end
-  end
-
-  defp obligation_outcome(result) do
-    if result.disposition == :passed do
-      {:cont, :ok}
-    else
-      case accept(result) do
-        {:error, error} -> {:halt, {:error, error}}
-      end
     end
   end
 

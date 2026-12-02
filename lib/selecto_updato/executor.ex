@@ -168,6 +168,7 @@ defmodule SelectoUpdato.Executor do
           |> Keyword.put(:upsert_candidate_provider, protected_state_loader)
           |> Keyword.put(:protected_upsert_candidates?, protected_upsert?)
           |> Keyword.put(:native_rule_candidate?, native_candidates?)
+          |> Keyword.put(:protected_rule_transaction?, true)
 
         prepared_opts =
           if PortableCommand.requires_prepared_record_state?(operation) do
@@ -297,10 +298,28 @@ defmodule SelectoUpdato.Executor do
     opts = PortableCommand.public_options(opts)
 
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
-         {:ok, opts} <- engine_tenant_opts(operation, selecto, opts) do
+         {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
+         :ok <- preview_collection_rules(operation) do
       Selecto.DBContext.preview(selecto, opts, fn scoped, opts ->
         do_preview(operation, scoped, opts)
       end)
+    end
+  end
+
+  defp preview_collection_rules(operation) do
+    case DomainWriteContract.compile(operation.domain) do
+      {:ok, contract} ->
+        if operation.type in [:update, :upsert] and
+             SelectoUpdato.RuleValidation.protected_collection_rules?(contract, operation.type),
+           do:
+             {:error,
+              Error.new(:validation, "Protected collection preview requires execution state",
+                details: %{code: :required_data_rule_pending}
+              )},
+           else: :ok
+
+      _ ->
+        :ok
     end
   end
 

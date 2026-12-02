@@ -40,7 +40,8 @@ defmodule SelectoUpdato.NestedGraph do
 
       {:ok, contract,
        Enum.any?(Map.keys(payload), &MapSet.member?(relationship_keys, to_string(&1))) or
-         (operation.type == :upsert and SelectoUpdato.DeclaredFlags.collections?(contract))}
+         (operation.type == :upsert and SelectoUpdato.DeclaredFlags.collections?(contract)) or
+         SelectoUpdato.RuleValidation.collection_rules?(contract, operation.type)}
     else
       _ -> :error
     end
@@ -235,7 +236,8 @@ defmodule SelectoUpdato.NestedGraph do
     submitted = MapSet.new(Map.keys(payload), &to_string/1)
 
     Enum.reduce_while(contract.relationships, :ok, fn {name, spec}, :ok ->
-      if SelectoUpdato.DeclaredFlags.collection?(spec) and
+      if (SelectoUpdato.DeclaredFlags.collection?(spec) or
+            SelectoUpdato.RuleValidation.relationship_rules?(contract, name, operation)) and
            not MapSet.member?(submitted, to_string(name)) do
         result =
           with {:ok, domain} <- child_domain(spec, path),
@@ -258,19 +260,35 @@ defmodule SelectoUpdato.NestedGraph do
                 QueryEnforcement.candidate_columns(%Operation{domain: domain}, opts)
               )
 
-            SelectoUpdato.DeclaredFlags.validate(
-              spec,
-              [],
-              operation,
-              :delta,
-              name,
-              identity,
-              Map.keys(field_types(child_contract)),
-              parent_key,
-              relation,
-              key,
-              collection_opts
-            )
+            with {:ok, []} <-
+                   SelectoUpdato.RuleValidation.validate_nested_collection(
+                     operation,
+                     contract,
+                     name,
+                     [],
+                     :delta,
+                     path ++ [normalize_path_segment(name)],
+                     identity,
+                     Map.keys(field_types(child_contract)),
+                     parent_key,
+                     relation,
+                     key,
+                     collection_opts
+                   ) do
+              SelectoUpdato.DeclaredFlags.validate(
+                spec,
+                [],
+                operation,
+                :delta,
+                name,
+                identity,
+                Map.keys(field_types(child_contract)),
+                parent_key,
+                relation,
+                key,
+                collection_opts
+              )
+            end
           end
 
         if result == :ok, do: {:cont, :ok}, else: {:halt, result}
