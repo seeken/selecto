@@ -39,7 +39,8 @@ defmodule SelectoUpdato.NestedGraph do
       relationship_keys = contract.relationships |> Map.keys() |> MapSet.new(&to_string/1)
 
       {:ok, contract,
-       Enum.any?(Map.keys(payload), &MapSet.member?(relationship_keys, to_string(&1)))}
+       Enum.any?(Map.keys(payload), &MapSet.member?(relationship_keys, to_string(&1))) or
+         SelectoUpdato.DeclaredFlags.collections?(contract)}
     else
       _ -> :error
     end
@@ -71,6 +72,7 @@ defmodule SelectoUpdato.NestedGraph do
            opts
            |> Keyword.put(:context, context)
            |> Keyword.put(:candidate_parent_command, root_command)
+           |> Keyword.put(:collection_parent_field_types, field_types(contract))
            |> Keyword.put(
              :graph_root_tenant,
              PortableCommand.graph_root_tenant(root_operation, context)
@@ -126,6 +128,13 @@ defmodule SelectoUpdato.NestedGraph do
          depth
        ) do
     with :ok <- validate_nesting_depth(depth, parent_path) do
+      nested_payload =
+        Enum.reduce(contract.relationships, nested_payload, fn {name, spec}, acc ->
+          if SelectoUpdato.DeclaredFlags.collection?(spec),
+            do: Map.put_new(acc, name, %{mode: :delta}),
+            else: acc
+        end)
+
       nested_payload
       |> Enum.sort_by(fn {relationship, _value} -> to_string(relationship) end)
       |> Enum.reduce_while({:ok, []}, fn {relationship, value}, {:ok, nodes} ->
@@ -221,6 +230,20 @@ defmodule SelectoUpdato.NestedGraph do
              opts
            ),
          {rows, nested_by_row} = Enum.unzip(rows_and_nested),
+         :ok <-
+           SelectoUpdato.DeclaredFlags.validate(
+             spec,
+             normalized_candidate_entries(entries, rows),
+             parent_operation,
+             representation,
+             relationship,
+             identity_fields,
+             Map.keys(field_types(child_contract)),
+             parent_key,
+             child_relation,
+             child_key,
+             collection_opts
+           ),
          :ok <-
            final_collection_candidate(
              parent_operation,
@@ -373,7 +396,9 @@ defmodule SelectoUpdato.NestedGraph do
            {:ok, child_operation} <-
              bind_trusted_scope(child_operation, child_domain, opts, row_path),
            child_opts =
-             Keyword.put(opts, :record_state_ownership, %{
+             opts
+             |> Keyword.put(:graph_bound_fields, [child_key])
+             |> Keyword.put(:record_state_ownership, %{
                parent_command: Keyword.fetch!(opts, :candidate_parent_command),
                parent_key: parent_key,
                child_key: child_key
@@ -575,6 +600,10 @@ defmodule SelectoUpdato.NestedGraph do
     end
   end
 
+  defp child_operation(domain, attrs, :upsert, _identity_fields, _predicate_fields, _path) do
+    {:ok, SelectoUpdato.upsert(SelectoUpdato.new(domain), attrs)}
+  end
+
   defp child_operation(domain, attrs, operation, _identity_fields, _predicate_fields, _path)
        when operation in [:insert, :create, :link] do
     {:ok, SelectoUpdato.insert(SelectoUpdato.new(domain), attrs)}
@@ -652,13 +681,13 @@ defmodule SelectoUpdato.NestedGraph do
      Error.new(:invalid_graph, "nested write payload must be a map", details: %{actual: payload})}
   end
 
-  defp put_payload(%Operation{type: :insert} = operation, payload),
+  defp put_payload(%Operation{type: type} = operation, payload) when type in [:insert, :upsert],
     do: {:ok, %{operation | attrs: payload}}
 
   defp put_payload(%Operation{type: :update} = operation, payload),
     do: {:ok, %{operation | changes: payload}}
 
-  defp payload(%Operation{type: :insert, attrs: attrs}), do: attrs
+  defp payload(%Operation{type: type, attrs: attrs}) when type in [:insert, :upsert], do: attrs
   defp payload(%Operation{type: :update, changes: changes}), do: changes
   defp payload(%Operation{}), do: nil
 
@@ -878,7 +907,11 @@ defmodule SelectoUpdato.NestedGraph do
   defp representation_entries(:full_set, payload, cardinality, spec, path) do
     with {:ok, values} <- collection_values(payload, cardinality, path),
          {:ok, values} <- validate_item_bounds(values, spec, path, cardinality_max(cardinality)) do
-      {:ok, Enum.map(values, &entry(:auto, &1, spec))}
+      {:ok,
+       Enum.map(values, fn
+         %{"$operation" => "upsert", "values" => attrs} -> entry(:upsert, attrs, spec)
+         attrs -> entry(:auto, attrs, spec)
+       end)}
     end
   end
 
@@ -886,16 +919,14 @@ defmodule SelectoUpdato.NestedGraph do
     with {:ok, creates} <- operation_values(payload, :create, path),
          {:ok, updates} <- operation_values(payload, :update, path),
          {:ok, deletes} <- operation_values(payload, :delete, path),
+         {:ok, upserts} <- operation_values(payload, :upsert, path),
          entries =
            Enum.map(creates, &entry(:create, &1, spec)) ++
              Enum.map(updates, &entry(:update, &1, spec)) ++
-             Enum.map(deletes, &entry(:delete, &1, spec)),
+             Enum.map(deletes, &entry(:delete, &1, spec)) ++
+             Enum.map(upserts, &entry(:upsert, &1, spec)),
          :ok <- validate_mutation_count(entries, spec, path) do
-      if entries == [] do
-        {:error, graph_error("delta nested mutation requires at least one change", path, %{})}
-      else
-        {:ok, entries}
-      end
+      {:ok, entries}
     end
   end
 
@@ -1021,20 +1052,6 @@ defmodule SelectoUpdato.NestedGraph do
       invalid_max_items?(max, min) ->
         {:error, graph_error("nested relationship max_items is invalid", path, %{actual: max})}
 
-      length(entries) < min ->
-        {:error,
-         graph_error("nested relationship has too few items", path, %{
-           minimum: min,
-           actual: length(entries)
-         })}
-
-      not is_nil(max) and length(entries) > max ->
-        {:error,
-         graph_error("nested relationship has too many items", path, %{
-           maximum: max,
-           actual: length(entries)
-         })}
-
       true ->
         {:ok, entries}
     end
@@ -1086,7 +1103,7 @@ defmodule SelectoUpdato.NestedGraph do
 
     cond do
       modes != [] -> modes
-      value(spec, :strategy) in [:sync, "sync"] -> [:full_set]
+      value(spec, :strategy) in [:sync, "sync"] -> [:full_set, :delta, :append_only]
       true -> []
     end
   end
@@ -1588,7 +1605,8 @@ defmodule SelectoUpdato.NestedGraph do
     truthy?(value(output, :identity_mapping, not is_nil(value(spec, :client_identity))))
   end
 
-  defp identity_fields(spec, domain, operation, path) when operation in [:insert, :update] do
+  defp identity_fields(spec, domain, operation, path)
+       when operation in [:insert, :update, :upsert] do
     case value(spec, :identity_fields, []) |> List.wrap() do
       [] ->
         case primary_key(domain) do
@@ -1632,8 +1650,9 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp strategy(_spec, :update, :full_set, _path), do: {:ok, :sync}
 
-  defp strategy(_spec, :update, representation, _path)
-       when representation in [:append_only, :delta, :replace_one, :link_delta],
+  defp strategy(_spec, operation, representation, _path)
+       when operation in [:update, :upsert] and
+              representation in [:append_only, :delta, :replace_one, :link_delta],
        do: {:ok, :ordered}
 
   defp strategy(_spec, operation, representation, path),

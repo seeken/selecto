@@ -776,7 +776,11 @@ defmodule SelectoUpdato.WriteContract do
         |> validate_relationship_strategy([:writes, :relationships, rel], spec)
         |> validate_nested_domain([:writes, :relationships, rel], spec, known)
         |> validate_foreign_key([:writes, :relationships, rel], spec, known)
-        |> validate_unique_by([:writes, :relationships, rel], spec, known)
+        |> validate_unique_by(
+          [:writes, :relationships, rel],
+          spec,
+          known_fields(Map.get(spec, :domain, Map.get(spec, "domain", %{})))
+        )
         |> validate_item_bounds([:writes, :relationships, rel], spec)
     end
   end
@@ -1638,7 +1642,7 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   defp validate_allowed_operation(op, acc, path, operation_name) do
-    if op in [:insert, :update, :delete, :nested_insert, :nested_update] do
+    if op in [:insert, :update, :delete, :upsert, :nested_insert, :nested_update] do
       acc
     else
       [

@@ -90,6 +90,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp invalidate_rejected_action(%Operation{}, result), do: result
 
   defp do_compile_flat(%Operation{} = operation, contract, opts) when is_list(opts) do
+    contract = SelectoUpdato.DeclaredFlags.bound_contract(contract, opts)
     native_constraints = RuleValidation.native_constraints(operation.type, contract)
 
     with :ok <-
@@ -120,6 +121,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, assignments} <-
            apply_foreign_key_sources(assignments, operation, contract, context),
          :ok <- required_assignment_fields(assignments, operation.type, contract),
+         :ok <- validate_upsert_field_mask(operation, contract, assignments),
          {:ok, foreign_key_guards} <-
            foreign_key_guards(operation, contract, assignments, context),
          {:ok, predicate} <- predicate(operation, contract, context, query_predicate),
@@ -830,6 +832,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp validate_filter_identifiers(filters, contract) when is_list(filters) do
     fields =
       Enum.flat_map(filters, fn
+        {:or, children} -> Enum.flat_map(children, &filter_field/1)
         {field, _value} when is_atom(field) or is_binary(field) -> [field]
         {field, _comparator, _value} when is_atom(field) or is_binary(field) -> [field]
         _filter -> []
@@ -1069,6 +1072,8 @@ defmodule SelectoUpdato.PortableCommand do
        do: tenant_field?(field, tenant_field) and match?(^tenant_id, value)
 
   defp trusted_tenant_filter?(_field, _value, _tenant_field, _tenant_id), do: false
+
+  defp filter_field({:or, children}), do: Enum.flat_map(children, &filter_field/1)
 
   defp filter_field({field, _value}) when is_atom(field) or is_binary(field),
     do: [field_id(field)]
@@ -1546,7 +1551,8 @@ defmodule SelectoUpdato.PortableCommand do
   # These trusted values are materialized by the ordinary assignment pipeline.
   # Validate caller-required fields first without treating governed autofill as
   # an omission; the final assigned values are checked again after materialization.
-  defp validate_input_required_fields(values, :insert, contract, context) do
+  defp validate_input_required_fields(values, operation, contract, context)
+       when operation in [:insert, :update, :upsert] do
     known = Map.new(values, fn {field, value} -> {field_id(field), value} end)
     tenant = contract.scope[:tenant]
 
@@ -1560,7 +1566,7 @@ defmodule SelectoUpdato.PortableCommand do
         input_required_foreign_key(spec, context, acc, field)
       end)
 
-    validate_required_fields(known, :insert, contract)
+    validate_required_fields(known, operation, contract)
   end
 
   defp validate_input_required_fields(_values, _operation, _contract, _context), do: :ok
@@ -1571,17 +1577,24 @@ defmodule SelectoUpdato.PortableCommand do
         {field, Mutation.input_value(value)}
       end)
 
-    validate_required_fields(values, if(type == :upsert, do: :insert, else: type), contract)
+    validate_required_fields(values, type, contract)
   end
 
-  defp validate_required_fields(values, :insert, contract) when is_map(values) do
+  defp validate_required_fields(values, operation, contract)
+       when is_map(values) and operation in [:insert, :update, :upsert] do
     present_fields = values |> Map.keys() |> Enum.map(&field_id/1) |> MapSet.new()
 
     missing =
       contract.fields
       |> Enum.filter(fn {_field, spec} ->
         required_on = List.wrap(spec_value(spec, :required_on))
-        spec_value(spec, :required) == true or :insert in required_on or "insert" in required_on
+
+        (operation in [:insert, :upsert] and spec_value(spec, :required) == true) or
+          Enum.any?(
+            required_on,
+            &(to_string(&1) == to_string(operation) or
+                (operation == :upsert and to_string(&1) == "insert"))
+          )
       end)
       |> Enum.map(fn {field, _spec} -> field end)
       |> Enum.reject(fn field ->
@@ -1639,8 +1652,16 @@ defmodule SelectoUpdato.PortableCommand do
       not WriteContract.writable?(contract, operation, field_id) -> :not_writable
       spec_value(spec, :server_managed) == true -> :server_managed
       operation == :update and spec_value(spec, :immutable) == true -> :immutable
+      forbidden_field?(spec, operation) -> :forbidden_on
       true -> nil
     end
+  end
+
+  defp forbidden_field?(spec, operation) do
+    Enum.any?(List.wrap(spec_value(spec, :forbidden_on)), fn op ->
+      to_string(op) == to_string(operation) or
+        (operation == :upsert and to_string(op) == "insert")
+    end)
   end
 
   defp ensure_update_tenant_assignment(assignments, field, tenant_id) do
@@ -1765,6 +1786,12 @@ defmodule SelectoUpdato.PortableCommand do
   defp compile_filters(filters) when is_list(filters) do
     filters
     |> Enum.reduce_while({:ok, []}, fn
+      {:or, filters}, {:ok, predicates} when is_list(filters) and length(filters) in 1..8 ->
+        case compile_filters(filters) do
+          {:ok, children} -> {:cont, {:ok, [{:or, children} | predicates]}}
+          error -> {:halt, error}
+        end
+
       # A NULL pin is IS NULL (`= NULL` matches nothing).
       {field, nil}, {:ok, predicates} when is_atom(field) or is_binary(field) ->
         {:cont, {:ok, [{:is_null, {:field, field_id(field)}} | predicates]}}
@@ -1949,7 +1976,10 @@ defmodule SelectoUpdato.PortableCommand do
       metadata
       |> Map.put(:conflict_target, List.wrap(operation.conflict_target))
       |> Map.put(:declared_conflict_targets, declared_conflict_targets(contract))
-      |> Map.put(:upsert_update_fields, upsert_update_fields(contract, assignments))
+      |> Map.put(
+        :upsert_update_fields,
+        operation.upsert_update_fields || upsert_update_fields(contract, assignments)
+      )
     else
       metadata
     end
@@ -2033,6 +2063,31 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
+  defp validate_upsert_field_mask(
+         %Operation{type: :upsert, upsert_update_fields: fields},
+         contract,
+         assignments
+       )
+       when is_list(fields) do
+    allowed = upsert_update_fields(contract, assignments)
+
+    case Enum.find(fields, &(to_string(&1) not in allowed)) do
+      nil ->
+        :ok
+
+      field ->
+        {:error,
+         Error.new(:write_field_not_writable, "Upsert conflict field is protected",
+           details: %{
+             field: to_string(field),
+             reason: field_write_denial(contract, :update, to_string(field)) || :write_once
+           }
+         )}
+    end
+  end
+
+  defp validate_upsert_field_mask(%Operation{}, _contract, _assignments), do: :ok
+
   defp upsert_update_fields(contract, assignments) do
     assignments
     |> Enum.filter(fn %{field: field} ->
@@ -2041,7 +2096,7 @@ defmodule SelectoUpdato.PortableCommand do
       WriteContract.writable?(contract, :update, field) and
         spec_value(spec, :immutable) != true and
         spec_value(spec, :write_once) != true and
-        spec_value(spec, :server_managed) != true
+        spec_value(spec, :server_managed) != true and not forbidden_field?(spec, :update)
     end)
     |> Enum.map(& &1.field)
   end
@@ -3037,7 +3092,9 @@ defmodule SelectoUpdato.PortableCommand do
         # Contract was compiled from this operation's own domain within this
         # call, so it is safe to reuse; the shared pipeline stays private so
         # callers can never inject a foreign contract.
-        do_compile_flat(operation, contract, opts)
+        with :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
+          do_compile_flat(operation, contract, opts)
+        end
 
       :error ->
         # Nested detection could not even compile the contract; let the flat

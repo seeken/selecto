@@ -323,7 +323,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
 
     child =
       child
-      |> put_in([:writes, :fields, "quantity", :validators], [])
+      |> update_in([:writes, :fields, "quantity"], &Map.delete(&1, :validators))
       |> Map.put(:rules, %{
         schema: "selecto.data_rules.v1",
         definitions: %{

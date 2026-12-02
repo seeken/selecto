@@ -16,6 +16,7 @@ defmodule SelectoUpdato.Operation do
     :changes,
     :filters,
     :conflict_target,
+    :upsert_update_fields,
     :returning,
     :expected_cardinality,
     :row_revision,

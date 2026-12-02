@@ -96,6 +96,14 @@ defmodule SelectoUpdato.CandidateState do
         operation when operation in [:create, :insert, :link] ->
           {:cont, add_row(current, attrs, request)}
 
+        :upsert ->
+          identity = optional_identity(attrs, request.identity_fields)
+
+          if not is_nil(identity) and
+               Enum.any?(current, &(identity_key(&1, request.identity_fields) == identity)),
+             do: {:cont, update_row(current, attrs, request)},
+             else: {:cont, add_row(current, attrs, request)}
+
         operation when operation in [:update, :auto] ->
           {:cont, update_row(current, attrs, request)}
 

@@ -74,6 +74,8 @@ defmodule Selecto.Domain.WriteContract do
          {:ok, writes} <- explicit_writes(normalized),
          {:ok, operations} <- compile_operations(writes),
          {:ok, fields} <- compile_fields(writes, normalized),
+         :ok <- validate_field_masks(fields),
+         :ok <- validate_legacy_fields(fields),
          {:ok, scope} <- compile_scope(writes, normalized),
          {:ok, rules} <- Contract.compile_normalized(normalized) do
       {:ok,
@@ -287,6 +289,53 @@ defmodule Selecto.Domain.WriteContract do
             end
           end)
         end
+    end
+  end
+
+  defp validate_legacy_fields(fields) do
+    invalid =
+      Enum.find(fields, fn {_field, spec} ->
+        Map.has_key?(spec, :constraints) or Map.has_key?(spec, "constraints") or
+          Enum.any?(
+            [:validators, "validators"],
+            &(Map.has_key?(spec, &1) and Map.get(spec, &1) in [nil, []])
+          )
+      end)
+
+    case invalid do
+      nil ->
+        :ok
+
+      {field, _} ->
+        {:error,
+         Error.new(:unsupported_write_field_validation, "Unenforced field validation; use rules",
+           details: %{field: field, replacement: :rules}
+         )}
+    end
+  end
+
+  defp validate_field_masks(fields) do
+    invalid =
+      for {field, spec} <- fields,
+          key <- [:required_on, :forbidden_on],
+          value = Core.map_value(spec, key),
+          not is_nil(value),
+          not (is_list(value) and
+                 Enum.all?(
+                   value,
+                   &(&1 in [:insert, :update, :upsert, "insert", "update", "upsert"])
+                 )),
+          do: %{field: field, option: key}
+
+    case invalid do
+      [] ->
+        :ok
+
+      errors ->
+        {:error,
+         Error.new(:invalid_domain, "Invalid write field operation mask",
+           details: %{errors: errors}
+         )}
     end
   end
 

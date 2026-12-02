@@ -19,7 +19,7 @@ defmodule SelectoUpdato.DirectWrite do
 
   # Only vocabulary already defined by the contract becomes atoms. Registry
   # identifiers and submitted values remain data, including unfamiliar names.
-  @native_keys ~w(schema_version name source source_table primary_key tenant_field fields columns associations schemas joins writes operations insert update delete upsert enabled bulk expected_cardinality returning conflict_targets insertable updatable immutable server_managed write_once required required_on type nullable internal scope tenant field satisfied_by relationships writable allowed_ops parent_key child_key domain ownership cardinality identity_fields strategy delete_missing)a
+  @native_keys ~w(schema_version name source source_table primary_key tenant_field fields columns associations schemas joins writes operations insert update delete upsert enabled bulk expected_cardinality returning conflict_targets insertable updatable immutable server_managed write_once required required_on forbidden_on type nullable internal scope tenant field satisfied_by relationships writable allowed_ops parent_key child_key domain ownership cardinality identity_fields strategy delete_missing)a
   @native_types ~w(integer bigint decimal numeric float string text uuid boolean date naive_datetime utc_datetime)a
 
   def import_domain(domain) when is_map(domain) and not is_struct(domain) do
@@ -202,6 +202,23 @@ defmodule SelectoUpdato.DirectWrite do
 
   defp query_option?(_), do: false
 
+  defp predicate(%{"or" => predicates} = map)
+       when map_size(map) == 1 and is_list(predicates) and length(predicates) in 1..8 do
+    Enum.reduce_while(predicates, {:ok, []}, fn p, {:ok, acc} ->
+      case predicate(p) do
+        {:ok, filter} when not is_nil(filter) -> {:cont, {:ok, acc ++ [filter]}}
+        _ -> {:halt, invalid()}
+      end
+    end)
+    |> case do
+      {:ok, filters} -> {:ok, {:or, filters}}
+      error -> error
+    end
+  end
+
+  defp predicate(%{"field" => field, "op" => "is_null"} = map)
+       when map_size(map) == 2 and is_binary(field), do: {:ok, {field, :is_null, nil}}
+
   defp predicate(nil), do: {:ok, nil}
 
   defp predicate(%{"field" => field, "op" => "eq", "value" => value} = map)
@@ -233,6 +250,11 @@ defmodule SelectoUpdato.DirectWrite do
 
     base =
       build_typed_operation(type, base, command)
+
+    base =
+      if type == :upsert,
+        do: %{base | upsert_update_fields: command["upsert_update_fields"]},
+        else: base
 
     returning = Map.get(command, "returning", [])
 
