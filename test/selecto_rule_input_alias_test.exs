@@ -42,6 +42,36 @@ defmodule Selecto.RuleInputAliasTest do
              FieldRules.lower(domain([%{"name" => "same"}, %{"id" => "same"}]))
   end
 
+  test "numeric action rules survive projected contracts during governed planning" do
+    input_domain =
+      domain(%{
+        miles: %{type: :integer, required: true, rules: [%{gte: 0}, %{lte: 2_147_483_647}]}
+      })
+
+    input_domain =
+      put_in(input_domain, [:actions, :review, :execution, :set], %{priority: {:input, :miles}})
+
+    for miles <- [0, 100, 90, 2_147_483_647] do
+      assert {:ok, plan} =
+               SelectoUpdato.plan_domain_action(input_domain, %{
+                 action: :review,
+                 target: %{id: 42},
+                 inputs: %{miles: miles}
+               })
+
+      assert plan.changes.priority == miles
+    end
+
+    for miles <- [-1, 2_147_483_648] do
+      assert {:error, %{code: :data_rule_failed}} =
+               SelectoUpdato.plan_domain_action(input_domain, %{
+                 action: :review,
+                 target: %{id: 42},
+                 inputs: %{miles: miles}
+               })
+    end
+  end
+
   defp domain(inputs) do
     Selecto.Domain.Examples.work_items()
     |> Map.put(:actions, %{
