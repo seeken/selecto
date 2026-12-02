@@ -145,8 +145,8 @@ defmodule Selecto.RuleInputAliasTest do
                })
     end
 
-    # Omitted registries are valid empty registries in Data Rules v1.
-    assert {:ok, _} =
+    # An authored artifact requires all four members (Data Rules v1, lines 13-14).
+    assert {:error, %{code: :invalid_data_rules}} =
              SelectoUpdato.plan_domain_action(
                Map.put(contract, :rules, %{"schema" => "selecto.data_rules.v1"}),
                %{action: :review, target: %{id: 42}}

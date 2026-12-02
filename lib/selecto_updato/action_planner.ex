@@ -381,10 +381,6 @@ defmodule SelectoUpdato.ActionPlanner do
     end
   end
 
-  defp complete_rule_registries(rules) when is_map(rules) and map_size(rules) > 0 do
-    Enum.reduce(["definitions", "normalizers", "bindings"], rules, &Map.put_new(&2, &1, %{}))
-  end
-
   defp complete_rule_registries(rules) when rules in [nil, %{}],
     do: %{schema: "selecto.data_rules.v1", definitions: %{}, normalizers: %{}, bindings: %{}}
 
