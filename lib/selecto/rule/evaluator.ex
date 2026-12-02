@@ -79,7 +79,6 @@ defmodule Selecto.Rule.Evaluator do
 
     if bindings != [] do
       Budget.value(values, Keyword.fetch!(opts, :rule_budget))
-      portable_subject!(values)
     end
 
     errors =
@@ -393,7 +392,7 @@ defmodule Selecto.Rule.Evaluator do
         if(disposition in [:passed, :not_applicable],
           do: nil,
           else:
-            definition.message[:default] ||
+            if(disposition == :failed, do: definition.message[:default]) ||
               Map.get(@messages, Map.get(diagnostic, :code), Map.get(diagnostic, :message))
         ),
       message_key: definition.message[:key],
@@ -418,7 +417,8 @@ defmodule Selecto.Rule.Evaluator do
       required_obligations != [] ->
         :pending
 
-      outcomes != [] and Enum.all?(outcomes, &(&1.disposition == :not_applicable)) ->
+      obligations == [] and outcomes != [] and
+          Enum.all?(outcomes, &(&1.disposition == :not_applicable)) ->
         :not_applicable
 
       true ->
@@ -651,7 +651,7 @@ defmodule Selecto.Rule.Evaluator do
       if Enum.any?(keys, fn key -> Enum.any?(key, &(&1 == @missing)) end),
         do: failed(:missing_unique_field, "collection uniqueness fields are missing"),
         else:
-          if(length(keys) == length(Enum.uniq(keys)),
+          if(length(keys) == length(Enum.uniq(Enum.map(keys, &json_key/1))),
             do: :passed,
             else: failed(:duplicate_collection_value, "collection contains duplicate values")
           )
@@ -1088,6 +1088,15 @@ defmodule Selecto.Rule.Evaluator do
     json_equal?(left, right)
   end
 
+  defp json_key(%Decimal{} = v),
+    do: {:decimal, v |> Decimal.normalize() |> Decimal.to_string(:normal)}
+
+  defp json_key(v) when is_map(v) and not is_struct(v),
+    do: Map.new(v, fn {k, v} -> {to_string(k), json_key(v)} end)
+
+  defp json_key(v) when is_list(v), do: Enum.map(v, &json_key/1)
+  defp json_key(v), do: v
+
   defp json_equal?(a, b) when is_map(a) and is_map(b) and not is_struct(a) and not is_struct(b) do
     a = Map.new(a, fn {k, v} -> {to_string(k), v} end)
     b = Map.new(b, fn {k, v} -> {to_string(k), v} end)
@@ -1132,20 +1141,6 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp put_path(value, _path, _replacement, _opts), do: value
-
-  defp portable_subject!(v) when is_binary(v) do
-    if byte_size(v) > 4096, do: Budget.refuse()
-  end
-
-  defp portable_subject!(v) when is_map(v) and not is_struct(v),
-    do:
-      Enum.each(v, fn {k, v} ->
-        portable_subject!(k)
-        portable_subject!(v)
-      end)
-
-  defp portable_subject!(v) when is_list(v), do: Enum.each(v, &portable_subject!/1)
-  defp portable_subject!(_), do: :ok
 
   defp guarded_values(values, opts) do
     Budget.value(values, Keyword.fetch!(opts, :rule_budget))

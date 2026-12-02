@@ -25,6 +25,7 @@ defmodule Selecto.Rule.Contract do
   @supported_normalizers ~w(text.trim text.uppercase text.lowercase text.nfc text.line_endings text.empty_to_null)
   @projection_keys ~w(schema definitions normalizers bindings required_features fingerprint evaluation)
   @max_numeric_literal_bytes 4096
+  @max_json_integer 9_007_199_254_740_991
   @supported_ops ~w(
     presence.required presence.non_null presence.absent type.is text.nonblank
     text.length text.pattern text.prefix text.suffix text.contains
@@ -154,13 +155,49 @@ defmodule Selecto.Rule.Contract do
     end)
   end
 
-  defp authored_test(%{"type" => "integer", "value" => v, "decimal" => _}),
-    do: String.to_integer(v)
+  # Only operands on numeric nodes are compiled numeric wrappers. User JSON
+  # literals may contain the same keys and must remain opaque.
+  defp authored_test(%{"op" => op} = test) do
+    numeric =
+      case op do
+        op when op in ["number.gt", "number.gte", "number.lt", "number.lte"] -> ["bound"]
+        "number.range" -> ["min", "max"]
+        "number.multiple_of" -> ["factor"]
+        "collection.sum" -> ["min", "max", "exact"]
+        _ -> []
+      end
 
-  defp authored_test(%{"type" => "decimal", "value" => v, "decimal" => _}), do: v
-  defp authored_test(v) when is_map(v), do: Map.new(v, fn {k, v} -> {k, authored_test(v)} end)
+    Map.new(test, fn {k, v} ->
+      value =
+        cond do
+          k in numeric -> authored_number(v)
+          k in ["test", "rule", "rules"] -> authored_test(v)
+          true -> v
+        end
+
+      {k, value}
+    end)
+  end
+
   defp authored_test(v) when is_list(v), do: Enum.map(v, &authored_test/1)
   defp authored_test(v), do: v
+
+  defp authored_number(%{"type" => type, "value" => v, "decimal" => v} = n)
+       when map_size(n) == 3 and is_binary(v) do
+    cond do
+      type == "decimal" ->
+        v
+
+      type == "integer" and Regex.match?(~r/\A-?(?:0|[1-9][0-9]*)\z/, v) ->
+        integer = String.to_integer(v)
+        if abs(integer) <= @max_json_integer, do: integer, else: n
+
+      true ->
+        n
+    end
+  end
+
+  defp authored_number(v), do: v
 
   defp portable_tests(definitions, bindings) do
     tests =
@@ -271,9 +308,17 @@ defmodule Selecto.Rule.Contract do
   defp authored_projection_rules(projection) do
     projection
     |> Map.take(@rules_keys)
-    |> Map.update("definitions", %{}, &drop_projection_fields(&1, ["id"]))
+    |> Map.update("definitions", %{}, fn entries ->
+      Map.new(drop_projection_fields(entries, ["id"]), fn {id, d} ->
+        {id, Map.update!(d, "test", &authored_test/1)}
+      end)
+    end)
     |> Map.update("normalizers", %{}, &drop_projection_fields(&1, ["id"]))
-    |> Map.update("bindings", %{}, &drop_projection_fields(&1, ["id", "stage"]))
+    |> Map.update("bindings", %{}, fn entries ->
+      Map.new(drop_projection_fields(entries, ["id", "stage"]), fn {id, b} ->
+        {id, Map.update(b, "condition", nil, &authored_test/1)}
+      end)
+    end)
   end
 
   defp drop_projection_fields(entries, fields) when is_map(entries) do
@@ -545,11 +590,16 @@ defmodule Selecto.Rule.Contract do
       key = value(message, :key)
       default = value(message, :default)
 
-      if Enum.all?([key, default], &(is_nil(&1) or is_binary(&1))) do
+      if (is_nil(key) or (is_binary(key) and key != "")) and
+           (is_nil(default) or is_binary(default)) do
         {:ok, compact(%{key: key, default: default})}
       else
         {:error,
-         error(:invalid_rule_message, path, "rule message values must be non-empty strings")}
+         error(
+           :invalid_rule_message,
+           path,
+           "rule message key must be non-empty and default must be a string"
+         )}
       end
     end
   end
@@ -1479,7 +1529,9 @@ defmodule Selecto.Rule.Contract do
   end
 
   defp non_negative_optional(nil, _path), do: :ok
-  defp non_negative_optional(value, _path) when is_integer(value) and value >= 0, do: :ok
+
+  defp non_negative_optional(value, _path)
+       when is_integer(value) and value >= 0 and value <= @max_json_integer, do: :ok
 
   defp non_negative_optional(_value, path),
     do: {:error, error(:invalid_rule_bound, path, "rule bounds must be non-negative integers")}
@@ -1511,23 +1563,14 @@ defmodule Selecto.Rule.Contract do
     end
   end
 
-  defp number_literal(%{} = literal, path) do
-    type = value(literal, :type)
-    raw = value(literal, :value)
-
-    with true <- type in ["integer", :integer, "decimal", :decimal],
-         {:ok, decimal} <- decimal(raw) do
-      {:ok, %{type: to_string(type), value: to_string(raw), decimal: decimal}}
-    else
-      _ ->
-        {:error,
-         error(
-           :invalid_number_literal,
-           path,
-           "numeric literals require integer/decimal type and exact value"
-         )}
-    end
-  end
+  defp number_literal(%{}, path),
+    do:
+      {:error,
+       error(
+         :invalid_number_literal,
+         path,
+         "authored numbers must be exact integers or decimal strings"
+       )}
 
   defp number_literal(value, path) do
     case decimal(value) do
@@ -1569,7 +1612,7 @@ defmodule Selecto.Rule.Contract do
   end
 
   defp decimal(value) when is_integer(value) do
-    if byte_size(Integer.to_string(value)) <= @max_numeric_literal_bytes,
+    if abs(value) <= @max_json_integer,
       do: {:ok, Decimal.new(value)},
       else: :error
   end
@@ -1610,8 +1653,10 @@ defmodule Selecto.Rule.Contract do
   defp ascii?(value), do: value |> :binary.bin_to_list() |> Enum.all?(&(&1 < 128))
 
   defp portable_literal?(value)
-       when is_nil(value) or is_boolean(value) or is_integer(value) or is_binary(value),
+       when is_nil(value) or is_boolean(value) or is_binary(value),
        do: true
+
+  defp portable_literal?(value) when is_integer(value), do: abs(value) <= @max_json_integer
 
   defp portable_literal?(values) when is_list(values), do: Enum.all?(values, &portable_literal?/1)
 

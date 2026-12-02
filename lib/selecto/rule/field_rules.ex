@@ -441,7 +441,7 @@ defmodule Selecto.Rule.FieldRules do
   defp integer_bound(n) when is_integer(n) and n >= 0 and n <= 9_007_199_254_740_991, do: n
 
   defp integer_bound(n) when is_binary(n) and byte_size(n) <= 4096 do
-    if not Regex.match?(~r/\A(?:-?0|[1-9][0-9]*)(?:\.0+)?\z/, n),
+    if not Regex.match?(~r/\A(?:0|[1-9][0-9]*)(?:\.0+)?\z/, n),
       do: fail("length/count bounds must be nonnegative portable exact integers")
 
     integer_bound(n |> String.split(".") |> hd() |> String.to_integer())
@@ -662,7 +662,13 @@ defmodule Selecto.Rule.FieldRules do
   defp syntax(%Regex{} = v), do: v
 
   defp syntax(v) when is_map(v) do
-    pairs = Enum.map(v, fn {k, v} -> {to_string(k), syntax(v)} end)
+    pairs =
+      Enum.map(v, fn {k, v} ->
+        if not (is_binary(k) or (is_atom(k) and k not in [nil, true, false])),
+          do: fail("field rule object keys and registry IDs must be strings")
+
+        {to_string(k), syntax(v)}
+      end)
 
     if length(Enum.uniq_by(pairs, &elem(&1, 0))) != length(pairs),
       do: fail("duplicate normalized field rule option")

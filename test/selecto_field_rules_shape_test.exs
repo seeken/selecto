@@ -5,8 +5,7 @@ defmodule Selecto.FieldRulesShapeTest do
   @goldens Jason.decode!(File.read!(Path.join(@fixtures, "lowering.cases.json")))["cases"]
 
   test "unchanged source goldens match canonical and compiled bytes, fingerprints and explain" do
-    for c <- @goldens,
-        c["id"] not in ["normalized_and_action", "explicit_options_and_normalize_only"] do
+    for c <- @goldens do
       assert {:ok, domain, origins} = FieldRules.lower(c["domain"])
       rules = domain[:rules] || domain["rules"]
       assert Contract.canonical_json(rules) == c["canonical_json"]

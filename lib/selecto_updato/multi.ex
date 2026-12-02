@@ -24,7 +24,16 @@ defmodule SelectoUpdato.Multi do
 
   def run(multi, selecto, opts \\ [])
 
-  def run(%__MODULE__{operations: operations}, %Selecto{} = selecto, opts) do
+  def run(%__MODULE__{} = multi, %Selecto{} = selecto, opts) do
+    Selecto.Rule.Budget.with_scope(fn -> run_scoped(multi, selecto, opts) end)
+  end
+
+  def run(%__MODULE__{}, _target, _opts),
+    do:
+      {:error, Error.new(:configured_selecto_required, "multi writes require configured Selecto")}
+
+  defp run_scoped(%__MODULE__{operations: operations}, selecto, opts) do
+    opts = PortableCommand.public_options(opts)
     opts = PortableCommand.public_options(opts)
 
     compile_opts =
@@ -53,14 +62,11 @@ defmodule SelectoUpdato.Multi do
     end)
   end
 
-  def run(%__MODULE__{}, _target, _opts),
-    do:
-      {:error, Error.new(:configured_selecto_required, "multi writes require configured Selecto")}
-
   defp execute_operations(operations, selecto, compile_opts, opts) do
     protected? =
       Enum.any?(operations, fn {_name, operation} ->
-        PortableCommand.requires_prepared_record_state?(operation) or
+        SelectoUpdato.NestedGraph.nested?(operation) or
+          PortableCommand.requires_prepared_record_state?(operation) or
           SelectoUpdato.NestedGraph.nested?(operation) or
           native_storage_rules?(operation, compile_opts)
       end)
@@ -76,44 +82,55 @@ defmodule SelectoUpdato.Multi do
         prepared?
       )
 
-    if prepared? do
-      prepare = fn loader ->
-        prepared_opts =
-          compile_opts
-          |> Keyword.put(:candidate_state_provider, loader)
-          |> Keyword.put(:record_state_provider, loader)
-          |> Keyword.put(:rule_candidate_provider, loader)
-          |> Keyword.put(:upsert_candidate_provider, loader)
-          |> Keyword.put(
-            :native_rule_candidate?,
-            Map.get(capabilities, :native_rule_candidates) == true
-          )
-          |> Keyword.put(
-            :protected_upsert_candidates?,
-            Map.get(capabilities, :protected_upsert_candidates) == true
-          )
-          |> Keyword.put(:require_protected_record_state, true)
+    cond do
+      Enum.any?(operations, fn {_, op} -> SelectoUpdato.NestedGraph.nested?(op) end) or
+          (protected? and length(operations) > 1) ->
+        {:error,
+         Error.new(
+           :unsupported_operation,
+           "atomic batches cannot compile dependent protected candidates or nested graphs; execute governed operations separately in a transaction",
+           details: %{code: :batch_rule_strategy_unsupported}
+         )}
 
-        prepare_batch(operations, selecto, prepared_opts)
-      end
+      prepared? ->
+        prepare = fn loader ->
+          prepared_opts =
+            compile_opts
+            |> Keyword.put(:candidate_state_provider, loader)
+            |> Keyword.put(:record_state_provider, loader)
+            |> Keyword.put(:rule_candidate_provider, loader)
+            |> Keyword.put(:upsert_candidate_provider, loader)
+            |> Keyword.put(
+              :native_rule_candidate?,
+              Map.get(capabilities, :native_rule_candidates) == true
+            )
+            |> Keyword.put(
+              :protected_upsert_candidates?,
+              Map.get(capabilities, :protected_upsert_candidates) == true
+            )
+            |> Keyword.put(:require_protected_record_state, true)
 
-      Selecto.Write.execute_prepared(
-        selecto,
-        prepare,
-        Keyword.drop(opts, [
-          :authorization,
-          :candidate_state_provider,
-          :record_state_provider,
-          :rule_candidate_provider,
-          :upsert_candidate_provider
-        ])
-      )
-    else
-      with {:ok, commands, context} <-
-             compile_operations(operations, selecto, compile_opts, false),
-           {:ok, batch} <- Batch.new(commands) do
-        GovernedWrite.execute(selecto, batch, Keyword.put(opts, :context, context))
-      end
+          prepare_batch(operations, selecto, prepared_opts)
+        end
+
+        Selecto.Write.execute_prepared(
+          selecto,
+          prepare,
+          Keyword.drop(opts, [
+            :authorization,
+            :candidate_state_provider,
+            :record_state_provider,
+            :rule_candidate_provider,
+            :upsert_candidate_provider
+          ])
+        )
+
+      true ->
+        with {:ok, commands, context} <-
+               compile_operations(operations, selecto, compile_opts, false),
+             {:ok, batch} <- Batch.new(commands) do
+          GovernedWrite.execute(selecto, batch, Keyword.put(opts, :context, context))
+        end
     end
   end
 

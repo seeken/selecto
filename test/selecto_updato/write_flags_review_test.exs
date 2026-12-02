@@ -195,7 +195,7 @@ defmodule SelectoUpdato.WriteFlagsReviewTest do
                put_in(d, [:writes, :fields, :name, :constraints], [])
              )
 
-    assert code({:error, error}) == :invalid_field_rules
+    assert Enum.any?(error.details.errors, &(&1.code == :invalid_field_rules))
 
     assert Selecto.Error.Codes.normalize(:unsupported_write_field_validation) ==
              :unsupported_write_field_validation
@@ -295,7 +295,7 @@ defmodule SelectoUpdato.WriteFlagsReviewTest do
           {:decimal, Decimal.new("1.0"), Decimal.new("1.00"), Decimal.new("2.0")}
         ] do
       d =
-        family(%{unique_by: [[:day]]})
+        family(%{write: %{unique_by: [[:day]]}})
         |> put_in(
           [:writes, :relationships, :children, :domain, :source, :columns, :day, :type],
           type

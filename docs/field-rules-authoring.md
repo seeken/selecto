@@ -138,3 +138,18 @@ They do not prove arbitrary Unicode, regular expressions, adapters, callbacks,
 SQL, concurrent writers, external providers, or applications. PostgreSQL
 protected membership relies on every governed writer taking the same scoped
 parent lock. Direct SQL and writers outside that boundary remain separate.
+
+### Protected batches and child revisions
+
+`SelectoUpdato.run/3` gives a batch one rule budget. It refuses a batch with
+multiple members when any member needs protected candidate state, and refuses
+nested graphs in a batch, with `batch_rule_strategy_unsupported`. The adapter's
+batch API compiles every member before writing; that cannot validate later
+members against earlier writes. Execute individual governed operations in a
+`Selecto.transaction/3` callback when those dependencies are required.
+
+A nested delta entry may carry `"$row_revision"` with the child's opaque revision
+token. This is entry metadata, removed before candidate evaluation and assignment.
+The child Domain must declare `writes.row_revision`; its normal governed check
+runs inside the parent graph's protected preparation. A stale token refuses the
+entire graph. The token does not grant permission or update the revision column.

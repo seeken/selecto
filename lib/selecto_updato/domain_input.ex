@@ -28,10 +28,15 @@ defmodule SelectoUpdato.DomainInput do
     domain = canonical_domain(input)
 
     if colocated_write_authoring?(domain) do
-      {:ok, normalized, diagnostics} = Selecto.Domain.normalize(domain)
-      normalized_authoring(normalized, diagnostics)
+      case Selecto.Domain.normalize(domain) do
+        {:ok, normalized, diagnostics} -> normalized_authoring(normalized, diagnostics)
+        {:error, diagnostics} -> invalid_authoring(diagnostics)
+      end
     else
-      {:ok, domain}
+      case Selecto.Rule.FieldRules.lower(domain) do
+        {:ok, lowered, _origins} -> {:ok, lowered}
+        {:error, errors} -> invalid_authoring(%{errors: errors})
+      end
     end
   end
 

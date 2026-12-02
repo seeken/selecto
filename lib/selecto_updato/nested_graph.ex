@@ -320,6 +320,11 @@ defmodule SelectoUpdato.NestedGraph do
            opts
            |> Keyword.put(:collection_field_types, field_types(child_contract))
            |> Keyword.put(:collection_path, path)
+           |> Keyword.put(
+             :collection_delete_missing,
+             value(spec, :delete_missing) == true or
+               value(value(spec, :write, %{}), :omission) in [:delete_missing, "delete_missing"]
+           )
            |> Keyword.put(:collection_scope_predicate, collection_scope)
            |> Keyword.put(
              :collection_scope_columns,
@@ -646,6 +651,8 @@ defmodule SelectoUpdato.NestedGraph do
                predicate_fields,
                row_path
              ),
+           child_operation =
+             SelectoUpdato.row_revision(child_operation, Map.get(entry, :row_revision)),
            {:ok, child_operation} <-
              bind_trusted_scope(child_operation, child_domain, opts, row_path),
            child_opts =
@@ -1411,11 +1418,14 @@ defmodule SelectoUpdato.NestedGraph do
           end
       end
 
+    revision = value(attrs, :"$row_revision")
+    attrs = drop_fields(attrs, ["$row_revision"])
     attrs = if is_nil(client_field), do: attrs, else: drop_fields(attrs, [client_field])
 
     %{
       operation: operation,
       attrs: attrs,
+      row_revision: revision,
       client_identity: client_identity,
       stable_paths?: stable_paths?
     }

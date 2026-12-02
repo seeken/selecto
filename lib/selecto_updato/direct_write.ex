@@ -28,8 +28,20 @@ defmodule SelectoUpdato.DirectWrite do
          {:ok, _} <- DomainWriteContract.compile(domain) do
       {:ok, domain}
     else
-      {:error, error} -> {:error, Error.new(error.type, error.message, details: error.details)}
-      _ -> invalid()
+      {:error, error} ->
+        details =
+          case Map.get(error.details, :errors) do
+            [%{code: :invalid_field_rules} | _] ->
+              Map.put(error.details, :code, :invalid_field_rules)
+
+            _ ->
+              error.details
+          end
+
+        {:error, Error.new(error.type, error.message, details: details)}
+
+      _ ->
+        invalid()
     end
   end
 
@@ -517,6 +529,9 @@ defmodule SelectoUpdato.DirectWrite do
 
   defp native_value(native_key, value) do
     cond do
+      to_string(native_key) in ["rules", "normalize", "validators"] ->
+        value
+
       native_key == :type and is_binary(value) ->
         Enum.find(@native_types, value, &(to_string(&1) == value))
 

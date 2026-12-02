@@ -61,6 +61,7 @@ defmodule SelectoUpdato.PortableCommand do
       :collection_scope_predicate,
       :collection_scope_columns,
       :collection_path,
+      :collection_delete_missing,
       :graph_root_tenant,
       :rule_candidate_types,
       :rule_candidate_relation,

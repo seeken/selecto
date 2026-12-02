@@ -789,8 +789,19 @@ defmodule SelectoUpdato.RuleValidation do
           (binding.operations == [] or operation in binding.operations)
       end)
 
+    new_membership? =
+      representation in [:full_set, :replace_one] and
+        Keyword.get(opts, :collection_delete_missing, false) and
+        Enum.all?(entries, fn e ->
+          e.operation in [:create, :insert, :link] or
+            (e.operation == :auto and
+               not Enum.all?(identity_fields, fn k ->
+                 Map.has_key?(e.attrs, k) or Map.has_key?(e.attrs, to_string(k))
+               end))
+        end)
+
     cond do
-      not candidate? or operation == "insert" or representation in [:full_set, :replace_one] ->
+      not candidate? or operation == "insert" or new_membership? ->
         {:ok, Map.fetch!(input_values, relationship), :submitted}
 
       true ->
@@ -811,15 +822,66 @@ defmodule SelectoUpdato.RuleValidation do
           max_rows: CandidateState.max_rows()
         }
 
-        case CandidateState.materialize(
-               Keyword.get(opts, :candidate_state_provider),
-               request,
-               entries
-             ) do
-          {:ok, rows, _state} -> {:ok, rows, :hydrated}
-          {:error, %Error{} = error} -> {:error, error}
+        materialized =
+          if to_string(child_key) in Keyword.get(opts, :rule_candidate_dependency_fields, []) do
+            with {:ok, state, owner} <-
+                   SelectoUpdato.DeclaredFlags.prior(
+                     String.to_existing_atom(operation),
+                     request.parent_command,
+                     relationship,
+                     identity_fields,
+                     fields,
+                     parent_key,
+                     child_relation,
+                     child_key,
+                     opts
+                   ) do
+              entries =
+                Enum.map(entries, fn e ->
+                  %{e | attrs: Map.put(e.attrs, to_string(child_key), owner)}
+                end)
+
+              CandidateState.materialize(fn _ -> {:ok, state} end, request, entries)
+            end
+          else
+            CandidateState.materialize(
+              Keyword.get(opts, :candidate_state_provider),
+              request,
+              entries
+            )
+          end
+
+        case materialized do
+          {:ok, rows, _state} ->
+            rows =
+              if representation in [:full_set, :replace_one] and
+                   Keyword.get(opts, :collection_delete_missing, false),
+                 do: retained_candidate_rows(rows, entries, identity_fields),
+                 else: rows
+
+            {:ok, rows, :hydrated}
+
+          {:error, _} = error ->
+            error
         end
     end
+  end
+
+  defp retained_candidate_rows(rows, entries, identity) do
+    Enum.filter(rows, fn row ->
+      Enum.any?(entries, fn e ->
+        attrs = stringify_keys(e.attrs)
+
+        fields =
+          if e.operation == :upsert, do: Map.get(e, :conflict_target, identity), else: identity
+
+        if Enum.all?(fields, &Map.has_key?(attrs, to_string(&1))) do
+          Enum.all?(fields, &(Map.get(row, to_string(&1)) == Map.get(attrs, to_string(&1))))
+        else
+          Enum.all?(attrs, fn {k, v} -> Map.fetch(row, k) == {:ok, v} end)
+        end
+      end)
+    end)
   end
 
   defp project_collection_rows(operation, rows, relation, opts) do
@@ -1031,8 +1093,7 @@ defmodule SelectoUpdato.RuleValidation do
          complete?: true,
          protection: protection
        }}
-      when protection in [:locked, :serializable]
-      when is_map(values) ->
+      when protection in [:locked, :serializable] and is_map(values) ->
         {:ok, Map.merge(stringify_keys(values), submitted)}
 
       {:ok, %RecordState{}} ->

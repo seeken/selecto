@@ -326,15 +326,15 @@ defmodule SelectoUpdato.ActionPlanner do
            select_variant(action, base_inputs, submitted_inputs),
          input_specs = base_input_specs ++ list_value(selected_variant || %{}, :inputs),
          inputs = Map.merge(base_inputs, variant_inputs),
+         {:ok, execution} <- selected_execution(action, selected_variant),
          {:ok, rule_contract} <- compile_action_rules(contract),
          {:ok, inputs} <-
            RuleValidation.validate_action_inputs(
              rule_contract,
              id(map_get(action, :id)),
              inputs,
-             map_get(map_get(action, :execution) || %{}, :operation)
+             map_get(execution, :operation)
            ),
-         {:ok, execution} <- selected_execution(action, selected_variant),
          {:ok, execution_case, execution} <- select_execution_case(execution, inputs),
          {:ok, execution} <- supported_execution(execution, action),
          {:ok, collection_patches} <-

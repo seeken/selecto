@@ -217,15 +217,16 @@ defmodule SelectoUpdato.DeclaredFlags do
 
       branch_result =
         case loader.(request) do
-          {:ok, %RecordState{complete?: true, exists?: exists, protection: protection}}
+          {:ok,
+           %RecordState{complete?: true, exists?: exists, protection: protection, values: values}}
           when protection in [:locked, :serializable] ->
-            {:ok, if(exists, do: :update, else: :insert)}
+            {:ok, if(exists, do: :update, else: :insert), field_value(values, key)}
 
           _ ->
             native = %Selecto.Write.UpsertCandidateRequest{
               command: parent,
               field_types: Keyword.get(opts, :collection_parent_field_types, %{}),
-              dependencies: [to_string(key)],
+              dependencies: [],
               subject: make_ref(),
               context: Keyword.get(opts, :context, %{})
             }
@@ -235,10 +236,13 @@ defmodule SelectoUpdato.DeclaredFlags do
                %Selecto.Write.UpsertCandidateState{
                  complete?: true,
                  branch: branch,
-                 protection: protection
+                 protection: protection,
+                 prior_values: prior,
+                 values: values
                }}
               when protection in [:locked, :serializable] ->
-                {:ok, if(branch == :conflict, do: :update, else: branch)}
+                {:ok, if(branch == :conflict, do: :update, else: branch),
+                 field_value(prior || values, key)}
 
               _ ->
                 pending()
@@ -246,13 +250,26 @@ defmodule SelectoUpdato.DeclaredFlags do
         end
 
       case branch_result do
-        {:ok, branch} -> {:ok, branch, %{parent | operation: :update, predicate: predicate}}
-        error -> error
+        {:ok, branch, owner} ->
+          predicate =
+            if branch == :update and not is_nil(owner),
+              do: conjunction([predicate, {:eq, {:field, to_string(key)}, {:literal, owner}}]),
+              else: predicate
+
+          {:ok, branch, %{parent | operation: :update, predicate: predicate}}
+
+        error ->
+          error
       end
     end
   end
 
   def parent_branch(_, parent, _key, _loader, _opts), do: {:ok, :update, parent}
+
+  defp field_value(map, key) when is_map(map),
+    do: Enum.find_value(map, fn {k, v} -> if to_string(k) == to_string(key), do: v end)
+
+  defp field_value(_, _), do: nil
 
   defp assigned(parent, field) do
     Enum.find_value(parent.assignments, fn
