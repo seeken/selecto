@@ -23,7 +23,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
       })
 
     assert {:ok, %Graph{} = graph, %{tenant_id: 7}} =
-             SelectoUpdato.PortableCommand.compile(operation)
+             compile_with_prior(operation)
 
     assert %Node{strategy: :ordered, metadata: %{mutation_mode: :delta}} =
              items = Enum.find(graph.nodes, &(&1.id == "items"))
@@ -68,7 +68,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
       })
 
     assert {:ok, %Graph{} = graph, _context} =
-             SelectoUpdato.PortableCommand.compile(operation)
+             compile_with_prior(operation)
 
     items = Enum.find(graph.nodes, &(&1.id == "items"))
     assert items.strategy == :sync
@@ -91,7 +91,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
             %SelectoUpdato.Error{
               message: "nested relationship contains duplicate cross-child values",
               details: %{path: [:items, "client_id=new-2"], fields: ["product_id"]}
-            }} = SelectoUpdato.PortableCommand.compile(duplicate_product)
+            }} = compile_with_prior(duplicate_product)
 
     aggregate_overflow =
       order_update(%{
@@ -106,7 +106,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
             %SelectoUpdato.Error{
               message: "nested aggregate exceeds its declared maximum",
               details: %{path: [:items], field: "quantity", maximum: 100, actual: 110}
-            }} = SelectoUpdato.PortableCommand.compile(aggregate_overflow)
+            }} = compile_with_prior(aggregate_overflow)
   end
 
   test "multi-field nested uniqueness uses the canonical tuple paths" do
@@ -132,7 +132,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
         }
       })
 
-    assert {:ok, %Graph{}, _context} = SelectoUpdato.PortableCommand.compile(allowed)
+    assert {:ok, %Graph{}, _context} = compile_with_prior(allowed)
 
     duplicate_changes = put_in(allowed.changes, [:items, :items, Access.at(1), :quantity], 2)
     duplicate = %{allowed | changes: duplicate_changes}
@@ -145,7 +145,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
                 fields: ["product_id", "quantity"],
                 values: [5, 2]
               }
-            }} = SelectoUpdato.PortableCommand.compile(duplicate)
+            }} = compile_with_prior(duplicate)
   end
 
   test "Order child field validation keeps the stable nested identity path" do
@@ -156,7 +156,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
       })
 
     assert {:error, %SelectoUpdato.Error{} = error} =
-             SelectoUpdato.PortableCommand.compile(operation)
+             compile_with_prior(operation)
 
     assert error.details.path == [:items, "client_id=new-1", "quantity"]
     assert inspect(error) =~ "quantity"
@@ -187,7 +187,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
             %SelectoUpdato.Error{
               message: "nested relationship validation policy is unsupported",
               details: %{path: [:items], unsupported_keys: ["future_remote_rule"]}
-            }} = SelectoUpdato.PortableCommand.compile(operation)
+            }} = compile_with_prior(operation)
   end
 
   test "append-only requires temporary identity and cannot be confused with update/delete" do
@@ -206,7 +206,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
             %{
               type: :invalid_graph,
               details: %{client_identity_field: "client_id"}
-            }} = SelectoUpdato.PortableCommand.compile(missing_identity)
+            }} = compile_with_prior(missing_identity)
 
     accepted =
       domain
@@ -219,7 +219,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
         ]
       })
 
-    assert {:ok, %Graph{} = graph, _context} = SelectoUpdato.PortableCommand.compile(accepted)
+    assert {:ok, %Graph{} = graph, _context} = compile_with_prior(accepted)
     photos = Enum.find(graph.nodes, &(&1.id == "photos"))
     assert photos.metadata.mutation_mode == :append_only
     assert [%{command: %{operation: :insert}, path: [:photos, "client_id=photo-1"]}] = photos.rows
@@ -237,7 +237,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
         item: %{mode: :replace_one, update: %{id: 11, lock_version: 7, quantity: 4}}
       })
 
-    assert {:ok, %Graph{} = graph, _context} = SelectoUpdato.PortableCommand.compile(operation)
+    assert {:ok, %Graph{} = graph, _context} = compile_with_prior(operation)
     item = Enum.find(graph.nodes, &(&1.id == "item"))
     assert item.strategy == :ordered
     assert [%{command: %{operation: :update}, path: [:item]}] = item.rows
@@ -256,7 +256,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
       })
 
     assert {:error, %{type: :invalid_graph, message: message}} =
-             SelectoUpdato.PortableCommand.compile(ambiguous)
+             compile_with_prior(ambiguous)
 
     assert message =~ "exactly one"
   end
@@ -277,7 +277,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
         }
       })
 
-    assert {:ok, %Graph{} = graph, _context} = SelectoUpdato.PortableCommand.compile(operation)
+    assert {:ok, %Graph{} = graph, _context} = compile_with_prior(operation)
     tags = Enum.find(graph.nodes, &(&1.id == "tags"))
 
     assert tags.metadata.ownership == :join_association
@@ -301,7 +301,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
             %{
               type: :invalid_graph,
               details: %{representation: :append_only, declared_modes: [:delta, :full_set]}
-            }} = SelectoUpdato.PortableCommand.compile(operation)
+            }} = compile_with_prior(operation)
 
     unknown =
       CompositionFixtures.order_document()
@@ -316,7 +316,7 @@ defmodule SelectoUpdato.NestedCompositionTest do
             %{
               type: :invalid_graph,
               details: %{representation: :surprise}
-            }} = SelectoUpdato.PortableCommand.compile(unknown)
+            }} = compile_with_prior(unknown)
   end
 
   defp replace_one_domain do
@@ -387,6 +387,38 @@ defmodule SelectoUpdato.NestedCompositionTest do
     |> SelectoUpdato.new(tenant: %{tenant_id: 7})
     |> SelectoUpdato.filter({:id, 42})
     |> SelectoUpdato.update(%{status: "submitted", items: items})
+  end
+
+  defp compile_with_prior(operation) do
+    provider = fn request ->
+      rows =
+        if to_string(request.relationship) in ["items", "item"] do
+          [
+            %{
+              "id" => 11,
+              "order_id" => 42,
+              "tenant_id" => 7,
+              "product_id" => 1,
+              "quantity" => 1,
+              "lock_version" => 7
+            },
+            %{
+              "id" => 12,
+              "order_id" => 42,
+              "tenant_id" => 7,
+              "product_id" => 2,
+              "quantity" => 1,
+              "lock_version" => 2
+            }
+          ]
+        else
+          []
+        end
+
+      {:ok, SelectoUpdato.CandidateState.complete(rows, protection: :locked)}
+    end
+
+    SelectoUpdato.PortableCommand.compile(operation, candidate_state_provider: provider)
   end
 
   defp assignment?(command, field) do

@@ -6,15 +6,18 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   def collection?(spec) do
     Core.map_value(spec, :required) == true or
-      Enum.any?([:min_items, :max_items, :unique_by], &(not is_nil(Core.map_value(spec, &1))))
+      Enum.any?([:min_items, :max_items, :unique_by], &(not is_nil(option(spec, &1))))
   end
+
+  defp option(spec, key),
+    do: Core.map_value(Core.map_value(spec, :write) || %{}, key) || Core.map_value(spec, key)
 
   def collections?(contract),
     do: Enum.any?(contract.relationships, fn {_, s} -> collection?(s) end)
 
   def flat(contract, operation) when operation in [:insert, :upsert] do
     if Enum.any?(contract.relationships, fn {_, spec} ->
-         Core.map_value(spec, :required) == true or (Core.map_value(spec, :min_items) || 0) > 0
+         Core.map_value(spec, :required) == true or (option(spec, :min_items) || 0) > 0
        end), do: invalid("Creation requires its declared child collection"), else: :ok
   end
 
@@ -52,18 +55,31 @@ defmodule SelectoUpdato.DeclaredFlags do
     if collection?(spec) do
       parent = Keyword.fetch!(opts, :candidate_parent_command)
 
+      complete =
+        representation in [:full_set, :replace_one] and
+          Enum.all?(entries, &(&1.operation != :upsert))
+
+      load =
+        if complete do
+          {:ok, [],
+           assigned(parent, parent_key) || predicate_value(parent.predicate, parent_key) ||
+             :generated_parent}
+        else
+          prior(
+            operation,
+            parent,
+            relationship,
+            identity,
+            fields,
+            parent_key,
+            child_relation,
+            child_key,
+            opts
+          )
+        end
+
       with {:ok, prior, owner} <-
-             prior(
-               operation,
-               parent,
-               relationship,
-               identity,
-               fields,
-               parent_key,
-               child_relation,
-               child_key,
-               opts
-             ),
+             load,
            entries =
              Enum.map(entries, fn entry ->
                %{entry | attrs: Map.put(entry.attrs, to_string(child_key), owner)}
@@ -87,7 +103,12 @@ defmodule SelectoUpdato.DeclaredFlags do
                  {:ok, %CandidateState{rows: prior, complete?: true, protection: :locked}}
                end,
                request,
-               entries
+               if(complete,
+                 do:
+                   Enum.filter(entries, &(&1.operation not in [:delete, :unlink]))
+                   |> Enum.map(&%{&1 | operation: :create}),
+                 else: entries
+               )
              ),
            final =
              if(representation in [:full_set, :replace_one],
@@ -225,9 +246,9 @@ defmodule SelectoUpdato.DeclaredFlags do
   end
 
   defp bounds(spec, rows) do
-    min = Core.map_value(spec, :min_items) || 0
+    min = option(spec, :min_items) || 0
     min = if Core.map_value(spec, :required) == true, do: max(1, min), else: min
-    max = Core.map_value(spec, :max_items)
+    max = option(spec, :max_items)
 
     if length(rows) < min or (not is_nil(max) and length(rows) > max),
       do: invalid("Final collection violates item bounds"),

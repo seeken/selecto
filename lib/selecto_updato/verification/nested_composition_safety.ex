@@ -3,7 +3,7 @@ defmodule SelectoUpdato.Verification.NestedCompositionSafety do
   Bounded-exhaustive verification for the five general nested mutation
   representations.
 
-  The finite model crosses representation, stable child identity, and a
+  The finite model includes one protected prior child and crosses representation, stable child identity, and a
   caller-supplied tenant override. It proves fail-closed identity and tenant
   handling, representation-preserving omission policy, stable paths, and
   atomic adapter-neutral graph construction. It does not prove arbitrary
@@ -37,7 +37,25 @@ defmodule SelectoUpdato.Verification.NestedCompositionSafety do
         mode: mode,
         identity?: identity?,
         tenant_override?: tenant_override?,
-        result: SelectoUpdato.PortableCommand.compile(operation)
+        result:
+          SelectoUpdato.PortableCommand.compile(operation,
+            candidate_state_provider: fn _ ->
+              {:ok,
+               SelectoUpdato.CandidateState.complete(
+                 [
+                   %{
+                     "id" => 11,
+                     "order_id" => 42,
+                     "tenant_id" => 7,
+                     "product_id" => 5,
+                     "quantity" => 1,
+                     "lock_version" => 7
+                   }
+                 ],
+                 protection: :locked
+               )}
+            end
+          )
       }
     end
   end

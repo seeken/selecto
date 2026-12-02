@@ -1108,7 +1108,7 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp validate_mutation_count(entries, spec, path) do
     write = value(spec, :write, %{})
-    maximum = value(write, :max_mutations, value(write, :max_items, value(spec, :max_items)))
+    maximum = value(write, :max_mutations)
 
     if is_integer(maximum) and maximum > 0 and length(entries) > maximum do
       {:error,
