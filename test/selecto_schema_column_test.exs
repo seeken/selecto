@@ -20,7 +20,7 @@ defmodule Selecto.Schema.ColumnTest do
 
     columns = Column.configure_columns(:payload, [:party_name], source, domain)
 
-    assert columns["payload.party_name"].name == "Payload: Co name"
+    assert columns["payload.party_name"].name == "Payload: Party name"
   end
 
   test "joined column label uses join config name across atom/string join ids" do
@@ -40,7 +40,7 @@ defmodule Selecto.Schema.ColumnTest do
 
     columns = Column.configure_columns("payload", ["party_name"], source, domain)
 
-    assert columns["payload.party_name"].name == "Payload: Co name"
+    assert columns["payload.party_name"].name == "Payload: Party name"
   end
 
   test "joined column label prefers assigned name atoms over humanize fallback" do
@@ -60,7 +60,7 @@ defmodule Selecto.Schema.ColumnTest do
 
     columns = Column.configure_columns(:payload, [:party_name], source, domain)
 
-    assert columns["payload.party_name"].name == "payload_label: Co name"
+    assert columns["payload.party_name"].name == "payload_label: Party name"
   end
 
   test "joined column label uses join config name when passed as domain context" do
@@ -79,7 +79,7 @@ defmodule Selecto.Schema.ColumnTest do
 
     columns = Column.configure_columns(:parties, [:party_name], source, join_config_domain)
 
-    assert columns["parties.party_name"].name == "Payload: Co name"
+    assert columns["parties.party_name"].name == "Payload: Party name"
   end
 
   test "configured columns retain intrinsic analytical defaults" do
