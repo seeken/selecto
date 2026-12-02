@@ -273,6 +273,29 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
     assert_receive {:prepared_candidate, :graph, %Graph{}}
   end
 
+  test "prepared source-colocated relationships load verified child catalogs" do
+    selecto = %Selecto{adapter: PreparedRecordingAdapter, connection: {self(), :colocated}}
+    operation = delta_operation(%{update: [%{id: 11, lock_version: 7, quantity: 4}]})
+    root = operation.domain
+    child = get_in(root, [:writes, :relationships, "items", :domain])
+    association = %{
+      queryable: :items, field: :items, cardinality: :many,
+      owner_key: :id, related_key: :order_id,
+      write: %{writable: true, ownership: :owned, allowed_ops: [:insert, :update, :delete],
+        domain: child, identity_fields: [:id], strategy: :sync, delete_missing: true,
+        min_items: 1, max_items: 200}
+    }
+    domain = root
+      |> put_in([:writes, :relationships], %{})
+      |> put_in([:source, :associations], %{items: association})
+      |> put_in([:schemas], %{items: child.source})
+
+    assert {:ok, %Selecto.Write.Result{operation: :graph}} =
+      SelectoUpdato.execute(%{operation | domain: domain}, selecto)
+    assert_receive {:colocated, :candidate_request, %CandidateRequest{child_relation: "order_items"}}
+    assert_receive {:colocated, :graph, %Graph{}}
+  end
+
   test "governed nested updates carry the root membership-lock obligation" do
     valid = operation([item("one", 5, 1), item("two", 6, 2), item("three", 7, 3)])
 
