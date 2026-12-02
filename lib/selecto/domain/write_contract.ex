@@ -298,7 +298,7 @@ defmodule Selecto.Domain.WriteContract do
         Map.has_key?(spec, :constraints) or Map.has_key?(spec, "constraints") or
           Enum.any?(
             [:validators, "validators"],
-            &(Map.has_key?(spec, &1) and Map.get(spec, &1) in [nil, []])
+            &(Map.has_key?(spec, &1) and is_nil(Map.get(spec, &1)))
           )
       end)
 
@@ -308,8 +308,13 @@ defmodule Selecto.Domain.WriteContract do
 
       {field, _} ->
         {:error,
-         Error.new(:unsupported_write_field_validation, "Unenforced field validation; use rules",
-           details: %{field: field, replacement: :rules}
+         Error.new(:invalid_field_rules, "Unenforced field validation; use field rules",
+           details: %{
+             code: :invalid_field_rules,
+             field: field,
+             path: ["writes", "fields", field],
+             replacement: :rules
+           }
          )}
     end
   end

@@ -163,9 +163,12 @@ the original structured error when it cannot resolve the identity. Scalar
 child validation MUST append the failing field to the stable row path; returning
 only the row path is insufficient for inline field errors.
 
-A trusted host may discharge that pending candidate obligation by passing a
-`candidate_state_provider` to `SelectoUpdato.execute/3`. The provider receives
-a bounded `%Selecto.Write.CandidateRequest{}` containing the scoped parent
+Adapters discharge that pending candidate obligation through Core's
+`execute_prepared_write/3` boundary. Public compilation, execution, preview and
+Multi options cannot supply candidate providers, protection claims, hydration
+results or graph-bound field exemptions. The library derives these inside the
+adapter-owned preparation callback. Its loader receives a bounded
+`%Selecto.Write.CandidateRequest{}` containing the scoped parent
 portable command, parent and child relationship keys, trusted context,
 requested fields, identity fields, and a maximum of 1,000 prior rows. It must
 return a typed `%Selecto.Write.CandidateState{complete?: true}` with an explicit
@@ -174,13 +177,19 @@ submitted create/update/delete operations itself before evaluating parent
 collection rules. An absent provider, an incomplete result, duplicate or
 missing identities, or an over-limit collection cannot dispatch.
 
-Adapters may instead implement Core's `execute_prepared_write/3` boundary and
-report `prepared_candidate_state: true`. Updato then compiles the nested graph
+Adapters report `prepared_candidate_state: true`. Updato compiles the nested graph
 inside the adapter-owned transaction using the adapter's candidate loader. The
 PostgreSQL adapter locks the scoped parent row, loads its children, evaluates
 the candidate rules, executes the graph, and commits or rolls back as one
-transaction. A caller-supplied `:snapshot` provider remains useful for bounded
-synthetic validation, but it does not establish this race-safe commit boundary.
+transaction. Internal compiler fixtures may model a protected snapshot; they
+cannot provide execution options to bypass this boundary.
+
+`full_set` only deletes omitted rows when the relationship grants
+`delete_missing` (or its equivalent omission policy). Otherwise existing rows
+remain in the final count and uniqueness tuples. Partial updates hydrate their
+omitted fields. Nested child upserts resolve against protected owned membership:
+existing children receive an identity-and-parent scoped update, and new children
+use an insert whose native conflict cannot update a different parent's row.
 
 Only `ownership: :composition` permits nested child create, update, or delete.
 `link_delta` is limited to `:shared_association` or `:join_association` and

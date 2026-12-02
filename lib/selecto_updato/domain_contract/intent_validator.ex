@@ -7,9 +7,6 @@ defmodule SelectoUpdato.DomainContract.IntentValidator do
   changeset, query, write plan, or transaction.
   """
 
-  @insert_operations ~w(insert)
-  @update_operations ~w(update)
-  @upsert_operations ~w(upsert)
   @delete_operations ~w(delete)
   @fieldless_operations @delete_operations
 
@@ -114,23 +111,41 @@ defmodule SelectoUpdato.DomainContract.IntentValidator do
   defp validate_operation_fields(intent, indexes, operation) do
     field_ids = intent_field_ids(intent)
 
-    cond do
-      operation in @fieldless_operations and field_ids != [] ->
-        [
-          error(:fields_not_allowed, "fields", "operation does not accept write fields",
-            value: field_ids
-          )
-        ]
+    errors =
+      cond do
+        operation in @fieldless_operations and field_ids != [] ->
+          [
+            error(:fields_not_allowed, "fields", "operation does not accept write fields",
+              value: field_ids
+            )
+          ]
 
-      operation in @fieldless_operations ->
-        []
+        operation in @fieldless_operations ->
+          []
 
-      field_ids == [] ->
-        []
+        field_ids == [] ->
+          []
 
-      true ->
-        Enum.flat_map(field_ids, &validate_operation_field(&1, operation, indexes))
-    end
+        true ->
+          Enum.flat_map(field_ids, &validate_operation_field(&1, operation, indexes))
+      end
+
+    required =
+      Enum.flat_map(indexes.fields, fn {id, field} ->
+        raw = map_get(field, :raw, %{})
+
+        required? =
+          (operation in ["insert", "upsert"] and map_get(raw, :required) == true) or
+            operation in (map_get(field, :required_on, []) |> Enum.map(&to_string/1))
+
+        if required? and id not in field_ids,
+          do: [
+            field_error(:missing_required_write_fields, field, "required write field is missing")
+          ],
+          else: []
+      end)
+
+    errors ++ required
   end
 
   defp validate_operation_field(field_id, operation, indexes) do
@@ -148,31 +163,29 @@ defmodule SelectoUpdato.DomainContract.IntentValidator do
     end
   end
 
-  defp validate_field_writable(field, operation) when operation in @insert_operations do
-    if map_get(field, :insertable) == true do
-      []
-    else
-      [field_error(:field_not_insertable, field, "field is not insertable")]
-    end
-  end
+  defp validate_field_writable(field, operation) do
+    forbidden = map_get(field, :forbidden_on, []) |> Enum.map(&to_string/1)
+    managed = map_get(field, :server_managed) == true
+    immutable = map_get(field, :immutable) == true
 
-  defp validate_field_writable(field, operation) when operation in @update_operations do
-    if map_get(field, :updatable) == true do
-      []
-    else
-      [field_error(:field_not_updatable, field, "field is not updatable")]
-    end
-  end
+    allowed =
+      not managed and operation not in forbidden and
+        case operation do
+          "insert" -> map_get(field, :insertable) == true
+          "update" -> map_get(field, :updatable) == true and not immutable
+          "upsert" -> map_get(field, :insertable) == true
+          _ -> true
+        end
 
-  defp validate_field_writable(field, operation) when operation in @upsert_operations do
-    if map_get(field, :insertable) == true or map_get(field, :updatable) == true do
-      []
-    else
-      [field_error(:field_not_writable, field, "field is not writable for upsert")]
-    end
-  end
+    code =
+      case operation do
+        "insert" -> :field_not_insertable
+        "update" -> :field_not_updatable
+        _ -> :field_not_writable
+      end
 
-  defp validate_field_writable(_field, _operation), do: []
+    if allowed, do: [], else: [field_error(code, field, "field is protected for this operation")]
+  end
 
   defp validate_action_intent(intent, indexes) do
     action = string_id(map_get(intent, :action))

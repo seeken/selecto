@@ -142,13 +142,13 @@ defmodule SelectoUpdato.DataRuleValidationTest do
             %SelectoUpdato.Error{
               type: :validation,
               details: %{code: :data_rule_failed, outcomes: outcomes}
-            }} = PortableCommand.compile(invalid)
+            }} = PortableCommand.compile_internal(invalid)
 
     assert Enum.any?(outcomes, &(&1.rule_id == "positive_quantity" and &1.disposition == :failed))
 
     valid = %Operation{invalid | attrs: %{quantity: "2", reference: " ab12 "}}
 
-    assert {:ok, %Command{} = command, _context} = PortableCommand.compile(valid)
+    assert {:ok, %Command{} = command, _context} = PortableCommand.compile_internal(valid)
     assert %{field: "reference", value: {:literal, "AB12"}} in command.assignments
   end
 
@@ -160,14 +160,15 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.new()
       |> SelectoUpdato.insert(%{"quantity" => "0", "reference" => " ab12 "})
 
-    assert {:error, %{details: %{code: :data_rule_failed}}} = PortableCommand.compile(invalid)
+    assert {:error, %{details: %{code: :data_rule_failed}}} =
+             PortableCommand.compile_internal(invalid)
 
     valid =
       domain
       |> SelectoUpdato.new()
       |> SelectoUpdato.insert(%{"quantity" => "2", "reference" => " ab12 "})
 
-    assert {:ok, %Command{} = command, _context} = PortableCommand.compile(valid)
+    assert {:ok, %Command{} = command, _context} = PortableCommand.compile_internal(valid)
     assert %{field: "reference", value: {:literal, "AB12"}} in command.assignments
   end
 
@@ -208,7 +209,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
                 code: :data_rule_failed,
                 outcomes: [%{path: ["quantity"], code: :numeric_bound}]
               }
-            }} = PortableCommand.compile(operation)
+            }} = PortableCommand.compile_internal(operation)
   end
 
   test "required transaction rules cannot be silently skipped by a raw command" do
@@ -228,7 +229,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
             %SelectoUpdato.Error{
               type: :validation,
               details: %{code: :required_data_rule_pending, obligations: [_]}
-            }} = PortableCommand.compile(operation)
+            }} = PortableCommand.compile_internal(operation)
   end
 
   test "required native constraint declarations become typed command obligations" do
@@ -243,7 +244,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.insert(%{quantity: 2, reference: "AB12"})
 
     assert {:ok, %Command{native_constraints: [native]}, _context} =
-             PortableCommand.compile(operation)
+             PortableCommand.compile_internal(operation)
 
     assert native == %{
              binding_id: "positive_quantity",
@@ -281,12 +282,12 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.insert(%{start: "5", finish: "5"})
 
     assert {:error, %SelectoUpdato.Error{details: %{code: :data_rule_failed, outcomes: outcomes}}} =
-             PortableCommand.compile(invalid)
+             PortableCommand.compile_internal(invalid)
 
     assert Enum.any?(outcomes, &(&1.code == :related_value_comparison and &1.path == ["finish"]))
 
     valid = %Operation{invalid | attrs: %{start: "5", finish: "6"}}
-    assert {:ok, %Command{}, _context} = PortableCommand.compile(valid)
+    assert {:ok, %Command{}, _context} = PortableCommand.compile_internal(valid)
   end
 
   test "portable domains refuse temporal extensions at load" do
@@ -380,12 +381,12 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.insert(%{quantity: 2, reference: "AB12", kind: "coupon"})
 
     assert {:error, %SelectoUpdato.Error{details: %{code: :data_rule_failed, outcomes: outcomes}}} =
-             PortableCommand.compile(invalid)
+             PortableCommand.compile_internal(invalid)
 
     assert Enum.any?(outcomes, &(&1.code == :required and &1.path == ["discount_code"]))
 
     standard = %Operation{invalid | attrs: %{quantity: 2, reference: "AB12", kind: "standard"}}
-    assert {:ok, %Command{}, _context} = PortableCommand.compile(standard)
+    assert {:ok, %Command{}, _context} = PortableCommand.compile_internal(standard)
   end
 
   test "partial updates evaluate candidate rules against protected record state" do
@@ -414,12 +415,12 @@ defmodule SelectoUpdato.DataRuleValidationTest do
     end
 
     assert {:ok, %Command{}, _context} =
-             PortableCommand.compile(valid, record_state_provider: provider)
+             PortableCommand.compile_internal(valid, record_state_provider: provider)
 
     invalid = %Operation{valid | changes: %{finish: "4"}}
 
     assert {:error, %SelectoUpdato.Error{details: %{code: :data_rule_failed, outcomes: outcomes}}} =
-             PortableCommand.compile(invalid, record_state_provider: provider)
+             PortableCommand.compile_internal(invalid, record_state_provider: provider)
 
     assert Enum.any?(outcomes, &(&1.code == :related_value_comparison and &1.path == ["finish"]))
 
@@ -450,7 +451,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.upsert(%{id: 1, start: "5", finish: "6"})
 
     assert {:error, %{details: %{code: :upsert_rule_strategy_unsupported}}} =
-             PortableCommand.compile(operation)
+             PortableCommand.compile_internal(operation)
 
     selecto = %Selecto{adapter: PreparedRecordAdapter, connection: self()}
 
@@ -506,7 +507,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
             %SelectoUpdato.Error{
               type: :unsupported_operation,
               details: %{code: :bulk_rule_strategy_unsupported, bindings: bindings}
-            }} = PortableCommand.compile(operation)
+            }} = PortableCommand.compile_internal(operation)
 
     assert [%{binding_id: "finish_after_start", stage: "candidate"}] = bindings
   end
@@ -523,7 +524,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
             %SelectoUpdato.Error{
               type: :unsupported_operation,
               details: %{code: :delete_rule_strategy_unsupported, bindings: bindings}
-            }} = PortableCommand.compile(operation)
+            }} = PortableCommand.compile_internal(operation)
 
     assert [%{binding_id: "finish_after_start", stage: "candidate"}] = bindings
   end

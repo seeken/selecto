@@ -415,10 +415,16 @@ defmodule SelectoUpdato.NestedCompositionTest do
           []
         end
 
+      rows = if to_string(request.relationship) == "item", do: Enum.take(rows, 1), else: rows
       {:ok, SelectoUpdato.CandidateState.complete(rows, protection: :locked)}
     end
 
-    SelectoUpdato.PortableCommand.compile(operation, candidate_state_provider: provider)
+    SelectoUpdato.PortableCommand.compile_internal(operation,
+      column_metadata_provider: fn _ ->
+        %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+      end,
+      candidate_state_provider: provider
+    )
   end
 
   defp assignment?(command, field) do

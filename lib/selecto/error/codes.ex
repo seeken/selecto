@@ -713,6 +713,8 @@ defmodule Selecto.Error.Codes do
     unsupported_rule_operator
     unsupported_schema_version
     unsupported_transaction
+    unsupported_write_field_validation
+    invalid_field_rules
     unsupported_write_rule
     upsert_rule_strategy_unsupported
     validation

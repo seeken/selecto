@@ -46,6 +46,9 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
     @behaviour Selecto.DB.Adapter
     @behaviour Selecto.DB.WriteAdapter
 
+    def column_catalog(_, _),
+      do: {:ok, %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}}
+
     def name, do: :prepared_nested_data_rule_recording
     def connect(connection), do: {:ok, connection}
     def execute(_connection, _query, _params, _opts), do: {:ok, %{rows: [], columns: []}}
@@ -81,7 +84,14 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
 
           {:ok,
            %Selecto.Write.RecordState{
-             values: %{id: 11, product_id: 5, quantity: 1, lock_version: 7},
+             values: %{
+               id: 11,
+               order_id: 42,
+               tenant_id: 7,
+               product_id: 5,
+               quantity: 1,
+               lock_version: 7
+             },
              complete?: true,
              protection: :locked
            }}
@@ -102,9 +112,9 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
       {:ok,
        %Selecto.Write.CandidateState{
          rows: [
-           %{id: 11, product_id: 5, quantity: 1, lock_version: 7},
-           %{id: 12, product_id: 6, quantity: 2, lock_version: 2},
-           %{id: 13, product_id: 7, quantity: 3, lock_version: 4}
+           %{id: 11, order_id: 42, tenant_id: 7, product_id: 5, quantity: 1, lock_version: 7},
+           %{id: 12, order_id: 42, tenant_id: 7, product_id: 6, quantity: 2, lock_version: 2},
+           %{id: 13, order_id: 42, tenant_id: 7, product_id: 7, quantity: 3, lock_version: 4}
          ],
          complete?: true,
          protection: :locked
@@ -175,11 +185,10 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
                 representation: :delta,
                 path: [:items]
               }
-            }} = SelectoUpdato.PortableCommand.compile(operation)
+            }} = SelectoUpdato.PortableCommand.compile_internal(operation)
   end
 
   test "trusted candidate state materializes a delta before canonical collection rules" do
-    selecto = %Selecto{adapter: RecordingAdapter, connection: {self(), :candidate_rules}}
     test_pid = self()
 
     provider = fn %CandidateRequest{} = request ->
@@ -188,9 +197,9 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
       {:ok,
        CandidateStateHelper.complete(
          [
-           %{id: 11, product_id: 5, quantity: 1, lock_version: 7},
-           %{id: 12, product_id: 6, quantity: 2, lock_version: 2},
-           %{id: 13, product_id: 7, quantity: 3, lock_version: 4}
+           %{id: 11, order_id: 42, tenant_id: 7, product_id: 5, quantity: 1, lock_version: 7},
+           %{id: 12, order_id: 42, tenant_id: 7, product_id: 6, quantity: 2, lock_version: 2},
+           %{id: 13, order_id: 42, tenant_id: 7, product_id: 7, quantity: 3, lock_version: 4}
          ],
          protection: :snapshot,
          revision: "items-v1"
@@ -199,8 +208,13 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
 
     valid = delta_operation(%{update: [%{id: 11, lock_version: 7, quantity: 4}]})
 
-    assert {:ok, %Selecto.Write.Result{operation: :graph}} =
-             SelectoUpdato.execute(valid, selecto, candidate_state_provider: provider)
+    assert {:ok, %Graph{}, _} =
+             SelectoUpdato.PortableCommand.compile_internal(valid,
+               column_metadata_provider: fn _ ->
+                 %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+               end,
+               candidate_state_provider: provider
+             )
 
     assert_receive {:candidate_request,
                     %CandidateRequest{
@@ -211,12 +225,15 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
                       max_rows: 1_000
                     }}
 
-    assert_receive {:candidate_rules, %Graph{}}
-
     missing_item = delta_operation(%{delete: [%{id: 13, lock_version: 4}]})
 
-    assert {:error, %Selecto.Error{details: %{code: :data_rule_failed, path: [:items]}}} =
-             SelectoUpdato.execute(missing_item, selecto, candidate_state_provider: provider)
+    assert {:error, %Error{details: %{code: :data_rule_failed, path: [:items]}}} =
+             SelectoUpdato.PortableCommand.compile_internal(missing_item,
+               column_metadata_provider: fn _ ->
+                 %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+               end,
+               candidate_state_provider: provider
+             )
 
     duplicate =
       delta_operation(%{
@@ -224,8 +241,13 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
         create: [item("replacement", 5, 1)]
       })
 
-    assert {:error, %Selecto.Error{details: %{code: :data_rule_failed, path: [:items]}}} =
-             SelectoUpdato.execute(duplicate, selecto, candidate_state_provider: provider)
+    assert {:error, %Error{details: %{code: :data_rule_failed, path: [:items]}}} =
+             SelectoUpdato.PortableCommand.compile_internal(duplicate,
+               column_metadata_provider: fn _ ->
+                 %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+               end,
+               candidate_state_provider: provider
+             )
 
     refute_receive {:candidate_rules, _graph}
   end
@@ -255,7 +277,7 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
     valid = operation([item("one", 5, 1), item("two", 6, 2), item("three", 7, 3)])
 
     assert {:ok, %Graph{metadata: metadata}, _context} =
-             SelectoUpdato.PortableCommand.compile(valid)
+             SelectoUpdato.PortableCommand.compile_internal(valid)
 
     assert metadata.membership_parent_lock == %{parent_key: "id"}
   end
@@ -268,20 +290,29 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
     end
 
     assert {:error, %Error{details: %{code: :required_data_rule_pending, disposition: :pending}}} =
-             SelectoUpdato.PortableCommand.compile(operation,
+             SelectoUpdato.PortableCommand.compile_internal(operation,
+               column_metadata_provider: fn _ ->
+                 %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+               end,
                candidate_state_provider: incomplete
              )
 
     ambiguous = fn _request ->
       {:ok,
        CandidateStateHelper.complete(
-         [%{id: 11, product_id: 5}, %{id: 11, product_id: 6}],
+         [
+           %{id: 11, order_id: 42, tenant_id: 7, product_id: 5},
+           %{id: 11, order_id: 42, tenant_id: 7, product_id: 6}
+         ],
          protection: :snapshot
        )}
     end
 
     assert {:error, %Error{details: %{code: :ambiguous_candidate_identity, disposition: :error}}} =
-             SelectoUpdato.PortableCommand.compile(operation,
+             SelectoUpdato.PortableCommand.compile_internal(operation,
+               column_metadata_provider: fn _ ->
+                 %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+               end,
                candidate_state_provider: ambiguous
              )
 
@@ -291,7 +322,10 @@ defmodule SelectoUpdato.NestedDataRuleExecutionTest do
     end
 
     assert {:error, %Error{details: %{code: :candidate_state_limit_exceeded}}} =
-             SelectoUpdato.PortableCommand.compile(operation,
+             SelectoUpdato.PortableCommand.compile_internal(operation,
+               column_metadata_provider: fn _ ->
+                 %{"tenant_id" => %{type: "integer"}, "order_id" => %{type: "integer"}}
+               end,
                candidate_state_provider: over_limit
              )
   end

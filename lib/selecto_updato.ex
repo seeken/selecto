@@ -41,12 +41,11 @@ defmodule SelectoUpdato do
     choice_source_context: [type: :map],
     choice_source_filters: [type: {:list, :any}]
   ]
-  @execute_option_keys [:result, :context, :committed_effect_sink, :candidate_state_provider]
+  @execute_option_keys [:result, :context, :committed_effect_sink]
   @execute_options_schema [
     result: [type: {:in, [:envelope, :raw]}],
     context: [type: :map],
-    committed_effect_sink: [type: {:fun, 3}],
-    candidate_state_provider: [type: {:fun, 1}]
+    committed_effect_sink: [type: {:fun, 3}]
   ]
 
   # Compiled once here: NimbleOptions.validate!/2 with a keyword schema

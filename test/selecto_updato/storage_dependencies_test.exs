@@ -38,7 +38,7 @@ defmodule SelectoUpdato.StorageDependenciesTest do
       end
 
       assert {:error, %{details: %{code: :required_data_rule_pending}}} =
-               SelectoUpdato.PortableCommand.compile(operation,
+               SelectoUpdato.PortableCommand.compile_internal(operation,
                  native_rule_candidate?: true,
                  rule_candidate_provider: provider,
                  context: %{selecto_rule_candidate_dependencies: []}
@@ -56,7 +56,7 @@ defmodule SelectoUpdato.StorageDependenciesTest do
       |> SelectoUpdato.insert(%{id: nil, name: "new"})
 
     assert {:ok, _, _} =
-             SelectoUpdato.PortableCommand.compile(operation,
+             SelectoUpdato.PortableCommand.compile_internal(operation,
                native_rule_candidate?: true,
                rule_candidate_provider: fn _ ->
                  flunk("INPUT must remain original submitted intent")

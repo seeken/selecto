@@ -74,6 +74,7 @@ defmodule SelectoUpdato.ColumnCatalog do
     tables =
       operations
       |> List.wrap()
+      |> Enum.flat_map(&with_nested_catalogs(&1, 0))
       |> Enum.filter(&needs_catalog?/1)
       |> Enum.map(&table/1)
       |> Enum.reject(&(is_nil(&1) or Map.has_key?(existing, &1)))
@@ -92,6 +93,28 @@ defmodule SelectoUpdato.ColumnCatalog do
         Keyword.put(opts, :column_metadata, metadata)
     end
   end
+
+  defp with_nested_catalogs(operation, depth) when depth < 32 do
+    relationships = map_value(map_value(operation.domain, :writes) || %{}, :relationships) || %{}
+
+    children =
+      Enum.flat_map(relationships, fn {_name, spec} ->
+        case map_value(spec, :domain) do
+          domain when is_map(domain) ->
+            with_nested_catalogs(
+              %Operation{domain: domain, type: :insert, query_enforcement: %{}},
+              depth + 1
+            )
+
+          _ ->
+            []
+        end
+      end)
+
+    [operation | children]
+  end
+
+  defp with_nested_catalogs(operation, _depth), do: [operation]
 
   # Only inserts reach the portable candidate check.
   defp needs_catalog?(%Operation{type: :insert} = operation) do

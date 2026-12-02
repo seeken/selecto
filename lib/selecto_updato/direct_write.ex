@@ -137,7 +137,7 @@ defmodule SelectoUpdato.DirectWrite do
          :ok <- command_shape(type, command),
          {:ok, filter} <- predicate(command["predicate"]),
          {:ok, operation} <- builder(domain, type, command, filter, opts),
-         {:ok, compiled, _context} <- PortableCommand.compile(operation),
+         {:ok, compiled, _context} <- compile_bridge(operation),
          :ok <- update_fields(type, command["upsert_update_fields"], compiled) do
       {:ok, operation}
     else
@@ -151,6 +151,13 @@ defmodule SelectoUpdato.DirectWrite do
         invalid()
     end
   end
+
+  # Upsert collection requirements depend on its protected insert/conflict
+  # branch. Build validates scalar intent; execute resolves that branch.
+  defp compile_bridge(%{type: :upsert} = operation),
+    do: PortableCommand.compile_flat_internal(operation, [])
+
+  defp compile_bridge(operation), do: PortableCommand.compile_flat(operation)
 
   defp root(%{"relation" => "root"}), do: :ok
 
@@ -389,6 +396,7 @@ defmodule SelectoUpdato.DirectWrite do
   end
 
   defp update_fields(:upsert, requested, command) when is_list(requested) do
+    requested = Enum.map(requested, &to_string/1)
     allowed = Map.get(command.metadata, :upsert_update_fields, []) |> Enum.map(&to_string/1)
 
     cond do
@@ -436,7 +444,7 @@ defmodule SelectoUpdato.DirectWrite do
            ),
          operation = SelectoUpdato.Tenant.apply_execution_scope(operation, compile_opts),
          {:ok, %Selecto.Write.Graph{} = graph, context} <-
-           PortableCommand.compile(operation, compile_opts) do
+           PortableCommand.compile_internal(operation, compile_opts) do
       graph = %{graph | metadata: Map.put(graph.metadata, :catalog_inferred_edges, edges)}
       SelectoUpdato.GovernedWrite.prepared(graph, context)
     else
