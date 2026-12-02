@@ -95,6 +95,16 @@ defmodule SelectoUpdato.ColumnCatalog do
   end
 
   defp with_nested_catalogs(operation, depth) when depth < 32 do
+    # Source-colocated writes and normalized Domain envelopes describe the same
+    # child targets as writes.relationships. Resolve them before opening the
+    # prepared transaction, so scope checks receive verified catalog columns.
+    domain =
+      case SelectoUpdato.DomainInput.normalize_write_authoring(operation.domain) do
+        {:ok, domain} -> SelectoUpdato.DomainInput.canonical_domain(domain)
+        {:error, _} -> %{}
+      end
+
+    operation = %{operation | domain: domain}
     relationships = map_value(map_value(operation.domain, :writes) || %{}, :relationships) || %{}
 
     children =

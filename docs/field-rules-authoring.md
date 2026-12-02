@@ -156,6 +156,12 @@ entire graph. The token does not grant permission or update the revision column.
 
 ## Inherited shared-case execution boundaries
 
+Declared collection bounds describe a retained parent. Deleting that parent does
+not validate its omitted descendant collections as empty candidates; explicit rule
+operation masks still apply. Prepared catalog discovery follows source-colocated
+association write declarations and normalized Domain inputs as well as
+`writes.relationships`, so protected scope checks use verified child column types.
+
 Omitted relationships still evaluate their applicable collection rules. An update
 loads the protected stored collection; an insert evaluates the empty collection.
 A preview that needs protected stored collection state refuses with
