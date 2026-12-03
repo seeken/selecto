@@ -85,7 +85,11 @@ defmodule Selecto.Subselect do
   @spec subselect(Types.t(), [String.t() | Types.subselect_selector()], keyword()) :: Types.t()
   def subselect(selecto, field_specs, opts \\ []) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :subselect)
-    subselect_configs = normalize_field_specs(field_specs, opts)
+
+    subselect_configs =
+      field_specs
+      |> normalize_field_specs(opts)
+      |> Enum.map(&canonical_target_schema(selecto.domain.schemas, &1))
 
     # Validate all subselect configurations
     Enum.each(subselect_configs, &validate_subselect_config(selecto, &1))
@@ -452,7 +456,41 @@ defmodule Selecto.Subselect do
   end
 
   defp fetch_schema_config(schemas, schema_key) when is_map(schemas) do
-    normalized_key = normalize_schema_reference(to_string(schema_key))
-    Map.get(schemas, schema_key) || Map.get(schemas, normalized_key)
+    case schema_key_in(schemas, schema_key) do
+      nil -> nil
+      key -> Map.fetch!(schemas, key)
+    end
   end
+
+  # Domains written in Elixir key schemas by atom; JSON-loaded domains key them
+  # by string. A target named either way resolves to the key the domain uses,
+  # so the SQL builder and join resolution see the same key as the domain.
+  defp canonical_target_schema(schemas, %{target_schema: target} = config) when is_map(schemas) do
+    config =
+      case schema_key_in(schemas, target) do
+        nil -> config
+        key -> %{config | target_schema: key}
+      end
+
+    case Map.get(config, :nested) do
+      nested when is_list(nested) and nested != [] ->
+        %{config | nested: Enum.map(nested, &canonical_target_schema(schemas, &1))}
+
+      _ ->
+        config
+    end
+  end
+
+  defp canonical_target_schema(_schemas, config), do: config
+
+  defp schema_key_in(schemas, schema_key) when is_atom(schema_key) or is_binary(schema_key) do
+    if Map.has_key?(schemas, schema_key) do
+      schema_key
+    else
+      name = to_string(schema_key)
+      Enum.find(Map.keys(schemas), &(to_string(&1) == name))
+    end
+  end
+
+  defp schema_key_in(_schemas, _schema_key), do: nil
 end
