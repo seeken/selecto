@@ -323,7 +323,7 @@
       "type": "object"
     },
     "subfilters": {
-      "description": "Projection. 'Named advanced subfilter metadata consumed by supporting query paths.' Open consumer contract.",
+      "description": "Reserved metadata. The orphaned subfilter compiler was removed; use correlated related_exists filters.",
       "type": "object"
     },
     "window_functions": {

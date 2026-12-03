@@ -6,8 +6,6 @@ defmodule Selecto.SqlInjectionRegressionTest do
   alias Selecto.Builder.ValuesClause, as: ValuesBuilder
   alias Selecto.Builder.Window
   alias Selecto.Json
-  alias Selecto.Subfilter.FilterSpec
-  alias Selecto.Subfilter.SQL.Safe
   alias Selecto.Window.{Frame, Spec}
 
   test "JSON paths, keys, containment values, and arrays stay inside literals" do
@@ -57,27 +55,6 @@ defmodule Selecto.SqlInjectionRegressionTest do
     values_sql = values_spec |> ValuesBuilder.build_values_cte() |> IO.iodata_to_binary()
     assert values_sql =~ ~s("v""; DROP TABLE users; --")
     assert values_sql =~ ~s("value""; DROP TABLE users; --")
-  end
-
-  test "comparison operators are allowlisted and temporal intervals bind magnitudes" do
-    assert {:error, %{type: :invalid_comparison_operator}} =
-             Safe.comparison_operator(">= ANY (SELECT 1); DROP TABLE users; --")
-
-    assert {:ok, "events.created_at > (CURRENT_DATE - (? * INTERVAL '1 day'))", [7]} =
-             Safe.temporal_condition(
-               %FilterSpec{type: :temporal, temporal_type: :within_days, value: 7},
-               "events.created_at"
-             )
-
-    assert {:error, %{type: :invalid_temporal_value}} =
-             Safe.temporal_condition(
-               %FilterSpec{
-                 type: :temporal,
-                 temporal_type: :within_days,
-                 value: "1 day'); DROP TABLE users; --"
-               },
-               "events.created_at"
-             )
   end
 
   test "window interval frames reject interpolated SQL" do

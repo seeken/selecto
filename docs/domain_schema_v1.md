@@ -434,7 +434,7 @@ query metadata from the structural relation contract:
 | `columns` | map | Overlay-style root column customizations; `Selecto.Config.Overlay.merge/2` deep-merges them into `source.columns`. |
 | `custom_columns` | map | Domain-declared computed or expression-backed query fields. Their ids join the known-field index. |
 | `json_schemas` | map | Typed schemas for structured JSON columns; the overlay DSL can attach each entry to its source column. |
-| `subfilters` | map | Named advanced subfilter metadata consumed by supporting query paths. |
+| `subfilters` | map | Reserved metadata; the former orphaned subfilter compiler was removed. Use correlated `related_exists` filters. |
 | `window_functions` | map | Named window-function metadata for supporting consumers. |
 | `pagination` | map | Domain pagination metadata. |
 | `retarget` | map | Retarget governance: `targets` (join path → `label`, `default_selected`) is an allow-list for `Selecto.retarget/3`, and `default_target` must be one of them. |
