@@ -170,6 +170,8 @@ defmodule Selecto.DomainValidator do
         ]
       end)
 
+    shape_errors = shape_errors ++ Selecto.Domain.Synonyms.errors(domain)
+
     if shape_errors == [], do: validate_authored_structure(domain), else: {:error, shape_errors}
   end
 

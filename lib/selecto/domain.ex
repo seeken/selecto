@@ -297,6 +297,18 @@ defmodule Selecto.Domain do
     end
   end
 
+  @doc "Declared field synonyms in authored order, including internal and redacted fields."
+  defdelegate field_synonyms(domain, path), to: Selecto.Domain.Synonyms
+
+  @doc "Declared source association synonyms in authored order."
+  defdelegate association_synonyms(domain, name), to: Selecto.Domain.Synonyms
+
+  @doc "Declared domain synonyms in authored order."
+  defdelegate synonyms(domain), to: Selecto.Domain.Synonyms
+
+  @doc "Resolves an ASCII-case-insensitive term to every matching public field and association."
+  defdelegate resolve_term(domain, term), to: Selecto.Domain.Synonyms
+
   @doc "Returns declared one-to-one inline-values foreign keys by owner field."
   @spec values_foreign_keys(map()) :: map()
   def values_foreign_keys(domain) when is_map(domain) do

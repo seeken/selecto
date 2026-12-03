@@ -1,0 +1,1256 @@
+{
+  "fixture": {
+    "domain": {
+      "schema_version": 2,
+      "name": "Orders",
+      "domain_version": "1",
+      "synonyms": [
+        "Sales",
+        "Purchases"
+      ],
+      "source": {
+        "source_table": "orders",
+        "primary_key": "id",
+        "redact_fields": [],
+        "columns": {
+          "id": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "decimal",
+            "label": "Total",
+            "description": "What the customer pays.",
+            "synonyms": [
+              "Revenue",
+              "order value",
+              "Café takings"
+            ]
+          },
+          "secret": {
+            "type": "string",
+            "internal": true,
+            "synonyms": [
+              "Hidden code"
+            ]
+          },
+          "placed_on": {
+            "type": "date",
+            "synonyms": [
+              "Order date"
+            ]
+          },
+          "customer_id": {
+            "type": "integer"
+          },
+          "billing_customer_id": {
+            "type": "integer"
+          }
+        },
+        "associations": {
+          "customer": {
+            "queryable": "customers",
+            "field": "customer",
+            "owner_key": "customer_id",
+            "related_key": "id",
+            "cardinality": "one",
+            "synonyms": [
+              "Client",
+              "Buyer"
+            ]
+          },
+          "billing_customer": {
+            "queryable": "customers",
+            "field": "billing_customer",
+            "owner_key": "billing_customer_id",
+            "related_key": "id",
+            "cardinality": "one"
+          }
+        }
+      },
+      "schemas": {
+        "customers": {
+          "source_table": "customers",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string",
+              "synonyms": [
+                "Trading name"
+              ]
+            },
+            "region": {
+              "type": "string"
+            }
+          },
+          "associations": {
+            "home_region": {
+              "queryable": "regions",
+              "field": "home_region",
+              "owner_key": "region",
+              "related_key": "code",
+              "cardinality": "one"
+            }
+          }
+        },
+        "regions": {
+          "source_table": "regions",
+          "primary_key": "code",
+          "columns": {
+            "code": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "joins": {}
+    },
+    "read": {
+      "fields": [
+        "total",
+        "customer.name",
+        "billing_customer.name",
+        "id"
+      ],
+      "associations": [
+        "customer",
+        "billing_customer"
+      ]
+    },
+    "probes": [
+      {
+        "id": "column_single",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross"
+        ]
+      },
+      {
+        "id": "column_inner_space",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross sales"
+        ]
+      },
+      {
+        "id": "column_max_count",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Term 1",
+          "Term 2",
+          "Term 3",
+          "Term 4",
+          "Term 5",
+          "Term 6",
+          "Term 7",
+          "Term 8",
+          "Term 9",
+          "Term 10",
+          "Term 11",
+          "Term 12",
+          "Term 13",
+          "Term 14",
+          "Term 15",
+          "Term 16",
+          "Term 17",
+          "Term 18",
+          "Term 19",
+          "Term 20"
+        ]
+      },
+      {
+        "id": "column_too_many",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Term 1",
+          "Term 2",
+          "Term 3",
+          "Term 4",
+          "Term 5",
+          "Term 6",
+          "Term 7",
+          "Term 8",
+          "Term 9",
+          "Term 10",
+          "Term 11",
+          "Term 12",
+          "Term 13",
+          "Term 14",
+          "Term 15",
+          "Term 16",
+          "Term 17",
+          "Term 18",
+          "Term 19",
+          "Term 20",
+          "Term 21"
+        ]
+      },
+      {
+        "id": "column_max_length",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+      },
+      {
+        "id": "column_too_long",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+      },
+      {
+        "id": "column_max_length_emoji",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        ]
+      },
+      {
+        "id": "column_too_long_emoji",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        ]
+      },
+      {
+        "id": "column_no_break_space",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross sales"
+        ]
+      },
+      {
+        "id": "column_accented",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Prix TTC, été"
+        ]
+      },
+      {
+        "id": "column_empty_list",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": []
+      },
+      {
+        "id": "column_null",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": null
+      },
+      {
+        "id": "column_string",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": "Revenue"
+      },
+      {
+        "id": "column_number_item",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          5
+        ]
+      },
+      {
+        "id": "column_null_item",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          null
+        ]
+      },
+      {
+        "id": "column_empty_item",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          ""
+        ]
+      },
+      {
+        "id": "column_leading_space",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          " Gross"
+        ]
+      },
+      {
+        "id": "column_trailing_space",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross "
+        ]
+      },
+      {
+        "id": "column_double_space",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross  sales"
+        ]
+      },
+      {
+        "id": "column_line_feed",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross\nsales"
+        ]
+      },
+      {
+        "id": "column_tab",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross\tsales"
+        ]
+      },
+      {
+        "id": "column_delete",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Grosssales"
+        ]
+      },
+      {
+        "id": "column_duplicate",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross",
+          "Gross"
+        ]
+      },
+      {
+        "id": "column_duplicate_case",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Gross",
+          "GROSS"
+        ]
+      },
+      {
+        "id": "column_own_name",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Total"
+        ]
+      },
+      {
+        "id": "column_root_name",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "ID"
+        ]
+      },
+      {
+        "id": "column_association_name",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "customer"
+        ]
+      },
+      {
+        "id": "column_one_hop_path",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "Customer.Region"
+        ]
+      },
+      {
+        "id": "column_related_leaf_name",
+        "path": [
+          "source",
+          "columns",
+          "total"
+        ],
+        "synonyms": [
+          "region"
+        ]
+      },
+      {
+        "id": "related_column_valid",
+        "path": [
+          "schemas",
+          "customers",
+          "columns",
+          "region"
+        ],
+        "synonyms": [
+          "Territory"
+        ]
+      },
+      {
+        "id": "related_column_taken",
+        "path": [
+          "schemas",
+          "customers",
+          "columns",
+          "region"
+        ],
+        "synonyms": [
+          "Revenue"
+        ]
+      },
+      {
+        "id": "related_column_taken_case",
+        "path": [
+          "schemas",
+          "customers",
+          "columns",
+          "region"
+        ],
+        "synonyms": [
+          "REVENUE"
+        ]
+      },
+      {
+        "id": "related_column_taken_internal",
+        "path": [
+          "schemas",
+          "customers",
+          "columns",
+          "region"
+        ],
+        "synonyms": [
+          "hidden code"
+        ]
+      },
+      {
+        "id": "related_column_taken_association",
+        "path": [
+          "schemas",
+          "customers",
+          "columns",
+          "region"
+        ],
+        "synonyms": [
+          "client"
+        ]
+      },
+      {
+        "id": "related_column_ascii_only_folding",
+        "path": [
+          "schemas",
+          "customers",
+          "columns",
+          "region"
+        ],
+        "synonyms": [
+          "CAFÉ TAKINGS"
+        ]
+      },
+      {
+        "id": "related_column_same_key",
+        "path": [
+          "schemas",
+          "customers",
+          "columns",
+          "region"
+        ],
+        "synonyms": [
+          "Café Takings"
+        ]
+      },
+      {
+        "id": "association_valid",
+        "path": [
+          "source",
+          "associations",
+          "billing_customer"
+        ],
+        "synonyms": [
+          "Payer"
+        ]
+      },
+      {
+        "id": "association_taken",
+        "path": [
+          "source",
+          "associations",
+          "billing_customer"
+        ],
+        "synonyms": [
+          "Client"
+        ]
+      },
+      {
+        "id": "association_field_synonym",
+        "path": [
+          "source",
+          "associations",
+          "billing_customer"
+        ],
+        "synonyms": [
+          "order date"
+        ]
+      },
+      {
+        "id": "association_own_name",
+        "path": [
+          "source",
+          "associations",
+          "billing_customer"
+        ],
+        "synonyms": [
+          "Billing_Customer"
+        ]
+      },
+      {
+        "id": "association_empty_list",
+        "path": [
+          "source",
+          "associations",
+          "billing_customer"
+        ],
+        "synonyms": []
+      },
+      {
+        "id": "related_association",
+        "path": [
+          "schemas",
+          "customers",
+          "associations",
+          "home_region"
+        ],
+        "synonyms": [
+          "Account"
+        ]
+      },
+      {
+        "id": "domain_valid",
+        "path": [],
+        "synonyms": [
+          "Commerce"
+        ]
+      },
+      {
+        "id": "domain_field_synonym",
+        "path": [],
+        "synonyms": [
+          "Revenue"
+        ]
+      },
+      {
+        "id": "domain_own_name",
+        "path": [],
+        "synonyms": [
+          "orders"
+        ]
+      },
+      {
+        "id": "domain_duplicate_case",
+        "path": [],
+        "synonyms": [
+          "Sales",
+          "SALES"
+        ]
+      },
+      {
+        "id": "domain_empty_list",
+        "path": [],
+        "synonyms": []
+      },
+      {
+        "id": "domain_line_feed",
+        "path": [],
+        "synonyms": [
+          "Sales\nteam"
+        ]
+      }
+    ],
+    "resolve": [
+      {
+        "id": "public",
+        "redact_fields": {},
+        "terms": [
+          "revenue",
+          "ORDER VALUE",
+          "Café Takings",
+          "CAFÉ TAKINGS",
+          "Order  value",
+          " revenue",
+          "Total",
+          "Customer.Name",
+          "trading name",
+          "client",
+          "customer",
+          "order date",
+          "secret",
+          "hidden code",
+          "name",
+          "sales",
+          ""
+        ]
+      },
+      {
+        "id": "redacted",
+        "redact_fields": {
+          "source": [
+            "total"
+          ],
+          "customers": [
+            "name"
+          ]
+        },
+        "terms": [
+          "revenue",
+          "total",
+          "trading name",
+          "customer.name",
+          "client",
+          "order date"
+        ]
+      }
+    ],
+    "published": [
+      {
+        "id": "public",
+        "redact_fields": {}
+      },
+      {
+        "id": "redacted",
+        "redact_fields": {
+          "source": [
+            "total"
+          ],
+          "customers": [
+            "name"
+          ]
+        }
+      }
+    ]
+  },
+  "expected": {
+    "SY001": {
+      "fields": {
+        "total": [
+          "Revenue",
+          "order value",
+          "Café takings"
+        ],
+        "customer.name": [
+          "Trading name"
+        ],
+        "billing_customer.name": [
+          "Trading name"
+        ],
+        "id": []
+      },
+      "associations": {
+        "customer": [
+          "Client",
+          "Buyer"
+        ],
+        "billing_customer": []
+      },
+      "domain": [
+        "Sales",
+        "Purchases"
+      ]
+    },
+    "SY002": [
+      {
+        "id": "column_single",
+        "accepted": true
+      },
+      {
+        "id": "column_inner_space",
+        "accepted": true
+      },
+      {
+        "id": "column_max_count",
+        "accepted": true
+      },
+      {
+        "id": "column_too_many",
+        "accepted": false
+      },
+      {
+        "id": "column_max_length",
+        "accepted": true
+      },
+      {
+        "id": "column_too_long",
+        "accepted": false
+      },
+      {
+        "id": "column_max_length_emoji",
+        "accepted": true
+      },
+      {
+        "id": "column_too_long_emoji",
+        "accepted": false
+      },
+      {
+        "id": "column_no_break_space",
+        "accepted": true
+      },
+      {
+        "id": "column_accented",
+        "accepted": true
+      },
+      {
+        "id": "column_empty_list",
+        "accepted": false
+      },
+      {
+        "id": "column_null",
+        "accepted": false
+      },
+      {
+        "id": "column_string",
+        "accepted": false
+      },
+      {
+        "id": "column_number_item",
+        "accepted": false
+      },
+      {
+        "id": "column_null_item",
+        "accepted": false
+      },
+      {
+        "id": "column_empty_item",
+        "accepted": false
+      },
+      {
+        "id": "column_leading_space",
+        "accepted": false
+      },
+      {
+        "id": "column_trailing_space",
+        "accepted": false
+      },
+      {
+        "id": "column_double_space",
+        "accepted": false
+      },
+      {
+        "id": "column_line_feed",
+        "accepted": false
+      },
+      {
+        "id": "column_tab",
+        "accepted": false
+      },
+      {
+        "id": "column_delete",
+        "accepted": false
+      },
+      {
+        "id": "column_duplicate",
+        "accepted": false
+      },
+      {
+        "id": "column_duplicate_case",
+        "accepted": false
+      },
+      {
+        "id": "column_own_name",
+        "accepted": false
+      },
+      {
+        "id": "column_root_name",
+        "accepted": false
+      },
+      {
+        "id": "column_association_name",
+        "accepted": false
+      },
+      {
+        "id": "column_one_hop_path",
+        "accepted": false
+      },
+      {
+        "id": "column_related_leaf_name",
+        "accepted": true
+      },
+      {
+        "id": "related_column_valid",
+        "accepted": true
+      },
+      {
+        "id": "related_column_taken",
+        "accepted": false
+      },
+      {
+        "id": "related_column_taken_case",
+        "accepted": false
+      },
+      {
+        "id": "related_column_taken_internal",
+        "accepted": false
+      },
+      {
+        "id": "related_column_taken_association",
+        "accepted": false
+      },
+      {
+        "id": "related_column_ascii_only_folding",
+        "accepted": true
+      },
+      {
+        "id": "related_column_same_key",
+        "accepted": false
+      },
+      {
+        "id": "association_valid",
+        "accepted": true
+      },
+      {
+        "id": "association_taken",
+        "accepted": false
+      },
+      {
+        "id": "association_field_synonym",
+        "accepted": false
+      },
+      {
+        "id": "association_own_name",
+        "accepted": false
+      },
+      {
+        "id": "association_empty_list",
+        "accepted": false
+      },
+      {
+        "id": "related_association",
+        "accepted": false
+      },
+      {
+        "id": "domain_valid",
+        "accepted": true
+      },
+      {
+        "id": "domain_field_synonym",
+        "accepted": true
+      },
+      {
+        "id": "domain_own_name",
+        "accepted": false
+      },
+      {
+        "id": "domain_duplicate_case",
+        "accepted": false
+      },
+      {
+        "id": "domain_empty_list",
+        "accepted": false
+      },
+      {
+        "id": "domain_line_feed",
+        "accepted": false
+      }
+    ],
+    "SY003": [
+      {
+        "id": "public",
+        "matches": [
+          {
+            "term": "revenue",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "total"
+              }
+            ]
+          },
+          {
+            "term": "ORDER VALUE",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "total"
+              }
+            ]
+          },
+          {
+            "term": "Café Takings",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "total"
+              }
+            ]
+          },
+          {
+            "term": "CAFÉ TAKINGS",
+            "matches": []
+          },
+          {
+            "term": "Order  value",
+            "matches": []
+          },
+          {
+            "term": " revenue",
+            "matches": []
+          },
+          {
+            "term": "Total",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "total"
+              }
+            ]
+          },
+          {
+            "term": "Customer.Name",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.name"
+              }
+            ]
+          },
+          {
+            "term": "trading name",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.name"
+              },
+              {
+                "kind": "field",
+                "path": "customer.name"
+              }
+            ]
+          },
+          {
+            "term": "client",
+            "matches": [
+              {
+                "kind": "association",
+                "name": "customer"
+              }
+            ]
+          },
+          {
+            "term": "customer",
+            "matches": [
+              {
+                "kind": "association",
+                "name": "customer"
+              }
+            ]
+          },
+          {
+            "term": "order date",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "placed_on"
+              }
+            ]
+          },
+          {
+            "term": "secret",
+            "matches": []
+          },
+          {
+            "term": "hidden code",
+            "matches": []
+          },
+          {
+            "term": "name",
+            "matches": []
+          },
+          {
+            "term": "sales",
+            "matches": []
+          },
+          {
+            "term": "",
+            "matches": []
+          }
+        ]
+      },
+      {
+        "id": "redacted",
+        "matches": [
+          {
+            "term": "revenue",
+            "matches": []
+          },
+          {
+            "term": "total",
+            "matches": []
+          },
+          {
+            "term": "trading name",
+            "matches": []
+          },
+          {
+            "term": "customer.name",
+            "matches": []
+          },
+          {
+            "term": "client",
+            "matches": [
+              {
+                "kind": "association",
+                "name": "customer"
+              }
+            ]
+          },
+          {
+            "term": "order date",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "placed_on"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "SY004": [
+      {
+        "id": "public",
+        "x-selecto": {
+          "fields": [
+            {
+              "path": "billing_customer_id",
+              "type": "integer"
+            },
+            {
+              "path": "customer_id",
+              "type": "integer"
+            },
+            {
+              "path": "id",
+              "type": "integer"
+            },
+            {
+              "path": "placed_on",
+              "type": "date",
+              "synonyms": [
+                "Order date"
+              ]
+            },
+            {
+              "path": "total",
+              "type": "decimal",
+              "label": "Total",
+              "description": "What the customer pays.",
+              "synonyms": [
+                "Revenue",
+                "order value",
+                "Café takings"
+              ]
+            },
+            {
+              "path": "billing_customer.id",
+              "type": "integer"
+            },
+            {
+              "path": "billing_customer.name",
+              "type": "string",
+              "synonyms": [
+                "Trading name"
+              ]
+            },
+            {
+              "path": "billing_customer.region",
+              "type": "string"
+            },
+            {
+              "path": "customer.id",
+              "type": "integer"
+            },
+            {
+              "path": "customer.name",
+              "type": "string",
+              "synonyms": [
+                "Trading name"
+              ]
+            },
+            {
+              "path": "customer.region",
+              "type": "string"
+            }
+          ],
+          "associations": [
+            {
+              "name": "customer",
+              "synonyms": [
+                "Client",
+                "Buyer"
+              ]
+            }
+          ],
+          "synonyms": [
+            "Sales",
+            "Purchases"
+          ]
+        }
+      },
+      {
+        "id": "redacted",
+        "x-selecto": {
+          "fields": [
+            {
+              "path": "billing_customer_id",
+              "type": "integer"
+            },
+            {
+              "path": "customer_id",
+              "type": "integer"
+            },
+            {
+              "path": "id",
+              "type": "integer"
+            },
+            {
+              "path": "placed_on",
+              "type": "date",
+              "synonyms": [
+                "Order date"
+              ]
+            },
+            {
+              "path": "billing_customer.id",
+              "type": "integer"
+            },
+            {
+              "path": "billing_customer.region",
+              "type": "string"
+            },
+            {
+              "path": "customer.id",
+              "type": "integer"
+            },
+            {
+              "path": "customer.region",
+              "type": "string"
+            }
+          ],
+          "associations": [
+            {
+              "name": "customer",
+              "synonyms": [
+                "Client",
+                "Buyer"
+              ]
+            }
+          ],
+          "synonyms": [
+            "Sales",
+            "Purchases"
+          ]
+        }
+      }
+    ]
+  }
+}

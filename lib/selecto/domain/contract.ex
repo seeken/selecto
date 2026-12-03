@@ -88,6 +88,7 @@ defmodule Selecto.Domain.Contract do
     |> Kernel.++(Selecto.RatioMeasures.errors(normalized_domain.domain))
     |> Kernel.++(Selecto.ComputedOwnerKeys.errors(normalized_domain.domain))
     |> Kernel.++(SharedContract.errors(normalized_domain.domain))
+    |> Kernel.++(Selecto.Domain.Synonyms.errors(authored_domain))
     |> Relations.validate(source, schemas)
     |> Kernel.++(Values.validate(normalized_domain))
     |> Kernel.++(JoinConditions.errors(normalized_domain))

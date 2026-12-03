@@ -14,6 +14,7 @@ defmodule Selecto.Domain.Sections do
     "domain_version",
     "domain_fingerprint",
     "name",
+    "synonyms",
     "source",
     "schemas",
     "joins",

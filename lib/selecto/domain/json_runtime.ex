@@ -10,7 +10,7 @@ defmodule Selecto.Domain.JsonRuntime do
     redact_fields readonly values fts5_index type cardinality hierarchy_type field queryable
     owner_key related_key source_scope_key target_scope_key through_scope_key target_key_cast
     through table join_strategy conditions where on alias dimension_key display_field display_fallback
-    label description internal redacted filterable selectable sortable groupable hidden
+    label description synonyms internal redacted filterable selectable sortable groupable hidden
     nullable required default precision scale format icon icon_family filter_type
     detail_selectable query_filterable aggregatable selectable? filterable? sortable? groupable?
     detail_selectable? query_filterable? aggregatable?

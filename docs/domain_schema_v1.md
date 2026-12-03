@@ -148,6 +148,7 @@ Canonical sections are part of the current domain contract:
 - `domain_version`
 - `domain_fingerprint`
 - `name`
+- `synonyms`
 - `source`
 - `schemas`
 - `joins`
@@ -2728,3 +2729,25 @@ diagnostics.unknown_sections
 
 Use `Selecto.Domain.validate/1` when callers want contract errors in addition to
 normalization diagnostics.
+
+## Domain vocabulary
+
+Optional `synonyms` on the domain, columns (root or related), and root source
+associations are lists of 1-20 strings in authored order. Each string contains
+1-100 Unicode code points, no U+0000-U+001F or U+007F, no leading/trailing
+U+0020 and no repeated U+0020. Matching folds only ASCII A-Z. Other Unicode
+characters and spacing are preserved without normalization.
+
+Column and root association synonyms MUST be unique across the whole domain,
+including internal and redacted columns, and MUST NOT collide with root field
+names, root association names or one-hop field paths. Domain synonyms use a
+separate namespace and MUST NOT collide with the domain name. Associations
+inside related relations MUST NOT declare synonyms.
+
+`Selecto.Domain.field_synonyms/2`, `association_synonyms/2`, and `synonyms/1`
+read authored vocabulary without redaction. `resolve_term/2` returns all public
+field paths and root associations matching a term or synonym, sorted by kind
+(association before field), then name/path. A related column synonym may name
+multiple one-hop paths. Internal and redacted fields never resolve; related
+bare field names and domain synonyms do not participate. Synonyms are retained
+in contract exports and count toward schema 2's computed fingerprint.
