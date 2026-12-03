@@ -584,7 +584,9 @@ defmodule Selecto.Tenant do
   # root, lesson 42), or a context naming another column.
   defp unbindable_tenant?(selecto) do
     context = tenant(selecto) || %{}
-    defined_scalar?(Map.get(context, :tenant_id)) and engine_filters(selecto) == []
+
+    defined_scalar?(Map.get(context, :tenant_id)) and engine_filters(selecto) == [] and
+      not Selecto.RelatedRowFilter.shared_root_bound?(selecto)
   end
 
   defp carry_conjunct({:and, filters}, root_field, target_field) when is_list(filters),

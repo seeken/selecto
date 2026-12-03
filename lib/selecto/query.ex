@@ -75,9 +75,13 @@ defmodule Selecto.Query do
     selecto
   end
 
+  def filter(selecto, [op | _] = filter)
+      when op in ~w(exists and or not eq ne neq gt gte lt lte is_null not_null in between),
+      do: filter(selecto, [Selecto.Domain.Contract.ComputedPredicates.to_filter(filter)])
+
   def filter(selecto, filters) when is_list(filters) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :filter)
-    normalized_filters = Selecto.Expr.normalize(filters)
+    normalized_filters = Enum.map(filters, &Selecto.Expr.normalize_filter/1)
     Selecto.QueryValidator.validate_filters!(selecto, normalized_filters)
 
     required_filters = required_filters(selecto)

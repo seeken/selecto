@@ -225,6 +225,8 @@ defmodule Selecto.Types do
           | {field_name(), comparison_operator(), term()}
           | {:array_contains | :array_contained | :array_overlap | :array_eq, field_name(),
              [term()]}
+          | {:related_exists, atom() | String.t()}
+          | {:related_exists, atom() | String.t(), filter()}
           | {:exists, term()}
           | {:exists, term(), [term()]}
           | {:raw_sql_filter, iodata_with_markers()}

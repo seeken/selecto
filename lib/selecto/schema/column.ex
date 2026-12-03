@@ -297,6 +297,12 @@ defmodule Selecto.Schema.Column do
   # The computed predicate AST with every field reference qualified by `prefix`.
   def qualify_predicate(expression, nil), do: expression
 
+  def qualify_predicate([op, path], prefix) when op in [:exists, "exists"],
+    do: {:related_exists_at, prefix, path, nil}
+
+  def qualify_predicate([op, path, condition], prefix) when op in [:exists, "exists"],
+    do: {:related_exists_at, prefix, path, condition}
+
   def qualify_predicate([op, operands], prefix)
       when op in [:and, :or, "and", "or"] and is_list(operands),
       do: [op, Enum.map(operands, &qualify_predicate(&1, prefix))]

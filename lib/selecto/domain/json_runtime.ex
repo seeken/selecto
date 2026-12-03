@@ -116,6 +116,13 @@ defmodule Selecto.Domain.JsonRuntime do
   defp filters(value) when is_list(value), do: Enum.map(value, &filter/1)
   defp filters(_value), do: unsupported_filters!()
 
+  defp filter([op | _] = ast)
+       when op in ~w(exists and or not eq ne neq gt gte lt lte is_null not_null in between) do
+    Selecto.Domain.Contract.ComputedPredicates.to_filter(ast)
+  rescue
+    _ -> unsupported_filters!()
+  end
+
   # The portable validator admits some array forms the native runtime does not.
   # Refuse them rather than reinterpret logical syntax as a business field.
   defp filter([head, values]) when head in ["and", "or", "not"] and is_list(values),

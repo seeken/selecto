@@ -374,6 +374,9 @@ defmodule SelectoUpdato.QueryEnforcement do
     end
   end
 
+  defp compile_filter({:related_exists, _}, _types), do: related_filter_refusal()
+  defp compile_filter({:related_exists, _, _}, _types), do: related_filter_refusal()
+
   defp compile_filter({:and, filters}, types) when is_list(filters) and filters != [],
     do: compile_boolean(:and, filters, types)
 
@@ -467,6 +470,14 @@ defmodule SelectoUpdato.QueryEnforcement do
     do: compile_comparison(field, :eq, value)
 
   defp compile_filter(filter, _types), do: invalid_filter(filter)
+
+  defp related_filter_refusal do
+    error(
+      :query_rule_unsupported_field,
+      "related-row predicates cannot govern portable writes",
+      %{}
+    )
+  end
 
   defp compile_boolean(operator, filters, types) do
     with {:ok, predicates} <- compile_filter_list(filters, types),

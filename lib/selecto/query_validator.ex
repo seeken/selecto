@@ -391,6 +391,12 @@ defmodule Selecto.QueryValidator do
 
   defp validate_selector!(_selecto, _selector), do: :ok
 
+  defp validate_filter!(selecto, {:related_exists, _} = filter),
+    do: Selecto.RelatedRowFilter.validate!(selecto.domain, filter)
+
+  defp validate_filter!(selecto, {:related_exists, _, _} = filter),
+    do: Selecto.RelatedRowFilter.validate!(selecto.domain, filter)
+
   defp validate_filter!(selecto, {:and, filters}) when is_list(filters) do
     Enum.each(filters, &validate_filter!(selecto, &1))
   end

@@ -96,6 +96,9 @@ defmodule Selecto.Schema.JoinNamespaces do
       else: column
   end
 
+  defp rewrite({:related_exists_at, prefix, path, condition}, old, new),
+    do: {:related_exists_at, rename_field(prefix, old, new), path, condition}
+
   defp rewrite([tag | _] = value, _, _) when tag in [:literal, "literal"], do: value
   defp rewrite({:literal, _} = value, _, _), do: value
 

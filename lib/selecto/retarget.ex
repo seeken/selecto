@@ -214,6 +214,12 @@ defmodule Selecto.Retarget do
 
   defp reroot_filter({:not, filter}, path), do: {:not, reroot_filter(filter, path)}
 
+  defp reroot_filter({:related_exists, association}, path),
+    do: {:related_exists, reroot_field(association, path)}
+
+  defp reroot_filter({:related_exists, association, condition}, path),
+    do: {:related_exists, reroot_field(association, path), condition}
+
   defp reroot_filter({field, value}, path),
     do: {reroot_field(field, path), reroot_operand(value, path)}
 

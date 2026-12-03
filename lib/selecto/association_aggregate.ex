@@ -50,6 +50,9 @@ defmodule Selecto.AssociationAggregate do
   defp valid_filter?(_, _, nil), do: true
 
   defp valid_filter?(target, schemas, filter) do
+    filter_node = ComputedPredicates.to_filter(filter)
+    Selecto.RelatedRowFilter.validate_condition!(%{source: target, schemas: schemas}, filter_node)
+
     case V.validate(["case", [filter, ["literal", 1]]]) do
       {:ok, _, dependencies} ->
         Enum.all?(dependencies, &physical_path?(target, schemas, String.split(&1, ".")))
@@ -57,6 +60,8 @@ defmodule Selecto.AssociationAggregate do
       _ ->
         false
     end
+  rescue
+    _ -> false
   end
 
   defp physical_path?(relation, _schemas, [field]),

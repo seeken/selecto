@@ -340,7 +340,7 @@ defmodule Selecto.Builder.Sql.Select do
     # Rendering them as bare SQL identifiers becomes ambiguous as soon as a
     # joined table has the same column (including RHS refs inside CASE).
     # Qualified references retain the outer/lateral correlation convention.
-    if not String.contains?(field_ref, ".") and
+    if (not String.contains?(field_ref, ".") or selecto.set[:related_row_condition] == true) and
          Map.has_key?(Selecto.columns(selecto), field_ref) do
       prep_selector(selecto, field_ref, retarget_aliases)
     else

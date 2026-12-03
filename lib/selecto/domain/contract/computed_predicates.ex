@@ -40,6 +40,20 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
 
   def validate(errors, _source, _schemas), do: errors
 
+  def to_filter([op, path]) when op in [:exists, "exists"],
+    do: {:related_exists, Enum.join(Selecto.RelatedRowFilter.path!(path), ".")}
+
+  def to_filter([op, path, condition]) when op in [:exists, "exists"] and not is_nil(condition),
+    do:
+      {:related_exists, Enum.join(Selecto.RelatedRowFilter.path!(path), "."),
+       to_filter(condition)}
+
+  def to_filter([op | _]) when op in [:exists, "exists"],
+    do:
+      Selecto.RelatedRowFilter.invalid!(
+        "exists requires a path and an optional non-null condition"
+      )
+
   def to_filter(expression) when is_tuple(expression), do: expression
 
   def to_filter([op, operands]) when op in [:and, :or, "and", "or"] and is_list(operands),
@@ -66,9 +80,12 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
     if to_string(op) in @comparison do
       {field, {comparison_operator(op), value_operand(value)}}
     else
-      raise ArgumentError, "unsupported computed predicate operator #{inspect(op)}"
+      Selecto.RelatedRowFilter.invalid!("unsupported computed predicate operator #{inspect(op)}")
     end
   end
+
+  def to_filter(other),
+    do: Selecto.RelatedRowFilter.invalid!("invalid portable filter #{inspect(other)}")
 
   defp validate_column(errors, graph, field, column, computed, fields, relations)
        when is_map(computed) do
@@ -89,7 +106,7 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
         {errors, graph}
 
       true ->
-        validate_predicate_column(errors, graph, field, column, computed, fields, kind)
+        validate_predicate_column(errors, graph, field, column, computed, fields, kind, relations)
     end
   end
 
@@ -200,7 +217,7 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
       else: {:error, "computed value type #{category} does not match declared type #{declared}"}
   end
 
-  defp validate_predicate_column(errors, graph, field, column, computed, fields, kind) do
+  defp validate_predicate_column(errors, graph, field, column, computed, fields, kind, relations) do
     if kind in [:predicate, "predicate"] do
       type = Core.map_value(column, :type)
 
@@ -225,7 +242,7 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
 
       expression = Core.map_value(computed, :expression)
 
-      case validate_expression(expression, fields, field) do
+      case validate_with_relations(expression, fields, field, relations) do
         {:ok, dependencies} ->
           {errors, Map.put(graph, field, dependencies)}
 
@@ -236,6 +253,21 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
       {[error(:unsupported_computed_column, field, "unsupported computed column kind") | errors],
        graph}
     end
+  end
+
+  defp validate_with_relations(expression, fields, owner, {source, schemas}) do
+    filter = to_filter(expression)
+
+    if Selecto.RelatedRowFilter.association_references(filter) != [] do
+      Selecto.RelatedRowFilter.validate_condition!(%{source: source, schemas: schemas}, filter)
+
+      {:ok,
+       Enum.reject(Selecto.RelatedRowFilter.field_references(filter), &String.contains?(&1, "."))}
+    else
+      validate_expression(expression, fields, owner)
+    end
+  rescue
+    error -> {:error, Exception.message(error)}
   end
 
   defp validate_expression([op, operands], fields, owner)
@@ -328,6 +360,7 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
   defp value_dependencies(values),
     do: for([tag, field] <- values, tag in [:field, "field"], do: to_string(field))
 
+  defp value_operand([tag, name]) when tag in [:param, "param"], do: {:param, name}
   defp value_operand([tag, field]) when tag in [:field, "field"], do: {:ref, field}
   defp value_operand(value), do: value
   defp op_atom(op), do: op |> to_string() |> String.to_existing_atom()

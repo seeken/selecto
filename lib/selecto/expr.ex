@@ -20,6 +20,10 @@ defmodule Selecto.Expr do
   @typedoc "A helper expression that normalizes into Selecto's existing AST."
   @type expr :: term()
 
+  @doc "Some row reachable along a declared association path satisfies the optional target-relative filter."
+  def related_exists(path), do: {:related_exists, path}
+  def related_exists(path, filter), do: {:related_exists, path, normalize_filter(filter)}
+
   @doc "Select related rows as JSON objects; no matches produce an empty array."
   def related_rows(association, fields), do: {:related_rows, association, fields}
 
@@ -31,8 +35,23 @@ defmodule Selecto.Expr do
   @doc "Filter a temporal field by a relative calendar shortcut."
   def date_shortcut(field, shortcut), do: {field, {:date_shortcut, shortcut}}
 
+  @doc "Normalizes a native or portable filter without interpreting selector lists as filters."
+  def normalize_filter([op | _] = filter) when is_binary(op) or is_atom(op),
+    do: Selecto.Domain.Contract.ComputedPredicates.to_filter(filter)
+
+  def normalize_filter({op, filters}) when Kernel.in(op, [:and, :or]),
+    do: {op, Enum.map(filters, &normalize_filter/1)}
+
+  def normalize_filter({:not, filter}), do: {:not, normalize_filter(filter)}
+  def normalize_filter(filter), do: normalize(filter)
+
   @doc "Normalizes helper-friendly expression forms into Selecto AST."
   @spec normalize(expr()) :: term()
+  def normalize({:related_exists, path, condition}),
+    do: {:related_exists, path, normalize_filter(condition)}
+
+  def normalize({:related_exists, path}), do: {:related_exists, path}
+
   def normalize(expr) when is_list(expr) do
     if Keyword.keyword?(expr) do
       # [{:not_null, "field"}] is keyword-shaped, but a null check is unary

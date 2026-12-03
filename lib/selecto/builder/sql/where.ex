@@ -72,6 +72,15 @@ defmodule Selecto.Builder.Sql.Where do
     do_build(selecto, filter)
   end
 
+  defp do_build(selecto, {:related_exists_at, owner, path, condition}),
+    do: Selecto.RelatedRowFilter.compile_at(selecto, owner, path, condition)
+
+  defp do_build(selecto, {:related_exists, _} = filter),
+    do: Selecto.RelatedRowFilter.compile(selecto, filter)
+
+  defp do_build(selecto, {:related_exists, _, _} = filter),
+    do: Selecto.RelatedRowFilter.compile(selecto, filter)
+
   defp do_build(selecto, {field, {:on, period}}),
     do: Selecto.TemporalPeriod.compile(selecto, field, period)
 
@@ -305,7 +314,8 @@ defmodule Selecto.Builder.Sql.Where do
   # A segment's fixed filter, which may name a redacted source field.
   defp do_build(selecto, {:selecto_domain_filter, tag, filter}) do
     if Provenance.generated_tag?(tag) do
-      do_build(Provenance.unredacted(selecto), filter)
+      selecto = Provenance.unredacted(selecto)
+      do_build(put_in(selecto.set[:trusted_domain_filter], true), filter)
     else
       raise ArgumentError, "selecto_domain_filter is internal to Selecto"
     end

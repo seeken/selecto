@@ -178,7 +178,7 @@ defmodule Selecto.DomainValidator do
   defp validate_authored_domain(_domain), do: {:error, [{:domain_invalid_shape, :map_required}]}
 
   defp validate_authored_structure(domain) do
-    errors = []
+    errors = Selecto.RelatedRowFilter.domain_errors(domain)
 
     # Validate top-level structure
     errors = validate_required_keys(domain, [:source, :schemas], errors)
@@ -553,12 +553,33 @@ defmodule Selecto.DomainValidator do
     # Build complete field map like configure_domain does
     field_map = build_complete_field_map(source, domain)
 
-    Enum.reduce(filters, errors, fn {field_name, _value}, acc ->
-      case Map.has_key?(field_map, field_name) do
-        true -> acc
-        false -> acc ++ [{:filter_field_not_found, field_name}]
-      end
+    Enum.reduce(filters, errors, fn filter, acc ->
+      validate_required_filter_fields(acc, filter, field_map, domain)
     end)
+  end
+
+  defp validate_required_filter_fields(errors, {:related_exists, _} = filter, _fields, domain),
+    do: validate_related_filter(errors, filter, domain)
+
+  defp validate_required_filter_fields(errors, {:related_exists, _, _} = filter, _fields, domain),
+    do: validate_related_filter(errors, filter, domain)
+
+  defp validate_required_filter_fields(errors, {op, filters}, fields, domain)
+       when op in [:and, :or],
+       do: Enum.reduce(filters, errors, &validate_required_filter_fields(&2, &1, fields, domain))
+
+  defp validate_required_filter_fields(errors, {:not, filter}, fields, domain),
+    do: validate_required_filter_fields(errors, filter, fields, domain)
+
+  defp validate_required_filter_fields(errors, {field, _}, fields, _domain) do
+    if Map.has_key?(fields, field), do: errors, else: errors ++ [{:filter_field_not_found, field}]
+  end
+
+  defp validate_related_filter(errors, filter, domain) do
+    Selecto.RelatedRowFilter.validate!(domain, filter)
+    errors
+  rescue
+    error -> errors ++ [%{code: :invalid_domain, message: Exception.message(error)}]
   end
 
   defp validate_selector_field_references(errors, selectors, source, domain)

@@ -155,6 +155,9 @@ defmodule Selecto.Domain.Contract.Query.Filters do
     ]
   end
 
+  def validate_filter_expression(errors, {:related_exists, _}, _path, _index), do: errors
+  def validate_filter_expression(errors, {:related_exists, _, _}, _path, _index), do: errors
+
   def validate_filter_expression(errors, {op, filters}, path, field_index)
       when op in @logical_filter_ops and is_list(filters) do
     filters

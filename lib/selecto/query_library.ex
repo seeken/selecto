@@ -188,7 +188,10 @@ defmodule Selecto.QueryLibrary do
 
     filters =
       resolved.filters
-      |> Enum.map(&domain_filter(&1, redacted))
+      |> Enum.map(&Selecto.Expr.normalize_filter/1)
+      |> Enum.map(fn filter ->
+        domain_filter(filter, Map.merge(redacted, related_redacted_fields(selecto, filter)))
+      end)
       |> substitute_parameters(values)
 
     selecto =
@@ -214,7 +217,7 @@ defmodule Selecto.QueryLibrary do
   def parameterized_fields(selecto_or_domain, segment_ids) when is_list(segment_ids) do
     selecto_or_domain
     |> segment_filters(segment_ids)
-    |> Selecto.Expr.normalize()
+    |> Enum.map(&Selecto.Expr.normalize_filter/1)
     |> Enum.flat_map(&(filter_field_uses(&1, 0) |> elem(1)))
     |> Enum.uniq()
   end
@@ -226,13 +229,35 @@ defmodule Selecto.QueryLibrary do
   defp domain_filter(filter, redacted) when map_size(redacted) == 0, do: filter
 
   defp domain_filter(filter, redacted) do
-    normalized = Selecto.Expr.normalize(filter)
+    normalized = Selecto.Expr.normalize_filter(filter)
     {referenced, parameterized} = filter_field_uses(normalized, 0)
 
     if Enum.any?(referenced, &Map.has_key?(redacted, &1)) and
          not Enum.any?(parameterized, &Map.has_key?(redacted, &1)),
        do: Provenance.domain_filter(normalized),
        else: filter
+  end
+
+  defp related_redacted_fields(selecto, filter) do
+    if Selecto.RelatedRowFilter.association_references(filter) != [] do
+      filter
+      |> Selecto.RelatedRowFilter.field_references()
+      |> Enum.filter(fn field ->
+        parts = String.split(field, ".")
+        name = List.last(parts)
+
+        relation =
+          case Enum.drop(parts, -1) do
+            [] -> selecto.domain.source
+            path -> Selecto.RelatedRowFilter.target!(selecto.domain, Enum.join(path, "."))
+          end
+
+        Enum.any?(Selecto.Domain.redacted_fields(relation), &(to_string(&1) == name))
+      end)
+      |> Map.new(&{&1, true})
+    else
+      %{}
+    end
   end
 
   defp redacted_source_fields(%Selecto{config: %{source: source}}) when is_map(source),
@@ -252,6 +277,14 @@ defmodule Selecto.QueryLibrary do
   end
 
   defp filter_field_uses({:not, filter}, depth), do: filter_field_uses(filter, depth + 1)
+
+  defp filter_field_uses({:related_exists, _}, _depth), do: {[], []}
+
+  defp filter_field_uses({:related_exists, path, filter}, depth) do
+    {fields, params} = filter_field_uses(filter, depth + 1)
+    prefix = to_string(path) <> "."
+    {Enum.map(fields, &(prefix <> &1)), Enum.map(params, &(prefix <> &1))}
+  end
 
   defp filter_field_uses({field, value}, depth) when is_binary(field) or is_atom(field) do
     field = to_string(field)

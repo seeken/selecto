@@ -473,7 +473,7 @@ states without replacing execution-time authorization.
 Current `0.6.0` alpha scope:
 
 - core query building is usable but not stable
-- advanced subfilter internals are still high-risk/experimental
+- Related-row predicates use `Selecto.Expr.related_exists("orders", {"total", {:gt, 500}})` or portable `["exists", "orders", ["gt", "total", 500]]`; see `Selecto.RelatedRowFilter`.
 - adapter support exists across multiple databases, but PostgreSQL remains the most complete path
 - schema/domain generation and UI are intentionally outside this package and live in companion repos
 

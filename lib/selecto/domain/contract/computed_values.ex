@@ -216,6 +216,9 @@ defmodule Selecto.Domain.Contract.ComputedValues do
   def dependencies([_op | arguments]),
     do: arguments |> Enum.flat_map(&dependencies/1) |> Enum.uniq()
 
+  # Correlated predicates own their joins. Only CASE value branches add joins here.
+  defp filter_fields([op | _]) when op in [:exists, "exists"], do: []
+
   defp filter_fields([op, operands]) when op in [:and, :or, "and", "or"] and is_list(operands),
     do: Enum.flat_map(operands, &filter_fields/1)
 
