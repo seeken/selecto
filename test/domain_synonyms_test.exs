@@ -97,6 +97,66 @@ defmodule Selecto.DomainSynonymsTest do
     refute Domain.SchemaV2.fingerprint(changed) == Domain.SchemaV2.fingerprint(@fixture["domain"])
   end
 
+  test "hidden flags withhold root and related names and synonyms in every domain form" do
+    for {flag, hidden?} <- [
+          {true, true},
+          {1, true},
+          {"1", true},
+          {"false", true},
+          {false, false},
+          {nil, false},
+          {0, false},
+          {"", false},
+          {"0", false}
+        ] do
+      domain =
+        @fixture["domain"]
+        |> put_in(["source", "columns", "total", "hidden"], flag)
+        |> put_in(["schemas", "customers", "columns", "name", "hidden"], flag)
+
+      for authored <- [domain, Domain.SchemaV2.to_version_1(domain)] do
+        assert {:ok, normalized, _} = Domain.validate_json(authored)
+        assert {:ok, native} = Domain.load_json(Jason.encode!(authored))
+
+        for input <- [authored, normalized, native],
+            {term, paths} <- [
+              {"total", ["total"]},
+              {"Revenue", ["total"]},
+              {"customer.name", ["customer.name"]},
+              {"billing_customer.name", ["billing_customer.name"]},
+              {"Trading name", ["billing_customer.name", "customer.name"]}
+            ] do
+          expected = if hidden?, do: [], else: Enum.map(paths, &%{kind: "field", path: &1})
+          assert Domain.resolve_term(input, term) == expected, inspect({flag, term})
+
+          assert Domain.field_synonyms(input, "total") == [
+                   "Revenue",
+                   "order value",
+                   "Café takings"
+                 ]
+
+          assert Domain.field_synonyms(input, "customer.name") == ["Trading name"]
+        end
+      end
+    end
+  end
+
+  test "floating zero is false in direct term resolution" do
+    # Schema 2 canonical JSON refuses floats before visibility is consulted.
+    domain =
+      @fixture["domain"]
+      |> Domain.SchemaV2.to_version_1()
+      |> put_in(["source", "columns", "total", "hidden"], 0.0)
+      |> put_in(["schemas", "customers", "columns", "name", "hidden"], 0.0)
+
+    assert Domain.resolve_term(domain, "Revenue") == [%{kind: "field", path: "total"}]
+
+    assert Domain.resolve_term(domain, "Trading name") == [
+             %{kind: "field", path: "billing_customer.name"},
+             %{kind: "field", path: "customer.name"}
+           ]
+  end
+
   test "code points and ASCII-only keys keep combining characters and Unicode spaces distinct" do
     assert Domain.Synonyms.valid?([String.duplicate("e\u0301", 50)])
     refute Domain.Synonyms.valid?([String.duplicate("e\u0301", 51)])

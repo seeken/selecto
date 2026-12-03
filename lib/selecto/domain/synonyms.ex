@@ -188,6 +188,7 @@ defmodule Selecto.Domain.Synonyms do
         strings(Selecto.Domain.redacted_fields(source)) ++ strings(value(source, :hidden_fields))
 
     not Selecto.Domain.flag?(value(column, :internal)) and
+      not Selecto.Domain.flag?(value(column, :hidden)) and
       path not in root_redactions and
       name not in strings(Selecto.Domain.redacted_fields(relation))
   end

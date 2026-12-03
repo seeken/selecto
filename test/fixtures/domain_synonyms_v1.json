@@ -44,6 +44,69 @@
           },
           "billing_customer_id": {
             "type": "integer"
+          },
+          "hidden_true": {
+            "type": "string",
+            "hidden": true,
+            "synonyms": [
+              "Root hidden true"
+            ]
+          },
+          "hidden_one": {
+            "type": "string",
+            "hidden": 1,
+            "synonyms": [
+              "Root hidden one"
+            ]
+          },
+          "hidden_string_one": {
+            "type": "string",
+            "hidden": "1",
+            "synonyms": [
+              "Root hidden string_one"
+            ]
+          },
+          "hidden_string_false": {
+            "type": "string",
+            "hidden": "false",
+            "synonyms": [
+              "Root hidden string_false"
+            ]
+          },
+          "hidden_false": {
+            "type": "string",
+            "hidden": false,
+            "synonyms": [
+              "Root hidden false"
+            ]
+          },
+          "hidden_null": {
+            "type": "string",
+            "hidden": null,
+            "synonyms": [
+              "Root hidden null"
+            ]
+          },
+          "hidden_zero": {
+            "type": "string",
+            "hidden": 0,
+            "synonyms": [
+              "Root hidden zero"
+            ]
+          },
+          "hidden_empty": {
+            "type": "string",
+            "hidden": "",
+            "synonyms": [
+              "Root hidden empty"
+            ]
+          },
+          "hidden_string_zero": {
+            "type": "string",
+            "hidden": "0",
+            "synonyms": [
+              "Root hidden string_zero"
+            ]
           }
         },
         "associations": {
@@ -83,6 +146,69 @@
             },
             "region": {
               "type": "string"
+            },
+            "hidden_true": {
+              "type": "string",
+              "hidden": true,
+              "synonyms": [
+                "Related hidden true"
+              ]
+            },
+            "hidden_one": {
+              "type": "string",
+              "hidden": 1,
+              "synonyms": [
+                "Related hidden one"
+              ]
+            },
+            "hidden_string_one": {
+              "type": "string",
+              "hidden": "1",
+              "synonyms": [
+                "Related hidden string_one"
+              ]
+            },
+            "hidden_string_false": {
+              "type": "string",
+              "hidden": "false",
+              "synonyms": [
+                "Related hidden string_false"
+              ]
+            },
+            "hidden_false": {
+              "type": "string",
+              "hidden": false,
+              "synonyms": [
+                "Related hidden false"
+              ]
+            },
+            "hidden_null": {
+              "type": "string",
+              "hidden": null,
+              "synonyms": [
+                "Related hidden null"
+              ]
+            },
+            "hidden_zero": {
+              "type": "string",
+              "hidden": 0,
+              "synonyms": [
+                "Related hidden zero"
+              ]
+            },
+            "hidden_empty": {
+              "type": "string",
+              "hidden": "",
+              "synonyms": [
+                "Related hidden empty"
+              ]
+            },
+            "hidden_string_zero": {
+              "type": "string",
+              "hidden": "0",
+              "synonyms": [
+                "Related hidden string_zero"
+              ]
             }
           },
           "associations": {
@@ -115,7 +241,34 @@
         "total",
         "customer.name",
         "billing_customer.name",
-        "id"
+        "id",
+        "hidden_true",
+        "customer.hidden_true",
+        "billing_customer.hidden_true",
+        "hidden_one",
+        "customer.hidden_one",
+        "billing_customer.hidden_one",
+        "hidden_string_one",
+        "customer.hidden_string_one",
+        "billing_customer.hidden_string_one",
+        "hidden_string_false",
+        "customer.hidden_string_false",
+        "billing_customer.hidden_string_false",
+        "hidden_false",
+        "customer.hidden_false",
+        "billing_customer.hidden_false",
+        "hidden_null",
+        "customer.hidden_null",
+        "billing_customer.hidden_null",
+        "hidden_zero",
+        "customer.hidden_zero",
+        "billing_customer.hidden_zero",
+        "hidden_empty",
+        "customer.hidden_empty",
+        "billing_customer.hidden_empty",
+        "hidden_string_zero",
+        "customer.hidden_string_zero",
+        "billing_customer.hidden_string_zero"
       ],
       "associations": [
         "customer",
@@ -689,7 +842,52 @@
           "hidden code",
           "name",
           "sales",
-          ""
+          "",
+          "hidden_true",
+          "Root hidden true",
+          "customer.hidden_true",
+          "billing_customer.hidden_true",
+          "Related hidden true",
+          "hidden_one",
+          "Root hidden one",
+          "customer.hidden_one",
+          "billing_customer.hidden_one",
+          "Related hidden one",
+          "hidden_string_one",
+          "Root hidden string_one",
+          "customer.hidden_string_one",
+          "billing_customer.hidden_string_one",
+          "Related hidden string_one",
+          "hidden_string_false",
+          "Root hidden string_false",
+          "customer.hidden_string_false",
+          "billing_customer.hidden_string_false",
+          "Related hidden string_false",
+          "hidden_false",
+          "Root hidden false",
+          "customer.hidden_false",
+          "billing_customer.hidden_false",
+          "Related hidden false",
+          "hidden_null",
+          "Root hidden null",
+          "customer.hidden_null",
+          "billing_customer.hidden_null",
+          "Related hidden null",
+          "hidden_zero",
+          "Root hidden zero",
+          "customer.hidden_zero",
+          "billing_customer.hidden_zero",
+          "Related hidden zero",
+          "hidden_empty",
+          "Root hidden empty",
+          "customer.hidden_empty",
+          "billing_customer.hidden_empty",
+          "Related hidden empty",
+          "hidden_string_zero",
+          "Root hidden string_zero",
+          "customer.hidden_string_zero",
+          "billing_customer.hidden_string_zero",
+          "Related hidden string_zero"
         ]
       },
       {
@@ -708,7 +906,52 @@
           "trading name",
           "customer.name",
           "client",
-          "order date"
+          "order date",
+          "hidden_true",
+          "Root hidden true",
+          "customer.hidden_true",
+          "billing_customer.hidden_true",
+          "Related hidden true",
+          "hidden_one",
+          "Root hidden one",
+          "customer.hidden_one",
+          "billing_customer.hidden_one",
+          "Related hidden one",
+          "hidden_string_one",
+          "Root hidden string_one",
+          "customer.hidden_string_one",
+          "billing_customer.hidden_string_one",
+          "Related hidden string_one",
+          "hidden_string_false",
+          "Root hidden string_false",
+          "customer.hidden_string_false",
+          "billing_customer.hidden_string_false",
+          "Related hidden string_false",
+          "hidden_false",
+          "Root hidden false",
+          "customer.hidden_false",
+          "billing_customer.hidden_false",
+          "Related hidden false",
+          "hidden_null",
+          "Root hidden null",
+          "customer.hidden_null",
+          "billing_customer.hidden_null",
+          "Related hidden null",
+          "hidden_zero",
+          "Root hidden zero",
+          "customer.hidden_zero",
+          "billing_customer.hidden_zero",
+          "Related hidden zero",
+          "hidden_empty",
+          "Root hidden empty",
+          "customer.hidden_empty",
+          "billing_customer.hidden_empty",
+          "Related hidden empty",
+          "hidden_string_zero",
+          "Root hidden string_zero",
+          "customer.hidden_string_zero",
+          "billing_customer.hidden_string_zero",
+          "Related hidden string_zero"
         ]
       }
     ],
@@ -744,7 +987,88 @@
         "billing_customer.name": [
           "Trading name"
         ],
-        "id": []
+        "id": [],
+        "hidden_true": [
+          "Root hidden true"
+        ],
+        "customer.hidden_true": [
+          "Related hidden true"
+        ],
+        "billing_customer.hidden_true": [
+          "Related hidden true"
+        ],
+        "hidden_one": [
+          "Root hidden one"
+        ],
+        "customer.hidden_one": [
+          "Related hidden one"
+        ],
+        "billing_customer.hidden_one": [
+          "Related hidden one"
+        ],
+        "hidden_string_one": [
+          "Root hidden string_one"
+        ],
+        "customer.hidden_string_one": [
+          "Related hidden string_one"
+        ],
+        "billing_customer.hidden_string_one": [
+          "Related hidden string_one"
+        ],
+        "hidden_string_false": [
+          "Root hidden string_false"
+        ],
+        "customer.hidden_string_false": [
+          "Related hidden string_false"
+        ],
+        "billing_customer.hidden_string_false": [
+          "Related hidden string_false"
+        ],
+        "hidden_false": [
+          "Root hidden false"
+        ],
+        "customer.hidden_false": [
+          "Related hidden false"
+        ],
+        "billing_customer.hidden_false": [
+          "Related hidden false"
+        ],
+        "hidden_null": [
+          "Root hidden null"
+        ],
+        "customer.hidden_null": [
+          "Related hidden null"
+        ],
+        "billing_customer.hidden_null": [
+          "Related hidden null"
+        ],
+        "hidden_zero": [
+          "Root hidden zero"
+        ],
+        "customer.hidden_zero": [
+          "Related hidden zero"
+        ],
+        "billing_customer.hidden_zero": [
+          "Related hidden zero"
+        ],
+        "hidden_empty": [
+          "Root hidden empty"
+        ],
+        "customer.hidden_empty": [
+          "Related hidden empty"
+        ],
+        "billing_customer.hidden_empty": [
+          "Related hidden empty"
+        ],
+        "hidden_string_zero": [
+          "Root hidden string_zero"
+        ],
+        "customer.hidden_string_zero": [
+          "Related hidden string_zero"
+        ],
+        "billing_customer.hidden_string_zero": [
+          "Related hidden string_zero"
+        ]
       },
       "associations": {
         "customer": [
@@ -1072,6 +1396,331 @@
           {
             "term": "",
             "matches": []
+          },
+          {
+            "term": "hidden_true",
+            "matches": []
+          },
+          {
+            "term": "Root hidden true",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_true",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_true",
+            "matches": []
+          },
+          {
+            "term": "Related hidden true",
+            "matches": []
+          },
+          {
+            "term": "hidden_one",
+            "matches": []
+          },
+          {
+            "term": "Root hidden one",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_one",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_one",
+            "matches": []
+          },
+          {
+            "term": "Related hidden one",
+            "matches": []
+          },
+          {
+            "term": "hidden_string_one",
+            "matches": []
+          },
+          {
+            "term": "Root hidden string_one",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_string_one",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_string_one",
+            "matches": []
+          },
+          {
+            "term": "Related hidden string_one",
+            "matches": []
+          },
+          {
+            "term": "hidden_string_false",
+            "matches": []
+          },
+          {
+            "term": "Root hidden string_false",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_string_false",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_string_false",
+            "matches": []
+          },
+          {
+            "term": "Related hidden string_false",
+            "matches": []
+          },
+          {
+            "term": "hidden_false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_false"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "hidden_null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_null"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "hidden_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_zero"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "hidden_empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_empty"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "hidden_string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_string_zero"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_string_zero"
+              }
+            ]
           }
         ]
       },
@@ -1111,6 +1760,331 @@
                 "path": "placed_on"
               }
             ]
+          },
+          {
+            "term": "hidden_true",
+            "matches": []
+          },
+          {
+            "term": "Root hidden true",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_true",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_true",
+            "matches": []
+          },
+          {
+            "term": "Related hidden true",
+            "matches": []
+          },
+          {
+            "term": "hidden_one",
+            "matches": []
+          },
+          {
+            "term": "Root hidden one",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_one",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_one",
+            "matches": []
+          },
+          {
+            "term": "Related hidden one",
+            "matches": []
+          },
+          {
+            "term": "hidden_string_one",
+            "matches": []
+          },
+          {
+            "term": "Root hidden string_one",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_string_one",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_string_one",
+            "matches": []
+          },
+          {
+            "term": "Related hidden string_one",
+            "matches": []
+          },
+          {
+            "term": "hidden_string_false",
+            "matches": []
+          },
+          {
+            "term": "Root hidden string_false",
+            "matches": []
+          },
+          {
+            "term": "customer.hidden_string_false",
+            "matches": []
+          },
+          {
+            "term": "billing_customer.hidden_string_false",
+            "matches": []
+          },
+          {
+            "term": "Related hidden string_false",
+            "matches": []
+          },
+          {
+            "term": "hidden_false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden false",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_false"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_false"
+              }
+            ]
+          },
+          {
+            "term": "hidden_null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden null",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_null"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_null"
+              }
+            ]
+          },
+          {
+            "term": "hidden_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_zero"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_zero"
+              }
+            ]
+          },
+          {
+            "term": "hidden_empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden empty",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_empty"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_empty"
+              }
+            ]
+          },
+          {
+            "term": "hidden_string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "Root hidden string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "customer.hidden_string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "customer.hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "billing_customer.hidden_string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_string_zero"
+              }
+            ]
+          },
+          {
+            "term": "Related hidden string_zero",
+            "matches": [
+              {
+                "kind": "field",
+                "path": "billing_customer.hidden_string_zero"
+              },
+              {
+                "kind": "field",
+                "path": "customer.hidden_string_zero"
+              }
+            ]
           }
         ]
       }
@@ -1127,6 +2101,41 @@
             {
               "path": "customer_id",
               "type": "integer"
+            },
+            {
+              "path": "hidden_empty",
+              "type": "string",
+              "synonyms": [
+                "Root hidden empty"
+              ]
+            },
+            {
+              "path": "hidden_false",
+              "type": "string",
+              "synonyms": [
+                "Root hidden false"
+              ]
+            },
+            {
+              "path": "hidden_null",
+              "type": "string",
+              "synonyms": [
+                "Root hidden null"
+              ]
+            },
+            {
+              "path": "hidden_string_zero",
+              "type": "string",
+              "synonyms": [
+                "Root hidden string_zero"
+              ]
+            },
+            {
+              "path": "hidden_zero",
+              "type": "string",
+              "synonyms": [
+                "Root hidden zero"
+              ]
             },
             {
               "path": "id",
@@ -1151,6 +2160,41 @@
               ]
             },
             {
+              "path": "billing_customer.hidden_empty",
+              "type": "string",
+              "synonyms": [
+                "Related hidden empty"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_false",
+              "type": "string",
+              "synonyms": [
+                "Related hidden false"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_null",
+              "type": "string",
+              "synonyms": [
+                "Related hidden null"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_string_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden string_zero"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden zero"
+              ]
+            },
+            {
               "path": "billing_customer.id",
               "type": "integer"
             },
@@ -1164,6 +2208,41 @@
             {
               "path": "billing_customer.region",
               "type": "string"
+            },
+            {
+              "path": "customer.hidden_empty",
+              "type": "string",
+              "synonyms": [
+                "Related hidden empty"
+              ]
+            },
+            {
+              "path": "customer.hidden_false",
+              "type": "string",
+              "synonyms": [
+                "Related hidden false"
+              ]
+            },
+            {
+              "path": "customer.hidden_null",
+              "type": "string",
+              "synonyms": [
+                "Related hidden null"
+              ]
+            },
+            {
+              "path": "customer.hidden_string_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden string_zero"
+              ]
+            },
+            {
+              "path": "customer.hidden_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden zero"
+              ]
             },
             {
               "path": "customer.id",
@@ -1209,6 +2288,41 @@
               "type": "integer"
             },
             {
+              "path": "hidden_empty",
+              "type": "string",
+              "synonyms": [
+                "Root hidden empty"
+              ]
+            },
+            {
+              "path": "hidden_false",
+              "type": "string",
+              "synonyms": [
+                "Root hidden false"
+              ]
+            },
+            {
+              "path": "hidden_null",
+              "type": "string",
+              "synonyms": [
+                "Root hidden null"
+              ]
+            },
+            {
+              "path": "hidden_string_zero",
+              "type": "string",
+              "synonyms": [
+                "Root hidden string_zero"
+              ]
+            },
+            {
+              "path": "hidden_zero",
+              "type": "string",
+              "synonyms": [
+                "Root hidden zero"
+              ]
+            },
+            {
               "path": "id",
               "type": "integer"
             },
@@ -1220,12 +2334,82 @@
               ]
             },
             {
+              "path": "billing_customer.hidden_empty",
+              "type": "string",
+              "synonyms": [
+                "Related hidden empty"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_false",
+              "type": "string",
+              "synonyms": [
+                "Related hidden false"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_null",
+              "type": "string",
+              "synonyms": [
+                "Related hidden null"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_string_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden string_zero"
+              ]
+            },
+            {
+              "path": "billing_customer.hidden_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden zero"
+              ]
+            },
+            {
               "path": "billing_customer.id",
               "type": "integer"
             },
             {
               "path": "billing_customer.region",
               "type": "string"
+            },
+            {
+              "path": "customer.hidden_empty",
+              "type": "string",
+              "synonyms": [
+                "Related hidden empty"
+              ]
+            },
+            {
+              "path": "customer.hidden_false",
+              "type": "string",
+              "synonyms": [
+                "Related hidden false"
+              ]
+            },
+            {
+              "path": "customer.hidden_null",
+              "type": "string",
+              "synonyms": [
+                "Related hidden null"
+              ]
+            },
+            {
+              "path": "customer.hidden_string_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden string_zero"
+              ]
+            },
+            {
+              "path": "customer.hidden_zero",
+              "type": "string",
+              "synonyms": [
+                "Related hidden zero"
+              ]
             },
             {
               "path": "customer.id",

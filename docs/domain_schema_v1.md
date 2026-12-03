@@ -2739,7 +2739,7 @@ U+0020 and no repeated U+0020. Matching folds only ASCII A-Z. Other Unicode
 characters and spacing are preserved without normalization.
 
 Column and root association synonyms MUST be unique across the whole domain,
-including internal and redacted columns, and MUST NOT collide with root field
+including internal, hidden and redacted columns, and MUST NOT collide with root field
 names, root association names or one-hop field paths. Domain synonyms use a
 separate namespace and MUST NOT collide with the domain name. Associations
 inside related relations MUST NOT declare synonyms.
@@ -2748,6 +2748,8 @@ inside related relations MUST NOT declare synonyms.
 read authored vocabulary without redaction. `resolve_term/2` returns all public
 field paths and root associations matching a term or synonym, sorted by kind
 (association before field), then name/path. A related column synonym may name
-multiple one-hop paths. Internal and redacted fields never resolve; related
+multiple one-hop paths. Internal, hidden and redacted fields never resolve by
+name or synonym. Hidden flags use `Selecto.Domain.flag?/1`; false, null, zero,
+the empty string and `"0"` withhold nothing. Related
 bare field names and domain synonyms do not participate. Synonyms are retained
 in contract exports and count toward schema 2's computed fingerprint.
