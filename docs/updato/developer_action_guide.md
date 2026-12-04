@@ -432,7 +432,7 @@ Bulk safety rules:
 When the primary key's declared column type is an integer type, the planner
 checks every target value (bare `7`, wrapped `%{id: 7}` and each element of
 `%{ids: [...]}`) before it builds a plan. An integer key type is one the
-classifier's key predicate (`SelectoUpdato.QueryEnforcement.Scalar.integer_key_type?/1`)
+classifier's key predicate (<code>SelectoUpdato.QueryEnforcement.Scalar.integer_key_type?/1</code>)
 accepts: case, surrounding space, a `(n)` group and the modifiers `signed`,
 `unsigned` and `zerofill` are ignored, and the base is one of `integer`, `int`,
 `int2`/`int4`/`int8`, `int64`, `smallint`, `bigint`, `tinyint`, `mediumint`,

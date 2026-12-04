@@ -199,11 +199,8 @@ defmodule Selecto.Telemetry.RuntimeTest do
              end)
   end
 
-  protocol =
-    System.get_env("SELECTO_PROTOCOL_DIR") || Path.expand("../../selecto-protocol", __DIR__)
-
   for c <-
-        Jason.decode!(File.read!(Path.join(protocol, "spec/fixtures/telemetry/cases.v1.json")))[
+        Jason.decode!(File.read!(Path.join(__DIR__, "fixtures/telemetry/cases.v1.json")))[
           "cases"
         ] do
     @case Map.take(c, ["id", "scenario"])

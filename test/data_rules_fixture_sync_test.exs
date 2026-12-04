@@ -7,7 +7,7 @@ defmodule Selecto.DataRulesFixtureSyncTest do
     @tag skip: "protocol checkout absent; set SELECTO_PROTOCOL_PATH to check fixture bytes"
   end
 
-  test "vendored rule fixtures match protocol bytes" do
+  test "vendored rule and telemetry fixtures match protocol bytes" do
     for copy <- Path.wildcard(Path.expand("fixtures/rules_shape/*.json", __DIR__)) do
       name = Path.basename(copy)
       dir = if name == "authoring-guide.cases.json", do: "data-rules", else: "rules"
@@ -15,5 +15,8 @@ defmodule Selecto.DataRulesFixtureSyncTest do
       assert File.read!(copy) == File.read!(Path.join([@protocol, "spec/fixtures", dir, name])),
              name
     end
+
+    assert File.read!(Path.expand("fixtures/telemetry/cases.v1.json", __DIR__)) ==
+             File.read!(Path.join(@protocol, "spec/fixtures/telemetry/cases.v1.json"))
   end
 end

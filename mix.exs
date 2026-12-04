@@ -31,6 +31,7 @@ defmodule Selecto.MixProject do
         main: "Selecto",
         extras: [
           "README.md",
+          "LICENSE",
           "docs/architecture_layers.md",
           "docs/domain_schema_v1.md",
           "docs/field-rules-authoring.md",
