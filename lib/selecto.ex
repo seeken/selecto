@@ -1682,7 +1682,12 @@ defmodule Selecto do
   Add an adapter-aware text-search rank selector.
 
   This is the shared entry point for ranking support. Adapters can map it onto
-  their native ranking primitives where available.
+  their native ranking primitives where available. The search text is bound as
+  a parameter. Order by the rank through its `:as` alias (default `"fts_rank"`):
+
+      selecto
+      |> Selecto.text_search_rank(["search_document"], query: "lathe", as: "score")
+      |> Selecto.order_by(Selecto.Expr.desc("score"))
   """
   @spec text_search_rank(t(), atom() | String.t() | [atom() | String.t()], keyword() | map()) ::
           t()

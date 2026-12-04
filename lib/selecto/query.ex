@@ -313,26 +313,105 @@ defmodule Selecto.Query do
   @doc """
   Add to the Order By clause.
 
+  A bare name that is not a field may name the alias of exactly one selected
+  output, such as `as(count(), "total")` or the `:as` of
+  `Selecto.text_search_rank/3`; the ordering then uses that selected
+  expression. A field of the same name always wins.
+
   ## Examples
 
       import Selecto.Expr
 
       selecto
       |> Selecto.Query.order_by([asc("created_at"), desc("name")])
+
+      selecto
+      |> Selecto.text_search_rank(["search_document"], query: "lathe", as: "score")
+      |> Selecto.Query.order_by(desc("score"))
   """
   @spec order_by(Selecto.Types.t(), [Selecto.Types.order_spec()]) :: Selecto.Types.t()
   def order_by(selecto, orders) when is_list(orders) do
-    normalized_orders = Selecto.Expr.normalize(orders)
-    Selecto.QueryValidator.validate_order_specs!(selecto, normalized_orders)
+    normalized_orders =
+      orders
+      |> Selecto.Expr.normalize()
+      |> Enum.map(&validated_order!(selecto, &1))
+
     put_in(selecto.set.order_by, selecto.set.order_by ++ normalized_orders)
   end
 
   @spec order_by(Selecto.Types.t(), Selecto.Types.order_spec()) :: Selecto.Types.t()
   def order_by(selecto, orders) do
-    normalized_order = Selecto.Expr.normalize(orders)
-    Selecto.QueryValidator.validate_order_specs!(selecto, normalized_order)
+    normalized_order = validated_order!(selecto, Selecto.Expr.normalize(orders))
     put_in(selecto.set.order_by, selecto.set.order_by ++ [normalized_order])
   end
+
+  @order_directions [
+    :asc,
+    :desc,
+    :asc_nulls_first,
+    :asc_nulls_last,
+    :desc_nulls_first,
+    :desc_nulls_last
+  ]
+
+  # A name that fails as a field falls back to the alias of one selected
+  # output. The ordering keeps the selected expression itself, never the alias
+  # text, so the SQL cannot resolve the name against a same-named table column.
+  # That expression was admitted when it was selected (some, such as a
+  # dialect-rendered text-search rank, carry bound values that field
+  # validation would misread), so only the policy check runs on it again.
+  # Policy refusals raise PolicyViolation and are never retried as an alias.
+  defp validated_order!(selecto, order) do
+    Selecto.QueryValidator.validate_order_specs!(selecto, order)
+    order
+  rescue
+    error in ArgumentError ->
+      case output_alias_order(selecto, order) do
+        {:ok, resolved} ->
+          Selecto.Policy.ensure_query_term_allowed!(selecto, resolved, [:order_by])
+          resolved
+
+        :error ->
+          reraise error, __STACKTRACE__
+      end
+  end
+
+  defp output_alias_order(selecto, {target, dir}) when dir in @order_directions do
+    with {:ok, selected} <- selected_output(selecto, target), do: {:ok, {selected, dir}}
+  end
+
+  defp output_alias_order(selecto, {dir, target}) when dir in @order_directions do
+    with {:ok, selected} <- selected_output(selecto, target), do: {:ok, {dir, selected}}
+  end
+
+  defp output_alias_order(selecto, target), do: selected_output(selecto, target)
+
+  defp selected_output(selecto, name)
+       when is_binary(name) or (is_atom(name) and name not in [nil, true, false]) do
+    name = to_string(name)
+
+    selecto.set
+    |> Map.get(:selected, [])
+    |> Enum.filter(&(output_alias(&1) == name))
+    |> case do
+      [selected] -> {:ok, selected}
+      _none_or_ambiguous -> :error
+    end
+  end
+
+  defp selected_output(_selecto, _target), do: :error
+
+  defp output_alias({:field, _selector, as}) when is_binary(as) or is_atom(as), do: to_string(as)
+  defp output_alias({:as, _selector, as}) when is_binary(as) or is_atom(as), do: to_string(as)
+
+  defp output_alias({:func, _name, _args, opts}) when is_list(opts) do
+    case Keyword.get(opts, :as) do
+      nil -> nil
+      as -> to_string(as)
+    end
+  end
+
+  defp output_alias(_selected), do: nil
 
   @doc """
   Add to the Group By clause.

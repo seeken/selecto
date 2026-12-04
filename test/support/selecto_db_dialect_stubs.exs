@@ -465,7 +465,7 @@ defmodule Selecto.TestDialect.PostgreSQL do
       end
 
     {:ok,
-     {:field, {:func, :ts_rank, [to_string(field_ref), {:func, function, [{:literal, query}]}]},
+     {:field, {:func, :ts_rank, [to_string(field_ref), {:func, function, [{:param, query}]}]},
       rank.alias}}
   end
 
