@@ -46,6 +46,28 @@ It gives you:
 - CTEs, lateral joins, and other advanced SQL shapes
 - expression helpers and a named-function registry for reusable query AST
 
+## Bound read clocks
+
+`Selecto.as_of(query, value)` accepts ISO dates, ISO timestamps and symbolic
+read dates. Set a calendar zone with `Selecto.timezone/2` before compiling.
+
+Symbolic read dates (protocol 4.9.0) are `yesterday`, `end_of_last_week`,
+`end_of_last_month`, `end_of_last_quarter` and `end_of_last_year`. Tokens are
+case sensitive and accept no padding. They resolve once before compilation,
+using the trusted host clock's calendar date in the query timezone (UTC by
+default). Weeks start on Monday. Every relative filter, computed now, age,
+calendar bucket and nested/set branch then uses that resolved date; absolute
+bounds and write clocks retain their existing meaning.
+
+Execution entry points resolve a token once before preparation and reuse the dated
+query for every compilation. Their trusted `clock:` option accepts a `DateTime`,
+a zero-arity function returning one, or an ISO instant string.
+
+Library hosts can call `Selecto.ReadClock.resolve(query, clock)` before branching
+or compiling to freeze a token against a trusted `DateTime` or zero-arity clock
+function. Omit the clock to use the system UTC clock. `ReadClock.tokens/0` lists
+the supported tokens. Resolution retains the original token for API metadata.
+
 ## SQL Server support
 
 SQL Server support was removed from this package.

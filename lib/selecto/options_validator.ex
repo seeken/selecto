@@ -21,6 +21,7 @@ defmodule Selecto.OptionsValidator do
   ]
 
   @execute_option_keys [
+    :clock,
     :db_context,
     :timeout,
     :log,
@@ -38,6 +39,7 @@ defmodule Selecto.OptionsValidator do
   ]
 
   @execute_schema [
+    clock: [type: {:or, [{:struct, DateTime}, {:fun, 0}, :string]}],
     db_context: [type: :any],
     timeout: [type: {:or, [:non_neg_integer, {:in, [nil]}]}],
     log: [type: :boolean],

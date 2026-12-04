@@ -2,6 +2,14 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Symbolic `as_of` dates: `yesterday`, `end_of_last_week`, `end_of_last_month`,
+  `end_of_last_quarter` and `end_of_last_year`, resolved once against the trusted
+  host clock in the query timezone (UTC by default).
+- Core execution retains one resolved date across preparation and execution,
+  including counts, sums and streams; trusted hosts can inject `clock:`.
+- `Selecto.ReadClock.resolve/2` lets library hosts pin token resolution before
+  compiling or branching a read without changing write clocks.
+
 The 0.6.0 beta is the first Hex release since 0.4.8. The unpublished 0.4.9 through 0.5.0 work is included here; 0.5.0 never reached Hex.
 See the [error and configuration migration](docs/error_configuration_migration.md)
 and [native builder migration](docs/native_builder_migration.md) guides.

@@ -9,10 +9,18 @@ defmodule Selecto.ReadClock do
   alias Selecto.Runtime.Context, as: RuntimeContext
   @context_key {__MODULE__, :context}
 
+  @tokens ~w(yesterday end_of_last_week end_of_last_month end_of_last_quarter end_of_last_year)
+
+  @doc "The closed set of symbolic read-clock dates."
+  def tokens, do: @tokens
+  def token?(value), do: value in @tokens
+
   def bind(query, value) do
     validate!(value)
-    put_in(query.set[:as_of], value)
+    %{query | set: query.set |> Map.delete(:as_of_input) |> Map.put(:as_of, value)}
   end
+
+  def validate!(value) when value in @tokens, do: value
 
   def validate!(value) when is_binary(value) do
     valid =
@@ -27,10 +35,85 @@ defmodule Selecto.ReadClock do
           match?({:ok, _, _}, DateTime.from_iso8601(with_offset(value)))
         end
 
-    if valid, do: value, else: invalid!("as_of must be a valid ISO date or timestamp")
+    if valid,
+      do: value,
+      else: invalid!("as_of must be a valid ISO date, timestamp or supported token")
   end
 
-  def validate!(_), do: invalid!("as_of must be a valid ISO date or timestamp")
+  def validate!(_), do: invalid!("as_of must be a valid ISO date, timestamp or supported token")
+
+  @doc "Resolve a symbolic clock once, before compiling or branching a read. Clock is trusted host input."
+  def resolve(query, clock \\ nil) do
+    value = Map.get(query.set, :as_of)
+
+    if token?(value) do
+      zone = Map.get(query.set, :timezone) || "Etc/UTC"
+      date = resolve_token!(value, zone, clock)
+
+      # Keep the dated read's timezone policy, including absolute period bounds.
+      # UTC is the default for resolving the token, not a new query timezone.
+      %{query | set: Map.merge(query.set, %{as_of: date, as_of_input: value})}
+    else
+      query
+    end
+  end
+
+  @doc "Resolve a token against the host clock's calendar date in the query timezone (UTC by default)."
+  def resolve_token!(token, zone \\ "Etc/UTC", clock \\ nil) do
+    today = today(clock, zone)
+
+    date =
+      case token do
+        "yesterday" ->
+          Date.add(today, -1)
+
+        "end_of_last_week" ->
+          Date.add(today, -Date.day_of_week(today))
+
+        "end_of_last_month" ->
+          today |> Date.beginning_of_month() |> Date.add(-1)
+
+        "end_of_last_quarter" ->
+          Date.new!(today.year, div(today.month - 1, 3) * 3 + 1, 1) |> Date.add(-1)
+
+        "end_of_last_year" ->
+          Date.new!(today.year - 1, 12, 31)
+
+        _ ->
+          invalid!("unsupported as_of token")
+      end
+
+    text = Date.to_iso8601(date)
+    validate!(text)
+  end
+
+  @doc "The trusted clock's date; never reads a database session clock."
+  def today(clock, zone) do
+    instant =
+      case clock do
+        fun when is_function(fun, 0) -> fun.()
+        %DateTime{} = dt -> dt
+        text when is_binary(text) -> elem(DateTime.from_iso8601(text), 1)
+        nil -> DateTime.utc_now()
+      end
+
+    instant |> DateTime.shift_zone!(zone, Tzdata.TimeZoneDatabase) |> DateTime.to_date()
+  end
+
+  @doc "Wire metadata for an already resolved read clock."
+  def metadata(query) do
+    case Map.get(query.set, :as_of) do
+      nil ->
+        %{}
+
+      value ->
+        meta = %{"as_of" => Map.get(query.set, :as_of_input, value)}
+
+        if Map.has_key?(query.set, :as_of_input),
+          do: Map.put(meta, "as_of_date", value),
+          else: meta
+    end
+  end
 
   defp with_offset(value) do
     if Regex.match?(~r/(?:Z|[+-]\d{2}:\d{2})\z/, value), do: value, else: value <> "Z"
@@ -40,7 +123,7 @@ defmodule Selecto.ReadClock do
     previous = Process.get(@context_key)
 
     context =
-      previous || %{as_of: Map.get(query.set, :as_of), timezone: Map.get(query.set, :timezone)}
+      previous || Map.take(resolve(query).set, [:as_of, :timezone])
 
     Process.put(@context_key, context)
 
@@ -51,7 +134,8 @@ defmodule Selecto.ReadClock do
     end
   end
 
-  def context(query), do: Process.get(@context_key) || Map.take(query.set, [:as_of, :timezone])
+  def context(query),
+    do: Process.get(@context_key) || Map.take(resolve(query).set, [:as_of, :timezone])
 
   def zone(query) do
     case Map.get(context(query), :timezone) do

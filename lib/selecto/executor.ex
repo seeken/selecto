@@ -71,6 +71,8 @@ defmodule Selecto.Executor do
   end
 
   defp do_execute(selecto, opts) do
+    selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
+
     # Transaction reads must neither consume committed snapshots from the shared
     # cache nor publish rows that can still be rolled back.
     opts =
@@ -668,6 +670,7 @@ defmodule Selecto.Executor do
   # before the adapter runs only when they are needed then
   # (put_emitted_names/2).
   defp prepare_read(selecto, execution?) do
+    selecto = Selecto.ReadClock.resolve(selecto)
     # A CUBE / GROUPING SETS refusal comes before the adapter's prepare_read/2,
     # which may read the catalog: a refused query sends no SQL.
     :ok = Selecto.GroupingSets.check!(selecto)
@@ -1664,6 +1667,8 @@ defmodule Selecto.Executor do
   end
 
   defp do_execute_with_metadata(selecto, opts) do
+    selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
+
     Selecto.RowRevision.read(selecto, opts, &do_execute_with_metadata_without_revisions/2)
   end
 
@@ -1797,6 +1802,8 @@ defmodule Selecto.Executor do
   end
 
   defp do_execute_projection_sum_with_metadata(selecto, column, opts) do
+    selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
+
     adapter = runtime_adapter(selecto)
 
     cond do
@@ -1912,6 +1919,8 @@ defmodule Selecto.Executor do
   defp unordered_source(selecto), do: selecto
 
   defp do_execute_count_with_metadata(selecto, opts) do
+    selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
+
     start_time = System.monotonic_time(:millisecond)
 
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
@@ -1989,6 +1998,8 @@ defmodule Selecto.Executor do
   # lazily by the caller, so the task timeout of execute/2 cannot bound it;
   # adapters bound row delivery (for example `:receive_timeout`).
   defp do_execute_stream(selecto, opts) do
+    selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
+
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),

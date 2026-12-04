@@ -95,7 +95,7 @@ defmodule Selecto.Retarget do
 
     retargeted = %{
       retargeted
-      | set: Map.merge(retargeted.set, Map.take(selecto.set, [:as_of, :timezone]))
+      | set: Map.merge(retargeted.set, Map.take(selecto.set, [:as_of, :as_of_input, :timezone]))
     }
 
     put_in(retargeted.set[:retarget_state], %{
