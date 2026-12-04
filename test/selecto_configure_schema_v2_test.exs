@@ -100,8 +100,8 @@ defmodule Selecto.ConfigureSchemaV2Test do
   end
 
   describe "SchemaV2.to_runtime/1" do
-    test "untrusted keys and field names do not create atoms" do
-      name = "schema_v2_untrusted_#{System.unique_integer([:positive])}"
+    test "fresh field names become bounded identifier atoms" do
+      name = "schema_v2_fresh_#{System.unique_integer([:positive])}"
       assert_raise ArgumentError, fn -> String.to_existing_atom(name) end
 
       runtime =
@@ -111,10 +111,18 @@ defmodule Selecto.ConfigureSchemaV2Test do
         |> put_in(["source", "columns", name], %{"type" => "string"})
         |> SchemaV2.to_runtime()
 
-      assert runtime.source.primary_key == name
-      assert runtime.source.fields == [name]
-      assert runtime.source.columns[name] == %{type: :string}
-      assert_raise ArgumentError, fn -> String.to_existing_atom(name) end
+      atom = String.to_existing_atom(name)
+      assert runtime.source.primary_key == atom
+      assert runtime.source.fields == [atom]
+      assert runtime.source.columns[atom] == %{type: :string}
+    end
+
+    test "names that are not valid identifiers are refused" do
+      assert_raise ArgumentError, fn ->
+        document()
+        |> put_in(["source", "primary_key"], String.duplicate("x", 256))
+        |> SchemaV2.to_runtime()
+      end
     end
 
     test "maps the document to the atom-keyed version 1 form" do
