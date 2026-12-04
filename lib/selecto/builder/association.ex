@@ -225,6 +225,22 @@ defmodule Selecto.Builder.Association do
     field = to_string(field)
 
     cond do
+      scope = selecto.set[:related_row_tenant_scope] ->
+        {origin, alias_name} = scope
+
+        origin
+        |> carried_tenant("selecto_rr_carried_target", field)
+        |> OwnerKey.rename("selecto_root", alias_name)
+        |> OwnerKey.rename("selecto_rr_carried_target", target_alias)
+
+      selecto.set[:related_row_condition] == true and is_map(selecto.tenant) and
+        not is_nil(selecto.tenant[:tenant_id]) and not Selecto.Tenant.scoped?(selecto) ->
+        ExactCompare.eq(
+          column(selecto, target_alias, field),
+          {:param, selecto.tenant.tenant_id},
+          ExactCompare.column?(selecto, field)
+        )
+
       Selecto.Tenant.unprovable_scope?(selecto) ->
         raise Selecto.PolicyViolation,
           type: :missing_tenant_scope,

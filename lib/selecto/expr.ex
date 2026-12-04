@@ -21,7 +21,11 @@ defmodule Selecto.Expr do
   @type expr :: term()
 
   @doc "Some row reachable along a declared association path satisfies the optional target-relative filter."
+  @spec related_exists(atom() | String.t()) :: {:related_exists, atom() | String.t()}
   def related_exists(path), do: {:related_exists, path}
+
+  @spec related_exists(atom() | String.t(), term()) ::
+          {:related_exists, atom() | String.t(), term()}
   def related_exists(path, filter), do: {:related_exists, path, normalize_filter(filter)}
 
   @doc "Select related rows as JSON objects; no matches produce an empty array."

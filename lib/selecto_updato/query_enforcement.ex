@@ -374,6 +374,12 @@ defmodule SelectoUpdato.QueryEnforcement do
     end
   end
 
+  defp compile_filter([_ | _] = filter, types) do
+    compile_filter(Selecto.Expr.normalize_filter(filter), types)
+  rescue
+    _ -> invalid_filter(filter)
+  end
+
   defp compile_filter({:related_exists, _}, _types), do: related_filter_refusal()
   defp compile_filter({:related_exists, _, _}, _types), do: related_filter_refusal()
 

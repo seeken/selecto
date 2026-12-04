@@ -10,11 +10,12 @@ defmodule Selecto.RelatedRowFilter do
   query, so matching children preserve its grain. Nested predicates and
   association-aggregate conditions correlate to their own current row.
   """
-  alias Selecto.Builder.{Association, OwnerKey, Provenance, Sql}
+  alias Selecto.Builder.{Association, ExactCompare, OwnerKey, Provenance, Sql}
   alias Selecto.Domain.Contract.Shared.Core, as: M
 
   @path ~r/\A[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\z/
 
+  @doc false
   def path!(path) when is_atom(path) and not is_nil(path), do: path!(to_string(path))
 
   def path!(path) when is_binary(path) do
@@ -23,6 +24,7 @@ defmodule Selecto.RelatedRowFilter do
 
   def path!(_), do: invalid!("invalid association path")
 
+  @doc false
   def target!(domain, path) do
     Enum.reduce(path!(path), M.map_value(domain, :source), fn name, relation ->
       {_key, _association, target} = hop!(domain, relation, name)
@@ -30,6 +32,7 @@ defmodule Selecto.RelatedRowFilter do
     end)
   end
 
+  @doc false
   def hop!(domain, relation, name) do
     with {key, association} <- find(M.map_value(relation, :associations), name),
          {_, target} <- find(M.map_value(domain, :schemas), M.map_value(association, :queryable)),
@@ -40,6 +43,7 @@ defmodule Selecto.RelatedRowFilter do
     end
   end
 
+  @doc false
   def validate!(domain, {:related_exists, path}), do: target!(domain, path)
 
   def validate!(domain, {:related_exists, path, condition}) do
@@ -48,6 +52,7 @@ defmodule Selecto.RelatedRowFilter do
     target
   end
 
+  @doc false
   def validate_condition!(domain, {:related_exists, _} = node), do: validate!(domain, node)
   def validate_condition!(domain, {:related_exists, _, _} = node), do: validate!(domain, node)
 
@@ -102,6 +107,7 @@ defmodule Selecto.RelatedRowFilter do
   defp validate_operand!(_, %Decimal{}), do: :ok
   defp validate_operand!(_, _), do: invalid!("inline value expressions are unavailable in EXISTS")
 
+  @doc false
   def field!(domain, field) do
     parts = path!(field)
     {name, hops} = List.pop_at(parts, -1)
@@ -135,8 +141,11 @@ defmodule Selecto.RelatedRowFilter do
       end)
 
     domain = %{source: source, schemas: query.domain.schemas, joins: nested}
+    domain = Map.merge(domain, Map.take(query.domain, [:tenant_columns]))
     local = Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
     local = %{local | tenant: query.tenant}
+    local = put_in(local.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
+    {local, scope_alias} = inherit_tenant_scope(query, local)
 
     node =
       if is_nil(condition),
@@ -145,9 +154,16 @@ defmodule Selecto.RelatedRowFilter do
           {:related_exists, path, Selecto.Domain.Contract.ComputedPredicates.to_filter(condition)}
 
     {[], sql, params} = compile(local, node)
-    {[alias_name], OwnerKey.rename(sql, "selecto_root", to_string(alias_name)), params}
+
+    sql =
+      sql
+      |> OwnerKey.rename("selecto_root", to_string(alias_name))
+      |> restore_tenant_scope(scope_alias)
+
+    {[alias_name], sql, params}
   end
 
+  @doc false
   def compile(query, node) do
     depth = Process.get({__MODULE__, :depth}, 0)
     if depth >= 64, do: invalid!("related-row filter depth exceeds 64")
@@ -200,6 +216,7 @@ defmodule Selecto.RelatedRowFilter do
     inner = Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
     inner = put_in(inner.set[:related_row_condition], true)
     inner = put_in(inner.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
+    {inner, scope_alias} = inherit_tenant_scope(query, inner)
     tenant = query.tenant
     target_tenant = M.map_value(target, :tenant_field)
     # A bound engine tenant applies to every tenant-scoped target, even when
@@ -224,14 +241,22 @@ defmodule Selecto.RelatedRowFilter do
       if not is_nil(bound), do: Map.delete(association, :carry_tenant_field), else: association
 
     inner = if condition, do: Selecto.filter(inner, condition), else: inner
+
+    inner =
+      if condition && ExactCompare.in_scope?(),
+        do: put_in(inner.set[:host_filtered], inner.set.filtered),
+        else: inner
+
     # The SELECT is compiler-owned and does not require a unique key on either relation.
     inner = put_in(inner.set.selected, [{:literal, 1}])
 
     correlation =
-      Association.predicate(query, association, "selecto_root", "selecto_rr_owner", %{
+      Association.predicate(query, association, "selecto_rr_target", "selecto_rr_owner", %{
         source: source,
         target: target
       })
+      |> OwnerKey.rename("selecto_root", "selecto_rr_owner")
+      |> OwnerKey.rename("selecto_rr_target", "selecto_root")
 
     inner =
       put_in(
@@ -246,9 +271,31 @@ defmodule Selecto.RelatedRowFilter do
       sql
       |> OwnerKey.rename("selecto_root", alias_name)
       |> OwnerKey.rename("selecto_rr_owner", "selecto_root")
+      |> restore_tenant_scope(scope_alias)
 
     {[], [" EXISTS (", sql, ") "], []}
   end
+
+  @doc false
+  # Keep the enclosing admitted tenant scope independently of the local
+  # relation. Its alias is restored only by the subquery that introduced it.
+  def inherit_tenant_scope(query, inner) do
+    existing = query.set[:related_row_tenant_scope]
+
+    if existing || Selecto.Tenant.scoped?(query) || Selecto.Tenant.unprovable_scope?(query) do
+      alias_name = "selecto_rr_scope_" <> Integer.to_string(System.unique_integer([:positive]))
+      scope = existing || {query, alias_name}
+
+      {put_in(inner.set[:related_row_tenant_scope], scope),
+       if(existing, do: nil, else: alias_name)}
+    else
+      {inner, nil}
+    end
+  end
+
+  @doc false
+  def restore_tenant_scope(sql, nil), do: sql
+  def restore_tenant_scope(sql, alias_name), do: OwnerKey.rename(sql, alias_name, "selecto_root")
 
   defp unredacted_domain(domain) do
     %{
@@ -306,8 +353,10 @@ defmodule Selecto.RelatedRowFilter do
   end
 
   @doc "Every field read, with the full association prefix."
+  @spec field_references(term()) :: [String.t()]
   def field_references(filter), do: references(filter, "", :fields) |> Enum.uniq()
   @doc "Every relationship probe, including conditionless EXISTS."
+  @spec association_references(term()) :: [String.t()]
   def association_references(filter), do: references(filter, "", :associations) |> Enum.uniq()
 
   defp references({:related_exists, path}, prefix, kind),
@@ -480,6 +529,7 @@ defmodule Selecto.RelatedRowFilter do
 
   defp find(_, _), do: nil
 
+  @doc false
   def invalid!(message),
     do: raise(Selecto.Error.new(:validation_error, message, code: :invalid_query))
 end

@@ -36,6 +36,15 @@ defmodule Selecto.RelatedRowFilterTest do
         )
   end
 
+  defmodule ExactMySQL do
+    defdelegate name(), to: SelectoDBMySQL.Adapter
+    defdelegate dialect(), to: SelectoDBMySQL.Adapter
+    defdelegate placeholder(index), to: SelectoDBMySQL.Adapter
+    defdelegate quote_identifier(name), to: SelectoDBMySQL.Adapter
+    def supports?(:exact_tenant_compare), do: true
+    def supports?(feature), do: SelectoDBMySQL.Adapter.supports?(feature)
+  end
+
   defp relation(table, columns, associations) do
     %{
       source_table: table,
@@ -342,5 +351,203 @@ defmodule Selecto.RelatedRowFilterTest do
              "orders",
              "orders.person.orders"
            ]
+  end
+
+  defp shared_domain do
+    d = domain()
+
+    links =
+      relation("rr_links", %{id: :integer, person_id: :integer}, %{
+        orders: edge(:order, :id, :person_id)
+      })
+
+    d
+    |> put_in([:source, :tenant_field], :tenant_id)
+    |> put_in([:source, :associations, :links], edge(:link, :id, :person_id))
+    |> put_in([:schemas, :link], links)
+    |> put_in([:schemas, :order, :tenant_field], :tenant_id)
+    |> put_in([:joins, :links], %{type: :left})
+  end
+
+  defp shared_fixture(c) do
+    for sql <- [
+          "CREATE TABLE rr_links(id INTEGER,person_id INTEGER)",
+          "INSERT INTO rr_links VALUES(1,1),(2,2)",
+          "UPDATE rr_orders SET tenant_id=2"
+        ] do
+      assert {:ok, _} = SelectoDBSQLite.Adapter.execute(c, sql, [], [])
+    end
+  end
+
+  test "review 1: engine tenant follows dotted conditions through shared relations", %{conn: c} do
+    shared_fixture(c)
+
+    for d <- [
+          shared_domain(),
+          update_in(shared_domain(), [:source], &Map.delete(&1, :tenant_field))
+        ] do
+      q = query(c, d) |> Selecto.Tenant.with_tenant(%{tenant_id: 1, required: false})
+      assert rows(Selecto.filter(q, ["exists", "links", ["gt", "orders.total", 5]])) == []
+      # A matching tenant is retained, rather than refusing all dotted reads.
+      q = query(c, d) |> Selecto.Tenant.with_tenant(%{tenant_id: 2, required: false})
+
+      assert rows(Selecto.filter(q, ["exists", "links", ["gt", "orders.total", 5]])) ==
+               if(d.source[:tenant_field], do: [[2]], else: [[1], [2]])
+    end
+  end
+
+  test "review 2: host and required tenant scope survive shared and retargeted paths", %{conn: c} do
+    shared_fixture(c)
+    d = shared_domain()
+
+    for q <- [
+          query(c, d) |> Selecto.filter({"tenant_id", 1}),
+          query(c, Map.put(d, :required_filters, [{"tenant_id", 1}]))
+        ] do
+      for ast <- [
+            ["exists", "links.orders"],
+            ["exists", "links", ["gt", "orders.total", 5]],
+            ["exists", "links", ["exists", "orders"]]
+          ] do
+        assert rows(Selecto.filter(q, ast)) == []
+      end
+
+      assert rows(q |> Selecto.retarget("links") |> Selecto.filter(["exists", "orders"])) == []
+    end
+  end
+
+  test "review 3: aggregate WHERE retains engine tenant on a shared child", %{conn: c} do
+    shared_fixture(c)
+
+    d =
+      shared_domain()
+      |> update_in([:source, :fields], &(&1 ++ [:scoped_links]))
+      |> put_in([:source, :columns, :scoped_links], %{
+        type: :integer,
+        computed: %{
+          kind: :association_aggregate,
+          association: :links,
+          function: :count,
+          field: :id,
+          default: 0,
+          where: ["exists", "orders"]
+        }
+      })
+
+    for {tenant, expected} <- [{1, [[1, 0], [3, 0]]}, {2, [[2, 1]]}] do
+      q = query(c, d) |> Selecto.Tenant.with_tenant(%{tenant_id: tenant})
+      assert rows(q, ["id", "scoped_links"]) == expected
+    end
+  end
+
+  test "review 5: portable required EXISTS validates and refuses all writes unchanged", %{conn: c} do
+    for filter <- [
+          ["exists", "orders"],
+          ["not", ["exists", "orders", ["gt", "total", 5]]],
+          ["and", ["eq", "id", 1], ["exists", "orders"]]
+        ] do
+      d =
+        domain()
+        |> Map.put(:required_filters, [filter])
+        |> Map.put(:writes, %{
+          operations: %{
+            insert: %{enabled: true},
+            update: %{enabled: true},
+            delete: %{enabled: true}
+          },
+          fields: %{id: %{insertable: true}, name: %{insertable: true, updatable: true}}
+        })
+
+      q = query(c, d)
+
+      for op <- [
+            SelectoUpdato.new(d) |> SelectoUpdato.insert(%{"id" => 99, "name" => "Z"}),
+            SelectoUpdato.new(d)
+            |> SelectoUpdato.filters([{"id", 1}])
+            |> SelectoUpdato.update(%{"name" => "Z"}),
+            SelectoUpdato.new(d) |> SelectoUpdato.filters([{"id", 1}]) |> SelectoUpdato.delete()
+          ] do
+        assert {:error, %Selecto.Error{code: :query_rule_unsupported_field}} =
+                 SelectoUpdato.execute(op, q)
+      end
+    end
+
+    assert rows(query(c), ["id", "name"]) == [[1, "Ada"], [2, "Grace"], [3, "Empty"]]
+  end
+
+  test "review 7: host walkers qualify related fields and preserve exact SQL", %{conn: c} do
+    alias Selecto.Builder.ExactCompare
+
+    filter =
+      {:related_exists, "orders",
+       {:and, [{"state", {:eq, "open"}}, {:related_exists, "person", {"name", "Ada"}}]}}
+
+    q = query(c, Map.put(domain(), :required_filters, [filter]))
+    assert "orders.state" in ExactCompare.host_scope_fields(q)
+    assert "orders.person.name" in ExactCompare.host_scope_fields(q)
+    assert "related_exists" not in ExactCompare.host_scope_fields(q)
+    assert Enum.sort(ExactCompare.host_names(q)) == ["orders.person.name", "orders.state"]
+    assert ExactCompare.comparison_fields({:related_exists, "orders"}) == []
+    assert rows(q) == [[1]]
+
+    mysql = %{
+      q
+      | adapter: ExactMySQL,
+        runtime: Context.new(ExactMySQL, nil)
+    }
+
+    {sql, _} = Selecto.to_sql(mysql)
+    assert sql =~ "AS BINARY"
+    # Caller comparisons retain the adapter's ordinary semantics.
+    caller = query(c) |> Selecto.filter(filter)
+
+    {caller_sql, _} =
+      Selecto.to_sql(%{
+        caller
+        | adapter: ExactMySQL,
+          runtime: Context.new(ExactMySQL, nil)
+      })
+
+    refute caller_sql =~ "AS BINARY"
+  end
+
+  test "review 8: joined predicates inherit trusted redaction and tenant columns", %{conn: c} do
+    d =
+      domain()
+      |> update_in([:schemas, :order, :fields], &(&1 ++ [:closed_self]))
+      |> put_in([:schemas, :order, :columns, :closed_self], %{
+        type: :boolean,
+        computed: %{kind: :predicate, expression: ["exists", "self", ["eq", "state", "closed"]]}
+      })
+      |> put_in([:schemas, :order, :columns, :state, :redacted], true)
+      |> put_in([:source, :redact_fields], [:name])
+      |> Map.put(:tenant_columns, [:tenant_id])
+      |> Map.put(:query_library, %{
+        segments: %{fixed: %{filters: [{:and, [{"name", "Ada"}, {"orders.closed_self", true}]}]}}
+      })
+
+    q = Selecto.QueryLibrary.apply_segment(query(c, d), :fixed)
+    assert rows(q) == [[1], [1]]
+  end
+
+  test "review 9: public constructors have specs and compiler helpers are hidden" do
+    {:ok, specs} = Code.Typespec.fetch_specs(Selecto.Expr)
+    assert List.keymember?(specs, {:related_exists, 1}, 0)
+    assert List.keymember?(specs, {:related_exists, 2}, 0)
+    {:docs_v1, _, _, _, _, _, docs} = Code.fetch_docs(Selecto.RelatedRowFilter)
+
+    for {name, arity} <- [
+          path!: 1,
+          target!: 2,
+          hop!: 3,
+          validate!: 2,
+          validate_condition!: 2,
+          field!: 2,
+          compile: 2,
+          invalid!: 1
+        ] do
+      assert {{:function, ^name, ^arity}, _, _, :hidden, _} =
+               Enum.find(docs, fn {id, _, _, _, _} -> id == {:function, name, arity} end)
+    end
   end
 end

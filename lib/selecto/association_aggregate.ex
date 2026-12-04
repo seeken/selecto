@@ -163,16 +163,24 @@ defmodule Selecto.AssociationAggregate do
 
     inner =
       Selecto.configure!(
-        %{
-          name: "Association aggregate",
-          source: target,
-          schemas: query.domain.schemas,
-          joins: nested
-        },
+        Map.merge(
+          %{
+            name: "Association aggregate",
+            source: target,
+            schemas: query.domain.schemas,
+            joins: nested
+          },
+          Map.take(query.domain, [:tenant_columns])
+        ),
         query.runtime,
         adapter: query.adapter,
         validate: false
       )
+
+    inner = %{inner | tenant: query.tenant}
+    inner = put_in(inner.set[:related_row_condition], true)
+    inner = put_in(inner.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
+    {inner, scope_alias} = Selecto.RelatedRowFilter.inherit_tenant_scope(query, inner)
 
     function = M.map_value(spec, :function) |> to_string()
     field = M.map_value(spec, :field)
@@ -200,10 +208,12 @@ defmodule Selecto.AssociationAggregate do
       Association.predicate(
         query,
         association,
-        "selecto_root",
+        "selecto_aggregate_target",
         "selecto_aggregate_owner",
         %{source: source, target: target}
       )
+      |> OwnerKey.rename("selecto_root", "selecto_aggregate_owner")
+      |> OwnerKey.rename("selecto_aggregate_target", "selecto_root")
 
     inner =
       put_in(
@@ -219,6 +229,7 @@ defmodule Selecto.AssociationAggregate do
       sql
       |> OwnerKey.rename("selecto_root", alias_name)
       |> OwnerKey.rename("selecto_aggregate_owner", to_string(owner_alias))
+      |> Selecto.RelatedRowFilter.restore_tenant_scope(scope_alias)
 
     value = ["(", sql, ")"]
 

@@ -558,6 +558,15 @@ defmodule Selecto.DomainValidator do
     end)
   end
 
+  defp validate_required_filter_fields(errors, [_ | _] = filter, fields, domain) do
+    validate_required_filter_fields(errors, Selecto.Expr.normalize_filter(filter), fields, domain)
+  rescue
+    error -> errors ++ [%{code: :invalid_domain, message: Exception.message(error)}]
+  end
+
+  defp validate_required_filter_fields(errors, [], _fields, _domain),
+    do: errors ++ [%{code: :invalid_domain, message: "empty required filter"}]
+
   defp validate_required_filter_fields(errors, {:related_exists, _} = filter, _fields, domain),
     do: validate_related_filter(errors, filter, domain)
 
