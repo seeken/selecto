@@ -988,7 +988,7 @@ must enforce the domain policy, including ignoring inbound URL state. Automatic
 domain-policy enforcement is an outstanding adaptation gap, not a different
 domain contract. Private URL state is not record authorization.
 
-The sibling `selecto-protocol` repository contains versioned canned-page
+The sibling the shared specification repository contains versioned canned-page
 definition, state, and result schemas plus ten shared relational fixture cases
 observed independently through Perl/SQLite and Elixir/PostgreSQL. These schemas
 describe the bounded fixture interchange profile, not a complete serializer

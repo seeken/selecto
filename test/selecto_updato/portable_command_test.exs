@@ -153,7 +153,7 @@ defmodule SelectoUpdato.PortableCommandTest do
       |> update_in([:writes], &Map.delete(&1, :scope))
     end
 
-    # tenant_id reads, site_id write scope (lesson 47a).
+    # tenant_id reads, site_id write scope.
     defp two_column_domain do
       tenant_domain()
       |> put_in([:source, :fields], [:id, :tenant_id, :site_id, :name])

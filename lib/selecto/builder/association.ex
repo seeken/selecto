@@ -214,7 +214,7 @@ defmodule Selecto.Builder.Association do
 
   @doc false
   # The condition binding a tenant relation reached across an untenanted hop
-  # to the query's admitted tenants (lesson 41b), or [] for an unscoped query.
+  # to the query's admitted tenants, or [] for an unscoped query.
   #
   # A scoped root that declares tenant_field pairs the target with the root
   # row: with the root's tenant_field in a one-column domain, by name in a

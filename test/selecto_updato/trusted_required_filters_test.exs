@@ -1,7 +1,7 @@
 defmodule SelectoUpdato.TrustedRequiredFiltersTest do
   # A trusted context's required filters bound every write whether or not
-  # the domain declares writes.scope.tenant (w3exrev14 HIGH: they were
-  # dropped silently on a domain without it). They join the pre-image
+  # the domain declares writes.scope.tenant. Omitting this would drop trusted
+  # scope on domains without that declaration. They join the pre-image
   # predicate and the post-image scope, refuse a scoped upsert, and a
   # compile that never applied them is refused rather than run unscoped.
   use ExUnit.Case, async: true

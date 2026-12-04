@@ -59,7 +59,7 @@ map containing a prefix builds normally, then execute/preview return a structure
 `unsupported_feature` error. This deliberately differs from Perl, which ignores
 prefix keys inside write tenant maps. Perl refuses **any** attached read context
 on writes. Elixir continues to accept an attached row `tenant_id` context through
-its existing governed row-tenant scope checks; this round does not change that
+its existing governed row-tenant scope checks; this change preserves that
 row-tenant behavior.
 
 Declared table functions used as data sources must have a SQL name qualified

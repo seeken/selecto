@@ -57,7 +57,7 @@ defmodule Selecto.Builder.ExactCompare do
                      utc_datetime_usec timestamp timestamptz epoch_datetime json jsonb map
                      binary bytes blob bytea varbinary)
 
-  # Zone-independent TIMESTAMP identity (brief item 62a). MySQL stores a
+  # Zone-independent TIMESTAMP identity. MySQL stores a
   # TIMESTAMP as UTC but compares it in the session's time_zone, and a stored
   # function a view calls can switch time_zone mid-statement and back, so a
   # host `ts < '2024-01-01 00:00:00'` would admit an out-of-scope row while
@@ -126,7 +126,7 @@ defmodule Selecto.Builder.ExactCompare do
   @doc false
   # How a scope comparison on `column` of `table` must compile, from the
   # storage types an adapter loaded before the read (prepare_read/2), keyed
-  # by relation and column (R18): a same-named column of another relation
+  # by relation and column: a same-named column of another relation
   # never decides.
   #
   # - nil: no storage types were loaded (compile-only contexts, adapters
@@ -134,8 +134,8 @@ defmodule Selecto.Builder.ExactCompare do
   # - DuckDB (`identity_text_bytes`): :duck_text for a VARCHAR column (its
   #   UTF-8 bytes, under every operator), else :plain (native);
   # - MySQL-family (`zone_independent_timestamps`): :timestamp for a column
-  #   stored as TIMESTAMP (epoch compares, item 62a), :mysql_text for one
-  #   stored as character data (utf8mb4 bytes, R3, R16, R26), :plain for any
+  #   stored as TIMESTAMP (epoch compares), :mysql_text for one
+  #   stored as character data (utf8mb4 bytes), :plain for any
   #   other storage. A column the lookup did not resolve is :mysql_text when
   #   declared text, :plain when declared a known non-temporal type, and
   #   :unresolved (refused) when declared temporal or of an unknown type.
@@ -179,7 +179,7 @@ defmodule Selecto.Builder.ExactCompare do
   end
 
   @doc false
-  # R3 clarification 2: refuses a literal a scope comparison binds against
+  # refuses a literal a scope comparison binds against
   # a non-text storage type that cannot represent it exactly (the native
   # cast would round it). Integer families take integers and canonical
   # integer strings; DECIMAL(p,s) takes integers, Decimals and decimal
@@ -243,7 +243,7 @@ defmodule Selecto.Builder.ExactCompare do
   defp exact_literal?(:integer, value) when is_binary(value),
     do: Regex.match?(~r/\A(0|-?[1-9][0-9]*)\z/, value)
 
-  # R3c2 FINAL: text must be plain notation (optional '-', digits,
+  # 2 FINAL: text must be plain notation (optional '-', digits,
   # optional '.' and digits; no exponent, whitespace, '+' or '-0') whose
   # value the type represents exactly: at most s non-zero fractional digits
   # for DECIMAL(p,s) ('1.010' and '10' accepted for DECIMAL(10,2), '1.005'
@@ -281,7 +281,7 @@ defmodule Selecto.Builder.ExactCompare do
   defp mysql_kind(column_types) do
     cond do
       # A view's temporal column the adapter could not prove is a base
-      # column taken as is (R40).
+      # column taken as is.
       "selecto_unproven_temporal" in column_types -> :unresolved
       "selecto_unproven_view_column" in column_types -> :unresolved
       Enum.all?(column_types, &(&1 == "timestamp")) -> :timestamp
@@ -304,7 +304,7 @@ defmodule Selecto.Builder.ExactCompare do
   @doc false
   # Whether a computed value reads a TIMESTAMP-stored column as a value
   # (outside CASE conditions), directly or through other computed columns;
-  # an unresolved column counts (fails closed). R15.
+  # an unresolved column counts (fails closed)..
   def computed_reads_timestamp?(selecto, expression, visited \\ MapSet.new()) do
     expression =
       case ComputedValues.normalize(expression) do
@@ -349,7 +349,7 @@ defmodule Selecto.Builder.ExactCompare do
 
   @doc false
   # The storage map key of a column name (case-insensitive in every
-  # backend); relations are keyed exactly as the domain names them (R31).
+  # backend); relations are keyed exactly as the domain names them.
   def storage_key(name), do: name |> to_string() |> String.downcase()
 
   @doc false
@@ -397,7 +397,7 @@ defmodule Selecto.Builder.ExactCompare do
   # Every field a host, trusted, required or engine predicate names, under
   # any operator.
   # The columns a host-named computed column reads count too: its predicate
-  # body and CASE conditions decide which rows the host admits (R7).
+  # body and CASE conditions decide which rows the host admits.
   def host_scope_fields(selecto) do
     filters = host_scope_filters(selecto)
 
@@ -454,8 +454,7 @@ defmodule Selecto.Builder.ExactCompare do
   defp scope_fields(_filter), do: []
 
   @doc false
-  # An exact, zone-independent comparison of a TIMESTAMP column (item 62a,
-  # R5 revised):
+  # An exact, zone-independent comparison of a TIMESTAMP column:
   #
   #     CASE WHEN <col> = 0 THEN <col> <op> ? ELSE UNIX_TIMESTAMP(<col>) <op> <epoch> END
   #
@@ -464,8 +463,7 @@ defmodule Selecto.Builder.ExactCompare do
   # session check requires UTC before every statement). A zero date
   # ('0000-00-00 00:00:00' is 0 in every zone) keeps the server's native
   # comparison, and NULL stays NULL. The expression is exact on its own, so
-  # it stays exact under NOT, CASE ... ELSE, coalesce, <> and `= false`
-  # (R7): no polarity needs tracking.
+  # it stays exact under NOT, CASE ... ELSE, coalesce, <> and `= false`: no polarity needs tracking.
   def unix_compare(column, operator, value) do
     case epoch(value) do
       {:ok, epoch} ->
@@ -905,7 +903,7 @@ defmodule Selecto.Builder.ExactCompare do
     do: ["(", left, " = ", right, " AND ", bytes(left, mode), " = ", bytes(right, mode), ")"]
 
   # Plain: on PostgreSQL with loaded operator types, pg_catalog's operator
-  # named explicitly (R46 FINAL-2; the compile's storage context).
+  # named explicitly (the compile's storage context).
   def eq(left, right, _exact?) do
     if TypedOperator.enabled?(nil),
       do: TypedOperator.compare_columns(nil, nil, left, "=", nil, right),

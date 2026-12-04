@@ -1,6 +1,6 @@
-# Core verification on Beep
+# Core verification in CI
 
-The existing CI workflow runs in disposable `beep-vm` guests with pinned
+The existing CI workflow runs in disposable CI guests with pinned
 Elixir 1.20.0 and OTP 29.0.2. It retains both authoritative jobs:
 
 - Quality: locked dependencies, full `mix precommit`, the explicit performance
@@ -19,5 +19,5 @@ same pull request cancel one another; main, manual and unrelated runs remain
 distinct.
 
 The central backend certificate provides additional bounded runtime evidence;
-it does not replace Core's complete quality and Dialyzer jobs. Beep's existing
+it does not replace Core's complete quality and Dialyzer jobs. The existing CI
 actor/fork/private-destination protections and two-job/one-VM limits apply.

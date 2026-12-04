@@ -11,8 +11,7 @@ defmodule Selecto.MixProject do
       aliases: aliases(),
       cli: cli(),
       name: "Selecto",
-      description:
-        "Alpha: composable SQL query builder for Elixir domains with joins, CTEs, OLAP, and hierarchical patterns",
+      description: "Beta: governed SQL queries, typed domains, writes and actions for Elixir",
       package: package(),
 
       # Test coverage
@@ -201,11 +200,11 @@ defmodule Selecto.MixProject do
       ],
       licenses: ["MIT"],
       links: %{
-        "GitHub" => "https://github.com/selecto-elixir/selecto",
+        "GitHub" => "https://github.com/seeken/selecto",
         "SQL Patterns" => "https://seeken.github.io/selecto-sql-patterns",
         "Demo (Fly)" => "https://testselecto.fly.dev"
       },
-      source_url: "https://github.com/selecto-elixir/selecto"
+      source_url: "https://github.com/seeken/selecto"
     ]
   end
 end

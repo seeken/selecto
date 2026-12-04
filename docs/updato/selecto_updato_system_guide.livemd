@@ -30,7 +30,7 @@ end
 selecto_path = find_local_package.("selecto")
 
 Mix.install([
-  if(selecto_path, do: {:selecto, path: selecto_path}, else: {:selecto, "~> 0.5.0"})
+  if(selecto_path, do: {:selecto, path: selecto_path}, else: {:selecto, "~> 0.6.0"})
 ])
 ```
 

@@ -322,7 +322,7 @@ defmodule Selecto.TenantTest do
       assert {_sql, _aliases, _params} = Selecto.gen_sql(query, validate_tenant: false)
     end
 
-    # A trusted tenant is bound onto the root of every read (lesson 43).
+    # A trusted tenant is bound onto the root of every read.
     for query <- [unapplied, Selecto.apply_tenant_scope(unapplied)] do
       assert {_sql, _aliases, params} = Selecto.gen_sql(query, [])
       assert "acme" in params
@@ -344,7 +344,7 @@ defmodule Selecto.TenantTest do
       |> selecto()
       |> Selecto.with_tenant(%{tenant_id: "acme", required: true})
 
-    # Lesson 43: the engine tenant limits every read, binding the root.
+    # the engine tenant limits every read, binding the root.
     assert :ok = Selecto.validate_tenant_scope(query)
     assert {_sql, params} = query |> Selecto.select(["name"]) |> Selecto.to_sql()
     assert "acme" in params
@@ -387,7 +387,7 @@ defmodule Selecto.TenantTest do
         required: true
       })
 
-    # The attached row identity is bound onto the root of every read (lesson 43).
+    # The attached row identity is bound onto the root of every read.
     assert :ok = Selecto.validate_tenant_scope(compound)
 
     assert :ok =
@@ -527,7 +527,7 @@ defmodule Selecto.TenantTest do
                Selecto.Tenant.tenant_boundary(selecto(shared), access: :write)
 
       # A trusted tenant binds only a DECLARED tenant_field: a shared root that
-      # merely has a tenant_id column is refused (lesson 42).
+      # merely has a tenant_id column is refused.
       attached = shared |> selecto() |> Selecto.with_tenant(%{tenant_id: "acme"})
 
       assert {:error, %Selecto.Error{details: %{code: :missing_tenant_scope}}} =
@@ -586,7 +586,7 @@ defmodule Selecto.TenantTest do
 
       assert {:ok, {:tenant, "acme"}} = Selecto.Tenant.tenant_boundary(attached)
 
-      # Lesson 47: the write executor binds the declared tenant_field.
+      # the write executor binds the declared tenant_field.
       assert {:ok, {:tenant, "acme"}} = Selecto.Tenant.tenant_boundary(attached, access: :write)
 
       scoped =

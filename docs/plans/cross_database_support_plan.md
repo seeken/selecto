@@ -3,7 +3,7 @@
 ## Context
 
 Selecto now relies on a shared adapter contract plus external adapter packages
-for PostgreSQL, MySQL, MariaDB, MSSQL, and SQLite. That foundation is useful,
+for PostgreSQL, MySQL, MariaDB and SQLite. That foundation is useful,
 but it should not be mistaken for full backend parity. The current adapter
 packages prove out placeholder handling, identifier quoting, connection
 bootstrap, normalized execution results, and limited baseline query execution.
@@ -19,10 +19,9 @@ define the next steps needed to turn the adapter layer from "present" into
 ### What Exists Today
 
 1. Database adapters live in separate packages and are app-owned dependencies.
-2. PostgreSQL, MySQL, MariaDB, MSSQL, and SQLite are represented by external adapter
+2. PostgreSQL, MySQL, MariaDB and SQLite are represented by external adapter
    packages such as `SelectoDBMySQL.Adapter` in `selecto_db_mysql`,
-   `SelectoDBMariaDB.Adapter` in `selecto_db_mariadb`, and
-   `SelectoDBMSSQL.Adapter` in `selecto_db_mssql`,
+   `SelectoDBMariaDB.Adapter` in `selecto_db_mariadb`,
    `SelectoDBSQLite.Adapter` in `selecto_db_sqlite`, and
    `SelectoDBPostgreSQL.Adapter` in `selecto_db_postgresql`.
 3. A shared adapter behavior lives in the standalone `selecto_db_adapter` package.

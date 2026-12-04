@@ -1,5 +1,5 @@
 defmodule SelectoUpdato.GraphBoundPropagationTest do
-  # w3exrev18 item 33: bound status flows from the root (engine tenant, QE)
+  # bound status flows from the root (engine tenant, QE)
   # to every descendant node and delete row at every depth.
   use ExUnit.Case, async: true
 

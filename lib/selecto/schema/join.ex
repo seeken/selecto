@@ -686,13 +686,13 @@ defmodule Selecto.Schema.Join do
   #   * its scope keys (authored, or inferred from the tenant pair when none
   #     are authored);
   #   * `:tenant_scope`, the tenant pair, whenever both relations declare
-  #     tenant_field. Authored scope keys never replace it (lesson 41);
+  #     tenant_field. Authored scope keys never replace it;
   #   * `:carry_tenant_field`, the target's tenant field, when the target
   #     declares tenant_field but the source does not. A scoped query carries
-  #     its root's admitted tenants onto it across the shared hop (lesson 41b).
+  #     its root's admitted tenants onto it across the shared hop.
   #
   # `domain` gives the domain's tenant columns: in a two-column domain every
-  # hop pairs tenant columns by name, never by position (lessons 41a, 41b).
+  # hop pairs tenant columns by name, never by position.
   @spec association_boundary!(term(), map(), map(), map(), map() | nil) :: map()
   def association_boundary!(association_id, association, source, target, domain \\ nil) do
     tenant_pair = tenant_pair(association_id, source, target, domain)

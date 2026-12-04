@@ -447,7 +447,7 @@ defmodule SelectoUpdato.DirectWrite do
            |> SelectoUpdato.new(Keyword.take(opts, [:tenant]))
            |> SelectoUpdato.insert(values),
          # The target's engine tenant bounds the graph like any other
-         # write (lesson 47).
+         # write.
          {:ok, compile_opts} <-
            SelectoUpdato.Executor.engine_tenant_opts(operation, target,
              action_phase: :execute,

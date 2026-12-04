@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.5.0 - 2026-11-12
+## Included in Selecto 0.6.0 - 2026-12-14
+
+This write API is bundled with core; no separate 0.5.0 package was published.
 
 - Governed update and delete filters in Selecto's operator form
   (`{field, {:>, v}}`, `{:in, list}`, `{:not_in, list}`, `{:between, a, b}`,
@@ -30,7 +32,7 @@
   write contracts, so cold release startup retains required tenant scope.
 
 - Bound status flows from the root or any node to every graph descendant at
-  every depth (w3exrev18 item 33/33a): every child node is marked
+  every depth: every child node is marked
   `bound_scope` (its delete-missing cleanup runs the bound delete contract)
   and every descendant row command carries it, so explicit delta deletes,
   link_delta unlinks and descendant inserts and updates on tables without a
@@ -39,7 +41,7 @@
 - A sync node compiled under a bound scope (scoped collection, engine
   tenant, trusted pin, or a bound parent or child command) is marked
   `bound_scope`, so its delete-missing cleanup runs the adapter's bound-scope
-  delete contract (w3exrev17 HIGH 1).
+  delete contract.
 
 - A DELETE under a bound scope (engine tenant, trusted or host scope, any
   required filter, query enforcement) carries `metadata.bound_scope`, so the
@@ -98,8 +100,7 @@
 - Catalog metadata may carry `trust: :base_verified | :unverified` (an
   adapter that could not fully resolve a column, e.g. a PostgreSQL domain
   chain); trust is only ever lowered, never raised above verified.
-- `test/fixtures/query_enforced_scalar_v2.json` re-copied from harness
-  15617c1 (714 cases, U115-U124 on resolved and unresolved domains).
+- `test/fixtures/query_enforced_scalar_v2.json` re-copied from the shared harness (714 cases, U115-U124 on resolved and unresolved domains).
 - Documented (integration guide section 6): host `:column_metadata` is
   host-owned DDL truth and fails open when wrong; prepared writes read the
   catalog before their transaction, so concurrent DDL in that window is not
@@ -128,7 +129,7 @@
   standalone compile) a query-enforced insert is refused as not evaluable.
 - `test/fixtures/query_enforced_scalar_v2.json` (704 cases) and
   `query_enforced_scalar_edges_v2.json` (532) are byte copies of the harness
-  corpora (harness 162ac39); the evaluator's type classes ship as
+  corpora; the evaluator's type classes ship as
   `priv/query_enforced_scalar_v2_type_classes.json`.
 
 - Host fields for MySQL-family exactness come only from host-installed
@@ -183,13 +184,13 @@
 - Graph children are checked on every column that names a root tenant
   column, whatever they declare: a root tenant_field column is bound to the
   trusted tenant and a root scope column must lie in the root's trusted site
-  pin (lesson 47b). Creation graphs (`DirectWrite.execute_graph`) and write
+  pin. Creation graphs (`DirectWrite.execute_graph`) and write
   plans resolve the target's engine tenant like execution. Only a query
   enforced as the host's trusted scope (`enforce_query(op, q, host_scope:
   true)`) can pin sites; a single pinned site is governed autofill; and an
   admitting Selecto-style tenant IN conjunct is intersected.
 
-- Lesson 47b: on a two-column domain under a trusted tenant, a write that sets
+- on a two-column domain under a trusted tenant, a write that sets
   the site column (every insert or upsert, an update assigning it, batch
   members, graph roots and children, owned-sync rows) is refused with
   `missing_tenant_scope` unless a trusted predicate pins the sites: the
@@ -199,14 +200,14 @@
   otherwise), and an omitted insert site is filled only when exactly one site
   is pinned. Writes that leave the site alone are unaffected.
 
-- Lesson 47: a trusted tenant (operation context, execution context or the
+- a trusted tenant (operation context, execution context or the
   target Selecto's engine tenant) bounds every write on a domain that declares
   `source.tenant_field`, with or without `writes.scope.tenant`: updates,
   deletes, upserts, batches and graph members AND `tenant_field = tenant`,
   inserts carry it, a tenant predicate that excludes it is `tenant_mismatch`
   and an admitting IN set is intersected. Bound upserts need the tenant column
   in their conflict target. Disagreeing trusted sources are `tenant_mismatch`.
-- Lesson 47a: on a two-column domain (tenant_id with a `site_id` write scope)
+- on a two-column domain (tenant_id with a `site_id` write scope)
   the trusted tenant binds `tenant_id`, never `site_id`. The site is pinned
   only by positive host/required site conjuncts, which confine inserted sites
   (a single pinned site fills an omitted one). A graph child whose tenant field

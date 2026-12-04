@@ -22,7 +22,7 @@ domain = domain
 ```
 
 
-The [protocol authoring guide](https://github.com/seeken/selecto-protocol/blob/main/docs/data-rules-authoring.md) explains the full vocabulary and fifteen
+The protocol authoring guide (shared specification) explains the full vocabulary and fifteen
 checked scenarios. All four Lead runtimes load and evaluate those shared synthetic
 examples; host-dependent alternatives are identified explicitly.
 

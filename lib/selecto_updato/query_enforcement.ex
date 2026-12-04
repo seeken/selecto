@@ -662,7 +662,7 @@ defmodule SelectoUpdato.QueryEnforcement do
     do: {:error, %{reason: :unsupported_candidate_predicate, predicate: predicate}}
 
   # A column operand on the right (a column pair) is never read as a literal
-  # and two candidate columns are never compared in process (wave-3 9i).
+  # and two candidate columns are never compared in process.
   defp evaluate_scalar(operator, {:field, field}, expected, candidate, columns) do
     field = Core.field_id(field)
 

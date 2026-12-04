@@ -1374,7 +1374,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp to_field_value(selecto, conf, value) do
-    # R3c2 FINAL: a scope literal is checked as written, before the declared
+    # 2 FINAL: a scope literal is checked as written, before the declared
     # type parses it (" 1", "+1" and "-0" would otherwise become 1 and 0).
     raw_literal!(selecto, conf, value)
 
@@ -1549,8 +1549,7 @@ defmodule Selecto.Builder.Sql.Where do
   # (MySQL, MariaDB) decide on the stored bytes; every other comparison, and
   # every other adapter, renders exactly as before.
   # A host, trusted, required or tenant comparison on a column stored as
-  # TIMESTAMP compiles zone-independently (ExactCompare.storage_kind/4,
-  # item 62a); every other comparison renders as before.
+  # TIMESTAMP compiles zone-independently (ExactCompare.storage_kind/4); every other comparison renders as before.
   defp comparison_clause(selecto, conf, field, sel, operator, {:param, typed} = right) do
     value = plain_value(typed)
 
@@ -1562,7 +1561,7 @@ defmodule Selecto.Builder.Sql.Where do
         ExactCompare.unix_compare(sel, operator, value)
 
       # Character storage compares utf8mb4 bytes under every operator,
-      # whatever the declared type (R3, R16, R26: an integer-declared VARCHAR
+      # whatever the declared type (an integer-declared VARCHAR
       # never matches '01' or ' 1').
       :mysql_text ->
         ExactCompare.binary_compare(sel, operator, value)
@@ -1576,7 +1575,7 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
-  # R3 clarification 2: a scope comparison that keeps the native compare on
+  # a scope comparison that keeps the native compare on
   # a non-text storage type binds only literals the type represents
   # exactly; '1.4' or '1e0' against an INTEGER, or '1.005' against
   # DECIMAL(10,2), would be rounded by the cast and is refused.
@@ -1598,9 +1597,9 @@ defmodule Selecto.Builder.Sql.Where do
   # How a host, trusted, required or tenant comparison on `field` must be
   # compiled on the adapter's storage (types loaded by prepare_read/2):
   # - :duck_text, a DuckDB VARCHAR identity column (bytes, every operator);
-  # - :timestamp, a MySQL-family TIMESTAMP column (epoch, item 62a);
+  # - :timestamp, a MySQL-family TIMESTAMP column (epoch);
   # - :mysql_text, a MySQL-family character column (ranges and patterns by
-  #   utf8mb4 bytes, R3; equality already compares exactly);
+  #   utf8mb4 bytes; equality already compares exactly);
   # - :unresolved, a declared temporal column the lookup did not resolve;
   # - nil, anything else (and every caller-only comparison).
   defp identity_kind(selecto, conf, field) do
@@ -1630,7 +1629,7 @@ defmodule Selecto.Builder.Sql.Where do
     do:
       match?({tag, _} when tag in [:computed_value, :computed_predicate], Map.get(conf, :select))
 
-  # A computed scope field (R15): a computed predicate compiles through this
+  # A computed scope field: a computed predicate compiles through this
   # builder, so its comparisons are handled where they occur; a computed
   # value that reads a TIMESTAMP-stored column as a value (cast, concat, a
   # date part, a coalesce of it, rather than only inside a CASE condition)
@@ -1652,7 +1651,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   # A text, date-part or format operator on a TIMESTAMP scope column is
-  # zone-dependent (R4, R15): refused.
+  # zone-dependent: refused.
   defp refuse_timestamp_operator(selecto, field, what) do
     if identity_kind(selecto, safe_field_conf(selecto, field), field) in [:timestamp, :unresolved],
       do:
@@ -1716,7 +1715,7 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
-  # LIKE-family operators (R3, R4): on a MySQL-family character scope
+  # LIKE-family operators: on a MySQL-family character scope
   # column they compare utf8mb4 bytes; on a DuckDB VARCHAR scope column they
   # run under COLLATE posix; on a TIMESTAMP scope column they are
   # zone-dependent and refused.
@@ -1753,7 +1752,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   # IN lists on identity columns: DuckDB VARCHAR by bytes; a TIMESTAMP
-  # scope list as exact epoch equalities (item 62a); nil otherwise.
+  # Scope list as exact epoch equalities; nil otherwise.
   defp identity_list(selecto, conf, field, sel, values, negate?) do
     values = Enum.map(values, &plain_value/1)
 
@@ -1917,7 +1916,7 @@ defmodule Selecto.Builder.Sql.Where do
   # written, so "person.name" never makes the root "name" exact), compares
   # exactly; the mode comes from the field's own declared type.
   # Exact equality is for scope comparisons only (provenance); the caller's
-  # own =, != and IN keep native semantics like its ranges (R12, item 55).
+  # own =, != and IN keep native semantics like its ranges.
   defp exact?(selecto, conf, field) do
     with true <- ExactCompare.enabled?(selecto),
          true <- ExactCompare.in_scope?(),

@@ -84,7 +84,7 @@ defmodule SelectoUpdato.Tenant do
     case canonical_tenant_scope(operation) do
       scope when is_map(scope) ->
         # The trusted tenant binds the declared tenant_field, also on a
-        # two-column domain whose scope column differs (lesson 47a).
+        # two-column domain whose scope column differs.
         scope =
           case declared_tenant_field(operation) do
             nil -> scope
@@ -619,8 +619,7 @@ defmodule SelectoUpdato.Tenant do
         require_tenant_filter(acc, filter)
       end)
 
-    # Trusted required filters may pin a two-column domain's sites (lesson
-    # 47b); caller filters on the operation never do.
+    # Trusted required filters may pin a two-column domain's sites; caller filters on the operation never do.
     trusted =
       Keyword.get(operation.opts || [], :trusted_required_filters, []) ++ required_filters
 
@@ -771,7 +770,7 @@ defmodule SelectoUpdato.Tenant do
   end
 
   # The domain's declared source.tenant_field, which a trusted tenant binds on
-  # writes (lessons 47 and 47a).
+  # writes.
   defp declared_tenant_field(%Operation{domain: %{} = domain}) do
     domain
     |> map_get_lenient(:source)

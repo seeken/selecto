@@ -106,7 +106,7 @@ defmodule SelectoUpdato.Operation do
     evidence = SelectoUpdato.QueryEnforcement.capture(selecto, opts)
 
     # Query evidence never adds tenant authority. Only a host's trusted scope
-    # (`host_scope: true`) may pin a two-column domain's sites (lesson 47b).
+    # (`host_scope: true`) may pin a two-column domain's sites.
     evidence =
       if Keyword.get(opts, :host_scope) == true,
         do: Map.put(evidence, :host_scope, true),

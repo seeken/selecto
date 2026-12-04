@@ -3,7 +3,7 @@ defmodule Selecto.StorageIdentityCompareTest do
 
   # Comparisons compiled from the storage types an adapter loads before a
   # read (`prepare_read/2`):
-  # - MySQL-family (item 62a): a host, trusted, required or tenant
+  # - MySQL-family: a host, trusted, required or tenant
   #   comparison, or an association `where` pin, on a column stored as
   #   TIMESTAMP compares UNIX_TIMESTAMP(col) with an epoch computed in
   #   Elixir, so a time_zone switch inside the statement cannot move it;
@@ -88,7 +88,7 @@ defmodule Selecto.StorageIdentityCompareTest do
     {String.replace(sql, ~r/\s+/, " "), params}
   end
 
-  # Storage types are keyed by relation, then column (H1, R18).
+  # Storage types are keyed by relation, then column.
   @events_types %{
     "id" => MapSet.new(["int"]),
     "org_key" => MapSet.new(["varchar"]),
@@ -124,7 +124,7 @@ defmodule Selecto.StorageIdentityCompareTest do
         [{"note", "x"}]
       )
 
-    # Exact on its own: a zero date keeps the native comparison (R5).
+    # Exact on its own: a zero date keeps the native comparison.
     assert sql =~
              "(CASE WHEN selecto_root.ts = 0 THEN selecto_root.ts < ? " <>
                "ELSE UNIX_TIMESTAMP(selecto_root.ts) < ? END)"

@@ -174,7 +174,7 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   @doc """
-  A domain relation's name under its root (R59): its own declared schema, else
+  A domain relation's name under its root: its own declared schema, else
   the root's, so a schema entry with none never falls to the connection's path.
   """
   @spec relation_under(map(), map()) :: atom() | String.t() | nil

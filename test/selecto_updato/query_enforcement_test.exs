@@ -210,7 +210,7 @@ defmodule SelectoUpdato.QueryEnforcementTest do
   end
 
   test "an attached engine tenant is enforced with the query, applied or not" do
-    # Lesson 43: a trusted engine tenant bounds every query-scoped write; an
+    # a trusted engine tenant bounds every query-scoped write; an
     # unapplied tenant must not be dropped from the captured predicate.
     domain = put_in(@domain, [:source, :tenant_field], :tenant_id)
     attached = Selecto.with_tenant(query([{:name, "x"}], domain), %{tenant_id: 7})

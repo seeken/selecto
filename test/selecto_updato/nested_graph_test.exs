@@ -371,9 +371,9 @@ defmodule SelectoUpdato.NestedGraphTest do
   end
 
   test "a site-column child of a two-column root stays within the root's pinned site" do
-    # Lesson 47a addendum: the engine value binds the root tenant_id; a child
+    # the engine value binds the root tenant_id; a child
     # whose tenant field is the scope column is never bound to it.
-    # Lesson 47b: only trusted predicates pin sites; a caller filter does not.
+    # only trusted predicates pin sites; a caller filter does not.
     insert = fn required, filters, child_site ->
       item =
         if is_nil(child_site),
@@ -405,7 +405,7 @@ defmodule SelectoUpdato.NestedGraphTest do
   end
 
   test "graph children storing root tenant columns are checked against the root sets" do
-    # Lesson 47b: whatever a child declares, a column naming the root scope
+    # whatever a child declares, a column naming the root scope
     # column must lie in the root's trusted site pin, and a column naming the
     # root tenant_field is bound to the trusted tenant.
     with_columns = fn item ->
@@ -461,7 +461,7 @@ defmodule SelectoUpdato.NestedGraphTest do
   end
 
   test "a child keeping its own tenancy also binds the root tenant column" do
-    # Round 4: a child declaring tenant_field org_id that also stores the
+    # A child declaring tenant_field org_id that also stores the
     # root's tenant_id and site_id keeps its org binding and gains the root
     # column checks, as on a one-column root.
     item =
@@ -500,7 +500,7 @@ defmodule SelectoUpdato.NestedGraphTest do
   end
 
   test "children of a root tenanted only by writes.scope.tenant are bound too" do
-    # Round 5 (lessons 24/29k): order_domain() declares no source.tenant_field;
+    # order_domain() declares no source.tenant_field;
     # its tenancy is writes.scope.tenant on tenant_id.
     child = fn fields, write_fields ->
       domain(

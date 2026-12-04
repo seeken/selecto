@@ -1191,8 +1191,9 @@ defmodule Selecto do
 
   ## Options
 
-  - `:preserve_filters` - Whether to preserve existing filters (default: true)
-  - `:subquery_strategy` - How to generate the subquery (`:in`, `:exists`, `:join`)
+  - `:strategy` - Context subquery strategy: `:in` (default) or `:exists`.
+
+  Invalid targets or options raise `Selecto.Retarget.Error`.
 
   See `Selecto.Retarget` module for more details.
   """

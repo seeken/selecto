@@ -2,14 +2,14 @@
 
 Optional telemetry.v1 hooks preserve native `:telemetry` events and units, with host-owned SDK/export and a separate read-audit sink. Query text is disabled by default; only an explicit compiler proof can enable it. See [telemetry](docs/telemetry.md).
 
-As of the breaking 0.6.0 alpha, `Selecto.select/2` appends in order and preserves
+As of the breaking 0.6.0 beta, `Selecto.select/2` appends in order and preserves
 duplicates; `Selecto.filter/2` ANDs filters in call order. Empty append is a no-op.
 Use `replace_select/2` / `clear_select/1` and `replace_filter/2` / `clear_filter/1`
 for explicit resets. Required domain filters, recorded host predicates and trusted
 tenant scope survive every reset. Clearing selection restores the configured
 initial selection. See [native builder migration](docs/native_builder_migration.md).
 
-The 0.6.0 alpha also makes `configure/3` return `{:ok, engine}` or
+The 0.6.0 beta also makes `configure/3` return `{:ok, engine}` or
 `{:error, %Selecto.Error{}}`. Use `configure!/3` for raising construction.
 Reads, writes, actions and transactions share `%Selecto.Error{code, type, details}`;
 unknown external codes remain strings. See the
@@ -28,7 +28,7 @@ in [`docs/nested_composition_contract.md`](docs/nested_composition_contract.md),
 including immutable consumer projections, compatibility, target certification,
 and migration from custom nested forms or APIs.
 
-> Alpha software. Expect API churn and breaking changes while the core package is still being hardened.
+> Selecto 0.6.0 beta. Expect API changes before 1.0.
 
 Selecto includes bounded formal-verification suites for tenant query scope and
 provider/consumer domain compatibility. Run `mix selecto.verify`; see
@@ -46,18 +46,9 @@ It gives you:
 - CTEs, lateral joins, and other advanced SQL shapes
 - expression helpers and a named-function registry for reusable query AST
 
-## Optional SQL Server adapter
+## SQL Server support
 
-SQL Server and Azure SQL require the separate private, unreleased
-[`selecto_db_sqlserver`](https://github.com/seeken/selecto_db_sqlserver) package.
-Commercial terms for new work are undecided; no Hex release is available.
-Authorized hosts add its immutable Git commit and explicitly select
-`SelectoDBSQLServer.Adapter`. Backend identity remains `mssql`. Legacy
-`SelectoDBMSSQL` aliases are supplied only by that external package for its
-initial compatibility line; do not install the frozen old adapter alongside it.
-The core includes no SQL Server driver or vendor query renderer. An explicitly
-selected missing adapter raises an install-package error before connecting.
-
+SQL Server support was removed from this package.
 
 ## Ecosystem
 
@@ -470,7 +461,7 @@ states without replacing execution-time authorization.
 
 ## Status
 
-Current `0.6.0` alpha scope:
+Current `0.6.0` beta scope:
 
 - core query building is usable but not stable
 - Related-row predicates use `Selecto.Expr.related_exists("orders", {"total", {:gt, 500}})` or portable `["exists", "orders", ["gt", "total", 500]]`; see `Selecto.RelatedRowFilter`.
@@ -535,3 +526,7 @@ Declare trusted role/setting allow lists with `Selecto.DBContext.configure!/3` (
 pass `db_context: [role: name, settings: map]` to reads, streams and governed
 writes. PostgreSQL applies it in library-owned transactions and verifies it in
 caller-owned ones; other backends refuse it. See [the context guide](docs/db_context.md).
+
+## License
+
+Licensed under the [MIT License](LICENSE).

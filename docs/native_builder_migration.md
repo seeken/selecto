@@ -1,6 +1,6 @@
 # Native builder composition in 0.6.0
 
-This alpha implements native builder contract 1.0.0 (certification spec 4.0.0).
+This beta implements native builder contract 1.0.0 (certification spec 4.0.0).
 `select/2` no longer deduplicates. The former `Enum.uniq` served convenience,
 not SQL validity or governance: repeated fields are valid positional SQL output.
 Existing explicit alias validation and set-query mutation restrictions remain.

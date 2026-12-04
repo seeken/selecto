@@ -720,12 +720,11 @@ defmodule Selecto.Builder.Sql do
     domain_required_filters = Map.get(Selecto.domain(selecto), :required_filters, [])
     set_required_filters = Map.get(selecto.set, :required_filters, [])
 
-    # A trusted engine tenant is bound onto the root of every read (lesson 43).
+    # A trusted engine tenant is bound onto the root of every read.
     # Scope filters (required, trusted, engine tenant, and caller filters the
     # read boundary recorded as host evidence or a query member authored)
     # are marked by provenance, so their comparisons compile exactly on the
-    # adapter's storage while the caller's own keep native semantics
-    # (R12, R18, R24, R25).
+    # adapter's storage while the caller's own keep native semantics.
     host_filtered = List.wrap(Map.get(selecto.set, :host_filtered))
     scope = &{:selecto_scope, &1}
 
@@ -1341,7 +1340,7 @@ defmodule Selecto.Builder.Sql do
   end
 
   # A tenant relation reached across an untenanted hop carries the query's
-  # admitted tenants (lesson 41b).
+  # admitted tenants.
   defp append_carried_tenant_to_on_clause(base_on, selecto, join, config) do
     case Map.get(config, :carry_tenant_field) do
       nil ->

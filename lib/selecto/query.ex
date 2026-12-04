@@ -287,7 +287,7 @@ defmodule Selecto.Query do
           end)
 
     # The trusted engine tenant is bound onto every read and so onto every
-    # query-scoped write built from these filters (lesson 43).
+    # query-scoped write built from these filters.
     [
       required,
       if(Keyword.get(opts, :include_engine_tenant, true),

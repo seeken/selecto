@@ -405,10 +405,9 @@ defmodule SelectoUpdato.PortableCommand do
 
     trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
 
-    # Tenant-pin rule (coordinator decision under "bound tenant-like scope
-    # only"): a domain required filter that reads the declared tenant field
+    # Tenant-pin rule: a domain required filter that reads the declared tenant field
     # (source.tenant_field / writes.scope.tenant.field) is tenant-like and
-    # bounds the post-image whole. Detection is fail-closed (w3exrev16): a
+    # bounds the post-image whole. Detection is fail-closed: a
     # filter counts when ANY column it names, at any depth and under any
     # operator (ranges, OR arms, NOT, a nested AND given as one filter), is a
     # tenant field. Every other required filter bounds the pre-image only (an
@@ -1096,7 +1095,7 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # An upsert's conflict branch updates whichever row owns the conflicting
-  # key, so under a bound tenant (lesson 47) the conflict target must include
+  # key, so under a bound tenant  the conflict target must include
   # the bound tenant column; otherwise another tenant's row could be updated.
   defp validate_upsert_tenant_target(
          %Operation{type: :upsert} = operation,
@@ -1816,7 +1815,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp verify_tenant_filters(filters, field, tenant_id) do
     # Every positive tenant conjunct must admit the trusted tenant: an
     # equality to it, or an IN set containing it (intersected). One that
-    # excludes it is a tenant mismatch (lesson 47).
+    # excludes it is a tenant mismatch.
     excluding =
       Enum.find(filters, fn
         {filter_field, {comparator, values}}
@@ -2451,7 +2450,7 @@ defmodule SelectoUpdato.PortableCommand do
     root ++ schemas
   end
 
-  # R59: a reference resolves through the schema the domain declares for that
+  # a reference resolves through the schema the domain declares for that
   # relation, never the connection's path, where a namesake could answer for
   # it. With schemas declared, a bare name the domain does not know refuses.
   defp declared_relation(domain, contract, relation) do
@@ -2602,8 +2601,7 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp association_reference(_association, _schemas, _declared, _root, _assignments), do: nil
 
-  # An association's `table:` fallback names a relation like a reference does
-  # (R59): the root's, a schema's, or, with schemas declared, nothing known.
+  # An association's `table:` fallback names a relation like a reference does: the root's, a schema's, or, with schemas declared, nothing known.
   defp association_table(association, root, schemas) do
     case Core.map_value(association, :table) do
       nil ->
@@ -2760,15 +2758,15 @@ defmodule SelectoUpdato.PortableCommand do
     do: Enum.find(assignments, &(field_id(&1.field) == field_id(field)))
 
   @doc false
-  # Lessons 47 and 47a: a trusted engine tenant bounds every write on a domain
+  # a trusted engine tenant bounds every write on a domain
   # that declares `source.tenant_field`, with or without `writes.scope.tenant`,
   # and the bound column is that declared tenant_field.
   #
   #   * a single-column scope (scope field == tenant_field) is unchanged;
   #   * a two-column domain (scope field site_id) binds tenant_id instead. The
   #     site column is never bound to the engine value; it is pinned only by
-  #     positive site conjuncts in trusted predicates (`:site_pin`, lesson
-  #     47b): the domain's required filters, the trusted tenant context's
+  #     positive site conjuncts in trusted predicates (`:site_pin`
+  #     ): the domain's required filters, the trusted tenant context's
   #     required filters and an enforced host query, never request filters;
   #   * a domain without a write scope binds tenant_field when a trusted
   #     tenant is present;
@@ -2783,7 +2781,7 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # A graph child is checked on every column that names one of the root's
-  # tenant columns, whatever the child declares (lesson 47b): the root
+  # tenant columns, whatever the child declares: the root
   # tenant_field column is bound to the trusted tenant, and the root scope
   # column is confined to the root's trusted site pin (refused without one).
   defp graph_child_tenant_columns(contract, nil, _context), do: contract
@@ -2899,7 +2897,7 @@ defmodule SelectoUpdato.PortableCommand do
   @spec graph_root_tenant(Operation.t(), map()) :: map() | nil
   def graph_root_tenant(%Operation{} = operation, context) do
     # The root tenant column is source.tenant_field, else the write scope's
-    # tenant field (lessons 24 and 29k): a root tenanted only by
+    # tenant field: a root tenanted only by
     # writes.scope.tenant still checks its children's tenant columns.
     with {:ok, contract} <- compile_contract(operation.domain),
          declared when not is_nil(declared) <-
@@ -2924,7 +2922,7 @@ defmodule SelectoUpdato.PortableCommand do
       not tenant_field?(declared, root.field)
   end
 
-  # Sites pinned by trusted predicates only (lesson 47b): the domain's
+  # Sites pinned by trusted predicates only: the domain's
   # required filters, the trusted tenant context's required filters, and a
   # query enforced as the host's trusted scope. Caller filters on the write
   # and ordinary query evidence never pin a site.
@@ -2996,7 +2994,7 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp bind_site_pin(filters, _contract), do: {:ok, filters}
 
-  # Lesson 47b: under a trusted tenant, a write that sets the site column
+  # under a trusted tenant, a write that sets the site column
   # (every insert or upsert, and an update assigning it) needs a trusted site
   # pin, and its value must lie inside the pinned set. An insert omitting the
   # site is filled only when exactly one site is pinned.
@@ -3042,7 +3040,7 @@ defmodule SelectoUpdato.PortableCommand do
   # Values Updato itself fills from trusted sources (the single trusted site
   # pin, a graph child's root tenant column) are governed autofill: written
   # whether or not the column is caller-insertable. A caller-supplied value
-  # of the same column is checked like any other (lesson 47b).
+  # of the same column is checked like any other.
   defp governed_fill?(contract, %Operation{} = operation, field, value, context) do
     not caller_supplied?(operation, field) and
       (single_pinned_site?(contract, field, value) or
@@ -3062,7 +3060,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp has_field?(_values, _field), do: false
 
   # A graph child that keeps its own tenancy but also stores the root tenant
-  # column binds that column to the trusted tenant as well (lesson 47b).
+  # column binds that column to the trusted tenant as well.
   defp root_tenant_assignment(assignments, %Operation{type: type}, contract, context)
        when type in [:insert, :upsert, :update] do
     field = contract.scope[:root_tenant_column]

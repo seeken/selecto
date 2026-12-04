@@ -110,7 +110,7 @@ defmodule Selecto.Executor do
 
   # The adapter options of a Selecto read: the read mark, and the
   # schema-qualified relation names an adapter resolved in prepare_read/2
-  # (PostgreSQL, ruling R23b).
+  # (PostgreSQL).
   defp read_opts(selecto, opts) do
     raw? = raw_sql?(selecto)
 
@@ -258,7 +258,7 @@ defmodule Selecto.Executor do
   # the origin's tables also name is listed as `forbidden`: the origin would
   # read the target's list for its own table (prepare_read/1 refuses it). Each
   # entry's `roots` are the queries whose declared `source_schema` its tables
-  # take, nearest first: its own, then a retarget origin's (R59: a target
+  # take, nearest first: its own, then a retarget origin's (a target
   # declaring none takes its origin's), then its enclosing queries'.
   #
   # Each entry also carries its `kind` (:query, :member, :origin, :nested,
@@ -476,7 +476,7 @@ defmodule Selecto.Executor do
 
   @doc false
   # A CTE spec's name; every name a raw CTE's text (`{:raw_cte, sql, params}`,
-  # the host's own, R68) defines as `dialect` lexes it (Selecto.Builder.RawCte);
+  # the host's own) defines as `dialect` lexes it (Selecto.Builder.RawCte);
   # [] for raw text that does not parse, which prepare_read/1 refuses
   # (`raw_cte_unparsed`).
   def list_name(spec, dialect \\ :any)

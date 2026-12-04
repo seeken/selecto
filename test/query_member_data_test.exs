@@ -216,7 +216,7 @@ defmodule Selecto.QueryMemberDataTest do
   end
 
   test "an aliased plain field selection is a typed refusal, not a CondClauseError" do
-    # w3exrev15 LOW: %{"as" => .., "field" => ..} without :value or :aggregate.
+    # %{"as" =>.., "field" =>..} without :value or :aggregate.
     bad = %{
       laterals: %{
         aliased: %{

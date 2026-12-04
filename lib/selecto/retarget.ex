@@ -352,7 +352,7 @@ defmodule Selecto.Retarget do
 
   defp scope_keys(config), do: Map.get(config, :scope_keys) || []
 
-  # A target reached through scope keys (lesson 41: authored scope keys or a
+  # A target reached through scope keys (authored scope keys or a
   # tenant pair confine the association, the target declares no tenant_field)
   # is identified by its primary key AND those keys: the same id can belong to
   # several scopes. The outer query matches the whole tuple, at the context's
@@ -383,7 +383,7 @@ defmodule Selecto.Retarget do
          "#{context_alias}.#{quote_id.(Sql.projection_alias(index))}", mode}
       end)
 
-    # R46 FINAL-2: a row-constructor IN compares by operator lookup; with
+    # a row-constructor IN compares by operator lookup; with
     # explicit operators the membership is the EXISTS form, whose equalities
     # name pg_catalog's operator.
     explicit? =
@@ -721,7 +721,7 @@ defmodule Selecto.Retarget do
   # The domain rooted at the target relation: its own associations and the
   # join subtree below the target, over the same schemas.
   # A two-column domain keeps its tenant columns so every later hop still
-  # pairs by name (lesson 41b).
+  # pairs by name.
   defp target_domain(domain, relation, joins) do
     columns = Selecto.Tenant.domain_tenant_columns(domain)
 
@@ -745,8 +745,7 @@ defmodule Selecto.Retarget do
   # conditions on that field. A root whose required filters cannot reach it
   # fails closed rather than reading every tenant's target rows.
   defp carry_tenant_scope!(retargeted, origin, plan) do
-    # A trusted tenant on a shared root is refused rather than bound (lesson
-    # 42), so no hop of the path, however deep, is read under it unbounded.
+    # A trusted tenant on a shared root is refused rather than bound, so no hop of the path, however deep, is read under it unbounded.
     require_bindable_shared_root!(origin, plan)
 
     # A trusted tenant the origin root cannot bind (a context naming another
@@ -759,10 +758,9 @@ defmodule Selecto.Retarget do
 
     cond do
       # An untenanted target, or the scope column of a two-column domain
-      # (bounded by the context path's by-name pairing, lesson 41c), is bounded
+      # (bounded by the context path's by-name pairing), is bounded
       # by the context. The tenant relations and members it reaches later carry
-      # the scoped origin's admitted tenants (origin_column_query/2, lesson
-      # 41b). An origin whose scope cannot be carried is refused.
+      # the scoped origin's admitted tenants (origin_column_query/2). An origin whose scope cannot be carried is refused.
       is_nil(target_field) or (length(columns) > 1 and target_field != root_field) ->
         if not is_nil(root_field) and not Selecto.Tenant.scoped?(origin) and
              Selecto.Tenant.carry_conditions(origin, root_field) == :error do
@@ -784,7 +782,7 @@ defmodule Selecto.Retarget do
   # The scoped origin of a retargeted query projected onto the root column
   # whose values a relation's `target_field` takes (by name in a two-column
   # domain): the admitted tenant set a tenant relation reached later from an
-  # untenanted retarget target is bound to (lesson 41b). `:error` when the
+  # untenanted retarget target is bound to. `:error` when the
   # origin root has no such column.
   @spec origin_column_query(Types.t(), String.t()) :: {:ok, Types.t()} | :error
   def origin_column_query(selecto, target_field) do

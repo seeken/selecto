@@ -1,5 +1,5 @@
 defmodule SelectoUpdato.TrustedScopeBindingTest do
-  # w3exrev15: a trusted context's required filters bind every graph child
+  # A trusted context's required filters bind every graph child
   # that has the field (pre-image and post-image), a child that cannot be
   # bound refuses the graph, and no compile option exempts a command from
   # them. A required filter pinning the declared tenant column bounds the
@@ -186,7 +186,7 @@ defmodule SelectoUpdato.TrustedScopeBindingTest do
   end
 
   test "a sync node under a bound scope marks its cleanup for the delete contract" do
-    # w3exrev17 HIGH 1.
+    #
     sync =
       &(&1
         |> SelectoUpdato.filters([{"id", 50}])
@@ -333,7 +333,7 @@ defmodule SelectoUpdato.TrustedScopeBindingTest do
   end
 
   test "any required filter reading the tenant column, in any shape, bounds the post-image" do
-    # w3exrev16 items 10/10a: fail-closed, any depth, any operator.
+    # fail-closed, any depth, any operator.
     t = "org_key"
     update = &(&1 |> SelectoUpdato.filter({:id, 1}) |> SelectoUpdato.update(%{name: "u"}))
 
@@ -388,7 +388,7 @@ defmodule SelectoUpdato.TrustedScopeBindingTest do
   end
 
   test "a delete under a bound scope is marked for the adapter's trigger check" do
-    # w3exp5 item 17.
+    #
     with_delete = fn domain ->
       put_in(domain, [:writes, :operations, :delete], %{
         enabled: true,

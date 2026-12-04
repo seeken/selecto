@@ -193,7 +193,7 @@ defmodule Selecto.Rule.FieldRules do
                   "steps" => steps(get(spec, :normalize))
                 })
 
-              # The coordinator defines normalization as a separate location binding.
+              # The contract defines normalization as a separate location binding.
               {r,
                entries ++
                  [

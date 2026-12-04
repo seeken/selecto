@@ -1,8 +1,8 @@
 defmodule Selecto.AssociationTenantPairingTest do
-  # Lesson 41: authored scope keys never replace tenant pairing, two-column
+  # authored scope keys never replace tenant pairing, two-column
   # domains pair by name at every hop, and a shared hop carries the root's
-  # admitted tenants. Lesson 42: a trusted tenant on a shared root is a typed
-  # refusal. Lesson 43: a trusted tenant binds the root of every read.
+  # admitted tenants. a trusted tenant on a shared root is a typed
+  # refusal. a trusted tenant binds the root of every read.
   use ExUnit.Case, async: true
 
   alias SelectoDBSQLite.Adapter

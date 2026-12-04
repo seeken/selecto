@@ -378,7 +378,7 @@ defmodule Selecto.ScopedJoinTest do
     refute sql =~ ~s(sub_child_orders."child_tenant" = j_customer."organization_id")
     refute sql =~ ~s(sub_child_orders."child_tenant" = selecto_root."tenant_id")
 
-    # A scoped root carries its tenant across the shared hop (lesson 41b).
+    # A scoped root carries its tenant across the shared hop.
     {sql, [7]} =
       domain
       |> flattened_query(:json_agg)

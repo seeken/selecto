@@ -1,7 +1,6 @@
-# 0.6.0 alpha: errors, configuration and transaction migration
+# 0.6.0 beta: errors, configuration and transaction migration
 
-This is an authorized breaking alpha migration. Core already used 0.6.0 for the
-compose migration; this change belongs to that same unreleased line. Release
+This 0.6.0 beta includes breaking error and construction changes. Install
 core (including bundled SelectoUpdato), PostgreSQL adapter and API host together.
 
 Replace direct construction:

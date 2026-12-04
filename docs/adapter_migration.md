@@ -10,7 +10,6 @@ Selecto now expects app-owned database adapter packages.
   - `selecto_db_postgresql`
   - `selecto_db_mysql`
   - `selecto_db_mariadb`
-  - `selecto_db_mssql`
   - `selecto_db_duckdb`
   - `selecto_db_sqlite`
 
@@ -21,8 +20,8 @@ Add `selecto` plus the adapter package your app needs:
 ```elixir
 def deps do
   [
-    {:selecto, ">= 0.5.0 and < 0.6.0"},
-    {:selecto_db_postgresql, ">= 0.5.0 and < 0.6.0"}
+    {:selecto, ">= 0.6.0 and < 0.7.0"},
+    {:selecto_db_postgresql, ">= 0.6.0 and < 0.7.0"}
   ]
 end
 ```
@@ -44,7 +43,7 @@ adapter and adapter-specific connection input to `Selecto.configure/3`; core
 stores the resulting connection as an opaque runtime handle and does not infer
 a database from its shape.
 
-## 0.5 Migration Checklist
+## Upgrading from 0.4.x to 0.6.0
 
 - Add the database adapter package explicitly and pass its adapter module when
   configuring Selecto. There is no implicit PostgreSQL default.

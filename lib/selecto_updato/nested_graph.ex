@@ -769,12 +769,12 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   # Bound status flows from the root, or from any node, to every descendant
-  # write and delete at every depth (w3exrev18 item 33): if the root or any
+  # write and delete at every depth: if the root or any
   # node is bound (engine tenant, trusted pin, query enforcement, a scoped
   # collection, a bound command), every node is marked `bound_scope` (its
   # delete-missing cleanup runs the bound delete contract) and every row
   # command carries `bound_scope`: explicit delta deletes, link_delta
-  # unlinks, and descendant inserts and updates (item 33a), so the adapter
+  # Unlinks, and descendant inserts and updates, so the adapter
   # refuses statement-level triggers and rules for each.
   defp propagate_bound_scope(%Node{} = root_node, child_nodes, %Operation{} = operation, opts) do
     nodes = [root_node | child_nodes]
@@ -805,7 +805,7 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp bind_row(row), do: row
 
-  # A delete-missing cleanup is a bound-scope delete (w3exrev17) when the
+  # A delete-missing cleanup is a bound-scope delete when the
   # collection is scoped (tenant or required filters), a trusted pin or
   # engine tenant governs the graph, or the parent or any child command is
   # itself bound (post-image, query enforcement, tenant fields).
@@ -1960,7 +1960,7 @@ defmodule SelectoUpdato.NestedGraph do
        })}
 
   # The candidate scope of a child collection follows the same tenant binding
-  # as its writes (lessons 47 and 47a): the declared tenant_field bound to the
+  # as its writes: the declared tenant_field bound to the
   # trusted tenant, or a site-column child confined to the root's pinned sites.
   defp collection_scope_predicate(contract, child_domain, opts) do
     context = Keyword.get(opts, :context, %{})

@@ -217,7 +217,7 @@ defmodule Selecto.Verification.QuerySafety do
 
   defp expected_valid?(%{context: :prefix}), do: true
   # An attached trusted tenant is bound onto the root of every read, applied
-  # explicitly or not (lesson 43).
+  # explicitly or not.
   defp expected_valid?(%{context: :compound_tenant}), do: true
   defp expected_valid?(%{context: :tenant_id}), do: true
   defp expected_valid?(_state), do: false

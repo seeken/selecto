@@ -422,9 +422,8 @@ defmodule Selecto.Tenant do
   # the query reads outside its own joins: a retarget target or a query member.
   #
   # Conjuncts carry by value: in a one-column domain from the root tenant
-  # field, in a two-column domain only from the same-named column (lesson
-  # 41c). A retargeted query whose origin is scoped carries the origin's
-  # admitted values of that column as a subquery (lesson 41b). `:unscoped` when
+  # field, in a two-column domain only from the same-named column. A retargeted query whose origin is scoped carries the origin's
+  # admitted values of that column as a subquery. `:unscoped` when
   # the query has no scope at all; `:error` when it is scoped (or has required
   # filters) but its scope cannot be carried onto `target_field`.
   @spec carry_conditions(Selecto.Types.t(), atom() | String.t()) ::
@@ -497,8 +496,7 @@ defmodule Selecto.Tenant do
   end
 
   # The filters that scope a read: required, engine-bound and host-applied
-  # filters, the same set tenant_boundary/2 accepts as a host scope (lesson
-  # 41f). A request filter only ever adds binding.
+  # filters, the same set tenant_boundary/2 accepts as a host scope. A request filter only ever adds binding.
   defp scope_filters(selecto) do
     set = Map.get(selecto, :set) || %{}
 
@@ -512,7 +510,7 @@ defmodule Selecto.Tenant do
   # Whether an unscoped read's filters nonetheless read a tenant column (for
   # example `tenant_id IN (7, 8)` under OR, NOT 9, or `< 9`): such a scope
   # cannot be carried across a shared hop and is refused rather than read
-  # unbounded (lesson 41, N4).
+  # unbounded.
   @spec unprovable_scope?(Selecto.Types.t()) :: boolean()
   def unprovable_scope?(selecto) do
     columns = domain_tenant_columns(selecto)
@@ -580,7 +578,7 @@ defmodule Selecto.Tenant do
   def domain_tenant_columns(_domain), do: []
 
   @doc false
-  # The engine tenant bound onto the root of every read (lesson 43): the
+  # The engine tenant bound onto the root of every read: the
   # attached trusted tenant on the root's DECLARED tenant_field, when the
   # tenant context names that field. Anything else is unbindable and refused.
   @spec engine_filters(Selecto.Types.t()) :: [Selecto.Types.filter()]
@@ -596,7 +594,7 @@ defmodule Selecto.Tenant do
   end
 
   # A trusted tenant the root cannot bind: no declared tenant_field (a shared
-  # root, lesson 42), or a context naming another column.
+  # root), or a context naming another column.
   defp unbindable_tenant?(selecto) do
     context = tenant(selecto) || %{}
 
@@ -661,8 +659,7 @@ defmodule Selecto.Tenant do
     1. The query carries a trusted tenant attached with `with_tenant/2` whose
        tenant field is the domain's tenant field. For writes the executor binds
        the tenant to that declared field, with or without `writes.scope.tenant`
-       (on a two-column domain the scope column is not bound to it; lessons 47
-       and 47a). For reads the caller ANDs the tenant into the read, as
+       (on a two-column domain the scope column is not bound to it). For reads the caller ANDs the tenant into the read, as
        `require_read_boundary/2` does.
     2. The trusted host scope holds a positive tenant conjunct (see
        `tenant_conjunct?/2`). The trusted host scope is the domain and query
@@ -704,7 +701,7 @@ defmodule Selecto.Tenant do
 
         cond do
           # A trusted tenant on the declared tenant_field bounds reads and
-          # writes alike; the write executor binds it (lesson 47).
+          # writes alike; the write executor binds it.
           not is_nil(tenant_id) ->
             {:ok, {:tenant, tenant_id}}
 
@@ -1043,7 +1040,7 @@ defmodule Selecto.Tenant do
     end
   end
 
-  # A trusted tenant is bound onto the root of every read (lesson 43). A
+  # A trusted tenant is bound onto the root of every read. A
   # required tenant conjunct that excludes it is a mismatch; one that admits it
   # is intersected. Ordinary filters (host or request) are ANDed with the
   # binding in SQL, so a disagreeing one simply matches no rows.

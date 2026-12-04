@@ -532,7 +532,7 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
       parents =
         dataset["accounts"]["rows"]
         |> Enum.filter(fn account ->
-          # Authored scope keys never replace the tenant pair (lesson 41).
+          # Authored scope keys never replace the tenant pair.
           Enum.at(person, 3) == hd(account) and
             Enum.at(person, 1) == Enum.at(account, 1) and
             (parent_scope != :explicit_identity or hd(account) == 201)

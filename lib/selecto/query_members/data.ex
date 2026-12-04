@@ -323,7 +323,7 @@ defmodule Selecto.QueryMembers.Data do
     |> maybe(get(query, :limit), &Selecto.limit(&1, &2))
   end
 
-  # An authored member filter is host scope (brief item 12, R24): it is
+  # An authored member filter is host scope: it is
   # recorded as host evidence so it compiles under every scope rule.
   defp member_filter(selecto, filter) do
     selecto = Selecto.filter(selecto, filter)

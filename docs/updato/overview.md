@@ -22,7 +22,7 @@ The following opt-in regression instructions require a Selecto source checkout:
 - `integration/updato/broad_writes/README.md` covers native broad-write counts,
   public bulk gates and late atomic-batch rollback.
 
-> Alpha software. Write-path APIs are still evolving.
+> Selecto 0.6.0 beta. Write-path APIs are still evolving.
 
 The `SelectoUpdato` modules bundled with `selecto` add write operations to
 Selecto domains.

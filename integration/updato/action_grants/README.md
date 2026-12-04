@@ -24,7 +24,7 @@ The initial runtime reproduced a documented defect: an execute grant survived
 a rejected preview-phase substitution. Restoring the original context and
 retrying the same builder then actually updated row 1. The complete native
 before/after states and driver result are retained in
-`/tmp/selecto-action-grants-native-red.test-a22714df247c.json`; the failed test
+the test output file; the failed test
 is in `/tmp/selecto-action-grants-native-red.log`. This was a grant-lifecycle
 failure, not a tenant leak. A second real native-service reproduction showed
 the same early-refusal problem for a registered contract-only plan:

@@ -1,5 +1,5 @@
 defmodule Selecto.Write.GraphCleanupScopeTest do
-  # w3exrev17 HIGH 1: a node compiled under a bound scope hands
+  # a node compiled under a bound scope hands
   # `bound_scope` on to its delete-missing cleanup command, so the adapter
   # applies the bound-scope delete contract to it.
   use ExUnit.Case, async: true

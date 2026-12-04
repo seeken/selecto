@@ -26,7 +26,7 @@ defmodule SelectoUpdato.Executor do
   end
 
   # A trusted engine tenant attached to the target Selecto bounds the write
-  # like an execution-context tenant (lesson 47). It must name the domain's
+  # like an execution-context tenant. It must name the domain's
   # declared tenant_field and agree with any execution-context tenant.
   @doc false
   def engine_tenant_opts(%Operation{} = operation, %Selecto{} = selecto, opts) do
@@ -399,7 +399,7 @@ defmodule SelectoUpdato.Executor do
           {:ok, Selecto.Write.Command.t() | Selecto.Write.Graph.t()} | {:error, Error.t()}
   def build_write_plan(%Operation{} = operation, %Selecto{} = selecto) do
     # Inspection follows execution: the target's engine tenant and the trusted
-    # execution scope apply (lesson 47).
+    # execution scope apply.
     with {:ok, opts} <- engine_tenant_opts(operation, selecto, []),
          operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts),
          {:ok, command, _context} <- PortableCommand.compile_internal(operation, opts),

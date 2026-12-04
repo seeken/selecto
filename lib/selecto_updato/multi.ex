@@ -209,8 +209,7 @@ defmodule SelectoUpdato.Multi do
   defp compile_operations(operations, selecto, opts, protected?) do
     operations
     |> Enum.reduce_while({:ok, [], %{}}, fn {name, operation}, {:ok, commands, context} ->
-      # A trusted engine tenant on the target bounds every batch member
-      # (lesson 47).
+      # A trusted engine tenant on the target bounds every batch member.
       case SelectoUpdato.Executor.engine_tenant_opts(operation, selecto, opts) do
         {:ok, opts} ->
           operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts)

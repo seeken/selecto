@@ -1,8 +1,7 @@
 defmodule Selecto.Builder.RawCte do
   @moduledoc false
 
-  # The names a raw CTE's text (`{:raw_cte, sql, params}`, the host's own text,
-  # R68) defines: one or more plain definitions
+  # The names a raw CTE's text (`{:raw_cte, sql, params}`, the host's own text) defines: one or more plain definitions
   #
   #     name [(columns)] AS [NOT] [MATERIALIZED] ( body ) [, ...]
   #

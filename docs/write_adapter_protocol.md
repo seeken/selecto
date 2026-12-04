@@ -1,8 +1,7 @@
 # Portable write adapter protocol
 
-This document describes the Selecto 0.4.13 default-branch contract. Until the
-coordinated packages are published, released Hex versions may expose the older
-capability shape.
+This document describes the Selecto 0.6.0 beta portable write contract.
+The `SelectoUpdato` modules below are bundled inside core Selecto.
 
 ## Ownership
 

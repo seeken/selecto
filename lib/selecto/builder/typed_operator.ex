@@ -1,7 +1,7 @@
 defmodule Selecto.Builder.TypedOperator do
   @moduledoc false
 
-  # Explicit operators (ruling R46 FINAL-2). On an adapter that loads the
+  # Explicit operators. On an adapter that loads the
   # catalog operator types of a read's columns (`:pg_operator_types`, from
   # PostgreSQL's prepare_read/2), every generated comparison and pattern is
   # written as
@@ -20,7 +20,7 @@ defmodule Selecto.Builder.TypedOperator do
   # aggregate) renders the plain form: the adapter's last step
   # (SelectoDBPostgreSQL.Qualify) types it by query scope, or refuses it. It
   # is never defaulted to pg_catalog's operator, which would turn a citext
-  # comparison into a text one (R49c). Without loaded types (compile-only
+  # comparison into a text one. Without loaded types (compile-only
   # SQL, other adapters) every function here renders the plain form,
   # unchanged.
 
@@ -319,7 +319,7 @@ defmodule Selecto.Builder.TypedOperator do
   def write_class(operator) when operator in [:neq], do: :inequality
   def write_class(_operator), do: :range
 
-  # R50: an operator in an extension's schema (commonly writable) takes
+  # an operator in an extension's schema (commonly writable) takes
   # operands cast to the member's own type, the subquery's column included,
   # so nothing planted beside it over a domain can be chosen.
   defp typed_fragment("pg_catalog", _arg, fragment), do: fragment

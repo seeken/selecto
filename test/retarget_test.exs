@@ -308,7 +308,7 @@ defmodule Selecto.RetargetTest do
     end
 
     test "an attached tenant that was never applied is bound through a retarget" do
-      # Lesson 43: the engine tenant binds the origin root, so the retarget
+      # the engine tenant binds the origin root, so the retarget
       # context and a tenant-scoped target both carry it.
       for target <- [:orders, :product] do
         {sql, params} =
