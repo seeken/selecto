@@ -192,6 +192,13 @@ to binary floating point. Overflow and nonzero underflow refuse with the usual
 typed parameter diagnostic. Numeric input is not converted into a declared
 `string` parameter.
 
+Literal text helpers (`starts_with`, `text_contains`, `ends_with`, and their
+`_ci` variants) accept `{:param, id}` operands in segments, just like the
+canonical `{field, {operator, {:param, id}}}` form. Placeholders remain visible
+to `parameterized_fields/2` until application. Missing or invalid segment
+parameters raise `ArgumentError`; resolved
+literal text operands must be strings.
+
 ## Governance boundaries
 
 Named definitions add application intent; they do not weaken domain policy.

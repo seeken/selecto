@@ -86,6 +86,9 @@ defmodule Selecto.Expr do
   def normalize({:starts_with, field, value}), do: starts_with(field, value)
   def normalize({:text_contains, field, value}), do: text_contains(field, value)
   def normalize({:ends_with, field, value}), do: ends_with(field, value)
+  def normalize({:starts_with_ci, field, value}), do: starts_with_ci(field, value)
+  def normalize({:text_contains_ci, field, value}), do: text_contains_ci(field, value)
+  def normalize({:ends_with_ci, field, value}), do: ends_with_ci(field, value)
   def normalize({:is_null, field}), do: is_null(field)
   def normalize({:not_null, field}), do: not_null(field)
   def normalize({:between, field, min, max}), do: between(field, min, max)
@@ -365,16 +368,51 @@ defmodule Selecto.Expr do
   def contains(field, value), do: {field, {:contains, value}}
 
   @doc "Builds a literal text-prefix filter; LIKE wildcards in the prefix are escaped."
-  @spec starts_with(term(), String.t()) :: tuple()
-  def starts_with(field, value) when is_binary(value), do: {field, {:starts_with, value}}
+  @spec starts_with(term(), String.t() | {:param, atom() | String.t()}) :: tuple()
+  def starts_with(field, value), do: literal_text_filter(:starts_with, field, value)
 
   @doc "Builds a literal substring filter; LIKE wildcards in the value are escaped."
-  @spec text_contains(term(), String.t()) :: tuple()
-  def text_contains(field, value) when is_binary(value), do: {field, {:text_contains, value}}
+  @spec text_contains(term(), String.t() | {:param, atom() | String.t()}) :: tuple()
+  def text_contains(field, value), do: literal_text_filter(:text_contains, field, value)
 
   @doc "Builds a literal text-suffix filter; LIKE wildcards in the suffix are escaped."
-  @spec ends_with(term(), String.t()) :: tuple()
-  def ends_with(field, value) when is_binary(value), do: {field, {:ends_with, value}}
+  @spec ends_with(term(), String.t() | {:param, atom() | String.t()}) :: tuple()
+  def ends_with(field, value), do: literal_text_filter(:ends_with, field, value)
+
+  @doc "Builds a case-insensitive literal text-prefix filter."
+  @spec starts_with_ci(term(), String.t() | {:param, atom() | String.t()}) :: tuple()
+  def starts_with_ci(field, value), do: literal_text_filter(:starts_with_ci, field, value)
+
+  @doc "Builds a case-insensitive literal substring filter."
+  @spec text_contains_ci(term(), String.t() | {:param, atom() | String.t()}) :: tuple()
+  def text_contains_ci(field, value), do: literal_text_filter(:text_contains_ci, field, value)
+
+  @doc "Builds a case-insensitive literal text-suffix filter."
+  @spec ends_with_ci(term(), String.t() | {:param, atom() | String.t()}) :: tuple()
+  def ends_with_ci(field, value), do: literal_text_filter(:ends_with_ci, field, value)
+
+  defp literal_text_filter(operation, field, value) when is_binary(value),
+    do: {field, {operation, value}}
+
+  # Keep placeholders intact for query-library introspection and provenance.
+  # Resolved operands are checked again by the WHERE compiler.
+  defp literal_text_filter(operation, field, {:param, id} = value)
+       when (is_atom(id) and id != nil) or is_binary(id) do
+    if is_binary(id) and String.trim(id) == "" do
+      invalid_literal_text!(operation)
+    else
+      {field, {operation, value}}
+    end
+  end
+
+  defp literal_text_filter(operation, _field, _value), do: invalid_literal_text!(operation)
+
+  defp invalid_literal_text!(operation) do
+    raise Selecto.Error.validation_error(
+            "Literal text predicates require a string or a named parameter",
+            %{operation: operation}
+          )
+  end
 
   @doc "Builds an `IS NULL` filter."
   @spec is_null(term()) :: tuple()

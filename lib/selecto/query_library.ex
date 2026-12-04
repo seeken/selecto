@@ -527,7 +527,7 @@ defmodule Selecto.QueryLibrary do
     if Keyword.keyword?(params) do
       normalize_parameters!(specs, Map.new(params))
     else
-      raise ArgumentError, "segment parameters must be a map or keyword list"
+      invalid_parameters!("segment parameters must be a map or keyword list")
     end
   end
 
@@ -538,7 +538,7 @@ defmodule Selecto.QueryLibrary do
       |> Enum.reject(&entry_exists?(specs, &1))
 
     if unknown != [] do
-      raise ArgumentError, "unknown segment parameters: #{inspect(unknown)}"
+      invalid_parameters!("unknown segment parameters: #{inspect(unknown)}")
     end
 
     Enum.reduce(specs, %{}, fn {id, spec}, acc ->
@@ -550,8 +550,9 @@ defmodule Selecto.QueryLibrary do
   end
 
   defp normalize_parameters!(_specs, params) do
-    raise ArgumentError,
-          "segment parameters must be a map or keyword list, got: #{inspect(params)}"
+    invalid_parameters!(
+      "segment parameters must be a map or keyword list, got: #{inspect(params)}"
+    )
   end
 
   defp cast_parameter!(_id, _type, nil), do: nil
@@ -679,14 +680,19 @@ defmodule Selecto.QueryLibrary do
   defp known_parameter_type?(_type), do: false
 
   defp invalid_parameter!(id, type, value) do
-    raise ArgumentError,
-          "segment parameter #{inspect(id)} must be #{inspect(type)}, got: #{inspect(value)}"
+    invalid_parameters!(
+      "segment parameter #{inspect(id)} must be #{inspect(type)}, got: #{inspect(value)}"
+    )
+  end
+
+  defp invalid_parameters!(message) do
+    raise ArgumentError, message
   end
 
   defp substitute_parameters({:param, id}, values) do
     case Map.fetch(values, definition_key(id)) do
       {:ok, value} -> value
-      :error -> raise ArgumentError, "missing resolved segment parameter #{inspect(id)}"
+      :error -> invalid_parameters!("missing resolved segment parameter #{inspect(id)}")
     end
   end
 
@@ -1384,7 +1390,7 @@ defmodule Selecto.QueryLibrary do
         cond do
           map_has_key?(spec, :default) -> map_value(spec, :default)
           map_value(spec, :required) == false -> nil
-          true -> raise ArgumentError, "missing required segment parameter #{inspect(id)}"
+          true -> invalid_parameters!("missing required segment parameter #{inspect(id)}")
         end
     end
   end

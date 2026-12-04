@@ -516,6 +516,23 @@ defmodule Selecto.Builder.Sql.Where do
     {List.wrap(join), like_clause(selecto, field, sel, "LIKE", pattern, " ESCAPE '!'"), param}
   end
 
+  defp do_build(_selecto, {_field, {operation, _value}})
+       when operation in [
+              :starts_with,
+              :text_contains,
+              :ends_with,
+              :starts_with_ci,
+              :text_contains_ci,
+              :ends_with_ci,
+              :starts_with_exact,
+              :text_contains_exact,
+              :ends_with_exact
+            ] do
+    raise Error.validation_error("Literal text predicates require a resolved string", %{
+            operation: operation
+          })
+  end
+
   defp do_build(selecto, {field, {:like, value}}) do
     # ### Value must have a % in it to work!
     {sel, join, param} = Select.prep_selector(selecto, field)
