@@ -23,7 +23,12 @@ defmodule SelectoUpdato.Tenant do
   @spec with_tenant(Operation.t(), tenant_context() | keyword() | String.t() | atom() | nil) ::
           Operation.t()
   def with_tenant(%Operation{} = operation, tenant_context) do
-    normalized = normalize_context(tenant_context)
+    normalized =
+      case Selecto.Tenant.Prefix.validate_write_tenant(tenant_context) do
+        :ok -> normalize_context(tenant_context)
+        {:error, _} -> tenant_context
+      end
+
     opts = operation.opts || []
     %{operation | opts: Keyword.put(opts, :tenant, normalized)}
   end

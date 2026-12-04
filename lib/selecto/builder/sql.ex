@@ -73,6 +73,8 @@ defmodule Selecto.Builder.Sql do
   @doc false
   # Adapter compositions preserve parameter markers and the resolved joins.
   def build_iodata_with_joins(selecto, opts) do
+    Selecto.Tenant.Prefix.ensure_compile_scope!(selecto)
+
     # Storage types loaded for the read reach every nested compile (query
     # members, set operands) through the compile's storage context.
     Selecto.ReadClock.with_context(selecto, fn ->

@@ -138,9 +138,43 @@ defmodule Selecto.Tenant.Prefix do
   def write_inputs(opts) do
     tenants = Keyword.get_values(opts, :tenant)
     contexts = Keyword.get_values(opts, :context)
-    nested = Enum.flat_map(contexts, &tenant_inputs/1)
 
-    if Enum.any?(tenants ++ nested, &tenant_prefix?/1), do: write_refusal(), else: :ok
+    with :ok <- validate_contexts(contexts),
+         tenants = tenants ++ Enum.flat_map(contexts, &tenant_inputs/1) do
+      Enum.reduce_while(tenants, :ok, fn tenant, :ok ->
+        case validate_write_tenant(tenant) do
+          :ok ->
+            if tenant_prefix?(tenant), do: {:halt, write_refusal()}, else: {:cont, :ok}
+
+          error ->
+            {:halt, error}
+        end
+      end)
+    end
+  end
+
+  # Scalar tenant IDs are an existing write API; structured contexts must be
+  # maps or keyword lists. Validate before converting or normalizing them.
+  def validate_write_tenant(tenant)
+      when is_map(tenant) or is_binary(tenant) or is_atom(tenant) or is_integer(tenant),
+      do: :ok
+
+  def validate_write_tenant(tenant) when is_list(tenant) do
+    if Keyword.keyword?(tenant), do: :ok, else: invalid_write_tenant()
+  end
+
+  def validate_write_tenant(_), do: invalid_write_tenant()
+
+  defp invalid_write_tenant,
+    do: error(:invalid_tenant_context, "write tenant must be a tenant ID, map or keyword list")
+
+  defp validate_contexts(contexts) do
+    if Enum.all?(contexts, fn context ->
+         is_nil(context) or is_map(context) or
+           (is_list(context) and Keyword.keyword?(context))
+       end),
+       do: :ok,
+       else: error(:invalid_tenant_context, "write context must be a map or keyword list")
   end
 
   defp tenant_inputs(context) when is_map(context),
@@ -162,16 +196,40 @@ defmodule Selecto.Tenant.Prefix do
        Selecto.Error.new(
          :unsupported_feature,
          "read tenant prefix does not authorize writes",
-         code: :unsupported_feature
+         code: :unsupported_feature,
+         details: %{code: :unsupported_feature}
        )}
 
   # Public SQL generation has the same routing contract as execution. The
   # adapter owns SQL syntax and physical/local relation distinction.
   @compile_scope {__MODULE__, :compile_scope}
-  def compiling?, do: not is_nil(Process.get(@compile_scope))
+  def compiling?, do: is_binary(Process.get(@compile_scope))
 
   def compile(selecto, builder) do
-    if prefix_present?(selecto), do: compile_prefixed(selecto, builder), else: builder.()
+    ensure_compile_scope!(selecto)
+
+    if prefix_present?(selecto),
+      do: compile_prefixed(selecto, builder),
+      else: with_compile_scope(Process.get(@compile_scope) || :unprefixed, builder)
+  end
+
+  # Called by the shared iodata compiler as well as public SQL generation:
+  # CTEs and set operands compile directly without going through gen_sql.
+  def ensure_compile_scope!(selecto) do
+    scope = Process.get(@compile_scope)
+    prefix = attached(selecto)
+
+    if not is_nil(scope) and not is_nil(prefix) and scope != prefix do
+      {:error, error} =
+        error(
+          :tenant_prefix_mismatch,
+          "nested query prefix conflicts with the outer tenant context"
+        )
+
+      Selecto.Builder.ScopeRefusal.unsupported!(error)
+    end
+
+    :ok
   end
 
   defp compile_prefixed(selecto, builder) do
@@ -207,17 +265,26 @@ defmodule Selecto.Tenant.Prefix do
   # physical/local names before adapter preparation. Native subquery provenance
   # must use the same prefix scope during that discovery compile.
   def build(selecto, builder) do
-    if attached(selecto), do: with_compile_scope(attached(selecto), builder), else: builder.()
+    ensure_compile_scope!(selecto)
+    with_compile_scope(attached(selecto) || Process.get(@compile_scope) || :unprefixed, builder)
   end
 
   def table_function(selecto, spec) do
     prefix = attached(selecto) || Process.get(@compile_scope)
     name = Map.get(spec, :sql_name)
 
-    if is_binary(prefix) and Map.get(spec, :kind) == :table and
-         not match?([^prefix, _function], String.split(name, ".")),
-       do: error(:unsupported_feature, "table function must declare the attached tenant schema"),
-       else: :ok
+    if is_binary(prefix) and Map.get(spec, :kind) == :table do
+      case String.split(name, ".") do
+        [^prefix, function] ->
+          schema = Selecto.Builder.Sql.Helpers.force_quote_identifier(selecto, prefix)
+          {:ok, schema <> "." <> function}
+
+        _ ->
+          error(:unsupported_feature, "table function must declare the attached tenant schema")
+      end
+    else
+      {:ok, name}
+    end
   end
 
   defp with_compile_scope(prefix, fun) do

@@ -67,11 +67,55 @@ defmodule Selecto.TenantPrefixTest do
       context = SelectoUpdato.Tenant.normalize_context(%{prefix: prefix})
       assert context.prefix == prefix
 
-      assert {:error, %Selecto.Error{type: :unsupported_feature}} =
+      assert {:error,
+              %Selecto.Error{type: :unsupported_feature, details: %{code: :unsupported_feature}}} =
                Selecto.Tenant.Prefix.write_inputs(tenant: context)
     end
 
     assert {:error, %{code: :unsupported_feature}} =
              Selecto.Tenant.Prefix.write_inputs(context: %{"tenant" => %{"prefix" => "tenant_a"}})
+  end
+
+  test "malformed write tenants refuse before normalization" do
+    # Governance emits scalar integer IDs in its canonical execution context.
+    assert :ok = Selecto.Tenant.Prefix.write_inputs(context: %{tenant: 7, tenant_id: 7})
+
+    for tenant <- [[1, 2], ["tenant_a"], [{"prefix", "tenant_a"}], 1.5, {:tenant, 1}] do
+      for opts <- [[tenant: tenant], [context: %{tenant: tenant}], [context: [tenant: tenant]]] do
+        assert {:error, %{details: %{code: :invalid_tenant_context}}} =
+                 Selecto.Tenant.Prefix.write_inputs(opts)
+      end
+
+      operation = SelectoUpdato.new(query().domain) |> SelectoUpdato.with_tenant(tenant)
+      assert SelectoUpdato.Tenant.tenant(operation) == tenant
+    end
+
+    for context <- [[1, 2], 42, "invalid"] do
+      assert {:error, %{details: %{code: :invalid_tenant_context}}} =
+               Selecto.Tenant.Prefix.write_inputs(context: context)
+    end
+  end
+
+  test "an unprefixed compile scope refuses nested prefixes and restores after errors" do
+    base = query()
+    prefixed = Selecto.with_tenant(base, %{prefix: "tenant_a"})
+
+    refusal =
+      assert_raise Selecto.Builder.ScopeRefusal, fn ->
+        Selecto.Tenant.Prefix.compile(base, fn ->
+          Selecto.Builder.Sql.build_iodata(prefixed, [])
+        end)
+      end
+
+    assert refusal.error.details.code == :tenant_prefix_mismatch
+    refute Selecto.Tenant.Prefix.compiling?()
+
+    assert :ok =
+             Selecto.Tenant.Prefix.compile(base, fn ->
+               refute Selecto.Tenant.Prefix.compiling?()
+               :ok
+             end)
+
+    refute Selecto.Tenant.Prefix.compiling?()
   end
 end

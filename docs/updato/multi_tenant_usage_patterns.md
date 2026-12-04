@@ -45,7 +45,12 @@ insert, update, upsert, delete, Multi, prepared and nested writes and DirectWrit
 Prefix-routed query enforcement refuses `query_source_mismatch`. Prefix alone
 never authorizes a write. An explicit `prefix:` on a write or raw adapter SQL
 **refuses**; it does not select a write schema. An operation's engine and its
-explicit target are both checked, and different attached read contexts refuse.
+explicit target are both checked, and different attached read contexts refuse
+`tenant_context_mismatch`. **Upgrade note:** this includes an operation built
+from an untenanted engine and executed or previewed against a row-tenant target.
+Attach the tenant before calling `Selecto.write/1`, or use an engine-independent
+`SelectoUpdato.new(domain)` operation with the trusted target. Matching attached
+row-tenant contexts continue to work.
 
 Only routing positions count: attached engine/target contexts, execution
 `prefix:`, and a `prefix` key inside `with_tenant`, `opts[:tenant]` or
@@ -59,7 +64,8 @@ row-tenant behavior.
 
 Declared table functions used as data sources must have a SQL name qualified
 with exactly the attached prefix; bare or differently qualified names refuse
-`unsupported_feature`. A matching name is emitted as declared. Declared scalar
+`unsupported_feature`. A matching schema is quoted as an identifier, preserving
+mixed-case schemas just as physical table names do. Declared scalar
 functions keep their declared names, qualified or unqualified: they are
 computations. The host owns what a scalar function body reads.
 

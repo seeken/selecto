@@ -21,8 +21,9 @@ defmodule Selecto.Tenant do
   are schema-qualified, local CTE/VALUES names remain local. It must be an ASCII
   SQL identifier. Conflicting execution or declared schemas refuse. Unsupported
   adapters, retargets and host SQL fragments refuse. Declared table functions
-  must name exactly this schema; scalar functions retain their declared SQL
-  names, qualified or unqualified. The host owns what a scalar function body reads.
+  must name exactly this schema, which is quoted to preserve case. Scalar functions
+  retain their declared SQL names, qualified or unqualified. The host owns what a
+  scalar function body reads.
   Portable writes carrying prefix routing refuse `unsupported_feature`, including
   prefixes inside write tenant maps (a deliberate divergence: Perl ignores these
   map keys). Perl refuses any attached read context on writes; Elixir retains its

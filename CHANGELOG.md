@@ -1,5 +1,7 @@
 ## 0.6.0 alpha — unified engine errors and configuration (unreleased)
 
+- Refuse callback-built nested prefixes during SQL generation without additional builder calls; quote matching table-function schemas and return structured errors for malformed write tenants. Prefix write refusals retain `details.code`.
+- Upgrade note: an operation built from an untenanted engine and executed or previewed against a row-tenant target now refuses `tenant_context_mismatch`. Attach the tenant before `Selecto.write/1`, or build an engine-independent operation with `SelectoUpdato.new(domain)` and supply the trusted target.
 - Check engine-bound writes against both read contexts; retain write tenant prefixes for structured refusal, preserve host context metadata, enforce table-function schemas and avoid unprefixed discovery callbacks.
 - Qualify PostgreSQL tenant-prefix reads across physical relations; preserve local CTE/VALUES names. Validate identifiers and refuse conflicting schemas, unsupported adapters, retargets and host SQL. Match Perl prefix write and query-enforcement refusals; preserve prefix cache separation.
 

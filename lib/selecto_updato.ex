@@ -260,8 +260,10 @@ defmodule SelectoUpdato do
   defp do_execute(%PlannedOperation{}, _target, _opts), do: opaque_planned_operation_error()
 
   defp do_execute(operation, %Selecto{} = selecto, opts) do
-    validate_known_options!(opts, @execute_option_keys, @compiled_execute_options_schema)
-    SelectoUpdato.Executor.execute(operation, selecto, opts)
+    with :ok <- Selecto.Tenant.Prefix.write_inputs(opts) do
+      validate_known_options!(opts, @execute_option_keys, @compiled_execute_options_schema)
+      SelectoUpdato.Executor.execute(operation, selecto, opts)
+    end
   end
 
   defp do_execute(operation, _target, _opts),
@@ -281,8 +283,10 @@ defmodule SelectoUpdato do
   defp do_preview(%PlannedOperation{}, _target, _opts), do: opaque_planned_operation_error()
 
   defp do_preview(operation, %Selecto{} = selecto, opts) do
-    validate_known_options!(opts, @execute_option_keys, @compiled_execute_options_schema)
-    SelectoUpdato.Executor.preview(operation, selecto, opts)
+    with :ok <- Selecto.Tenant.Prefix.write_inputs(opts) do
+      validate_known_options!(opts, @execute_option_keys, @compiled_execute_options_schema)
+      SelectoUpdato.Executor.preview(operation, selecto, opts)
+    end
   end
 
   @spec do_dry_run(t() | PlannedOperation.t(), Selecto.t()) ::
