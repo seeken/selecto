@@ -36,9 +36,9 @@ defmodule Selecto.Integration.PostgreSQLTextSearchRankTest do
     {sql, params} = Selecto.to_sql(query)
 
     assert sql =~
-             ~r/ts_rank\(selecto_root\.search_document, websearch_to_tsquery\('wireless charger'\)\)/i
+             ~r/ts_rank\(selecto_root\.search_document, websearch_to_tsquery\(\$1\)\)/i
 
-    assert params == []
+    assert params == ["wireless charger"]
   end
 
   test "postgresql text_search_rank compiles plain query mode", %{domain: domain} do
@@ -51,10 +51,23 @@ defmodule Selecto.Integration.PostgreSQLTextSearchRankTest do
         mode: :natural
       )
 
-    {sql, _params} = Selecto.to_sql(query)
+    {sql, params} = Selecto.to_sql(query)
 
-    assert sql =~
-             ~r/ts_rank\(selecto_root\.search_document, plainto_tsquery\('wireless charger'\)\)/i
+    assert sql =~ ~r/ts_rank\(selecto_root\.search_document, plainto_tsquery\(\$1\)\)/i
+    assert params == ["wireless charger"]
+  end
+
+  test "postgresql text_search_rank binds search text instead of inlining it", %{domain: domain} do
+    query =
+      Selecto.configure!(domain, [], validate: false)
+      |> Selecto.select(["name"])
+      |> Selecto.text_search_rank(["search_document"], as: "relevance", query: "it's")
+
+    {sql, params} = Selecto.to_sql(query)
+
+    refute sql =~ "it''s"
+    assert sql =~ ~r/websearch_to_tsquery\(\$1\)/i
+    assert params == ["it's"]
   end
 
   test "postgresql text_search_rank requires a query option", %{domain: domain} do

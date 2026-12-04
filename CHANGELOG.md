@@ -11,6 +11,13 @@ all conditions; result envelopes include message keys, obligations and explain
 rows. See [the authoring guide](docs/field-rules-authoring.md).
 
 
+- `order_by/2` accepts the alias of one selected output, such as a
+  `text_search_rank/3` `:as` or `as(count(), "total")`, when no field has that
+  name. The ordering uses the selected expression, never the alias text, and an
+  ordering term that is selected with bound parameters sorts by its select-list
+  position. The PostgreSQL rank without a configuration now binds its search
+  text instead of inlining it as a literal.
+
 - Add declared database row-policy context for reads, streams and governed writes,
   required/optional admission, tenant binding and unsupported-backend refusals.
   PostgreSQL applies context transaction-locally and verifies caller-owned state;

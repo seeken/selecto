@@ -307,9 +307,17 @@ defmodule Selecto.Builder.Sql.Order do
     end
   end
 
-  defp build_order_selector(selecto, order, _allow_position?) do
+  # A selected expression with bound parameters (an output ordered by its
+  # alias, for one) sorts by its select-list position, as a selected name
+  # does: a second copy would bind its parameters again, and PostgreSQL does
+  # not treat the copies as the same expression under DISTINCT or GROUP BY.
+  defp build_order_selector(selecto, order, allow_position?) do
     {c, j, p, _a} = Select.build(selecto, order)
-    {c, j, p}
+
+    case allow_position? && Select.selected_position(selecto, order, p) do
+      position when is_integer(position) -> {[Integer.to_string(position)], j, []}
+      _ -> {c, j, p}
+    end
   end
 
   defp build_order_clause(selecto, order_iodata, dir) do
