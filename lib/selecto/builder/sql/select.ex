@@ -619,7 +619,7 @@ defmodule Selecto.Builder.Sql.Select do
   # The third element is bucket_ranges configuration, not a filter
   def prep_selector(selecto, {:count_age_bucket_other, field, bucket_ranges}, retarget_aliases) do
     {field_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
-    age_days = elapsed_days_expression!(selecto, field_iodata)
+    age_days = elapsed_days_expression!(selecto, field_iodata, field)
 
     # Parse ranges to build the "Other" condition
     ranges = parse_bucket_ranges_simple(bucket_ranges)
@@ -794,6 +794,7 @@ defmodule Selecto.Builder.Sql.Select do
   def prep_selector(selecto, {:datetime_format, field, format, options}, retarget_aliases)
       when is_binary(format) and is_map(options) do
     {expression, joins, params} = prep_selector(selecto, field, retarget_aliases)
+    options = read_clock_format_options(selecto, field, options)
 
     fragment = %DateTimeOperation{
       operation: :format,
@@ -861,6 +862,11 @@ defmodule Selecto.Builder.Sql.Select do
     unless kind in BucketExpression.kinds() do
       raise ArgumentError, "unsupported bucket kind: #{inspect(kind)}"
     end
+
+    expression =
+      if kind in [:elapsed_days_ranges, :date_relative_ranges, :month_ranges],
+        do: calendar_field_sql(selecto, field, expression),
+        else: expression
 
     {kind, expression, temporal_options} =
       bound_bucket(selecto, kind, expression, Map.get(spec, :temporal_options, %{}))
@@ -945,7 +951,7 @@ defmodule Selecto.Builder.Sql.Select do
   # Handle count_age_bucket for age-based buckets
   def prep_selector(selecto, {:count_age_bucket, field, min, max}, retarget_aliases) do
     {field_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
-    age_days = elapsed_days_expression!(selecto, field_iodata)
+    age_days = elapsed_days_expression!(selecto, field_iodata, field)
 
     case_sql =
       cond do
@@ -1162,7 +1168,9 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp prep_internal_selector(_, _, _), do: raise(ArgumentError, "unknown internal selector")
 
-  defp elapsed_days_expression!(selecto, field_iodata) do
+  defp elapsed_days_expression!(selecto, field_iodata, field) do
+    field_iodata = calendar_field_sql(selecto, field, field_iodata)
+
     if Selecto.ReadClock.calendar_context?(selecto) do
       render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
         operation: :days_between,
@@ -2111,6 +2119,53 @@ defmodule Selecto.Builder.Sql.Select do
     end)
   end
 
+  defp calendar_field_sql(selecto, field, expression) when is_binary(field) do
+    conf = Selecto.field(selecto, field)
+    zone = Selecto.ReadClock.context(selecto)[:timezone]
+
+    if is_binary(zone) and
+         conf[:type] in [:utc_datetime, :utc_datetime_usec, :epoch_datetime] do
+      options = read_clock_format_options(selecto, field, %{}) |> Map.put(:format, "YYYY-MM-DD")
+
+      fragment = %DateTimeOperation{
+        operation: :format,
+        clause: :select,
+        expression: expression,
+        options: options
+      }
+
+      case Selecto.DialectSupport.render_datetime_operation(selecto.adapter, fragment, selecto) do
+        {:ok, {sql, []}} -> sql
+        {:ok, sql} -> sql
+        {:error, error} -> ScopeRefusal.unsupported!(error)
+      end
+    else
+      expression
+    end
+  end
+
+  defp calendar_field_sql(_selecto, _field, expression), do: expression
+
+  defp read_clock_format_options(selecto, field, options) when is_binary(field) do
+    zone = Selecto.ReadClock.context(selecto)[:timezone]
+    type = Selecto.field(selecto, field)[:type]
+    backend = Selecto.AdapterSupport.adapter_name(selecto.adapter)
+
+    if is_binary(zone) and type in [:utc_datetime, :utc_datetime_usec] and
+         (backend == :postgresql or zone not in ["UTC", "Etc/UTC"]) do
+      source_type =
+        if Selecto.field(selecto, field)[:storage] in [:naive_utc, "naive_utc"],
+          do: :naive_datetime,
+          else: :utc_datetime
+
+      options |> Map.put_new(:timezone, zone) |> Map.put_new(:source_type, source_type)
+    else
+      options
+    end
+  end
+
+  defp read_clock_format_options(_selecto, _field, options), do: options
+
   defp computed_cast!(selecto, expression, type) do
     render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
       operation: :cast,
@@ -2161,7 +2216,7 @@ defmodule Selecto.Builder.Sql.Select do
         compile_temporal_value(selecto, value, aliases, mode)
 
       sql =
-        normalize_temporal_sql(selecto, value, sql)
+        normalize_temporal_sql(selecto, value, sql, mode)
 
       {parts ++ [sql], joins ++ List.wrap(dependencies), params ++ binds}
     end)
@@ -2325,21 +2380,24 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
-  defp normalize_temporal_sql(selecto, value, sql) do
+  defp normalize_temporal_sql(selecto, value, sql, mode) do
     case value do
       ["field", path] ->
         conf = Selecto.field(selecto, path)
         storage = Selecto.Temporal.epoch_storage(conf)
 
-        if to_string(Map.get(conf, :type)) == "epoch_datetime" or not is_nil(storage) do
-          render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
-            operation: :epoch_datetime,
-            expression: sql,
-            type: if(storage == :unix_milliseconds, do: "milliseconds", else: "seconds")
-          })
-        else
-          sql
-        end
+        sql =
+          if to_string(Map.get(conf, :type)) == "epoch_datetime" or not is_nil(storage) do
+            render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
+              operation: :epoch_datetime,
+              expression: sql,
+              type: if(storage == :unix_milliseconds, do: "milliseconds", else: "seconds")
+            })
+          else
+            sql
+          end
+
+        if mode == :calendar, do: calendar_field_sql(selecto, path, sql), else: sql
 
       _ ->
         sql

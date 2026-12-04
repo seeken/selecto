@@ -543,6 +543,8 @@ defmodule Selecto.Types do
 
   @type execute_options :: [
           clock: DateTime.t() | (-> DateTime.t()) | String.t(),
+          default_timezone: String.t(),
+          timezones: String.t(),
           db_context:
             keyword()
             | %{optional(:role) => String.t(), optional(:settings) => %{String.t() => String.t()}}

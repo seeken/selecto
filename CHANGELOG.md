@@ -2,9 +2,30 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Eager stream preparation watches its waiting caller and cancels on caller death;
+  the watch detaches before handoff so prepared streams can outlive their opener.
+
+- Stream producers start only during reduction. Returned streams survive their
+  opener, reopen with a fresh clock/cursor on each reduction, and abandoned
+  streams acquire no resources. One-shot demand aliases prevent late replies,
+  including abandoned suspended reductions, from leaving mailbox messages. Connection-free
+  validation still runs when the stream is requested.
+- Ordinary PostgreSQL streams keep the database-clock sample and cursor in one
+  producer-owned transaction; caller-owned checked-out streams stay in their caller.
+
+- Database clock sampling and materialized reads retain one transaction checkout,
+  including database-context role/settings and auxiliary queries. Context streams
+  sample and consume their cursor inside a live producer-owned transaction.
+- Midnight DST gaps and folds use the read clock's valid day-boundary policy.
+  Calendar ages/buckets and legacy formatted instant groups use the effective zone.
+- Omitted timezones use the host `default_timezone:` option, then the read
+  connection's session zone (UTC on SQLite/UTC-only hosts and non-IANA sessions).
+  Zone and `CURRENT_DATE` are sampled once after database-context setup; trusted
+  clocks still pin today. Sampling failures surface as read errors.
+
 - Symbolic `as_of` dates: `yesterday`, `end_of_last_week`, `end_of_last_month`,
   `end_of_last_quarter` and `end_of_last_year`, resolved once against the trusted
-  host clock in the query timezone (UTC by default).
+  clock in the effective timezone.
 - Core execution retains one resolved date across preparation and execution,
   including counts, sums and streams; trusted hosts can inject `clock:`.
 - `Selecto.ReadClock.resolve/2` lets library hosts pin token resolution before

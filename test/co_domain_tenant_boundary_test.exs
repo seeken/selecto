@@ -13,6 +13,10 @@ defmodule Selecto.CoDomainTenantBoundaryTest do
 
     def capability(feature), do: @base.capability(feature)
 
+    def execute(_connection, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], []) do
+      {:ok, %{rows: [["UTC", Date.utc_today()]]}}
+    end
+
     def execute({pid, rows}, sql, params, _opts) do
       send(pid, {:executed, IO.iodata_to_binary(sql), params})
       {:ok, %{rows: rows, columns: ["id", "name"]}}

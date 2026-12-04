@@ -69,6 +69,7 @@ defmodule Selecto.TemporalPeriod do
       end
 
     {column, joins, params} = Select.prep_selector(query, field)
+    column = normalize_sqlite_instant(query, column, instant?)
 
     clauses =
       Enum.map(ranges, fn {start, finish} ->
@@ -88,6 +89,16 @@ defmodule Selecto.TemporalPeriod do
     sql = ["(", Enum.intersperse(clauses, " OR "), ")"]
     {List.wrap(joins), sql, params}
   end
+
+  # UTC text may include an offset or either ISO separator. Only SQLite
+  # needs column normalization for these whole-period instant comparisons.
+  defp normalize_sqlite_instant(query, column, true) do
+    if Selecto.AdapterSupport.adapter_name(query.adapter) == :sqlite,
+      do: ReadClock.render!(query, :read_clock, column, "datetime"),
+      else: column
+  end
+
+  defp normalize_sqlite_instant(_query, column, _instant?), do: column
 
   # Database-clock shortcuts use SQL calendar bounds. Convert only the bound,
   # keeping the indexed storage column untouched (including naive UTC/epochs).

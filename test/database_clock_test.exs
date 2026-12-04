@@ -1,0 +1,150 @@
+defmodule Selecto.DatabaseClockTest do
+  use ExUnit.Case, async: true
+  alias Selecto.ReadClock
+
+  defmodule Adapter do
+    def name, do: :postgresql
+
+    def execute(test, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], []) do
+      send(test, :sampled)
+      {:ok, %{rows: [["America/Los_Angeles", ~D[1999-12-31]]]}}
+    end
+  end
+
+  defp query,
+    do: %Selecto{
+      set: %{},
+      adapter: Adapter,
+      connection: self(),
+      runtime: Selecto.Runtime.Context.new(Adapter, self())
+    }
+
+  test "session zone and date are one immutable sample across branches and nested compiles" do
+    assert {:ok, prepared} = query() |> Selecto.as_of("yesterday") |> ReadClock.prepare()
+    assert prepared.set.timezone == "America/Los_Angeles"
+    assert prepared.set.as_of == "1999-12-30"
+    assert_receive :sampled
+    assert {:ok, ^prepared} = ReadClock.prepare(prepared)
+    refute_receive :sampled
+
+    ReadClock.with_context(prepared, fn ->
+      assert ReadClock.date(query()) == ~D[1999-12-30]
+      assert ReadClock.current_date() == ~D[1999-12-30]
+      {start, _finish} = Selecto.Helpers.Date.val_to_dates(%{"value" => "today", "value2" => ""})
+      assert DateTime.to_date(start) == ~D[1999-12-30]
+      assert start.time_zone == "America/Los_Angeles"
+    end)
+  end
+
+  test "host and explicit zones bypass sampling and trusted clocks supply local today once" do
+    clock = fn ->
+      send(self(), :clock)
+      ~U[2026-03-15 03:30:00Z]
+    end
+
+    assert {:ok, prepared} =
+             ReadClock.prepare(query(), default_timezone: "Asia/Tokyo", clock: clock)
+
+    assert prepared.set.timezone == "Asia/Tokyo"
+    assert ReadClock.date(prepared) == ~D[2026-03-15]
+    assert_receive :clock
+    refute_receive :clock
+    refute_receive :sampled
+
+    assert {:ok, prepared} =
+             query()
+             |> Selecto.timezone("UTC")
+             |> ReadClock.prepare(default_timezone: "Asia/Tokyo", clock: clock)
+
+    assert prepared.set.timezone == "UTC"
+    assert_receive :clock
+    refute_receive :sampled
+  end
+
+  test "trusted clock beats the sample and UTC-only hosts do not sample" do
+    assert {:ok, prepared} = ReadClock.prepare(query(), clock: ~U[2026-03-15 03:30:00Z])
+    assert ReadClock.date(prepared) == ~D[2026-03-14]
+    assert_receive :sampled
+
+    assert {:ok, utc} =
+             ReadClock.prepare(query(), timezones: "utc", clock: ~U[2026-03-15 03:30:00Z])
+
+    assert utc.set.timezone == "UTC"
+    assert ReadClock.date(utc) == ~D[2026-03-15]
+    refute_receive :sampled
+  end
+
+  defmodule ScopedAdapter do
+    def name, do: :postgresql
+
+    def transaction(connection, fun, _opts) do
+      send(connection, :checkout)
+      {:ok, fun.({:checked_out, connection})}
+    end
+
+    def rollback(_, reason), do: throw(reason)
+
+    def execute({:checked_out, test}, _, _, _) do
+      send(test, :sample_inside_checkout)
+      {:ok, %{rows: [["America/Los_Angeles", ~D[2026-03-14]]]}}
+    end
+
+    def execute(test, _, _, _) do
+      send(test, :sample_outside_checkout)
+      {:ok, %{rows: [["Asia/Tokyo", ~D[2026-03-15]]]}}
+    end
+  end
+
+  test "a pooled sample and the read share the transaction checkout" do
+    query = %{
+      query()
+      | adapter: ScopedAdapter,
+        runtime: Selecto.Runtime.Context.new(ScopedAdapter, self())
+    }
+
+    assert {:ok, _} =
+             ReadClock.with_read(query, [], fn prepared ->
+               assert prepared.connection == {:checked_out, self()}
+               assert prepared.set.timezone == "America/Los_Angeles"
+               {:ok, :read}
+             end)
+
+    assert_receive :checkout
+    assert_receive :sample_inside_checkout
+    refute_receive :sample_outside_checkout
+  end
+
+  test "legacy day bounds handle midnight gaps and folds without shifting the next day" do
+    for {zone, day, hours} <- [
+          {"America/Havana", "2026-03-08", 23},
+          {"America/Santiago", "2026-09-06", 23},
+          {"America/Havana", "2025-11-02", 25}
+        ] do
+      query = query() |> Selecto.timezone(zone) |> Selecto.as_of(day)
+
+      ReadClock.with_context(query, fn ->
+        {first, last} = Selecto.Helpers.Date.val_to_dates(%{"value" => "today", "value2" => ""})
+        assert DateTime.compare(first, ReadClock.instant(day, zone)) == :eq
+        tomorrow = day |> Date.from_iso8601!() |> Date.add(1) |> Date.to_iso8601()
+        assert DateTime.compare(last, ReadClock.instant(tomorrow, zone)) == :eq
+        assert DateTime.diff(last, first, :hour) == hours
+      end)
+    end
+  end
+
+  defmodule TupleDateAdapter do
+    def name, do: :duckdb
+    def execute(_, _, _, _), do: {:ok, %{rows: [["UTC", {2026, 3, 15}]]}}
+  end
+
+  test "DuckDB's native calendar tuple is a sampled local date" do
+    query = %{
+      query()
+      | adapter: TupleDateAdapter,
+        runtime: Selecto.Runtime.Context.new(TupleDateAdapter, self())
+    }
+
+    assert {:ok, prepared} = ReadClock.prepare(query)
+    assert ReadClock.date(prepared) == ~D[2026-03-15]
+  end
+end

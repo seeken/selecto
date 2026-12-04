@@ -367,6 +367,8 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
           |> Selecto.apply_tenant_scope()
           |> Selecto.select(["id"])
           |> Selecto.order_by([{:asc, "id"}])
+          # These fixture receipts count data statements, so pin the zone explicitly.
+          |> Selecto.timezone("UTC")
 
         responses =
           Enum.zip(case_input["probes"], wanted["responses"])

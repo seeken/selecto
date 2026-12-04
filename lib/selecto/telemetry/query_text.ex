@@ -57,7 +57,10 @@ defmodule Selecto.Telemetry.QueryText do
   def native(%{set: set, domain: domain}, sql, fields, tables) when is_map(set) do
     # Admit only plain public physical projections. All richer forms fail closed.
     simple =
-      Enum.all?(set, fn {key, value} -> key == :selected or value in [nil, false, [], %{}] end)
+      Enum.all?(set, fn {key, value} ->
+        key in [:selected, :timezone, :read_today, :read_clock_resolved] or
+          value in [nil, false, [], %{}]
+      end)
 
     table = get_in(domain, [:source, :source_table])
 

@@ -109,6 +109,7 @@ defmodule Selecto.ExecutorTest do
   defp postgrex_stream_selecto(connection) do
     Selecto.configure!(domain(), connection)
     |> Selecto.select(["id"])
+    |> Selecto.timezone("UTC")
     |> Map.put(:adapter, SelectoDBPostgreSQL.Adapter)
     |> Map.put(:connection, connection)
   end

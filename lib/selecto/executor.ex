@@ -52,7 +52,9 @@ defmodule Selecto.Executor do
           Selecto.Types.safe_execute_result()
   def execute(selecto, opts \\ []) do
     Selecto.Telemetry.operation(:execute, selecto, fn ->
-      typed(fn -> do_execute(selecto, opts) end)
+      typed(fn ->
+        Selecto.ReadClock.with_read(selecto, opts, fn prepared -> do_execute(prepared, opts) end)
+      end)
     end)
   end
 
@@ -197,7 +199,8 @@ defmodule Selecto.Executor do
   # over it: for a caller that wraps the compiled statement (a count), then
   # runs it through the adapter's guarded read path.
   def read_context(selecto, opts \\ []) do
-    with :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
+    with {:ok, selecto} <- Selecto.ReadClock.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto) do
       {:ok, selecto, read_opts(selecto, opts)}
     end
@@ -1662,7 +1665,11 @@ defmodule Selecto.Executor do
 
   def execute_with_metadata(selecto, opts) do
     Selecto.Telemetry.operation(:execute_with_metadata, selecto, fn ->
-      typed(fn -> do_execute_with_metadata(selecto, opts) end)
+      typed(fn ->
+        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+          do_execute_with_metadata(prepared, opts)
+        end)
+      end)
     end)
   end
 
@@ -1770,7 +1777,11 @@ defmodule Selecto.Executor do
 
   def execute_count_with_metadata(selecto, opts) do
     Selecto.Telemetry.operation(:count, selecto, fn ->
-      typed(fn -> do_execute_count_with_metadata(selecto, opts) end)
+      typed(fn ->
+        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+          do_execute_count_with_metadata(prepared, opts)
+        end)
+      end)
     end)
   end
 
@@ -1797,7 +1808,11 @@ defmodule Selecto.Executor do
 
   def execute_projection_sum_with_metadata(selecto, column, opts) do
     Selecto.Telemetry.operation(:projection_sum, selecto, fn ->
-      typed(fn -> do_execute_projection_sum_with_metadata(selecto, column, opts) end)
+      typed(fn ->
+        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+          do_execute_projection_sum_with_metadata(prepared, column, opts)
+        end)
+      end)
     end)
   end
 
@@ -1990,8 +2005,40 @@ defmodule Selecto.Executor do
 
   def execute_stream(selecto, opts) do
     Selecto.Telemetry.operation(:stream_open, selecto, fn ->
-      typed(fn -> do_execute_stream(selecto, opts) end)
+      typed(fn ->
+        scope = stream_scope(selecto)
+
+        if ((opts[:db_context] && scope != :caller) || scope == :producer) &&
+             not match?(%{metadata: %{transaction_scope: _}}, selecto.runtime) do
+          with :ok <- validate_stream(selecto, opts),
+               do: Selecto.ReadClockStream.new(selecto, opts, &do_execute_stream(&1, opts))
+        else
+          if match?(%{metadata: %{transaction_scope: _}}, selecto.runtime) do
+            Selecto.ReadClock.with_read(selecto, opts, &do_execute_stream(&1, opts))
+          else
+            with {:ok, prepared} <- Selecto.ReadClock.prepare(selecto, opts),
+                 do: do_execute_stream(prepared, opts)
+          end
+        end
+      end)
     end)
+  end
+
+  @doc false
+  def validate_stream(selecto, opts) do
+    typed(fn ->
+      with {:ok, preview} <- Selecto.ReadClock.preview_stream(selecto, opts),
+           {:ok, _stream} <- do_execute_stream(preview, Keyword.put(opts, :validate_stream, true)),
+           do: :ok
+    end)
+  end
+
+  defp stream_scope(selecto) do
+    adapter = runtime_adapter(selecto)
+
+    if Selecto.AdapterSupport.callback_available?(adapter, :stream_scope, 1),
+      do: adapter.stream_scope(runtime_connection(selecto)),
+      else: :unknown
   end
 
   # A stream is checked for complexity before it opens. Its rows are read
@@ -2012,7 +2059,8 @@ defmodule Selecto.Executor do
             :receive_timeout,
             :queue_timeout,
             :stream_timeout,
-            :stream_producer
+            :stream_producer,
+            :validate_stream
           ])
 
         {query, aliases, params} = Selecto.gen_sql(selecto, stream_sql_opts)
@@ -2065,7 +2113,11 @@ defmodule Selecto.Executor do
           Selecto.Types.safe_execute_one_result()
   def execute_one(selecto, opts \\ []) do
     Selecto.Telemetry.operation(:execute_one, selecto, fn ->
-      typed(fn -> do_execute_one(selecto, opts) end)
+      typed(fn ->
+        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+          do_execute_one(prepared, opts)
+        end)
+      end)
     end)
   end
 
@@ -2246,6 +2298,9 @@ defmodule Selecto.Executor do
   # The execute options that reach the compiler.
   defp gen_sql_opts(opts) do
     Keyword.drop(opts, [
+      :clock,
+      :default_timezone,
+      :timezones,
       :db_context,
       :selecto_db_context,
       :timeout,
@@ -2277,6 +2332,11 @@ defmodule Selecto.Executor do
   end
 
   defp execute_stream_for_context(selecto, query, params, aliases, opts) do
+    opts =
+      if get_in(selecto.runtime.metadata, [:read_clock_stream_owned]),
+        do: Keyword.put(opts, :selecto_read_stream, true),
+        else: opts
+
     execute_with_adapter_stream(
       runtime_adapter(selecto),
       runtime_connection(selecto),
@@ -2307,6 +2367,9 @@ defmodule Selecto.Executor do
            "Adapter declares stream support but does not implement stream/4",
            %{adapter: adapter, stream_context: :adapter, adapter_contract: :stream_callback}
          )}
+
+      opts[:validate_stream] ->
+        {:ok, []}
 
       true ->
         try do

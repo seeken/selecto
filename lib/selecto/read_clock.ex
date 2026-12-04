@@ -42,6 +42,191 @@ defmodule Selecto.ReadClock do
 
   def validate!(_), do: invalid!("as_of must be a valid ISO date, timestamp or supported token")
 
+  @doc """
+  Resolves clock values for inspection. The returned query retains its original
+  runtime; use `with_read/3` to keep sampling, compilation and execution together.
+  """
+  def prepare(query, opts \\ []) do
+    Selecto.DBContext.preview(query, opts, fn scoped, _opts ->
+      with {:ok, prepared} <- snapshot(scoped, opts),
+           do: {:ok, Selecto.with_runtime_connection(prepared, RuntimeContext.connection(query))}
+    end)
+  end
+
+  # A disposable compilation preview: validate without sampling, checking out a
+  # connection or invoking a host clock. Its placeholder date/zone never execute.
+  @doc false
+  def preview_stream(query, opts) do
+    with {:ok, _opts} <- Selecto.DBContext.prepare(query, opts) do
+      preview = Selecto.with_runtime_connection(query, :compile_only)
+      preview = scope_set_branches(preview, query.runtime, preview.runtime)
+
+      snapshot(
+        preview,
+        Keyword.merge(opts,
+          default_timezone: opts[:default_timezone] || "UTC",
+          clock: ~D[2000-01-01]
+        )
+      )
+    end
+  end
+
+  @doc "Runs compilation and every read on the clock's owning connection."
+  def with_read(query, opts, fun) do
+    adapter = RuntimeContext.adapter(query)
+    scoped? = match?(%{metadata: %{transaction_scope: _}}, query.runtime)
+
+    needs_scope? =
+      is_nil(query.set[:timezone]) and is_nil(opts[:default_timezone]) and
+        opts[:timezones] != "utc"
+
+    if not scoped? and
+         (needs_scope? or opts[:read_clock_stream] == true or not is_nil(opts[:db_context])) and
+         Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb] and
+         Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) and
+         Selecto.AdapterSupport.callback_available?(adapter, :rollback, 2) do
+      case Selecto.Transaction.run(
+             query,
+             fn scoped ->
+               scoped =
+                 if opts[:read_clock_stream],
+                   do: put_in(scoped.runtime.metadata[:read_clock_stream_owned], true),
+                   else: scoped
+
+               scoped = scope_set_branches(scoped, query.runtime, scoped.runtime)
+               result = with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
+
+               case result do
+                 {:error, error} ->
+                   Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
+
+                 value ->
+                   value
+               end
+             end,
+             opts
+           ) do
+        {:ok, result} -> result
+        {:error, error} -> {:error, error}
+      end
+    else
+      Selecto.DBContext.preview(query, opts, fn scoped, _opts ->
+        with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
+      end)
+    end
+  end
+
+  # Set validation compares retained operands with the outer query. Rebind
+  # matching authorized runtimes together; unrelated caller mutations still
+  # differ and are refused by the existing comparison.
+  defp scope_set_branches(query, original, scoped) do
+    query =
+      if query.runtime == original,
+        do: %{query | runtime: scoped, connection: scoped.connection},
+        else: query
+
+    case query.set[:set_operations] do
+      operations when is_list(operations) ->
+        operations =
+          Enum.map(operations, fn operation ->
+            operation
+            |> Map.update!(:left_query, &scope_set_branches(&1, original, scoped))
+            |> Map.update!(:right_query, &scope_set_branches(&1, original, scoped))
+          end)
+
+        put_in(query.set[:set_operations], operations)
+
+      _ ->
+        query
+    end
+  end
+
+  defp snapshot(%{set: %{read_clock_resolved: true}} = query, _opts), do: {:ok, query}
+
+  defp snapshot(query, opts) do
+    zone = Map.get(query.set, :timezone) || opts[:default_timezone]
+
+    with {:ok, zone, sampled_date} <- effective_zone(query, zone, opts) do
+      clock = opts[:clock]
+      query = timezone(query, zone)
+      value = query.set[:as_of]
+
+      today =
+        cond do
+          not is_nil(value) and not token?(value) -> date(query)
+          is_nil(clock) and sampled_date -> sampled_date
+          true -> today(clock, zone)
+        end
+
+      query = put_in(query.set[:read_today], today)
+      query = put_in(query.set[:read_clock_resolved], true)
+      # The dated-clock path owns token arithmetic and its wire echo.
+      {:ok, resolve(query, today)}
+    end
+  end
+
+  defp effective_zone(_query, zone, _opts) when is_binary(zone),
+    do: {:ok, validate_zone!(zone), nil}
+
+  defp effective_zone(query, nil, opts) do
+    backend = Selecto.AdapterSupport.adapter_name(query.adapter)
+    connection = RuntimeContext.connection(query)
+
+    if backend in [:postgresql, :duckdb] and opts[:timezones] != "utc" and
+         connection not in [nil, :compile_only, :mock_connection] do
+      case sample(query.adapter, connection) do
+        {:ok, %{rows: [[zone, date]]}} -> sampled(zone, date)
+        {:ok, {[[zone, date]], _columns}} -> sampled(zone, date)
+        {:error, reason} -> {:error, Selecto.Error.from_reason(reason)}
+        _ -> {:error, Selecto.Error.connection_error("Invalid database clock sample")}
+      end
+    else
+      {:ok, "UTC", nil}
+    end
+  end
+
+  defp sample(adapter, connection) do
+    adapter.execute(connection, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], [])
+  rescue
+    error -> {:error, Selecto.Error.from_reason(error)}
+  catch
+    :exit, reason ->
+      {:error,
+       Selecto.Error.connection_error(
+         "Database clock sampling failed",
+         Selecto.Error.exit_details(reason)
+       )}
+  end
+
+  defp sampled(zone, date) do
+    zone = if valid_zone?(zone), do: zone, else: "UTC"
+
+    case date do
+      %Date{} ->
+        {:ok, zone, date}
+
+      {year, month, day} ->
+        case Date.new(year, month, day) do
+          {:ok, date} -> {:ok, zone, date}
+          _ -> {:error, Selecto.Error.connection_error("Invalid database clock date")}
+        end
+
+      text when is_binary(text) ->
+        case Date.from_iso8601(text) do
+          {:ok, date} -> {:ok, zone, date}
+          _ -> {:error, Selecto.Error.connection_error("Invalid database clock date")}
+        end
+
+      _ ->
+        {:error, Selecto.Error.connection_error("Invalid database clock date")}
+    end
+  end
+
+  defp valid_zone?(zone) when is_binary(zone),
+    do: match?({:ok, _}, DateTime.now(zone, Tzdata.TimeZoneDatabase))
+
+  defp valid_zone?(_), do: false
+
   @doc "Resolve a symbolic clock once, before compiling or branching a read. Clock is trusted host input."
   def resolve(query, clock \\ nil) do
     value = Map.get(query.set, :as_of)
@@ -50,15 +235,13 @@ defmodule Selecto.ReadClock do
       zone = Map.get(query.set, :timezone) || "Etc/UTC"
       date = resolve_token!(value, zone, clock)
 
-      # Keep the dated read's timezone policy, including absolute period bounds.
-      # UTC is the default for resolving the token, not a new query timezone.
       %{query | set: Map.merge(query.set, %{as_of: date, as_of_input: value})}
     else
       query
     end
   end
 
-  @doc "Resolve a token against the host clock's calendar date in the query timezone (UTC by default)."
+  @doc "Resolve a token against the host clock's calendar date in the effective query timezone."
   def resolve_token!(token, zone \\ "Etc/UTC", clock \\ nil) do
     today = today(clock, zone)
 
@@ -87,7 +270,9 @@ defmodule Selecto.ReadClock do
     validate!(text)
   end
 
-  @doc "The trusted clock's date; never reads a database session clock."
+  @doc "The trusted clock's date in the effective zone. A sampled date is already local."
+  def today(%Date{} = date, _zone), do: date
+
   def today(clock, zone) do
     instant =
       case clock do
@@ -100,14 +285,26 @@ defmodule Selecto.ReadClock do
     instant |> DateTime.shift_zone!(zone, Tzdata.TimeZoneDatabase) |> DateTime.to_date()
   end
 
+  @doc "Today's date for a date helper inside the current read compilation."
+  def current_date do
+    context = Process.get(@context_key) || %{}
+    date(%{set: Map.put_new(context, :timezone, "UTC"), adapter: nil})
+  end
+
+  @doc false
+  def current_zone, do: (Process.get(@context_key) || %{})[:timezone] || "UTC"
+
   @doc "Wire metadata for an already resolved read clock."
   def metadata(query) do
+    zone_meta =
+      if query.set[:read_clock_resolved], do: %{"timezone" => query.set.timezone}, else: %{}
+
     case Map.get(query.set, :as_of) do
       nil ->
-        %{}
+        zone_meta
 
       value ->
-        meta = %{"as_of" => Map.get(query.set, :as_of_input, value)}
+        meta = Map.put(zone_meta, "as_of", Map.get(query.set, :as_of_input, value))
 
         if Map.has_key?(query.set, :as_of_input),
           do: Map.put(meta, "as_of_date", value),
@@ -123,7 +320,7 @@ defmodule Selecto.ReadClock do
     previous = Process.get(@context_key)
 
     context =
-      previous || Map.take(resolve(query).set, [:as_of, :timezone])
+      previous || Map.take(resolve(query).set, [:as_of, :timezone, :read_today])
 
     Process.put(@context_key, context)
 
@@ -135,7 +332,8 @@ defmodule Selecto.ReadClock do
   end
 
   def context(query),
-    do: Process.get(@context_key) || Map.take(resolve(query).set, [:as_of, :timezone])
+    do:
+      Process.get(@context_key) || Map.take(resolve(query).set, [:as_of, :timezone, :read_today])
 
   def zone(query) do
     case Map.get(context(query), :timezone) do
@@ -182,7 +380,8 @@ defmodule Selecto.ReadClock do
   # Calendar computations consume a zone-derived DATE, never the UTC date of
   # the bound instant. Unbound database clocks stay dynamic when SQL is reused.
   def date_sql(query) do
-    if is_nil(Map.get(context(query), :as_of)) and database_clock?(query) do
+    if is_nil(Map.get(context(query), :as_of)) and
+         is_nil(Map.get(context(query), :read_today)) and database_clock?(query) do
       if Map.get(context(query), :timezone),
         do: render!(query, :cast, now_sql(query), "date"),
         else: "CURRENT_DATE"
@@ -238,7 +437,7 @@ defmodule Selecto.ReadClock do
   def date(query) do
     case Map.get(context(query), :as_of) do
       nil ->
-        DateTime.now!(zone(query), Tzdata.TimeZoneDatabase) |> DateTime.to_date()
+        Map.get(context(query), :read_today) || today(nil, zone(query))
 
       value when byte_size(value) == 10 ->
         Date.from_iso8601!(value)

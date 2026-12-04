@@ -34,9 +34,11 @@ defmodule Selecto.DateShortcut do
     "this_and_last_year" => {{:year, -12, 0}, {:year, 12, 0}}
   }
   def compile(query, field, shortcut) do
-    if is_nil(Map.get(ReadClock.context(query), :as_of)) and ReadClock.database_clock?(query),
-      do: dynamic(query, field, to_string(shortcut)),
-      else: bound(query, field, shortcut)
+    if is_nil(Map.get(ReadClock.context(query), :as_of)) and
+         is_nil(Map.get(ReadClock.context(query), :read_today)) and
+         ReadClock.database_clock?(query),
+       do: dynamic(query, field, to_string(shortcut)),
+       else: bound(query, field, shortcut)
   end
 
   defp bound(query, field, shortcut) do

@@ -87,52 +87,54 @@ defmodule Selecto.Helpers.Date do
   end
 
   def val_to_dates(%{"value" => "this_week", "value2" => ""}) do
-    start = Date.utc_today() |> beginning_of_week() |> start_of_day()
+    start = Selecto.ReadClock.current_date() |> beginning_of_week() |> start_of_day()
     # Use start of next week
     {start, shift_days(start, 7)}
   end
 
   def val_to_dates(%{"value" => "last_week", "value2" => ""}) do
-    start = Date.utc_today() |> Date.add(-7) |> beginning_of_week() |> start_of_day()
+    start =
+      Selecto.ReadClock.current_date() |> Date.add(-7) |> beginning_of_week() |> start_of_day()
+
     # Use start of this week
     {start, shift_days(start, 7)}
   end
 
   def val_to_dates(%{"value" => "this_month", "value2" => ""}) do
-    today = Date.utc_today()
+    today = Selecto.ReadClock.current_date()
     start = date_start(today.year, today.month, 1)
     # Use start of next month
     {start, shift_months(start, 1)}
   end
 
   def val_to_dates(%{"value" => "last_month", "value2" => ""}) do
-    today = Date.utc_today()
+    today = Selecto.ReadClock.current_date()
     start = date_start(today.year, today.month, 1) |> shift_months(-1)
     # Use start of this month
     {start, shift_months(start, 1)}
   end
 
   def val_to_dates(%{"value" => "this_year", "value2" => ""}) do
-    start = date_start(Date.utc_today().year, 1, 1)
+    start = date_start(Selecto.ReadClock.current_date().year, 1, 1)
     # Use start of next year
     {start, shift_months(start, 12)}
   end
 
   def val_to_dates(%{"value" => "last_year", "value2" => ""}) do
-    start = date_start(Date.utc_today().year - 1, 1, 1)
+    start = date_start(Selecto.ReadClock.current_date().year - 1, 1, 1)
     # Use start of this year
     {start, shift_months(start, 12)}
   end
 
   def val_to_dates(%{"value" => "this_quarter", "value2" => ""}) do
-    today = Date.utc_today()
+    today = Selecto.ReadClock.current_date()
     start = date_start(today.year, quarter_start_month(today.month), 1)
     # Use start of next quarter
     {start, shift_months(start, 3)}
   end
 
   def val_to_dates(%{"value" => "last_quarter", "value2" => ""}) do
-    today = Date.utc_today()
+    today = Selecto.ReadClock.current_date()
     start = date_start(today.year, quarter_start_month(today.month), 1) |> shift_months(-3)
     # Use start of this quarter
     {start, shift_months(start, 3)}
@@ -147,9 +149,17 @@ defmodule Selecto.Helpers.Date do
     {proc_date(v1), proc_date(v2)}
   end
 
-  defp today_start, do: Date.utc_today() |> start_of_day()
+  defp today_start, do: Selecto.ReadClock.current_date() |> start_of_day()
 
-  defp start_of_day(date), do: DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
+  defp start_of_day(date) do
+    zone = Selecto.ReadClock.current_zone()
+    zone = if zone == "UTC", do: "Etc/UTC", else: zone
+
+    date
+    |> Date.to_iso8601()
+    |> Selecto.ReadClock.instant(zone)
+    |> DateTime.shift_zone!(zone, Tzdata.TimeZoneDatabase)
+  end
 
   defp date_start(year, month, day) do
     year
@@ -157,7 +167,8 @@ defmodule Selecto.Helpers.Date do
     |> start_of_day()
   end
 
-  defp shift_days(datetime, days), do: DateTime.add(datetime, days * 86_400, :second)
+  defp shift_days(datetime, days),
+    do: datetime |> DateTime.to_date() |> Date.add(days) |> start_of_day()
 
   defp shift_months(datetime, months) do
     month_index = datetime.year * 12 + datetime.month - 1 + months

@@ -135,6 +135,10 @@ defmodule Selecto.DB.Adapter do
 
   @callback execute_raw(connection(), query(), params()) :: {:ok, result()} | {:error, term()}
   @callback stream(connection(), query(), params(), execute_options()) :: stream_result()
+
+  @doc "Whether a stream must stay in its caller or may own a producer checkout."
+  @callback stream_scope(connection()) :: :caller | :producer
+
   @callback server_version_major(connection()) :: server_version_result()
   @callback validate_connection(connection()) :: :ok | {:error, term()}
   @callback connection_info(connection()) :: map()
@@ -233,6 +237,7 @@ defmodule Selecto.DB.Adapter do
                       parameter_placeholder: 2,
                       comparison_operand: 2,
                       stream: 4,
+                      stream_scope: 1,
                       disconnect: 1,
                       normalize_execution_result: 1,
                       normalize_error: 1,

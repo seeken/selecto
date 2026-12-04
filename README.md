@@ -51,22 +51,36 @@ It gives you:
 `Selecto.as_of(query, value)` accepts ISO dates, ISO timestamps and symbolic
 read dates. Set a calendar zone with `Selecto.timezone/2` before compiling.
 
-Symbolic read dates (protocol 4.9.0) are `yesterday`, `end_of_last_week`,
+Symbolic read dates (protocol 4.10.0) are `yesterday`, `end_of_last_week`,
 `end_of_last_month`, `end_of_last_quarter` and `end_of_last_year`. Tokens are
 case sensitive and accept no padding. They resolve once before compilation,
-using the trusted host clock's calendar date in the query timezone (UTC by
-default). Weeks start on Monday. Every relative filter, computed now, age,
+using the effective zone and resolved today. Weeks start on Monday. Every
+relative filter, computed now, age,
 calendar bucket and nested/set branch then uses that resolved date; absolute
 bounds and write clocks retain their existing meaning.
 
-Execution entry points resolve a token once before preparation and reuse the dated
-query for every compilation. Their trusted `clock:` option accepts a `DateTime`,
+Execution entry points resolve the zone and date after database-context setup
+and reuse the dated query for every compilation. Their trusted `clock:` option accepts a `DateTime`,
 a zero-arity function returning one, or an ISO instant string.
 
 Library hosts can call `Selecto.ReadClock.resolve(query, clock)` before branching
 or compiling to freeze a token against a trusted `DateTime` or zero-arity clock
-function. Omit the clock to use the system UTC clock. `ReadClock.tokens/0` lists
-the supported tokens. Resolution retains the original token for API metadata.
+function. For connection defaults, call `Selecto.ReadClock.prepare(query, opts)`
+before branching; it returns `{:ok, prepared}` or an error. `ReadClock.tokens/0`
+lists the supported tokens. Resolution retains the original token for API metadata.
+
+An omitted zone uses the trusted `default_timezone:` execution option, then the
+read connection's session zone. PostgreSQL and DuckDB sample
+`SELECT current_setting('TimeZone'), CURRENT_DATE` once per read. Without a
+trusted clock, this sampled date supplies today. SQLite and UTC-only adapters
+use UTC; a non-IANA session zone falls back to UTC. A sampling error fails the
+read. An explicit zone or host default uses the host instant when no `clock:`
+is configured. Prepared queries retain their date across counts, exports and
+nested/set branches. Materialized reads retain the sample's transaction checkout
+and database context. `ReadClock.prepare/2` is an inspection helper that returns
+the original runtime handle; integrations executing several reads should use
+`ReadClock.with_read/3` to compile and execute inside the owning scope.
+Writes retain their real clock.
 
 ## SQL Server support
 
@@ -552,3 +566,14 @@ caller-owned ones; other backends refuse it. See [the context guide](docs/db_con
 ## License
 
 Licensed under the [MIT License](LICENSE).
+
+PostgreSQL streams retain their database-clock sample and cursor on one checked-out
+connection and transaction through enumeration, suspension and early halt. Adapters
+can implement the optional `stream_scope/1` callback: `:producer` permits an owned
+checkout, while `:caller` keeps an already checked-out handle in its owning process.
+
+Each reduction starts a fresh producer owned by the enumerating process, with a
+fresh clock sample and cursor. A stream may outlive its opening process and be
+reduced repeatedly; an unenumerated stream holds no checkout or producer.
+Connection-free validation and compilation errors are returned when requested;
+database sampling, cursor and read failures surface during enumeration.
