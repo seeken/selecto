@@ -36,7 +36,6 @@ defmodule Selecto.Builder.SetOperations do
     :zone_independent_timestamps,
     :identity_text_bytes,
     :qualified_relations,
-    :pg_operator_types,
     :raw_sql_compiled
   ]
 
@@ -81,7 +80,7 @@ defmodule Selecto.Builder.SetOperations do
     {iodata, _aliases} =
       Sql.build_iodata(selecto, Keyword.take(opts, [:unique_projection_aliases]))
 
-    # A member's own placeholders (a raw filter's `$1` naming its first param)
+    # A member's own placeholders (a raw filter naming its first bound parameter)
     # are rebound as its params, and one it does not bind refuses, as for any
     # nested query (Selecto.SQL.Params.rebind_finalized/3): left as text, it
     # would bind the statement's earlier values.

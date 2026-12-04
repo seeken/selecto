@@ -57,7 +57,6 @@ defmodule Selecto.Retarget do
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.Sql
   alias Selecto.Builder.Sql.Helpers
-  alias Selecto.Builder.TypedOperator
   alias Selecto.SQL.Params
 
   alias Selecto.Types
@@ -382,15 +381,6 @@ defmodule Selecto.Retarget do
         {"selecto_root.#{quote_id.(to_string(key))}",
          "#{context_alias}.#{quote_id.(Sql.projection_alias(index))}", mode}
       end)
-
-    # a row-constructor IN compares by operator lookup; with
-    # explicit operators the membership is the EXISTS form, whose equalities
-    # name pg_catalog's operator.
-    explicit? =
-      TypedOperator.enabled?(selecto) or
-        TypedOperator.enabled?(nil)
-
-    strategy = if explicit?, do: :exists, else: strategy
 
     case strategy do
       :exists ->

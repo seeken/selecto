@@ -204,7 +204,7 @@ defmodule Selecto.Builder.CteSql do
     {cte_definition, combined_params}
   end
 
-  # A CTE body's own placeholders (a raw filter's `$1` naming its first param)
+  # A CTE body's own placeholders (a raw filter naming its first bound parameter)
   # are rebound as its params, and one it does not bind refuses, as for any
   # nested query (Selecto.SQL.Params.rebind_finalized/3): left as text, it
   # would bind the statement's earlier values.

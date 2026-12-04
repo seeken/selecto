@@ -1473,7 +1473,6 @@ defmodule Selecto.Builder.Sql do
        when is_map_key(@param_filter_operators, op) do
     TypedOperator.compare(
       selecto,
-      nil,
       build_selector_string(selecto, join, field),
       Map.fetch!(@param_filter_operators, op),
       {:param, value}
@@ -1483,7 +1482,6 @@ defmodule Selecto.Builder.Sql do
   defp build_param_filter_clause(selecto, join, field, {:between, min_value, max_value}) do
     TypedOperator.between(
       selecto,
-      nil,
       build_selector_string(selecto, join, field),
       {:param, min_value},
       {:param, max_value}
@@ -1498,7 +1496,7 @@ defmodule Selecto.Builder.Sql do
       placeholders = Enum.map(values, fn value -> {:param, value} end)
 
       case ExactCompare.column?(selecto, field) do
-        false -> TypedOperator.in_list(selecto, nil, selector, placeholders, false)
+        false -> TypedOperator.in_list(selecto, selector, placeholders, false)
         mode -> ExactCompare.in_list(selector, placeholders, mode)
       end
     end
@@ -1509,9 +1507,8 @@ defmodule Selecto.Builder.Sql do
 
     mode = ExactCompare.column?(selecto, field)
 
-    # PostgreSQL's typed operators keep their explicit pg_catalog `=`.
-    if mode == false and not TypedOperator.enabled?(nil),
-      do: TypedOperator.compare(selecto, nil, selector, "=", {:param, value}),
+    if mode == false,
+      do: TypedOperator.compare(selecto, selector, "=", {:param, value}),
       else: ExactCompare.eq(selector, {:param, value}, mode)
   end
 

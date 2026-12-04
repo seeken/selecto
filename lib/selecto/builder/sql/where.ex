@@ -212,15 +212,7 @@ defmodule Selecto.Builder.Sql.Where do
     operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
-     TypedOperator.subquery(
-       selecto,
-       TypedOperator.field_type(selecto, conf, field),
-       sel,
-       operator,
-       to_string(agg),
-       ["(", query_iodata, ")"],
-       [" ", sel, " ", operator, " ", to_string(agg), " (", query_iodata, ") "]
-     ), param}
+     [" ", sel, " ", operator, " ", to_string(agg), " (", query_iodata, ") "], param}
   end
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query, params}})
@@ -232,15 +224,7 @@ defmodule Selecto.Builder.Sql.Where do
     operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
-     TypedOperator.subquery(
-       selecto,
-       TypedOperator.field_type(selecto, conf, field),
-       sel,
-       operator,
-       to_string(agg),
-       ["(", query_iodata, ")"],
-       [" ", sel, " ", operator, " ", to_string(agg), " (", query_iodata, ") "]
-     ), param ++ params}
+     [" ", sel, " ", operator, " ", to_string(agg), " (", query_iodata, ") "], param ++ params}
   end
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query}}) when agg in [:any, :all] do
@@ -251,15 +235,7 @@ defmodule Selecto.Builder.Sql.Where do
     operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
-     TypedOperator.subquery(
-       selecto,
-       TypedOperator.field_type(selecto, conf, field),
-       sel,
-       operator,
-       to_string(agg),
-       ["(", query, ")"],
-       [" ", sel, " ", operator, " ", to_string(agg), " (", query, ") "]
-     ), param}
+     [" ", sel, " ", operator, " ", to_string(agg), " (", query, ") "], param}
   end
 
   defp do_build(_selecto, {:exists, %Selecto{} = query_selecto}) do
@@ -378,26 +354,18 @@ defmodule Selecto.Builder.Sql.Where do
     else
       if date_like_type(conf) do
         sel = build_selector_string(selecto, conf.requires_join, field_name)
-        type = TypedOperator.field_type(selecto, conf, field)
 
         {conf.requires_join,
          [
            " (",
            TypedOperator.compare(
              selecto,
-             type,
              sel,
              ">=",
              {:param, to_field_value(selecto, conf, min)}
            ),
            " and ",
-           TypedOperator.compare(
-             selecto,
-             type,
-             sel,
-             "<",
-             {:param, to_field_value(selecto, conf, max)}
-           ),
+           TypedOperator.compare(selecto, sel, "<", {:param, to_field_value(selecto, conf, max)}),
            ") "
          ], []}
       else
@@ -405,7 +373,6 @@ defmodule Selecto.Builder.Sql.Where do
         {conf.requires_join,
          TypedOperator.between(
            selecto,
-           TypedOperator.field_type(selecto, conf, field),
            build_selector_string(selecto, conf.requires_join, field_name),
            {:param, to_field_value(selecto, conf, min)},
            {:param, to_field_value(selecto, conf, max)}
@@ -549,18 +516,9 @@ defmodule Selecto.Builder.Sql.Where do
         do: :case_insensitive_not_like,
         else: :case_insensitive_like
 
-    if TypedOperator.enabled?(selecto) do
-      operator = if operation == :case_insensitive_not_like, do: "NOT ILIKE", else: "ILIKE"
-      type = TypedOperator.field_type(selecto, safe_field_conf(selecto, field), field)
-
-      {List.wrap(join), TypedOperator.compare(selecto, type, sel, operator, {:param, value}),
-       params}
-    else
-      fragment = %Comparison{operation: operation, left: sel, right: {:param, value}}
-
-      rendered = render_comparison!(selecto, fragment)
-      {List.wrap(join), [" ", rendered, " "], params}
-    end
+    fragment = %Comparison{operation: operation, left: sel, right: {:param, value}}
+    rendered = render_comparison!(selecto, fragment)
+    {List.wrap(join), [" ", rendered, " "], params}
   end
 
   defp do_build(selecto, {field, {comp, {:ref, ref_field}}})
@@ -679,8 +637,7 @@ defmodule Selecto.Builder.Sql.Where do
               sel,
               typed_values,
               false,
-              exact?(selecto, conf, field),
-              TypedOperator.field_type(selecto, conf, field)
+              exact?(selecto, conf, field)
             )
 
         {List.wrap(conf.requires_join) ++ List.wrap(join), in_clause, param}
@@ -700,8 +657,7 @@ defmodule Selecto.Builder.Sql.Where do
           sel,
           typed_values,
           false,
-          exact?(selecto, conf, field),
-          TypedOperator.field_type(selecto, conf, field)
+          exact?(selecto, conf, field)
         )
 
     {List.wrap(conf.requires_join) ++ List.wrap(join), in_clause, param}
@@ -720,8 +676,7 @@ defmodule Selecto.Builder.Sql.Where do
           sel,
           typed_values,
           true,
-          exact?(selecto, conf, field),
-          TypedOperator.field_type(selecto, conf, field)
+          exact?(selecto, conf, field)
         )
 
     {List.wrap(conf.requires_join) ++ List.wrap(join), not_in_clause, param}
@@ -740,8 +695,7 @@ defmodule Selecto.Builder.Sql.Where do
           sel,
           typed_values,
           false,
-          exact?(selecto, conf, field),
-          TypedOperator.field_type(selecto, conf, field)
+          exact?(selecto, conf, field)
         )
 
     {List.wrap(conf.requires_join) ++ List.wrap(join), in_clause, param}
@@ -982,7 +936,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   # A tenant/site column on an exact-compare adapter (MySQL, MariaDB) matches
   # its stored bytes, not its collation (Selecto.Builder.ExactCompare).
-  defp build_list_clause(_selecto, selector, typed_values, negate?, mode, _type)
+  defp build_list_clause(_selecto, selector, typed_values, negate?, mode)
        when mode in [true, :bytes, :server] do
     placeholders = Enum.map(typed_values, fn value -> {:param, plain_value(value)} end)
     clause = ExactCompare.in_list(selector, placeholders, mode)
@@ -990,13 +944,12 @@ defmodule Selecto.Builder.Sql.Where do
     if negate?, do: [" NOT ", clause, " "], else: [" ", clause, " "]
   end
 
-  defp build_list_clause(selecto, selector, typed_values, negate?, _exact?, type) do
+  defp build_list_clause(selecto, selector, typed_values, negate?, _exact?) do
     if AdapterSQL.array_any_comparison?(selecto) do
-      TypedOperator.any_array(selecto, type, selector, {:param, typed_values}, negate?)
+      TypedOperator.any_array(selector, {:param, typed_values}, negate?)
     else
       TypedOperator.in_list(
         selecto,
-        type,
         selector,
         Enum.map(typed_values, fn value -> {:param, value} end),
         negate?
@@ -1213,27 +1166,14 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp plain_regular_between(selecto, conf, field_name, min, max) do
     sel = build_selector_string(selecto, conf.requires_join, field_name)
-    type = TypedOperator.field_type(selecto, conf, field_name)
 
     if date_like_type(conf) do
       {conf.requires_join,
        [
          " (",
-         TypedOperator.compare(
-           selecto,
-           type,
-           sel,
-           ">=",
-           {:param, to_field_value(selecto, conf, min)}
-         ),
+         TypedOperator.compare(selecto, sel, ">=", {:param, to_field_value(selecto, conf, min)}),
          " and ",
-         TypedOperator.compare(
-           selecto,
-           type,
-           sel,
-           "<",
-           {:param, to_field_value(selecto, conf, max)}
-         ),
+         TypedOperator.compare(selecto, sel, "<", {:param, to_field_value(selecto, conf, max)}),
          ") "
        ], []}
     else
@@ -1241,7 +1181,6 @@ defmodule Selecto.Builder.Sql.Where do
       {conf.requires_join,
        TypedOperator.between(
          selecto,
-         type,
          sel,
          {:param, to_field_value(selecto, conf, min)},
          {:param, to_field_value(selecto, conf, max)}
@@ -1528,22 +1467,22 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp expression_predicate_sql(selecto, expression, {:in, values})
        when is_list(values) and values != [] do
-    TypedOperator.in_list(selecto, nil, expression, Enum.map(values, &{:param, &1}), false)
+    TypedOperator.in_list(selecto, expression, Enum.map(values, &{:param, &1}), false)
   end
 
   defp expression_predicate_sql(selecto, expression, {operator, value})
        when operator in [:=, :!=, :<, :>, :<=, :>=] do
-    TypedOperator.compare(selecto, nil, expression, Atom.to_string(operator), {:param, value})
+    TypedOperator.compare(selecto, expression, Atom.to_string(operator), {:param, value})
   end
 
   defp expression_predicate_sql(selecto, expression, {operator, value})
        when operator in [:like, :not_like] do
     sql_operator = if operator == :like, do: "LIKE", else: "NOT LIKE"
-    TypedOperator.compare(selecto, nil, expression, sql_operator, {:param, value})
+    TypedOperator.compare(selecto, expression, sql_operator, {:param, value})
   end
 
   defp expression_predicate_sql(selecto, expression, value),
-    do: TypedOperator.compare(selecto, nil, expression, "=", {:param, value})
+    do: TypedOperator.compare(selecto, expression, "=", {:param, value})
 
   # Equality and inequality on a tenant/site column of an exact-compare adapter
   # (MySQL, MariaDB) decide on the stored bytes; every other comparison, and
@@ -1742,7 +1681,6 @@ defmodule Selecto.Builder.Sql.Where do
       _plain ->
         TypedOperator.compare(
           selecto,
-          TypedOperator.field_type(selecto, safe_field_conf(selecto, field), field),
           sel,
           operator,
           {:param, pattern},
@@ -1807,25 +1745,12 @@ defmodule Selecto.Builder.Sql.Where do
       exact = ExactCompare.eq(sel, right, mode)
       if operator == "=", do: [" ", exact, " "], else: [" NOT ", exact, " "]
     else
-      TypedOperator.compare(
-        selecto,
-        TypedOperator.field_type(selecto, conf, field),
-        sel,
-        operator,
-        right
-      )
+      TypedOperator.compare(selecto, sel, operator, right)
     end
   end
 
-  defp plain_comparison_clause(selecto, conf, field, sel, operator, right),
-    do:
-      TypedOperator.compare(
-        selecto,
-        TypedOperator.field_type(selecto, conf, field),
-        sel,
-        operator,
-        right
-      )
+  defp plain_comparison_clause(selecto, _conf, _field, sel, operator, right),
+    do: TypedOperator.compare(selecto, sel, operator, right)
 
   # A column-vs-column equality or inequality compares exactly when either
   # side is a tenant/site column or the predicate is host-installed, and its
@@ -1852,27 +1777,12 @@ defmodule Selecto.Builder.Sql.Where do
       exact = ExactCompare.eq(sel, ref_sel, mode)
       if operator == "=", do: [" ", exact, " "], else: [" NOT ", exact, " "]
     else
-      TypedOperator.compare_columns(
-        selecto,
-        TypedOperator.field_type(selecto, conf, field),
-        sel,
-        operator,
-        TypedOperator.field_type(selecto, ref_conf, ref_field),
-        ref_sel
-      )
+      TypedOperator.compare_columns(sel, operator, ref_sel)
     end
   end
 
-  defp ref_comparison_clause(selecto, {conf, field, sel}, operator, {ref_field, ref_sel}),
-    do:
-      TypedOperator.compare_columns(
-        selecto,
-        TypedOperator.field_type(selecto, conf, field),
-        sel,
-        operator,
-        TypedOperator.field_type(selecto, safe_field_conf(selecto, ref_field), ref_field),
-        ref_sel
-      )
+  defp ref_comparison_clause(_selecto, {_conf, _field, sel}, operator, {_ref_field, ref_sel}),
+    do: TypedOperator.compare_columns(sel, operator, ref_sel)
 
   # One side's mode: its own declared type, else the name's declarations
   # across the domain, else guarded (:server).
@@ -1897,15 +1807,7 @@ defmodule Selecto.Builder.Sql.Where do
       bytes = if bytes_fun, do: bytes_fun.(mode), else: fragment
       [" ", ExactCompare.in_subquery(sel, fragment, bytes, mode), " "]
     else
-      TypedOperator.subquery(
-        selecto,
-        TypedOperator.field_type(selecto, conf, field),
-        sel,
-        "=",
-        "ANY",
-        fragment,
-        [" ", sel, " in ", fragment, " "]
-      )
+      [" ", sel, " in ", fragment, " "]
     end
   end
 

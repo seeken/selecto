@@ -101,4 +101,49 @@ defmodule Selecto.PostgreSQLBoundaryScriptTest do
       assert output =~ "some_jsonb_call()"
     end
   end
+
+  test "native operator spelling cannot be hidden behind an unqualified schema", %{
+    directory: directory
+  } do
+    for source <- ["OPERATOR(custom.=)", "OPERATOR(=)", "OPERATOR  (=)", "OPERATOR\t(=)", "~~*"] do
+      File.write!(Path.join(directory, "lib/selecto/builder/native.ex"), source)
+
+      for fallback? <- [false, true] do
+        assert {output, 1} = scan(directory, fallback?)
+        assert output =~ source
+      end
+    end
+  end
+
+  test "operator syntax is forbidden outside the SQL builders", %{directory: directory} do
+    for source <- ["OPERATOR(=)", "OPERATOR  (=)", "OPERATOR\t(custom.=)"] do
+      File.write!(Path.join(directory, "lib/native.ex"), source)
+
+      for fallback? <- [false, true] do
+        assert {output, 1} = scan(directory, fallback?)
+        assert output =~ source
+      end
+    end
+  end
+
+  test "reserved-word allowances apply to both scans and remain exact", %{directory: directory} do
+    file = Path.join(directory, "lib/selecto/builder/sql/helpers.ex")
+    File.mkdir_p!(Path.dirname(file))
+
+    line =
+      "    hour_second if ignore ignore_domain_ids ignore_server_ids ilike immediate in index"
+
+    File.write!(file, line <> "\n")
+
+    for fallback? <- [false, true] do
+      assert {_, 0} = scan(directory, fallback?)
+    end
+
+    File.write!(file, line <> " # changed\n")
+
+    for fallback? <- [false, true] do
+      assert {output, 1} = scan(directory, fallback?)
+      assert output =~ "# changed"
+    end
+  end
 end

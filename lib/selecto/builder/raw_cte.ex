@@ -327,7 +327,7 @@ defmodule Selecto.Builder.RawCte do
   end
 
   # A `$` that does not follow an identifier character may open a dollar quote:
-  # PostgreSQL reads it; elsewhere it is refused. `$1` is a parameter.
+  # PostgreSQL reads it; elsewhere it is refused. a numbered marker is a parameter.
   defp balanced("$" <> rest, depth, d) do
     case if(d in [:sqlite, :any] and tcl_call?(rest, 0), do: :call, else: dollar_tag(rest, "")) do
       :call ->
@@ -353,7 +353,7 @@ defmodule Selecto.Builder.RawCte do
             balanced(rest, depth, d)
 
           {{number, rest}, _text} ->
-            # `$01` and `$1_0` are numbered unlike the binding writes them.
+            # zero-padded and suffixed numeric markers are numbered unlike the binding writes them.
             if String.starts_with?(number, "0") or String.starts_with?(rest, "_"),
               do: note({:dollar_odd, number}),
               else: note({:dollar, String.to_integer(number)})
@@ -389,7 +389,7 @@ defmodule Selecto.Builder.RawCte do
   defp tcl_call?(<<c, rest::binary>>, n) when word?(c), do: tcl_call?(rest, n + 1)
   defp tcl_call?(_rest, _n), do: false
 
-  # `$tag$` or `$$` opens a dollar-quoted string; `$1` is a parameter.
+  # `$tag$` or `$$` opens a dollar-quoted string; a numbered marker is a parameter.
   defp dollar_tag("$" <> rest, tag), do: {:ok, tag, rest}
 
   defp dollar_tag(<<c, rest::binary>>, tag)

@@ -33,7 +33,6 @@ defmodule Selecto.Builder.ExactCompare do
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.SetOperations
-  alias Selecto.Builder.TypedOperator
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Domain.Contract.ComputedValues
 
@@ -902,13 +901,7 @@ defmodule Selecto.Builder.ExactCompare do
   def eq(left, right, mode) when mode in [true, :bytes],
     do: ["(", left, " = ", right, " AND ", bytes(left, mode), " = ", bytes(right, mode), ")"]
 
-  # Plain: on PostgreSQL with loaded operator types, pg_catalog's operator
-  # named explicitly (the compile's storage context).
-  def eq(left, right, _exact?) do
-    if TypedOperator.enabled?(nil),
-      do: TypedOperator.compare_columns(nil, nil, left, "=", nil, right),
-      else: [left, " = ", right]
-  end
+  def eq(left, right, _exact?), do: [left, " = ", right]
 
   # A bound value takes the column's comparison; a column pair is plain only
   # when both sides have a 'binary' collation.
@@ -946,11 +939,8 @@ defmodule Selecto.Builder.ExactCompare do
     ["(", left, " IN (", plain, ") AND ", bytes(left, mode), " IN (", cast, "))"]
   end
 
-  def in_list(left, values, _exact?) do
-    if TypedOperator.enabled?(nil),
-      do: TypedOperator.in_list(nil, nil, left, values, false),
-      else: [left, " IN (", Enum.intersperse(values, ", "), ")"]
-  end
+  def in_list(left, values, _exact?),
+    do: [left, " IN (", Enum.intersperse(values, ", "), ")"]
 
   @doc false
   # `left IN <subquery>` (fragments include their parentheses), exact when
@@ -976,16 +966,7 @@ defmodule Selecto.Builder.ExactCompare do
   def in_subquery(left, plain, bytes_subquery, mode) when mode in [true, :bytes],
     do: ["(", left, " IN ", plain, " AND ", bytes(left, mode), " IN ", bytes_subquery, ")"]
 
-  def in_subquery(left, plain, _bytes_subquery, _exact?) do
-    if TypedOperator.enabled?(nil),
-      do:
-        TypedOperator.subquery(nil, nil, left, "=", "ANY", plain, [
-          left,
-          " IN ",
-          plain
-        ]),
-      else: [left, " IN ", plain]
-  end
+  def in_subquery(left, plain, _bytes_subquery, _exact?), do: [left, " IN ", plain]
 
   @doc false
   # A subquery fragment selecting the utf8mb4 bytes of `column` of the derived
