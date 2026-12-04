@@ -204,15 +204,19 @@ defmodule Selecto.AssociationAggregate do
           ),
         else: inner
 
+    # Carry the enclosing tenant with its own alias before compiling the
+    # correlation. The aggregate's owner can be an unrelated joined relation.
+    correlation_query =
+      put_in(query.set[:related_row_tenant_scope], inner.set[:related_row_tenant_scope])
+
     correlation =
       Association.predicate(
-        query,
+        correlation_query,
         association,
         "selecto_aggregate_target",
         "selecto_aggregate_owner",
         %{source: source, target: target}
       )
-      |> OwnerKey.rename("selecto_root", "selecto_aggregate_owner")
       |> OwnerKey.rename("selecto_aggregate_target", "selecto_root")
 
     inner =

@@ -374,7 +374,7 @@ defmodule SelectoUpdato.QueryEnforcement do
     end
   end
 
-  defp compile_filter([_ | _] = filter, types) do
+  defp compile_filter([op | _] = filter, types) when is_atom(op) or is_binary(op) do
     compile_filter(Selecto.Expr.normalize_filter(filter), types)
   rescue
     _ -> invalid_filter(filter)

@@ -430,7 +430,7 @@ defmodule Selecto.Builder.ExactCompare do
       " AS VARCHAR)) "
     ]
 
-  defp scope_fields([_ | _] = filter),
+  defp scope_fields([op | _] = filter) when is_atom(op) or is_binary(op),
     do: scope_fields(Selecto.Expr.normalize_filter(filter))
 
   defp scope_fields({:related_exists, _path}), do: []
@@ -772,7 +772,7 @@ defmodule Selecto.Builder.ExactCompare do
   defp value_parts(_expression), do: {[], []}
 
   # Every field a filter tree names, whatever the operator.
-  defp referenced_fields([_ | _] = filter),
+  defp referenced_fields([op | _] = filter) when is_atom(op) or is_binary(op),
     do: referenced_fields(Selecto.Expr.normalize_filter(filter))
 
   defp referenced_fields({:related_exists, _path}), do: []
@@ -808,7 +808,7 @@ defmodule Selecto.Builder.ExactCompare do
   @doc false
   # The fields an equality-family comparison (=, <>, !=, IN, NOT IN) names
   # anywhere in a Selecto filter tree.
-  def comparison_fields([_ | _] = filter),
+  def comparison_fields([op | _] = filter) when is_atom(op) or is_binary(op),
     do: comparison_fields(Selecto.Expr.normalize_filter(filter))
 
   def comparison_fields({:related_exists, _path}), do: []

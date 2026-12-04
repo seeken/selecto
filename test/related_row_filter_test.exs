@@ -530,6 +530,133 @@ defmodule Selecto.RelatedRowFilterTest do
     assert rows(q) == [[1], [1]]
   end
 
+  for shadow_tenant <- [false, true] do
+    @tag shadow_tenant: shadow_tenant
+    test "re-review 1: joined aggregate retains enclosing tenant, owner tenant column #{shadow_tenant}",
+         %{conn: c, shadow_tenant: shadow_tenant} do
+      shared_fixture(c)
+
+      d =
+        if shadow_tenant do
+          assert {:ok, _} =
+                   SelectoDBSQLite.Adapter.execute(
+                     c,
+                     "ALTER TABLE rr_links ADD COLUMN tenant_id INTEGER DEFAULT 2",
+                     [],
+                     []
+                   )
+
+          shared_domain()
+          |> update_in([:schemas, :link, :fields], &(&1 ++ [:tenant_id]))
+          |> put_in([:schemas, :link, :columns, :tenant_id], %{type: :integer})
+        else
+          shared_domain()
+        end
+
+      for function <- [:count, :sum, :min, :max] do
+        spec = %{
+          kind: :association_aggregate,
+          association: :orders,
+          function: function,
+          field: :id,
+          default: 0
+        }
+
+        d =
+          d
+          |> update_in([:schemas, :link, :fields], &(&1 ++ [:order_value]))
+          |> put_in([:schemas, :link, :columns, :order_value], %{type: :integer, computed: spec})
+
+        q = query(c, d) |> Selecto.filter({"tenant_id", 1})
+        assert rows(q, ["id", "links.order_value"]) == [[1, 0], [3, 0]]
+
+        matching = if function == :count, do: 1, else: 103
+        q = query(c, d) |> Selecto.filter({"tenant_id", 2})
+        assert rows(q, ["id", "links.order_value"]) == [[2, matching]]
+
+        # The aggregate also compiles inside an EXISTS with an inherited scope.
+        q = query(c, d) |> Selecto.filter({"tenant_id", 1})
+        assert rows(Selecto.filter(q, ["exists", "links", ["gt", "order_value", 0]])) == []
+        q = query(c, d) |> Selecto.filter({"tenant_id", 2})
+        assert rows(Selecto.filter(q, ["exists", "links", ["gt", "order_value", 0]])) == [[2]]
+      end
+    end
+  end
+
+  defp promptly(fun) do
+    task = Task.async(fun)
+    assert {:ok, result} = Task.yield(task, 1_000) || Task.shutdown(task, :brutal_kill)
+    result
+  end
+
+  test "re-review 2: malformed required lists terminate validation and refuse writes", %{conn: c} do
+    for filter <- [[{"name", "Ada"}], [123], [], [["eq", "name", "Ada"]]] do
+      d =
+        domain()
+        |> Map.put(:required_filters, [filter])
+        |> Map.put(:writes, %{
+          operations: %{
+            insert: %{enabled: true},
+            update: %{enabled: true},
+            delete: %{enabled: true}
+          },
+          fields: %{id: %{insertable: true}, name: %{insertable: true, updatable: true}}
+        })
+
+      assert {:error, errors} = promptly(fn -> Selecto.DomainValidator.validate_domain(d) end)
+      assert Enum.any?(errors, &match?(%{code: :invalid_domain}, &1))
+
+      q = Selecto.configure!(d, Context.new(Adapter, c), adapter: Adapter, validate: false)
+
+      for op <- [
+            SelectoUpdato.new(d) |> SelectoUpdato.insert(%{"id" => 99, "name" => "Z"}),
+            SelectoUpdato.new(d)
+            |> SelectoUpdato.filters([{"id", 1}])
+            |> SelectoUpdato.update(%{"name" => "Z"}),
+            SelectoUpdato.new(d) |> SelectoUpdato.filters([{"id", 1}]) |> SelectoUpdato.delete()
+          ] do
+        assert {:error, %Selecto.Error{code: :query_rule_unsupported_predicate}} =
+                 promptly(fn -> SelectoUpdato.execute(op, q) end)
+      end
+    end
+
+    assert rows(query(c), ["id", "name"]) == [[1, "Ada"], [2, "Grace"], [3, "Empty"]]
+  end
+
+  test "re-review 2: exact comparison walkers terminate on non-portable lists", %{conn: c} do
+    alias Selecto.Builder.ExactCompare
+
+    for filter <- [[{"name", "Ada"}], [123], [], [["eq", "name", "Ada"]]] do
+      assert promptly(fn -> ExactCompare.comparison_fields(filter) end) == []
+      q = query(c)
+      q = put_in(q.set[:host_filtered], [filter])
+      assert promptly(fn -> ExactCompare.host_scope_fields(q) end) == []
+      assert promptly(fn -> ExactCompare.host_names(q) end) == []
+
+      # Reach the referenced-fields walker through a computed body independently
+      # of comparison_fields/1 and scope_fields/1 on the malformed node.
+      q = put_in(q.set[:host_filtered], [{"test_predicate", {:eq, true}}])
+
+      q =
+        put_in(q.config.columns["test_predicate"], %{
+          select: {:computed_predicate, {:and, [filter]}}
+        })
+
+      assert promptly(fn -> ExactCompare.host_names(q) end) == ["test_predicate"]
+    end
+
+    for filter <- [
+          ["eq", "name", "Ada"],
+          [:eq, "name", "Ada"],
+          ["and", [["eq", "name", "Ada"], ["not", ["eq", "id", 2]]]]
+        ] do
+      assert "name" in promptly(fn -> ExactCompare.comparison_fields(filter) end)
+      d = Map.put(domain(), :required_filters, [filter])
+      assert :ok = promptly(fn -> Selecto.DomainValidator.validate_domain(d) end)
+      assert rows(Selecto.filter(query(c), [filter])) == [[1]]
+    end
+  end
+
   test "review 9: public constructors have specs and compiler helpers are hidden" do
     {:ok, specs} = Code.Typespec.fetch_specs(Selecto.Expr)
     assert List.keymember?(specs, {:related_exists, 1}, 0)

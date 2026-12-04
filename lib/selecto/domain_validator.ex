@@ -558,7 +558,8 @@ defmodule Selecto.DomainValidator do
     end)
   end
 
-  defp validate_required_filter_fields(errors, [_ | _] = filter, fields, domain) do
+  defp validate_required_filter_fields(errors, [op | _] = filter, fields, domain)
+       when is_atom(op) or is_binary(op) do
     validate_required_filter_fields(errors, Selecto.Expr.normalize_filter(filter), fields, domain)
   rescue
     error -> errors ++ [%{code: :invalid_domain, message: Exception.message(error)}]
@@ -583,6 +584,9 @@ defmodule Selecto.DomainValidator do
   defp validate_required_filter_fields(errors, {field, _}, fields, _domain) do
     if Map.has_key?(fields, field), do: errors, else: errors ++ [{:filter_field_not_found, field}]
   end
+
+  defp validate_required_filter_fields(errors, _filter, _fields, _domain),
+    do: errors ++ [%{code: :invalid_domain, message: "invalid required filter"}]
 
   defp validate_related_filter(errors, filter, domain) do
     Selecto.RelatedRowFilter.validate!(domain, filter)
