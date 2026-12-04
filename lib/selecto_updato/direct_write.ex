@@ -58,7 +58,7 @@ defmodule SelectoUpdato.DirectWrite do
   defp do_execute_graph(domain, target, values, opts) do
     with true <- is_map(domain) and not is_struct(domain),
          true <- valid_keys?(domain) and valid_keys?(values),
-         true <- is_list(opts) and Keyword.keyword?(opts),
+         true <- Keyword.keyword?(opts),
          true <- is_nil(Keyword.get(opts, :query)),
          domain = native_domain(domain),
          {:ok, domain} <- infer_query_tenant(domain, opts),

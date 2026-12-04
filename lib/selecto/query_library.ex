@@ -679,6 +679,7 @@ defmodule Selecto.QueryLibrary do
 
   defp known_parameter_type?(_type), do: false
 
+  @spec invalid_parameter!(term(), term(), term()) :: no_return()
   defp invalid_parameter!(id, type, value) do
     invalid_parameters!(
       "segment parameter #{inspect(id)} must be #{inspect(type)}, got: #{inspect(value)}"

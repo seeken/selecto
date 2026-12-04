@@ -23,7 +23,7 @@ defmodule Selecto.PostgreSQLBoundaryScriptTest do
 
     File.write!(
       Path.join(directory, "lib/selecto/domain/contract/computed_values.ex"),
-      "      t when t in ~w(utc_datetime datetime naive_datetime timestamp timestamptz) -> :datetime\n      t when t in ~w(jsonb json) -> :json\n"
+      "      t when t in ~w(utc_datetime datetime naive_datetime timestamp timestamptz epoch_datetime) ->\n        :datetime\n      t when t in ~w(jsonb json) ->\n        :json\n"
     )
 
     on_exit(fn -> File.rm_rf!(directory) end)

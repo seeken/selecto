@@ -713,6 +713,8 @@ defmodule Selecto.Rule.FieldRules do
   defp string(nil), do: nil
   defp string(v), do: to_string(v)
 
+  @spec fail(term()) :: no_return()
+  @spec fail(term(), atom()) :: no_return()
   defp fail(message, code \\ :invalid_field_rules),
     do: throw({:field_rules, %{code: code, message: message, path: [:rules]}})
 end

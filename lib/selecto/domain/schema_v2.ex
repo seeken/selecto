@@ -741,8 +741,8 @@ defmodule Selecto.Domain.SchemaV2 do
 
   defp runtime_join(join), do: join
 
-  # Structural keys become atoms; values naming a field, a relation or an
-  # Elixir enumeration (a column type, a join type) become atoms too.
+  # Structural keys and field, relation and enumeration names reuse existing
+  # atoms. Unknown names stay strings; documents never allocate new atoms.
   @atom_values [
     "display_field",
     "field",
@@ -780,7 +780,7 @@ defmodule Selecto.Domain.SchemaV2 do
   defp runtime_filter([field, value]) when is_binary(field), do: {field, value}
   defp runtime_filter(filter), do: filter
 
-  defp atom(value) when is_binary(value), do: String.to_atom(value)
+  defp atom(value) when is_binary(value), do: known_atom(value)
   defp atom(value), do: value
 
   defp known_atom(value) do

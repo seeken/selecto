@@ -10,6 +10,25 @@ else
   matches="$(grep -RniE "$boundary_pattern|$native_type_pattern" lib/selecto_updato lib/selecto_updato.ex || true)"
 fi
 
+# Exact input aliases from the portable integer-key contract, not SQL rendering.
+# Any changed line (or another match in the same file) still fails this gate.
+filter_input_aliases() {
+  while IFS= read -r match; do
+    path="${match%%:*}"
+    numbered_body="${match#*:}"
+    line_number="${numbered_body%%:*}"
+    body="${numbered_body#*:}"
+    if [[ "$line_number" =~ ^[0-9]+$ ]]; then
+      case "$path:$body" in
+        lib/selecto_updato/query_enforcement/scalar.ex:'  @integer_key_spellings ~w(integer int int2 int4 int8 int64 smallint bigint tinyint mediumint' | \
+        lib/selecto_updato/query_enforcement/scalar.ex:'                            serial serial2 serial4 serial8 smallserial bigserial id hugeint') continue ;;
+      esac
+    fi
+    printf '%s\n' "$match"
+  done
+}
+matches="$(printf '%s\n' "$matches" | filter_input_aliases)"
+
 if [[ -n "$matches" ]]; then
   echo "SelectoUpdato portable boundary violation:" >&2
   echo "$matches" >&2

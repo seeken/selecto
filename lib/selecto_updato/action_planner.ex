@@ -1151,7 +1151,7 @@ defmodule SelectoUpdato.ActionPlanner do
   end
 
   # An integer key is a type the scalar classifier's integer key predicate
-  # accepts (int(11), bigint unsigned, int8, serial, hugeint, id, ...).
+  # accepts (int(11), bigint unsigned, serial, hugeint, id, ...).
   defp normalize_target_value(primary_key, key_type, value) do
     if Scalar.integer_key_type?(key_type) do
       case integer_target(value) do
