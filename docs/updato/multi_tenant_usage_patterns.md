@@ -1,60 +1,63 @@
 # Multi-Tenant Usage Patterns for SelectoUpdato
 
-## Purpose
+Tenant identity comes from trusted host context. A client field alone is never
+write authority. All examples require a configured Selecto engine and a domain
+with an explicit `writes` contract.
 
-Define tenant-safe write patterns for SelectoUpdato operations across shared
-table, schema-prefix, and dedicated-database deployment models.
+## Shared tables
 
-## Core Rule
-
-Never allow tenant isolation to depend on client-controlled input alone.
-Tenant scope must be applied by server-side operation construction.
-
-## Tenant Models and Write Behavior
-
-### 1) Shared Table (`tenant_id`)
-
-- Include tenant filter in all update/delete operations.
-- Include tenant fields in uniqueness and conflict targets for upserts.
-- Validate bulk operations include explicit tenant scope before execution.
-
-### 2) Schema-Per-Tenant
-
-- Pass `prefix: tenant_schema` to execution options.
-- Keep read-path and write-path prefix handling aligned across app layers.
-
-### 3) Dedicated DB Per Tenant
-
-- Resolve repo/connection by tenant before building operation pipelines.
-- Ensure operation execution uses the same tenant-scoped repo used for reads.
-
-## Recommended Pipeline Pattern
+Declare `source.tenant_field` and `writes.scope.tenant.field`. Bind the verified
+identity with `Selecto.with_tenant(engine, tenant_id)`; governed writes intersect
+that identity with their own filters. Include the tenant field in unique keys
+and conflict targets where the shared-table model requires it.
 
 ```elixir
-SelectoUpdato.new(domain)
-|> SelectoUpdato.filter({"tenant_id", tenant_id})
-|> SelectoUpdato.filter({"id", id})
+engine
+|> Selecto.with_tenant(tenant_id)
+|> Selecto.write()
+|> SelectoUpdato.filters([{"id", id}])
 |> SelectoUpdato.update(attrs)
-|> SelectoUpdato.execute(repo, prefix: tenant_prefix)
+|> SelectoUpdato.execute()
 ```
 
-## Audit and Metadata
+## Schemas per tenant
 
-- Include tenant identifiers in audit metadata payloads.
-- Keep audit logs sanitized (no sensitive tenant secrets).
-- Preserve tenant context across nested writes and transaction boundaries.
+PostgreSQL reads accept an attached structured context:
 
-## Safety Checklist
+```elixir
+engine
+|> Selecto.with_tenant(%{prefix: "tenant_a", tenant_mode: :schema, required: true})
+|> Selecto.select(["id"])
+|> Selecto.execute()
+```
 
-1. `dry_run/2` used in validation paths for user-driven writes.
-2. Update/delete filters always include tenant scope.
-3. `confirm_bulk_delete/2` enforced for wide delete operations.
-4. Upsert conflict targets include tenant key in shared-table mode.
-5. Transaction flows keep a single tenant context per transaction.
+The prefix must match `[A-Za-z_][A-Za-z0-9_]*`. Physical roots, associations,
+query members and nested reads use separately quoted schema and relation names;
+local CTE/VALUES names stay local. There is no session search-path change or
+fallback to public for a missing schema. A different execution `prefix:` or a
+conflicting declared relation schema refuses `tenant_prefix_mismatch`.
+Execution-only prefixes require an attached context. Unsupported adapters,
+retargets and host SQL fragments refuse with structured errors.
 
-## Testing Checklist
+As in Perl, an attached read prefix **refuses portable writes** with
+`unsupported_feature`, even if other write authority is present. This covers
+insert, update, upsert, delete, Multi, prepared and nested writes and DirectWrite.
+Prefix-routed query enforcement refuses `query_source_mismatch`. Prefix alone
+never authorizes a write. Passing `prefix:` to a write or raw adapter SQL does
+not select a schema.
 
-- [ ] tenant A write cannot mutate tenant B rows.
-- [ ] prefix mode writes only touch tenant schema.
-- [ ] bulk safeguards fail closed without tenant scope.
-- [ ] audit metadata includes tenant context.
+For schema-scoped writes, configure a separate trusted domain with explicit
+`source_schema` declarations and its own `writes` policy, without a read-prefix
+context. Declare child relation schemas consistently for graph writes. Keep
+ordinary row scope requirements when the domain declares them.
+
+## Dedicated databases and verification
+
+Resolve the trusted connection before configuring the engine. Use that engine
+through the transaction and its reads/writes. A prefix still means schema routing;
+it is never silently ignored because the database is dedicated.
+
+The PostgreSQL integration suite uses colliding synthetic tables in public and
+two tenant schemas. Read assertions identify tenant rows. Every refused write
+checks all schemas remain unchanged. The shared `engine_api_tenant_prefix`
+profile covers decisive read shapes and Perl-compatible update/delete refusals.

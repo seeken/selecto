@@ -17,6 +17,14 @@ defmodule Selecto.Tenant do
   scoped read are paired with the root's tenant column (by name in a
   two-column domain), or with a retarget origin's admitted values.
 
+  An attached `prefix` is PostgreSQL read routing metadata: physical relations
+  are schema-qualified, local CTE/VALUES names remain local. It must be an ASCII
+  SQL identifier. Conflicting execution or declared schemas refuse. Unsupported
+  adapters, retargets and host SQL fragments refuse. Like Perl, portable writes
+  with this read context refuse `unsupported_feature`; query-enforced writes
+  refuse `query_source_mismatch`. Use an independently governed declared-schema
+  domain for schema-scoped writes. A prefix never grants write authority.
+
   `tenant_boundary/2` is the tenant boundary that public surfaces (the API
   query and write handlers, canned pages and co-domain lookups) require on a
   domain that declares `source.tenant_field`; `tenant_conjunct?/2` is its
@@ -772,24 +780,16 @@ defmodule Selecto.Tenant do
   @spec merge_execution_opts(Selecto.Types.t(), keyword()) :: keyword()
   def merge_execution_opts(selecto, opts \\ []) do
     ensure_unique_keyword_keys!(opts)
-    attached_prefix = map_get(tenant(selecto) || %{}, :prefix)
-    explicit_prefix = Keyword.get(opts, :prefix)
 
-    cond do
-      present_string?(attached_prefix) and present_string?(explicit_prefix) and
-          attached_prefix != explicit_prefix ->
-        raise ArgumentError,
-              "execution prefix conflicts with attached tenant context: " <>
-                "#{inspect(attached_prefix)} != #{inspect(explicit_prefix)}"
+    case Selecto.Tenant.Prefix.execution(selecto, opts) do
+      :ok ->
+        case Selecto.Tenant.Prefix.attached(selecto) do
+          nil -> opts
+          prefix -> Keyword.put(opts, :prefix, prefix)
+        end
 
-      Keyword.has_key?(opts, :prefix) ->
-        opts
-
-      present_string?(attached_prefix) ->
-        Keyword.put(opts, :prefix, attached_prefix)
-
-      true ->
-        opts
+      {:error, error} ->
+        raise error
     end
   end
 
@@ -851,6 +851,12 @@ defmodule Selecto.Tenant do
 
   def normalize_context(tenant_context) when is_map(tenant_context) do
     ensure_unambiguous_aliases!(tenant_context)
+
+    case Selecto.Tenant.Prefix.identifier(map_get(tenant_context, :prefix)) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+
     tenant_id = map_get(tenant_context, :tenant_id) || map_get(tenant_context, :id)
 
     tenant_field =

@@ -50,7 +50,8 @@ defmodule SelectoUpdato.DirectWrite do
   @doc "Executes a creation-only nested graph after adapter-owned relationship inference."
   def execute_graph(domain, %Selecto{} = target, values, opts \\ []) do
     Selecto.Transaction.public_operation(target, fn ->
-      do_execute_graph(domain, target, values, opts)
+      with :ok <- Selecto.Tenant.Prefix.write(target, opts),
+           do: do_execute_graph(domain, target, values, opts)
     end)
   end
 
@@ -68,7 +69,7 @@ defmodule SelectoUpdato.DirectWrite do
         prepare_graph(loader, domain, values, opts, target)
       end
 
-      Selecto.Write.execute_prepared(target, prepare, Keyword.take(opts, [:db_context]))
+      Selecto.Write.execute_prepared(target, prepare, Keyword.take(opts, [:db_context, :prefix]))
     else
       {:error, _} = error -> error
       _ -> invalid()
@@ -96,19 +97,21 @@ defmodule SelectoUpdato.DirectWrite do
 
   def execute(domain, target, command, opts \\ []) do
     Selecto.Transaction.public_operation(target, fn ->
-      do_execute(domain, target, command, opts)
+      with :ok <- Selecto.Tenant.Prefix.write(target, opts),
+           do: do_execute(domain, target, command, opts)
     end)
   end
 
   defp do_execute(domain, target, command, opts) do
     with {:ok, operation} <- build(domain, command, opts) do
-      SelectoUpdato.execute(operation, target, Keyword.take(opts, [:db_context]))
+      SelectoUpdato.execute(operation, target, Keyword.take(opts, [:db_context, :prefix]))
     end
   end
 
   def execute_batch(domain, target, commands, opts \\ []) do
     Selecto.Transaction.public_operation(target, fn ->
-      do_execute_batch(domain, target, commands, opts)
+      with :ok <- Selecto.Tenant.Prefix.write(target, opts),
+           do: do_execute_batch(domain, target, commands, opts)
     end)
   end
 
@@ -127,7 +130,7 @@ defmodule SelectoUpdato.DirectWrite do
         SelectoUpdato.run(
           %SelectoUpdato.Multi{operations: operations},
           target,
-          Keyword.take(opts, [:db_context])
+          Keyword.take(opts, [:db_context, :prefix])
         )
 
       error ->

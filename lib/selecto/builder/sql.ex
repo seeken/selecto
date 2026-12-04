@@ -1108,7 +1108,8 @@ defmodule Selecto.Builder.Sql do
   # values. Restore markers through the configured adapter so the outer query
   # can coordinate placeholders without assuming a database's syntax.
   defp build_subquery_join(selecto, join, config, fc, p, ctes) do
-    Provenance.mark()
+    if is_nil(Selecto.Tenant.Prefix.attached(selecto)) and not Selecto.Tenant.Prefix.compiling?(),
+      do: Provenance.mark()
 
     {subquery_sql, subquery_params} =
       case Map.get(config, :subquery_query) do
@@ -1118,6 +1119,7 @@ defmodule Selecto.Builder.Sql do
           {Regex.replace(~r/\bselecto_root\b/u, sql, root_alias), params}
 
         nil ->
+          Provenance.mark()
           {Map.fetch!(config, :subquery), Map.get(config, :subquery_params, [])}
       end
 

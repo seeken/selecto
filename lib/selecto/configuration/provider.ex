@@ -30,7 +30,8 @@ defmodule Selecto.Configuration.Provider do
 
   @doc false
   def invoke(selecto, operation, args) do
-    with :ok <- validate_query(selecto) do
+    with :ok <- Selecto.Tenant.Prefix.provider(selecto, List.last(args)),
+         :ok <- validate_query(selecto) do
       provider = selecto.provider
       arguments = [selecto, selecto.provider_context | args]
 

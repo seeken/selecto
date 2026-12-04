@@ -3,8 +3,9 @@ defmodule SelectoUpdato.Tenant do
   Multi-tenant helpers for SelectoUpdato operations.
 
   This module stores tenant metadata in `operation.opts[:tenant]`, appends
-  tenant-required filters to operation filters. Schema-prefix routing is an
-  adapter concern and is not represented as portable write scope.
+  tenant-required filters to operation filters. An attached read prefix is not portable write scope: prefix-bearing engines
+  refuse writes with `unsupported_feature`, matching Perl. Use an independently
+  governed declared-schema domain for schema-scoped writes.
   """
 
   alias SelectoUpdato.{Operation, WriteContract}
@@ -316,6 +317,11 @@ defmodule SelectoUpdato.Tenant do
   end
 
   def normalize_context(tenant_context) when is_map(tenant_context) do
+    case Selecto.Tenant.Prefix.write_inputs(tenant: tenant_context) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+
     tenant_id_sources =
       map_identity_sources(tenant_context, :tenant_id) ++
         map_identity_sources(tenant_context, :id)

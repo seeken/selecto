@@ -272,7 +272,7 @@ defmodule Selecto.TenantTest do
     assert Selecto.Tenant.merge_execution_opts(query, prefix: "tenant_acme") ==
              [prefix: "tenant_acme"]
 
-    assert_raise ArgumentError, ~r/execution prefix conflicts/, fn ->
+    assert_raise Selecto.Error, ~r/execution prefix conflicts/, fn ->
       Selecto.Tenant.merge_execution_opts(query, prefix: "tenant_other")
     end
   end

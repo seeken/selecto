@@ -45,7 +45,8 @@ defmodule Selecto.Write do
 
   def execute(%Selecto{adapter: adapter, connection: connection} = selecto, command, opts) do
     protocol_operation(selecto, fn ->
-      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+      with :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
+           {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
            :ok <- Authorization.check(command, opts),
            :ok <- preflight(adapter, connection, command, :execute_write, opts) do
         Selecto.Telemetry.write_dispatch(fn ->
@@ -72,7 +73,8 @@ defmodule Selecto.Write do
         opts \\ []
       ) do
     protocol_operation(selecto, fn ->
-      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+      with :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
+           {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
            :ok <- preflight(adapter, connection, command, :execute_write_unsafe, opts) do
         Selecto.Telemetry.write_dispatch(fn ->
           adapter.execute_write_unsafe(connection, command, opts)
@@ -101,7 +103,8 @@ defmodule Selecto.Write do
       )
       when is_function(prepare_fun, 1) do
     protocol_operation(selecto, fn ->
-      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+      with :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
+           {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
            :ok <- prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
         Authorization.dispatch_prepared(prepare_fun, fn checked ->
           Selecto.Telemetry.write_dispatch(fn ->
@@ -132,7 +135,8 @@ defmodule Selecto.Write do
       )
       when is_function(prepare_fun, 1) do
     protocol_operation(selecto, fn ->
-      with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+      with :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
+           {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
            :ok <- prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
         Selecto.Telemetry.write_dispatch(fn ->
           adapter.execute_prepared_write_unsafe(connection, prepare_fun, opts)
@@ -166,7 +170,8 @@ defmodule Selecto.Write do
         adapter = scoped.adapter
         connection = scoped.connection
 
-        with :ok <- validate_command(command),
+        with :ok <- Selecto.Tenant.Prefix.write(scoped, opts),
+             :ok <- validate_command(command),
              :ok <- ensure_callback(adapter, :preview_write, 3),
              {:ok, capabilities} <- adapter_capabilities(adapter, connection),
              :ok <- Capabilities.require(capabilities, command) do

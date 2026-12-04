@@ -63,7 +63,14 @@ defmodule Selecto.Verification.QuerySafety do
     def dialect, do: Dialect
 
     @impl true
+    # Symbolic compilation only: this finite model checks scope intent and
+    # parameterization, not physical schema routing. Executed PostgreSQL tests
+    # and the tenant-prefix certificate cover relation qualification.
+    def supports?(:prefix), do: true
     def supports?(_feature), do: false
+
+    @impl true
+    def qualify_tenant_prefix(_query, sql), do: {:ok, IO.iodata_to_binary(sql)}
   end
 
   @contexts [
@@ -175,7 +182,7 @@ defmodule Selecto.Verification.QuerySafety do
       Selecto.Tenant.merge_execution_opts(state.query, prefix: "tenant_b")
       {:error, :conflicting_execution_prefix_was_accepted}
     rescue
-      error in ArgumentError ->
+      error in Selecto.Error ->
         if exact[:prefix] == "tenant_a" and
              String.contains?(Exception.message(error), "execution prefix conflicts") do
           :ok

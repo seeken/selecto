@@ -1237,7 +1237,7 @@ defmodule Selecto do
 
   @spec gen_sql(t(), keyword()) :: {String.t(), list(), list()}
   def gen_sql(selecto, opts) do
-    sql = Sql.build(selecto, opts)
+    sql = Selecto.Tenant.Prefix.compile(selecto, fn -> Sql.build(selecto, opts) end)
     ensure_gen_sql_tenant_scope!(selecto, opts)
     sql
   end
@@ -1248,7 +1248,9 @@ defmodule Selecto do
   # of resolving the joins again.
   @spec gen_sql_with_joins(t(), keyword()) :: {String.t(), list(), list(), list() | nil}
   def gen_sql_with_joins(selecto, opts) do
-    compiled = Sql.build_with_joins(selecto, opts)
+    compiled =
+      Selecto.Tenant.Prefix.compile(selecto, fn -> Sql.build_with_joins(selecto, opts) end)
+
     ensure_gen_sql_tenant_scope!(selecto, opts)
     compiled
   end
@@ -1284,7 +1286,8 @@ defmodule Selecto do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
     result =
-      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
         Selecto.Executor.execute(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
       end
 
@@ -1326,7 +1329,8 @@ defmodule Selecto do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
     result =
-      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
         Selecto.Executor.execute_with_metadata(
           selecto,
           Selecto.Tenant.merge_execution_opts(selecto, opts)
@@ -1348,7 +1352,8 @@ defmodule Selecto do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
     result =
-      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
         Selecto.Executor.execute_count_with_metadata(
           selecto,
           Selecto.Tenant.merge_execution_opts(selecto, opts)
@@ -1365,7 +1370,8 @@ defmodule Selecto do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
     result =
-      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
         Selecto.Executor.execute_projection_sum_with_metadata(
           selecto,
           column,
@@ -1408,7 +1414,8 @@ defmodule Selecto do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
     result =
-      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
         Selecto.Executor.execute_stream(
           selecto,
           Selecto.Tenant.merge_execution_opts(selecto, opts)
@@ -1446,7 +1453,8 @@ defmodule Selecto do
     Selecto.OptionsValidator.validate_execute_opts!(opts)
 
     result =
-      with :ok <- Selecto.Transaction.validate_scope(selecto) do
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
         Selecto.Executor.execute_one(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
       end
 

@@ -12,6 +12,15 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   @spec capture(Selecto.t()) :: map()
   def capture(%Selecto{} = selecto, opts \\ []) do
+    if Selecto.Tenant.Prefix.attached(selecto) do
+      raise Selecto.Error.new(
+              :query_enforcement,
+              "prefix-routed queries cannot govern an unqualified portable write",
+              code: :query_source_mismatch,
+              details: %{code: :query_source_mismatch, fields: [:prefix]}
+            )
+    end
+
     domain = selecto.domain || %{}
     source = map_value(domain, :source) || %{}
 

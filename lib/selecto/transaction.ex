@@ -17,8 +17,10 @@ defmodule Selecto.Transaction do
   def run(%Selecto{} = selecto, callback, opts) when is_function(callback, 1) do
     result =
       with :ok <- validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
+           :ok <- Selecto.Tenant.Prefix.read(selecto),
            {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts) do
-        do_run(selecto, callback, opts)
+        do_run(selecto, callback, Keyword.delete(opts, :prefix))
       end
 
     observe(selecto, result)

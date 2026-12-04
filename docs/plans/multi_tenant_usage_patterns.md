@@ -20,8 +20,9 @@ Capture recommended multi-tenant patterns for `selecto`, `selecto_updato`, and r
 - Isolation: high (clear namespace separation).
 - Cost/complexity: medium.
 - How to use with Selecto/Updato:
-  - Use tenant schema prefix for operations.
-  - For writes, pass `prefix: tenant_schema` through `SelectoUpdato.execute/3` opts.
+  - Attach a trusted prefix for PostgreSQL reads; physical relations are schema-qualified.
+  - Portable writes carrying a read prefix refuse `unsupported_feature`, matching Perl.
+  - For writes, use a separately governed domain with explicit `source_schema` and no read prefix.
   - For reads, use tenant-bound connection/search path or repo routing.
 
 ### 3) Shared tables with `tenant_id`
@@ -53,7 +54,7 @@ Capture recommended multi-tenant patterns for `selecto`, `selecto_updato`, and r
 - `Selecto.configure/3` already allows per-tenant connection routing.
 - `Selecto.Config.Overlay` supports runtime tenant-specific domain overlays.
 - `required_filters` are merged into the generated WHERE clause and are not user-optional.
-- `SelectoUpdato.execute/3` forwards repo options, enabling prefix-based writes in schema models.
+- `SelectoUpdato.execute/3` requires a configured Selecto target. Read-prefix contexts refuse writes; explicit declared-schema domains remain available.
 - Saved views already support a context key that can be tenant-scoped.
 
 ### Tenant-aware direct associations
@@ -116,7 +117,7 @@ and arbitrary recursive paths have separate coverage requirements.
    - `db_prefix` (when applicable)
 2. Build Selecto using tenant-routed repo/connection.
 3. Apply tenant overlay that injects non-removable scope filters.
-4. Execute writes with explicit tenant scope and prefix options when needed.
+4. Execute writes with explicit tenant scope; use declared-schema domains for schema-scoped writes.
 5. Namespace user artifacts by tenant (`saved views`, `filter sets`, report configs).
 
 ## Security Rules
@@ -177,24 +178,25 @@ Acceptance criteria:
   `select_shape` query flows.
 - Tenant context is available to diagnostics and explain helpers.
 
-### Phase 2: Read Prefix Support
+### Phase 2: Read Prefix Support — implemented
 
-Add read-path prefix support for schema-per-tenant parity with write-path
-prefix options in companion packages.
+- [x] PostgreSQL qualifies physical root, association, CTE/member, subquery,
+  LATERAL and set-operand relations using the attached tenant schema.
+- [x] CTE/VALUES names stay local; the session search path is unchanged.
+- [x] Execution prefix substitutions and conflicting declared schemas refuse
+  `tenant_prefix_mismatch`; invalid identifiers refuse `invalid_identifier`.
+- [x] Unsupported adapters, retargets and ambiguous host SQL fail closed.
+- [x] Reads, counts/sums, streams, shapes/exports, transactions, cache namespaces
+  and EXPLAIN use the same routing contract.
+- [x] Match Perl write behavior: attached read prefixes refuse portable writes
+  (`unsupported_feature`); query enforcement refuses `query_source_mismatch`.
+  A prefix alone is never write authority. Governed declared-schema domains
+  remain the write alternative.
+- [x] Synthetic PostgreSQL regression fixtures and a capability-gated shared
+  `engine_api_tenant_prefix` 1.0.0 certification profile cover routing/refusals.
 
-Planned behavior:
-
-1. For `tenant_mode: :schema`, execute read SQL with prefix-aware table
-   references or connection-level search path setup.
-2. Preserve backward compatibility for existing non-prefix usage.
-3. Return explicit error messages when prefix mode is requested but unsupported
-   by execution backend.
-
-Acceptance criteria:
-
-- Prefix-scoped read queries produce SQL/exec behavior isolated to tenant
-  schema.
-- Prefix mode is no-op in dedicated-db mode.
+A prefix retains its schema meaning on a dedicated database. It is never a no-op.
+See [current write guidance](../updato/multi_tenant_usage_patterns.md).
 
 ### Phase 3: Enforced Tenant Filters
 
@@ -240,7 +242,7 @@ Acceptance criteria:
 
 Coordinate tenant behavior with companion packages:
 
-- `selecto_updato`: read/write tenant parity and prefix propagation.
+- `selecto_updato`: row-tenant propagation and Perl-compatible read-prefix write refusals.
 - `selecto_components`: tenant-scoped saved views/filter sets and UI context.
 - `selecto_mix`: generated templates with tenant-aware defaults.
 - `selecto_absinthe` / `selecto_ash` / `selecto_phoenix`: explicit tenant

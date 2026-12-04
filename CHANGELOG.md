@@ -1,5 +1,7 @@
 ## 0.6.0 alpha — unified engine errors and configuration (unreleased)
 
+- Qualify PostgreSQL tenant-prefix reads across physical relations; preserve local CTE/VALUES names. Validate identifiers and refuse conflicting schemas, unsupported adapters, retargets and host SQL. Match Perl prefix write and query-enforcement refusals; preserve prefix cache separation.
+
 ## Unreleased: field rules
 
 Field-local rules and normalization now lower at Domain load into canonical

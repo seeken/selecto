@@ -217,9 +217,18 @@ defmodule Selecto.DB.Adapter do
   @callback render_grouping_sets(Selecto.t(), keyword()) :: {term(), list(), list() | nil}
   @callback rollup_literal_order(pos_integer()) :: iodata() | String.t()
   @callback rollup_sort_fix(connection()) :: boolean()
+  @doc """
+  Optional schema-prefix qualification for public SQL generation. An adapter
+  advertising `supports?(:prefix)` must qualify every physical relation in the
+  query, preserve local CTE/VALUES names, and refuse ambiguous SQL. Read-prefix
+  contexts do not authorize portable writes. Raw adapter SQL has no query context.
+  """
+  @callback qualify_tenant_prefix(Selecto.t(), iodata()) ::
+              {:ok, String.t()} | {:error, Selecto.Error.t()}
   @callback supports?(atom()) :: boolean()
 
-  @optional_callbacks adapter_contract_version: 0,
+  @optional_callbacks qualify_tenant_prefix: 2,
+                      adapter_contract_version: 0,
                       execute_query: 4,
                       parameter_placeholder: 2,
                       comparison_operand: 2,

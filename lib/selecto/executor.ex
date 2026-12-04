@@ -82,6 +82,7 @@ defmodule Selecto.Executor do
     query_id = query_id()
 
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto, compile} <- prepare_read(selecto, execution_compile?(opts)) do
       try do
@@ -115,6 +116,7 @@ defmodule Selecto.Executor do
 
     opts =
       opts
+      |> Keyword.delete(:prefix)
       |> Keyword.put(:selecto_read, true)
       |> put_declared_functions(declared_functions(selecto))
       |> put_raw_mark(raw?)
@@ -193,7 +195,8 @@ defmodule Selecto.Executor do
   # over it: for a caller that wraps the compiled statement (a count), then
   # runs it through the adapter's guarded read path.
   def read_context(selecto, opts \\ []) do
-    with {:ok, selecto} <- prepare_read(selecto) do
+    with :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
+         {:ok, selecto} <- prepare_read(selecto) do
       {:ok, selecto, read_opts(selecto, opts)}
     end
   end
@@ -674,13 +677,20 @@ defmodule Selecto.Executor do
     named = put_emitted_names(selecto, scopes)
     emitted = scanned_names(named)
 
-    with :ok <- no_scope_collision(Enum.map(scopes, &Map.put(&1, :emitted, emitted))),
+    with :ok <- Selecto.Tenant.Prefix.read(selecto, Enum.map(scopes, & &1.query)),
+         :ok <- no_scope_collision(Enum.map(scopes, &Map.put(&1, :emitted, emitted))),
          {:ok, prepared} <- prepare_adapter_read(named) do
       prepared = drop_emitted_names(prepared)
       compile = compile_read(prepared, execution?)
       {marked?, nodes} = provenance(compile, prepared)
 
-      prepared_read_result(prepared, execution?, compile, marked?, nodes)
+      with :ok <-
+             Selecto.Tenant.Prefix.generated(
+               prepared,
+               marked? and not match?({:raised, _, _}, compile)
+             ) do
+        prepared_read_result(prepared, execution?, compile, marked?, nodes)
+      end
     end
   end
 
@@ -705,7 +715,7 @@ defmodule Selecto.Executor do
         end)
       else
         Provenance.capture(fn ->
-          Sql.build_with_joins(selecto, [])
+          Selecto.Tenant.Prefix.build(selecto, fn -> Sql.build_with_joins(selecto, []) end)
         end)
       end
 
@@ -1659,6 +1669,7 @@ defmodule Selecto.Executor do
 
   defp do_execute_with_metadata_without_revisions(selecto, opts) do
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto) do
       guarded(selecto, opts, fn -> execute_with_metadata_work(selecto, opts) end)
@@ -1806,6 +1817,7 @@ defmodule Selecto.Executor do
     start_time = System.monotonic_time(:millisecond)
 
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto) do
       guarded(selecto, opts, fn ->
@@ -1903,6 +1915,7 @@ defmodule Selecto.Executor do
     start_time = System.monotonic_time(:millisecond)
 
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto) do
       guarded(selecto, opts, fn ->
@@ -1977,6 +1990,7 @@ defmodule Selecto.Executor do
   # adapters bound row delivery (for example `:receive_timeout`).
   defp do_execute_stream(selecto, opts) do
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
+         :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),
          {:ok, selecto} <- prepare_read(selecto),
          :ok <- check_query_complexity(selecto, opts, query_id()) do
