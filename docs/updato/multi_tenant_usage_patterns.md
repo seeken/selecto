@@ -43,8 +43,25 @@ As in Perl, an attached read prefix **refuses portable writes** with
 `unsupported_feature`, even if other write authority is present. This covers
 insert, update, upsert, delete, Multi, prepared and nested writes and DirectWrite.
 Prefix-routed query enforcement refuses `query_source_mismatch`. Prefix alone
-never authorizes a write. Passing `prefix:` to a write or raw adapter SQL does
-not select a schema.
+never authorizes a write. An explicit `prefix:` on a write or raw adapter SQL
+**refuses**; it does not select a write schema. An operation's engine and its
+explicit target are both checked, and different attached read contexts refuse.
+
+Only routing positions count: attached engine/target contexts, execution
+`prefix:`, and a `prefix` key inside `with_tenant`, `opts[:tenant]` or
+`context[:tenant]`. Top-level `context.prefix` is host metadata. A write tenant
+map containing a prefix builds normally, then execute/preview return a structured
+`unsupported_feature` error. This deliberately differs from Perl, which ignores
+prefix keys inside write tenant maps. Perl refuses **any** attached read context
+on writes. Elixir continues to accept an attached row `tenant_id` context through
+its existing governed row-tenant scope checks; this round does not change that
+row-tenant behavior.
+
+Declared table functions used as data sources must have a SQL name qualified
+with exactly the attached prefix; bare or differently qualified names refuse
+`unsupported_feature`. A matching name is emitted as declared. Declared scalar
+functions keep their declared names, qualified or unqualified: they are
+computations. The host owns what a scalar function body reads.
 
 For schema-scoped writes, configure a separate trusted domain with explicit
 `source_schema` declarations and its own `writes` policy, without a read-prefix

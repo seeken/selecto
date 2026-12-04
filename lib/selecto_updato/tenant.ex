@@ -317,11 +317,6 @@ defmodule SelectoUpdato.Tenant do
   end
 
   def normalize_context(tenant_context) when is_map(tenant_context) do
-    case Selecto.Tenant.Prefix.write_inputs(tenant: tenant_context) do
-      :ok -> :ok
-      {:error, error} -> raise error
-    end
-
     tenant_id_sources =
       map_identity_sources(tenant_context, :tenant_id) ++
         map_identity_sources(tenant_context, :id)
@@ -347,6 +342,8 @@ defmodule SelectoUpdato.Tenant do
         source_conflicts(:tenant_id, tenant_id_sources) ++
         source_conflicts(:tenant_field, tenant_field_sources)
 
+    # Retain routing input so execute/preview can return a structured refusal.
+    normalized = Map.merge(normalized, Map.take(tenant_context, [:prefix, "prefix"]))
     add_identity_conflicts(normalized, conflicts)
   end
 

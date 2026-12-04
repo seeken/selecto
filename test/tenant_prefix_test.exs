@@ -57,11 +57,18 @@ defmodule Selecto.TenantPrefixTest do
              Selecto.Configuration.Provider.invoke(q, :execute, [[]])
   end
 
+  test "host context metadata is not routing authority" do
+    assert :ok = Selecto.Tenant.Prefix.write_inputs(context: %{actor_id: 1, prefix: "SKU-"})
+    assert :ok = Selecto.Tenant.Prefix.write_inputs(context: %{"prefix" => "SKU-"})
+  end
+
   test "write context normalization cannot silently discard a prefix" do
     for prefix <- ["tenant_a", false, ""] do
-      assert_raise Selecto.Error, ~r/read tenant context/, fn ->
-        SelectoUpdato.Tenant.normalize_context(%{prefix: prefix})
-      end
+      context = SelectoUpdato.Tenant.normalize_context(%{prefix: prefix})
+      assert context.prefix == prefix
+
+      assert {:error, %Selecto.Error{type: :unsupported_feature}} =
+               Selecto.Tenant.Prefix.write_inputs(tenant: context)
     end
 
     assert {:error, %{code: :unsupported_feature}} =

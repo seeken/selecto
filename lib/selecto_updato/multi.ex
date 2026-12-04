@@ -44,7 +44,7 @@ defmodule SelectoUpdato.Multi do
     # The batch is one write transaction: one catalog scope, so each table's
     # catalog is read at most once for all of its operations.
     SelectoUpdato.ColumnCatalog.scoped(fn ->
-      with :ok <- write_inputs(operations),
+      with :ok <- write_inputs(operations, selecto, opts),
            :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
            {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
            :ok <- validate_operation_names(operations),
@@ -64,9 +64,9 @@ defmodule SelectoUpdato.Multi do
     end)
   end
 
-  defp write_inputs(operations) do
+  defp write_inputs(operations, selecto, opts) do
     Enum.reduce_while(operations, :ok, fn {_name, op}, :ok ->
-      case Selecto.Tenant.Prefix.write_inputs(op.opts || []) do
+      case Selecto.Tenant.Prefix.write_operation(op, selecto, opts) do
         :ok -> {:cont, :ok}
         error -> {:halt, error}
       end

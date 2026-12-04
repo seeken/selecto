@@ -75,8 +75,7 @@ defmodule SelectoUpdato.Executor do
   defp execute_scoped(%Operation{} = operation, %Selecto{} = selecto, opts) do
     opts = PortableCommand.public_options(opts)
 
-    with :ok <- Selecto.Tenant.Prefix.write_inputs(operation.opts || []),
-         :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
+    with :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
          {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          :ok <-
            SharedContract.preflight(
@@ -299,8 +298,7 @@ defmodule SelectoUpdato.Executor do
   def preview(%Operation{} = operation, %Selecto{} = selecto, opts \\ []) do
     opts = PortableCommand.public_options(opts)
 
-    with :ok <- Selecto.Tenant.Prefix.write_inputs(operation.opts || []),
-         :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
+    with :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
          {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
          :ok <- preview_collection_rules(operation) do

@@ -1209,6 +1209,12 @@ defmodule Selecto.Builder.Sql.Select do
 
   def build_udf(selecto, function_id, args, call_site, retarget_aliases) when is_list(args) do
     spec = Selecto.FunctionSpec.resolve!(selecto, function_id, args, call_site)
+
+    case Selecto.Tenant.Prefix.table_function(selecto, spec) do
+      :ok -> :ok
+      {:error, error} -> Selecto.Builder.ScopeRefusal.unsupported!(error)
+    end
+
     spec_args = Map.get(spec, :args, [])
     sql_name = Map.get(spec, :sql_name)
 

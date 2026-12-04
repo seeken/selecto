@@ -20,8 +20,14 @@ defmodule Selecto.Tenant do
   An attached `prefix` is PostgreSQL read routing metadata: physical relations
   are schema-qualified, local CTE/VALUES names remain local. It must be an ASCII
   SQL identifier. Conflicting execution or declared schemas refuse. Unsupported
-  adapters, retargets and host SQL fragments refuse. Like Perl, portable writes
-  with this read context refuse `unsupported_feature`; query-enforced writes
+  adapters, retargets and host SQL fragments refuse. Declared table functions
+  must name exactly this schema; scalar functions retain their declared SQL
+  names, qualified or unqualified. The host owns what a scalar function body reads.
+  Portable writes carrying prefix routing refuse `unsupported_feature`, including
+  prefixes inside write tenant maps (a deliberate divergence: Perl ignores these
+  map keys). Perl refuses any attached read context on writes; Elixir retains its
+  existing governed row-tenant writes with an attached `tenant_id` context.
+  Query-enforced writes
   refuse `query_source_mismatch`. Use an independently governed declared-schema
   domain for schema-scoped writes. A prefix never grants write authority.
 

@@ -38,6 +38,29 @@ defmodule Selecto.Tenant.Prefix do
   end
 
   def read(selecto, queries \\ nil) do
+    if prefix_present?(selecto) or
+         (is_list(queries) and Enum.any?(queries, &(not is_nil(attached(&1))))) do
+      read_prefixed(selecto, queries)
+    else
+      :ok
+    end
+  end
+
+  # Inspect stored query data only. Never invoke a host builder on the fast path.
+  defp prefix_present?(%Selecto{} = query),
+    do: not is_nil(attached(query)) or prefix_present?(query.set)
+
+  defp prefix_present?(map) when is_map(map),
+    do: map |> Map.values() |> Enum.any?(&prefix_present?/1)
+
+  defp prefix_present?(list) when is_list(list), do: Enum.any?(list, &prefix_present?/1)
+
+  defp prefix_present?(tuple) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> prefix_present?()
+
+  defp prefix_present?(_), do: false
+
+  defp read_prefixed(selecto, queries) do
     prefix = attached(selecto)
     queries = queries || Selecto.Executor.read_queries(selecto)
     prefixes = Enum.map(queries, &attached/1) |> Enum.reject(&is_nil/1)
@@ -79,7 +102,26 @@ defmodule Selecto.Tenant.Prefix do
          :ok <- write_inputs(opts) do
       if is_nil(attached(selecto)),
         do: :ok,
-        else: error(:unsupported_feature, "read tenant context does not authorize writes")
+        else: write_refusal()
+    end
+  end
+
+  def write_operation(operation, target, opts) do
+    with :ok <- write_inputs(operation.opts || []),
+         :ok <- write(target, opts) do
+      case operation.engine do
+        %Selecto{} = engine ->
+          with :ok <- write(engine, []),
+               true <- Selecto.Tenant.tenant(engine) == Selecto.Tenant.tenant(target) do
+            :ok
+          else
+            false -> error(:tenant_context_mismatch, "operation and target read contexts differ")
+            error -> error
+          end
+
+        _ ->
+          :ok
+      end
     end
   end
 
@@ -94,30 +136,45 @@ defmodule Selecto.Tenant.Prefix do
   # Inspect routing metadata before write-context normalization can drop it.
   # Values/assignments are not routing contexts and are never inspected here.
   def write_inputs(opts) do
-    contexts = for key <- [:tenant, :context], value <- Keyword.get_values(opts, key), do: value
+    tenants = Keyword.get_values(opts, :tenant)
+    contexts = Keyword.get_values(opts, :context)
+    nested = Enum.flat_map(contexts, &tenant_inputs/1)
 
-    if Enum.any?(contexts, &context_prefix?/1),
-      do: error(:unsupported_feature, "read tenant context does not authorize writes"),
-      else: :ok
+    if Enum.any?(tenants ++ nested, &tenant_prefix?/1), do: write_refusal(), else: :ok
   end
 
-  defp context_prefix?(context) when is_list(context) do
-    if Enum.all?(context, &match?({_, _}, &1)), do: context_prefix?(Map.new(context)), else: false
-  end
+  defp tenant_inputs(context) when is_map(context),
+    do: [Map.get(context, :tenant), Map.get(context, "tenant")]
 
-  defp context_prefix?(context) when is_map(context) do
-    Enum.any?([:prefix, "prefix"], &(not is_nil(Map.get(context, &1)))) or
-      context_prefix?(Map.get(context, :tenant) || Map.get(context, "tenant"))
-  end
+  defp tenant_inputs(context) when is_list(context), do: tenant_inputs(Map.new(context))
+  defp tenant_inputs(_), do: []
 
-  defp context_prefix?(_), do: false
+  defp tenant_prefix?(context) when is_list(context), do: tenant_prefix?(Map.new(context))
+
+  defp tenant_prefix?(context) when is_map(context),
+    do: Enum.any?([:prefix, "prefix"], &(not is_nil(Map.get(context, &1))))
+
+  defp tenant_prefix?(_), do: false
+
+  defp write_refusal,
+    do:
+      {:error,
+       Selecto.Error.new(
+         :unsupported_feature,
+         "read tenant prefix does not authorize writes",
+         code: :unsupported_feature
+       )}
 
   # Public SQL generation has the same routing contract as execution. The
   # adapter owns SQL syntax and physical/local relation distinction.
   @compile_scope {__MODULE__, :compile_scope}
-  def compiling?, do: Process.get(@compile_scope, false)
+  def compiling?, do: not is_nil(Process.get(@compile_scope))
 
   def compile(selecto, builder) do
+    if prefix_present?(selecto), do: compile_prefixed(selecto, builder), else: builder.()
+  end
+
+  defp compile_prefixed(selecto, builder) do
     # Metadata discovery is not emitted SQL. Its callbacks are compiled again
     # below, where provenance records the actual statement's fragments.
     queries =
@@ -126,7 +183,9 @@ defmodule Selecto.Tenant.Prefix do
     if Enum.any?(queries, &(not is_nil(attached(&1)))) do
       with :ok <- read(selecto, queries) do
         {compiled, marked?, _nodes} =
-          with_compile_scope(fn -> Selecto.Builder.Provenance.capture(builder) end)
+          with_compile_scope(attached(selecto), fn ->
+            Selecto.Builder.Provenance.capture(builder)
+          end)
 
         marked? = marked? or Selecto.Builder.Provenance.config_text?(selecto)
 
@@ -148,12 +207,22 @@ defmodule Selecto.Tenant.Prefix do
   # physical/local names before adapter preparation. Native subquery provenance
   # must use the same prefix scope during that discovery compile.
   def build(selecto, builder) do
-    if attached(selecto), do: with_compile_scope(builder), else: builder.()
+    if attached(selecto), do: with_compile_scope(attached(selecto), builder), else: builder.()
   end
 
-  defp with_compile_scope(fun) do
+  def table_function(selecto, spec) do
+    prefix = attached(selecto) || Process.get(@compile_scope)
+    name = Map.get(spec, :sql_name)
+
+    if is_binary(prefix) and Map.get(spec, :kind) == :table and
+         not match?([^prefix, _function], String.split(name, ".")),
+       do: error(:unsupported_feature, "table function must declare the attached tenant schema"),
+       else: :ok
+  end
+
+  defp with_compile_scope(prefix, fun) do
     previous = Process.get(@compile_scope)
-    Process.put(@compile_scope, true)
+    Process.put(@compile_scope, prefix)
 
     try do
       fun.()
