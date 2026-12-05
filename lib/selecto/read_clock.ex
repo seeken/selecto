@@ -145,9 +145,6 @@ defmodule Selecto.ReadClock do
 
                {:error, error} ->
                  Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
-
-               other ->
-                 other
              end
            end,
            checkout_opts(opts)
