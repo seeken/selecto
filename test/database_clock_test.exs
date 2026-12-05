@@ -114,6 +114,47 @@ defmodule Selecto.DatabaseClockTest do
     refute_receive :sample_outside_checkout
   end
 
+  # DBConnection semantics: rollback/2 aborts the transaction fun, and
+  # transaction/3 returns {:error, reason}.
+  defmodule RollbackAdapter do
+    def name, do: :postgresql
+    def supports?(_), do: true
+
+    def transaction(connection, fun, _opts) do
+      {:ok, fun.({:checked_out, connection})}
+    catch
+      :throw, {__MODULE__, :rollback, reason} -> {:error, reason}
+    end
+
+    def rollback(_, reason), do: throw({__MODULE__, :rollback, reason})
+
+    def execute({:checked_out, test}, _, _, _) do
+      send(test, :sample_inside_checkout)
+      {:ok, %{rows: [["America/Los_Angeles", ~D[2026-03-14]]]}}
+    end
+  end
+
+  test "a scoped read returns the callback's own refusal unchanged after rollback" do
+    query = %{
+      query()
+      | adapter: RollbackAdapter,
+        runtime: Selecto.Runtime.Context.new(RollbackAdapter, self())
+    }
+
+    refusal = {:error, %{status: 422, code: "invalid_query"}}
+    assert ^refusal = ReadClock.with_read(query, [], fn _prepared -> refusal end)
+    assert_receive :sample_inside_checkout
+
+    typed =
+      {:error,
+       Selecto.Error.new(:policy_violation, "refused", details: %{code: :field_not_allowed})}
+
+    assert ^typed = ReadClock.with_read(query, [], fn _prepared -> typed end)
+
+    # A later successful read in the same process is not shadowed by it.
+    assert {:ok, :read} = ReadClock.with_read(query, [], fn _prepared -> {:ok, :read} end)
+  end
+
   test "legacy day bounds handle midnight gaps and folds without shifting the next day" do
     for {zone, day, hours} <- [
           {"America/Havana", "2026-03-08", 23},

@@ -76,7 +76,13 @@ defmodule Selecto.ReadClock do
     # Ordering equivalence may compile selected clock expressions. Validate on
     # a disposable connection-free query so that even that path cannot issue
     # a session-zone lookup before a structural refusal.
-    structural = Selecto.with_runtime_connection(query, :compile_only)
+    # A query without a runtime has no connection to protect; the read itself
+    # reports it as an execution error rather than raising here.
+    structural =
+      if match?(%Selecto.Runtime.Context{}, query.runtime),
+        do: Selecto.with_runtime_connection(query, :compile_only),
+        else: query
+
     :ok = with_context(structural, fn -> Selecto.GroupingSets.check!(structural) end)
     adapter = RuntimeContext.adapter(query)
     scoped? = match?(%{metadata: %{transaction_scope: _}}, query.runtime)
@@ -90,30 +96,16 @@ defmodule Selecto.ReadClock do
          Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb] and
          Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) and
          Selecto.AdapterSupport.callback_available?(adapter, :rollback, 2) do
+      # Transaction rollback normalizes its reason to Selecto.Error. The read
+      # callback's own refusal (an API 4xx, a typed refusal) must reach the
+      # caller unchanged, so it travels beside the rollback, keyed per call.
+      failure = {__MODULE__, :read_failure, make_ref()}
+
       Selecto.Executor.with_read_timeout(opts, fn ->
-        case Selecto.Transaction.run(
-               query,
-               fn scoped ->
-                 scoped =
-                   if opts[:read_clock_stream],
-                     do: put_in(scoped.runtime.metadata[:read_clock_stream_owned], true),
-                     else: scoped
-
-                 scoped = scope_set_branches(scoped, query.runtime, scoped.runtime)
-                 result = with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
-
-                 case result do
-                   {:error, error} ->
-                     Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
-
-                   value ->
-                     value
-                 end
-               end,
-               checkout_opts(opts)
-             ) do
-          {:ok, result} -> result
-          {:error, error} -> {:error, error}
+        try do
+          read_in_transaction(query, opts, fun, failure)
+        after
+          Process.delete(failure)
         end
       end)
     else
@@ -126,6 +118,42 @@ defmodule Selecto.ReadClock do
       if scoped? and Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb],
         do: Selecto.Executor.with_read_timeout(opts, read),
         else: read.()
+    end
+  end
+
+  defp read_in_transaction(query, opts, fun, failure) do
+    case Selecto.Transaction.run(
+           query,
+           fn scoped ->
+             scoped =
+               if opts[:read_clock_stream],
+                 do: put_in(scoped.runtime.metadata[:read_clock_stream_owned], true),
+                 else: scoped
+
+             scoped = scope_set_branches(scoped, query.runtime, scoped.runtime)
+
+             case snapshot(scoped, opts) do
+               {:ok, prepared} ->
+                 case fun.(prepared) do
+                   {:error, error} ->
+                     Process.put(failure, {:error, error})
+                     Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
+
+                   value ->
+                     value
+                 end
+
+               {:error, error} ->
+                 Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
+
+               other ->
+                 other
+             end
+           end,
+           checkout_opts(opts)
+         ) do
+      {:ok, result} -> result
+      {:error, error} -> Process.get(failure) || {:error, error}
     end
   end
 
