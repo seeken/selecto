@@ -322,6 +322,10 @@ defmodule Selecto.ReadClock do
     context =
       previous || Map.take(resolve(query).set, [:as_of, :timezone, :read_today])
 
+    # Host-local timestamps must also be identical across repeated expressions
+    # and nested queries in this statement. Database clocks stay database-owned.
+    context = Map.put_new_lazy(context, :local_now, &DateTime.utc_now/0)
+
     Process.put(@context_key, context)
 
     try do
@@ -386,7 +390,7 @@ defmodule Selecto.ReadClock do
         do: render!(query, :cast, now_sql(query), "date"),
         else: "CURRENT_DATE"
     else
-      render!(query, :period_bound, {:param, Date.to_iso8601(date(query))}, "date")
+      render!(query, :period_bound, clock_literal(date(query)), "date")
     end
   end
 
@@ -399,8 +403,12 @@ defmodule Selecto.ReadClock do
           if database_clock?(query) do
             local_clock_sql(query, "CURRENT_TIMESTAMP", zone)
           else
-            local = DateTime.now!(zone, Tzdata.TimeZoneDatabase) |> DateTime.to_naive()
-            render!(query, :period_bound, {:param, NaiveDateTime.to_iso8601(local)}, "datetime")
+            local =
+              (Map.get(context(query), :local_now) || DateTime.utc_now())
+              |> DateTime.shift_zone!(zone, Tzdata.TimeZoneDatabase)
+              |> DateTime.to_naive()
+
+            render!(query, :period_bound, clock_literal(local), "datetime")
           end
         else
           "CURRENT_TIMESTAMP"
@@ -414,18 +422,28 @@ defmodule Selecto.ReadClock do
             DateTime.shift_zone!(instant, zone(query), Tzdata.TimeZoneDatabase)
             |> DateTime.to_naive()
 
-          render!(query, :period_bound, {:param, NaiveDateTime.to_iso8601(local)}, "datetime")
+          render!(query, :period_bound, clock_literal(local), "datetime")
         else
-          render!(query, :read_clock, {:param, DateTime.to_iso8601(instant)}, "datetime")
+          render!(query, :read_clock, clock_literal(instant), "datetime")
         end
     end
   end
+
+  # Only parsed clock structs reach here, never caller-supplied SQL or strings.
+  # The dialect supplies the type conversion. A literal keeps repeated GROUP BY
+  # and GROUPING expressions identical even with positional `?` adapters and
+  # after nested SQL has been finalized/rebound. User values remain parameters.
+  defp clock_literal(%Date{} = value), do: ["'", Date.to_iso8601(value), "'"]
+  defp clock_literal(%NaiveDateTime{} = value), do: ["'", NaiveDateTime.to_iso8601(value), "'"]
+  defp clock_literal(%DateTime{} = value), do: ["'", DateTime.to_iso8601(value), "'"]
 
   defp local_clock_sql(query, expression, zone) do
     fragment = %Selecto.Dialect.ComputedValue{
       operation: :local_clock,
       expression: expression,
-      path: [{:param, zone}]
+      # This finite IANA zone has been validated against the timezone database;
+      # it too must be identical when a local clock is a grouping expression.
+      path: [["'", zone |> validate_zone!() |> String.replace("'", "''"), "'"]]
     }
 
     case Selecto.DialectSupport.render_computed_value(query.adapter, fragment, query) do
@@ -437,7 +455,8 @@ defmodule Selecto.ReadClock do
   def date(query) do
     case Map.get(context(query), :as_of) do
       nil ->
-        Map.get(context(query), :read_today) || today(nil, zone(query))
+        Map.get(context(query), :read_today) ||
+          today(Map.get(context(query), :local_now), zone(query))
 
       value when byte_size(value) == 10 ->
         Date.from_iso8601!(value)
