@@ -542,8 +542,8 @@ defmodule Selecto.Rule.FieldRules do
     Enum.flat_map(entries, fn entry ->
       {kind, v} =
         case entry do
-          {k, v} -> {to_string(k), v}
-          [k, v] -> {to_string(k), v}
+          {k, v} -> {string(k), v}
+          [k, v] -> {string(k), v}
           _ -> fail("unsupported validator; use field rules")
         end
 
@@ -556,7 +556,7 @@ defmodule Selecto.Rule.FieldRules do
                 "greater_than_or_equal_to" => "gte",
                 "less_than" => "lt",
                 "less_than_or_equal_to" => "lte"
-              }[to_string(k)] || fail("unsupported number validator; use gt/gte/lt/lte")
+              }[string(k)] || fail("unsupported number validator; use gt/gte/lt/lte")
 
             %{key => n}
           end)
@@ -567,7 +567,7 @@ defmodule Selecto.Rule.FieldRules do
           if length(Enum.uniq_by(p, &elem(&1, 0))) != length(p),
             do: fail("duplicate length bound; use one length rule")
 
-          [%{"length" => Map.new(p, fn {k, n} -> {to_string(k), n} end)}]
+          [%{"length" => Map.new(p, fn {k, n} -> {string(k), n} end)}]
 
         "format" ->
           v =
@@ -725,7 +725,7 @@ defmodule Selecto.Rule.FieldRules do
         if not (is_binary(k) or (is_atom(k) and k not in [nil, true, false])),
           do: fail("field rule object keys and registry IDs must be strings")
 
-        {to_string(k), syntax(v)}
+        {string(k), syntax(v)}
       end)
 
     if length(Enum.uniq_by(pairs, &elem(&1, 0))) != length(pairs),
@@ -762,7 +762,8 @@ defmodule Selecto.Rule.FieldRules do
 
   defp drop(map, key), do: map |> Map.delete(key) |> Map.delete(to_string(key))
   defp string(nil), do: nil
-  defp string(v), do: to_string(v)
+  defp string(v) when is_binary(v) or is_atom(v) or is_number(v), do: to_string(v)
+  defp string(_), do: fail("rule identifiers must be scalar text")
 
   @spec fail(term()) :: no_return()
   @spec fail(term(), atom()) :: no_return()

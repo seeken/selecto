@@ -481,6 +481,18 @@ defmodule Selecto.DomainCheckTest do
              Domain.check(Map.put(baseline(), "events", 5))["errors"]
   end
 
+  test "malformed normalizer and validator identifiers refuse without stringifying containers" do
+    for name <-
+          ~w(normalize_object validator_name_object validator_number_key_object validator_length_key_object) do
+      document = review_document(name)
+
+      assert [%{"code" => "invalid_field_rules", "pointer" => "/writes/fields/name"}] =
+               Domain.check(document)["errors"]
+
+      assert {:error, _} = Domain.load_json(Jason.encode!(document))
+    end
+  end
+
   test "canonical column metadata refusals use the column declaration" do
     for {key, value} <- [{"choice_source", 5}, {"reference", 5}] do
       result = Domain.check(put_in(baseline(), ["source", "columns", "name", key], value))
