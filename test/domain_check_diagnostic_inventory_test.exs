@@ -100,6 +100,18 @@ defmodule Selecto.DomainCheckDiagnosticInventoryTest do
                  })
       end)
 
+    for path <- [
+          [:rules, :definitions, "d", :test, :option],
+          ["writes", "fields", "name", "rules", 0, "option"],
+          ["actions", "a", "inputs", "name", "rules", 0, "option"],
+          [:source, :columns, "name", :reference, :option]
+        ] do
+      capture_log(fn ->
+        [finding] = Check.translate_error(%{code: :future_domain_diagnostic, path: path})
+        assert finding.path == Enum.drop(path, if(List.last(path) == :option, do: -2, else: -1))
+      end)
+    end
+
     assert log =~ "future_domain_diagnostic"
     [wire] = Check.findings([%{code: :invalid_domain, path: [:actions, "a"]}], "error")
     refute inspect(wire) =~ "future_domain_diagnostic"

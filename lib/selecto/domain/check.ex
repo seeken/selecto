@@ -601,6 +601,27 @@ defmodule Selecto.Domain.Check do
 
   # Generic declaration refusals point at authored declarations, not options.
   # The source inventory also exercises native-only diagnostic codes here.
+  defp declaration_path([root, kind, _name, rules, index | _] = path)
+       when root in [:writes, "writes"] and
+              kind in [:fields, "fields", :relationships, "relationships"] and
+              rules in [:rules, "rules"] and is_integer(index),
+       do: rule_declaration(path)
+
+  defp declaration_path([root, _action, inputs, _name, rules, index | _] = path)
+       when root in [:actions, "actions"] and inputs in [:inputs, "inputs"] and
+              rules in [:rules, "rules"] and is_integer(index),
+       do: rule_declaration(path)
+
+  # Canonical column metadata belongs to the submitted column declaration
+  # (row 107), whereas computed/items/storage have their own declaration rows.
+  defp declaration_path([root, columns, field | tail])
+       when root in [:source, "source"] and columns in [:columns, "columns"],
+       do: column_declaration([root, columns, field], tail)
+
+  defp declaration_path([root, schema, columns, field | tail])
+       when root in [:schemas, "schemas"] and columns in [:columns, "columns"],
+       do: column_declaration([root, schema, columns, field], tail)
+
   defp declaration_path([root | _]) when root in [:ratio_measures, "ratio_measures"], do: []
 
   defp declaration_path([root, id, fields, index | _])
@@ -655,6 +676,20 @@ defmodule Selecto.Domain.Check do
     do: rule_declaration(path)
 
   defp declaration_path(path), do: path
+
+  defp column_declaration(prefix, [kind | tail])
+       when kind in [:computed, "computed", :items, "items", :storage, "storage"] do
+    case {kind, tail} do
+      {computed, [inputs, id | _]}
+      when computed in [:computed, "computed"] and inputs in [:inputs, "inputs"] ->
+        prefix ++ [kind, inputs, id]
+
+      _ ->
+        prefix ++ [kind]
+    end
+  end
+
+  defp column_declaration(prefix, _tail), do: prefix
 
   def findings(errors, severity) do
     # Cache each token's pointer escape and UTF-16 ordering key once. Deep

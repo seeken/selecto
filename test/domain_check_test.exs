@@ -466,7 +466,7 @@ defmodule Selecto.DomainCheckTest do
   end
 
   test "non-event section shapes use the generic declaration row" do
-    # domain-check-v1.md:100 defines invalid root/registry shapes; :165
+    # domain-check-v1.md:100 defines invalid root/registry shapes; :158
     # reserves invalid_section_shape for events. Nested D composes at :80-83.
     for section <-
           ~w(operations required_filters experiences domain_dependencies capabilities functions
@@ -479,6 +479,15 @@ defmodule Selecto.DomainCheckTest do
 
     assert [%{"code" => "invalid_section_shape", "pointer" => "/events"}] =
              Domain.check(Map.put(baseline(), "events", 5))["errors"]
+  end
+
+  test "canonical column metadata refusals use the column declaration" do
+    for {key, value} <- [{"choice_source", 5}, {"reference", 5}] do
+      result = Domain.check(put_in(baseline(), ["source", "columns", "name", key], value))
+
+      assert [%{"code" => "invalid_domain", "pointer" => "/source/columns/name"}] =
+               result["errors"]
+    end
   end
 
   test "cached diagnostic tokens preserve mixed UTF-16 order and pointer escaping" do
