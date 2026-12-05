@@ -2,6 +2,17 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Domain-check fixes: collect rule failures without repeated list copying,
+  retain nested domain paths, and project canonical rule shape diagnostics to
+  the portable admission catalog. JSON and native validation now both admit
+  input subjects on declared columns without requiring write publication;
+  evidence/transaction subjects remain host-owned JSON in both. Nested
+  relationship domains are validated on both paths, including tenancy and
+  rule contracts; these are intentional new refusals of invalid nested input.
+  `Selecto.Domain.check_adapter_config/1` exposes static adapter findings.
+  Numeric check-result names use portable decimal rendering.
+
+
 - Eager stream preparation watches its waiting caller and cancels on caller death;
   the watch detaches before handoff so prepared streams can outlive their opener.
 

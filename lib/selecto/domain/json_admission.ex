@@ -264,19 +264,29 @@ defmodule Selecto.Domain.JsonAdmission do
         if MapSet.member?(uses, name), do: [], else: [error(:unused_schema, ["schemas", name])]
       end)
 
-    selected = List.wrap(doc["default_selected"]) ++ List.wrap(doc["required_selected"])
+    selected =
+      (List.wrap(doc["default_selected"]) ++ List.wrap(doc["required_selected"]))
+      |> Enum.filter(&is_binary/1)
+      |> :gb_sets.from_list()
 
     joins =
       Enum.flat_map(object(doc["joins"]), fn {name, _} ->
-        if Enum.any?(
-             selected,
-             &(is_binary(&1) and
-                 (String.starts_with?(&1, name <> ".") or
-                    String.starts_with?(&1, "join." <> name <> ".")))
-           ), do: [], else: [error(:unused_join, ["joins", name])]
+        if selected_prefix?(selected, name <> ".") or
+             selected_prefix?(selected, "join." <> name <> "."),
+           do: [],
+           else: [error(:unused_join, ["joins", name])]
       end)
 
     deprecated ++ descriptions ++ unused ++ joins
+  end
+
+  # A lower-bound lookup avoids both joins x selections scans and materializing
+  # every dotted prefix of an arbitrarily long submitted selection.
+  defp selected_prefix?(selected, prefix) do
+    case :gb_sets.next(:gb_sets.iterator_from(prefix, selected)) do
+      :none -> false
+      {entry, _iterator} -> String.starts_with?(entry, prefix)
+    end
   end
 
   defp used_schemas(doc) do

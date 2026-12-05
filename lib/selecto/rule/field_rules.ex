@@ -59,15 +59,17 @@ defmodule Selecto.Rule.FieldRules do
           {to_string(id), "top-level"}
         end)
 
-      {writes, rules, origins} =
-        Enum.reduce([:fields, :relationships], {writes, rules, origins}, fn kind, {w, r, o} ->
+      state = %{origins: origins, locations: %{}, errors: []}
+
+      {writes, rules, state} =
+        Enum.reduce([:fields, :relationships], {writes, rules, state}, fn kind, {w, r, o} ->
           {specs, r, o} = locations(get(w, kind, %{}), kind, nil, nil, r, o)
           {if(has?(w, kind) or specs != %{}, do: put(w, kind, specs), else: w), r, o}
         end)
 
-      {actions, rules, origins} =
-        Enum.reduce(registry(get(domain, :actions, %{})), {%{}, rules, origins}, fn {action, spec},
-                                                                                    {a, r, o} ->
+      {actions, rules, state} =
+        Enum.reduce(registry(get(domain, :actions, %{})), {%{}, rules, state}, fn {action, spec},
+                                                                                  {a, r, o} ->
           operation = get(get(spec, :execution, %{}), :operation)
 
           {inputs, r, o} =
@@ -80,6 +82,7 @@ defmodule Selecto.Rule.FieldRules do
            ), r, o}
         end)
 
+      %{origins: origins, errors: errors, locations: locations} = state
       domain = if is_map(get(domain, :writes)), do: put(domain, :writes, writes), else: domain
 
       domain =
@@ -99,9 +102,6 @@ defmodule Selecto.Rule.FieldRules do
               )
             ),
           else: domain
-
-      {errors, origins} = Map.pop(origins, :errors, [])
-      {locations, origins} = Map.pop(origins, :locations, %{})
 
       compiled_errors =
         if Enum.any?(origins, fn {_, origin} -> origin != "top-level" end) do
@@ -315,8 +315,8 @@ defmodule Selecto.Rule.FieldRules do
                    |> put_in(["definitions", id], definition)
                    |> put_in(["bindings", id], binding),
                    o
-                   |> Map.put(id, origin)
-                   |> Map.update(:locations, %{id => location}, &Map.put(&1, id, location))}
+                   |> Map.update!(:origins, &Map.put(&1, id, origin))
+                   |> Map.update!(:locations, &Map.put(&1, id, location))}
                 catch
                   {:field_rules, error} ->
                     {r,

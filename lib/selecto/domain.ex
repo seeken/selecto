@@ -377,12 +377,64 @@ defmodule Selecto.Domain do
   """
   @spec validate(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
   def validate(domain) do
-    if SchemaV2.version_2?(domain) do
-      validate_version_2(domain)
-    else
-      validate_version_1(domain)
+    result =
+      if SchemaV2.version_2?(domain) do
+        validate_version_2(domain)
+      else
+        validate_version_1(domain)
+      end
+
+    nested_errors = native_nested_errors(domain)
+
+    case result do
+      {:ok, _, _} when nested_errors == [] ->
+        result
+
+      {:ok, _, diagnostics} ->
+        {:error, %{diagnostics | errors: nested_errors}}
+
+      {:error, diagnostics} ->
+        {:error, %{diagnostics | errors: diagnostics.errors ++ nested_errors}}
     end
   end
+
+  # Each nested declaration is a domain root under the admission table's D.
+  # Contract.Writes validates the relationship itself without recursing again.
+  defp native_nested_errors(domain) when is_map(domain) do
+    writes = Selecto.Domain.Contract.Shared.Core.map_value(domain, :writes)
+
+    relationships =
+      if is_map(writes), do: Selecto.Domain.Contract.Shared.Core.map_value(writes, :relationships)
+
+    if is_map(relationships) do
+      Enum.flat_map(relationships, fn {name, spec} ->
+        child = if is_map(spec), do: Selecto.Domain.Contract.Shared.Core.map_value(spec, :domain)
+
+        if is_map(child) do
+          case validate(child) do
+            {:ok, _, _} ->
+              []
+
+            {:error, diagnostics} ->
+              Enum.map(diagnostics.errors, fn error ->
+                Map.update(
+                  error,
+                  :path,
+                  [:writes, :relationships, name, :domain],
+                  &([:writes, :relationships, name, :domain] ++ &1)
+                )
+              end)
+          end
+        else
+          []
+        end
+      end)
+    else
+      []
+    end
+  end
+
+  defp native_nested_errors(_), do: []
 
   # Schema 2: its own rules first, then the schema-v1 contract on the version 1
   # form it maps to. The normalized domain is that version 1 form.
@@ -448,6 +500,20 @@ defmodule Selecto.Domain do
   """
   @spec check(term(), keyword()) :: map()
   defdelegate check(document, opts \\ []), to: Selecto.Domain.Check
+
+  @doc """
+  Checks a static adapter configuration (JSON text or a string-keyed object).
+
+  Returns the domain-check v1 error findings array. An empty array admits the
+  configuration. This performs no module loading, database access or I/O and
+  uses the same input limits and adapter checks as `check/2`'s `adapter_config`.
+  """
+  @spec check_adapter_config(term()) :: [map()]
+  def check_adapter_config(config) do
+    config
+    |> Selecto.Domain.Check.adapter_errors()
+    |> Selecto.Domain.Check.findings("error")
+  end
 
   @doc """
   Validates a schema-v1 JSON domain document: the canonical JSON v1 parser.

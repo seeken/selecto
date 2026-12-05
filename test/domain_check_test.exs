@@ -194,4 +194,221 @@ defmodule Selecto.DomainCheckTest do
 
     assert :erlang.system_info(:atom_count) - before < 10
   end
+
+  for file <- Path.wildcard(Path.expand("fixtures/domain_check/review/r_*.json", __DIR__)) do
+    @review_document file |> File.read!() |> Jason.decode!()
+    @review_name Path.basename(file)
+    test "review top-level canonical rules #{Path.basename(file)}" do
+      [finding] = Domain.check(@review_document)["errors"]
+
+      expected_code =
+        if @review_name == "r_text_pattern.json",
+          do: "invalid_text_pattern",
+          else:
+            if(@review_name == "r_enum_bad.json",
+              do: "unsupported_rule_operator",
+              else: "invalid_data_rules_contract"
+            )
+
+      registry =
+        if @review_name in ~w(r_bad_enforcement.json r_bad_operations.json r_bad_scope.json),
+          do: "bindings",
+          else: "definitions"
+
+      id = if registry == "bindings", do: "b1", else: "d"
+      assert finding["code"] == expected_code
+
+      assert finding["path"] ==
+               ["rules", registry, id] ++
+                 if(@review_name == "r_enum_bad.json", do: ["test", "op"], else: [])
+
+      assert {:error, _} = Domain.load_json(Jason.encode!(@review_document))
+    end
+  end
+
+  test "nested tenant and canonical rule findings retain their complete domain path" do
+    unresolved = rule_domain("candidate", ["name"], "absent")
+
+    for {child, code, tail} <- [
+          {Map.put(baseline(), "tenant_required", "x"), "invalid_tenant_context", []},
+          {Map.put(baseline(), "rules", 5), "invalid_data_rules_contract", ["rules"]},
+          {unresolved, "unresolved_rule_reference", ["rules", "bindings", "b1"]},
+          {rule_domain("candidate", ["absent"]), "invalid_data_rules_contract",
+           ["rules", "bindings", "b1", "subject", "path"]}
+        ] do
+      doc = nested_domain(child)
+      assert [finding] = Domain.check(doc)["errors"]
+      assert finding["code"] == code
+      assert finding["path"] == ["writes", "relationships", "kids", "domain"] ++ tail
+      assert {:error, _} = Domain.load_json(Jason.encode!(doc))
+      assert {:error, _} = Domain.validate(doc)
+      assert {:error, _} = Domain.validate(native(doc))
+    end
+  end
+
+  test "input roots need declared columns but do not require write publication in either loader" do
+    for {path, valid} <- [{["name"], true}, {["absent"], false}],
+        doc <- [rule_domain("input", path)] do
+      assert Domain.check(doc)["valid"] == valid
+      assert match?({:ok, _}, Domain.load_json(Jason.encode!(doc))) == valid
+      assert match?({:ok, _, _}, Domain.validate(doc)) == valid
+      assert match?({:ok, _, _}, Domain.validate(native(doc))) == valid
+    end
+  end
+
+  test "evidence and transaction subjects stay host owned in both loaders" do
+    for scope <- ["evidence", "transaction"] do
+      doc = rule_domain(scope, ["host_owned", "payload"])
+      assert Domain.check(doc)["valid"]
+      assert {:ok, _} = Domain.load_json(Jason.encode!(doc))
+      assert {:ok, _, _} = Domain.validate(doc)
+      assert {:ok, _, _} = Domain.validate(native(doc))
+    end
+  end
+
+  test "numeric names use the loaded portable string form" do
+    for {number, name} <- [{1000.0, "1000"}, {1.5, "1.5"}, {0.0, "0"}, {1000, "1000"}] do
+      assert Domain.check(Map.put(baseline(), "name", number))["domain"] == name
+    end
+  end
+
+  test "static adapter findings have a documented public API" do
+    assert Domain.check_adapter_config(%{"adapter" => "sqlite"}) == []
+
+    assert [%{"code" => "invalid_adapter", "severity" => "error"}] =
+             Domain.check_adapter_config(%{"adapter" => "absent"})
+  end
+
+  test "field rule origin identifiers never share a map with collector state" do
+    doc =
+      put_in(baseline(), ["writes"], %{
+        "fields" => %{
+          "name" => %{
+            "updatable" => true,
+            "rules" => [%{"present" => true}]
+          }
+        }
+      })
+
+    assert {:ok, _, origins, [], locations} = Selecto.Rule.FieldRules.collect(doc)
+    assert map_size(origins) > 0
+    assert Enum.all?(Map.keys(origins), &is_binary/1)
+    assert Enum.all?(Map.keys(locations), &is_binary/1)
+  end
+
+  test "join warnings index exact dotted and join-prefixed selection uses" do
+    doc =
+      Map.put(baseline(), "joins", Map.new(~w(a a.b c unused), &{&1, %{}}))
+      |> Map.put("default_selected", ["a.b.id", "join.c.id", "unrelated"])
+
+    assert Enum.map(Selecto.Domain.JsonAdmission.warnings(doc), & &1.path) == [
+             ["joins", "unused"]
+           ]
+  end
+
+  test "a long dotted selection is handled without materializing every prefix" do
+    doc =
+      Map.put(baseline(), "joins", %{"j" => %{}})
+      |> Map.put("default_selected", [String.duplicate("x.", 32_000) <> "id"])
+
+    assert [%{code: :unused_join, path: ["joins", "j"]}] =
+             Selecto.Domain.JsonAdmission.warnings(doc)
+
+    refute Domain.check(doc)["valid"]
+    assert {:error, _} = Domain.load_json(Jason.encode!(doc))
+  end
+
+  test "canonical normalizer conflicts and pattern compilation budgets use table codes" do
+    doc = rule_domain("candidate", ["name"])
+
+    normalizers = %{
+      "lower" => %{
+        "version" => 1,
+        "steps" => [%{"op" => "text.lowercase", "profile" => "ascii_v1"}]
+      },
+      "upper" => %{
+        "version" => 1,
+        "steps" => [%{"op" => "text.uppercase", "profile" => "ascii_v1"}]
+      }
+    }
+
+    binding = doc["rules"]["bindings"]["b1"]
+
+    bindings =
+      Map.new(normalizers, fn {id, _} ->
+        {id, Map.put(binding, "normalizer", %{"id" => id, "version" => 1})}
+      end)
+
+    doc =
+      doc
+      |> put_in(["rules", "normalizers"], normalizers)
+      |> put_in(["rules", "bindings"], bindings)
+
+    assert [%{"code" => "invalid_data_rules_contract", "path" => ["rules"]}] =
+             Domain.check(doc)["errors"]
+
+    assert {:error, _} = Domain.load_json(Jason.encode!(doc))
+
+    budget =
+      rule_domain("candidate", ["name"])
+      |> put_in(["rules", "definitions", "present", "test"], %{
+        "op" => "text.pattern",
+        "profile" => "ascii_v1",
+        "match" => "full",
+        "pattern" => "a{10000}"
+      })
+
+    assert [
+             %{
+               "code" => "invalid_data_rules_contract",
+               "path" => ["rules", "definitions", "present"]
+             }
+           ] = Domain.check(budget)["errors"]
+
+    assert {:error, _} = Domain.load_json(Jason.encode!(budget))
+  end
+
+  test "rule registry collection retains declaration order while collecting independent failures" do
+    definitions =
+      Map.new(["c", "a", "b"], &{&1, %{"version" => 0, "test" => %{"op" => "presence.required"}}})
+
+    rules = %{
+      "schema" => "selecto.data_rules.v1",
+      "definitions" => definitions,
+      "bindings" => %{},
+      "normalizers" => %{}
+    }
+
+    assert {:error, errors} = Selecto.Rule.Contract.compile_rules(rules)
+
+    assert Enum.map(errors, & &1.path) ==
+             Enum.map(~w(a b c), &[:rules, :definitions, &1, :version])
+  end
+
+  defp rule_domain(scope, path, reference \\ "present") do
+    Map.put(baseline(), "rules", %{
+      "schema" => "selecto.data_rules.v1",
+      "definitions" => %{"present" => %{"version" => 1, "test" => %{"op" => "presence.required"}}},
+      "normalizers" => %{},
+      "bindings" => %{
+        "b1" => %{
+          "subject" => %{"scope" => scope, "path" => path},
+          "rule" => %{"id" => reference, "version" => 1}
+        }
+      }
+    })
+  end
+
+  defp nested_domain(child),
+    do:
+      Map.put(baseline(), "writes", %{
+        "relationships" => %{"kids" => %{"domain" => child}}
+      })
+
+  # Only fixed synthetic fixture syntax is converted; production input never interns keys.
+  defp native(value) when is_map(value),
+    do: Map.new(value, fn {k, v} -> {Selecto.Identifier.to_atom!(k), native(v)} end)
+
+  defp native(value) when is_list(value), do: Enum.map(value, &native/1)
+  defp native(value), do: value
 end

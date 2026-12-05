@@ -19,6 +19,16 @@ Selecto.Domain.check(document, adapter_config: %{
 })
 ```
 
+`Selecto.Domain.check_adapter_config/1` returns the same wire error findings
+for a standalone static adapter configuration; an empty array means admitted.
+It has the same input limits and performs no I/O.
+
+Input rule subjects may name any declared root column without write publication.
+Evidence and transaction paths remain host-owned JSON. These admissions agree
+between `load_json/1` and native `validate/1`. Both validate nested relationship
+domains, including tenancy and rules; diagnostics compose the full nested root.
+A numeric result name uses decimal string form (`1000.0` becomes `"1000"`).
+
 Results have `valid`, `domain`, numeric `schema_version` (or null), `errors`
 and `warnings`. Valid schema 2 results carry the loaded RFC 8785 SHA-256
 `fingerprint`; valid schema 1 results carry `fingerprint: null`. Invalid results

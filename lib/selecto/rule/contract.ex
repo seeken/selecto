@@ -376,9 +376,10 @@ defmodule Selecto.Rule.Contract do
         errors = List.wrap(errors)
 
         errors =
-          if map_size(Map.get(normalized, :rule_locations, %{})) > 0,
-            do: Enum.map(errors, &portable_diagnostic/1),
-            else: errors
+          if Map.get(normalized, :json_admission, false) or
+               map_size(Map.get(normalized, :rule_locations, %{})) > 0,
+             do: Enum.map(errors, &portable_diagnostic/1),
+             else: errors
 
         {:error, remap_locations(errors, normalized)}
     end
@@ -513,7 +514,7 @@ defmodule Selecto.Rule.Contract do
         Enum.reduce(ready, {%{}, []}, fn {id, binding}, {valid, errors} ->
           case validate_binding(id, binding, definitions, normalizers) do
             [] -> {Map.put(valid, id, binding), errors}
-            findings -> {valid, errors ++ findings}
+            findings -> {valid, Enum.reverse(findings, errors)}
           end
         end)
 
@@ -526,7 +527,7 @@ defmodule Selecto.Rule.Contract do
           end
         )
 
-      errors = de ++ ne ++ be ++ reference_errors ++ extra
+      errors = de ++ ne ++ be ++ Enum.reverse(reference_errors) ++ extra
 
       contract =
         finish(%__MODULE__{
@@ -591,9 +592,10 @@ defmodule Selecto.Rule.Contract do
 
       case result do
         {:ok, compiled} -> {Map.put(acc, id, compiled), errors}
-        {:error, error} -> {acc, errors ++ List.wrap(error)}
+        {:error, error} -> {acc, Enum.reverse(List.wrap(error), errors)}
       end
     end)
+    |> then(fn {entries, errors} -> {entries, Enum.reverse(errors)} end)
   end
 
   defp compile_registry(other, entry_kind) do
@@ -1206,6 +1208,13 @@ defmodule Selecto.Rule.Contract do
   end
 
   defp resolve_subjects(contract, normalized) do
+    normalized =
+      Map.put(
+        normalized,
+        :rule_source_fields,
+        MapSet.new(Core.relation_fields(Map.get(normalized, :source, %{})))
+      )
+
     {bindings, errors} =
       Enum.reduce(contract.bindings, {%{}, []}, fn {id, binding}, {bindings, errors} ->
         case subject_type(binding.subject, normalized) do
@@ -1216,24 +1225,29 @@ defmodule Selecto.Rule.Contract do
                 else: []
 
             case resolve_subject_type(binding, type, contract, bindings, id) do
-              {:cont, {:ok, bindings}} -> {bindings, errors ++ related}
-              {:halt, {:error, error}} -> {bindings, errors ++ related ++ List.wrap(error)}
+              {:cont, {:ok, bindings}} ->
+                {bindings, Enum.reverse(related, errors)}
+
+              {:halt, {:error, error}} ->
+                {bindings, Enum.reverse(List.wrap(error), Enum.reverse(related, errors))}
             end
 
           :error ->
             {bindings,
-             errors ++
-               [
-                 error(
-                   :unresolved_rule_subject,
-                   [:rules, :bindings, id, :subject, :path],
-                   "rule subject does not resolve"
-                 )
-               ]}
+             [
+               error(
+                 :unresolved_rule_subject,
+                 [:rules, :bindings, id, :subject, :path],
+                 "rule subject does not resolve"
+               )
+               | errors
+             ]}
         end
       end)
 
-    if errors == [], do: {:ok, %{contract | bindings: bindings}}, else: {:error, errors}
+    if errors == [],
+      do: {:ok, %{contract | bindings: bindings}},
+      else: {:error, Enum.reverse(errors)}
   end
 
   # Related semantic paths share the binding namespace. Nested object members
@@ -1296,8 +1310,7 @@ defmodule Selecto.Rule.Contract do
 
   defp subject_type(%{scope: "input", path: [field | _]}, normalized) do
     if known_write_subject?(normalized, field) or
-         (Map.get(normalized, :json_admission, false) and
-            field in Core.relation_fields(Map.get(normalized, :source, %{}))),
+         MapSet.member?(normalized.rule_source_fields, field),
        do: {:ok, write_subject_type(normalized, field)},
        else: :error
   end
@@ -1307,7 +1320,7 @@ defmodule Selecto.Rule.Contract do
 
   defp subject_type(%{scope: "candidate", path: [field | _]}, normalized) do
     cond do
-      field in Core.relation_fields(Map.get(normalized, :source, %{})) ->
+      MapSet.member?(normalized.rule_source_fields, field) ->
         {:ok, source_field_type(normalized, field)}
 
       known_relationship_subject?(normalized, field) ->
