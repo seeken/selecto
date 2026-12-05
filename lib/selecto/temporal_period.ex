@@ -69,7 +69,14 @@ defmodule Selecto.TemporalPeriod do
       end
 
     {column, joins, params} = Select.prep_selector(query, field)
-    column = normalize_sqlite_instant(query, column, instant?)
+
+    column =
+      normalize_sqlite_instant(
+        query,
+        column,
+        instant? and
+          type != "epoch_datetime" and is_nil(Selecto.Temporal.epoch_storage(conf))
+      )
 
     clauses =
       Enum.map(ranges, fn {start, finish} ->

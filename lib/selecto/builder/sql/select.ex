@@ -2125,19 +2125,41 @@ defmodule Selecto.Builder.Sql.Select do
 
     if is_binary(zone) and
          conf[:type] in [:utc_datetime, :utc_datetime_usec, :epoch_datetime] do
-      options = read_clock_format_options(selecto, field, %{}) |> Map.put(:format, "YYYY-MM-DD")
+      if Selecto.AdapterSupport.adapter_name(selecto.adapter) == :duckdb do
+        # DuckDB stores UTC datetimes as TIMESTAMP. Attach their source zone
+        # before converting to the read's local calendar; formatting yields text
+        # and its public formatting SPI need not support zone conversion.
+        instant =
+          render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
+            operation: :calendar_bound,
+            expression: expression,
+            type: "instant",
+            path: ["'UTC'"]
+          })
 
-      fragment = %DateTimeOperation{
-        operation: :format,
-        clause: :select,
-        expression: expression,
-        options: options
-      }
+        local =
+          render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
+            operation: :local_clock,
+            expression: instant,
+            path: [{:param, zone}]
+          })
 
-      case Selecto.DialectSupport.render_datetime_operation(selecto.adapter, fragment, selecto) do
-        {:ok, {sql, []}} -> sql
-        {:ok, sql} -> sql
-        {:error, error} -> ScopeRefusal.unsupported!(error)
+        Selecto.ReadClock.render!(selecto, :cast, local, "date")
+      else
+        options = read_clock_format_options(selecto, field, %{}) |> Map.put(:format, "YYYY-MM-DD")
+
+        fragment = %DateTimeOperation{
+          operation: :format,
+          clause: :select,
+          expression: expression,
+          options: options
+        }
+
+        case Selecto.DialectSupport.render_datetime_operation(selecto.adapter, fragment, selecto) do
+          {:ok, {sql, []}} -> sql
+          {:ok, sql} -> sql
+          {:error, error} -> ScopeRefusal.unsupported!(error)
+        end
       end
     else
       expression

@@ -73,6 +73,8 @@ defmodule Selecto.ReadClock do
 
   @doc "Runs compilation and every read on the clock's owning connection."
   def with_read(query, opts, fun) do
+    # Reject structural refusals before a checkout or clock sample sends SQL.
+    :ok = Selecto.GroupingSets.check!(query)
     adapter = RuntimeContext.adapter(query)
     scoped? = match?(%{metadata: %{transaction_scope: _}}, query.runtime)
 
@@ -104,7 +106,7 @@ defmodule Selecto.ReadClock do
                    value
                end
              end,
-             opts
+             checkout_opts(opts)
            ) do
         {:ok, result} -> result
         {:error, error} -> {:error, error}
@@ -113,6 +115,18 @@ defmodule Selecto.ReadClock do
       Selecto.DBContext.preview(query, opts, fn scoped, _opts ->
         with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
       end)
+    end
+  end
+
+  # Leave time for clock sampling/compilation and consuming a cancelled reply.
+  # The executor still receives the original query budget, on this checkout.
+  defp checkout_opts(opts) do
+    case opts[:timeout] do
+      timeout when is_integer(timeout) and timeout >= 0 ->
+        Keyword.put(opts, :timeout, timeout + 5_000)
+
+      _ ->
+        opts
     end
   end
 
