@@ -345,19 +345,68 @@ defmodule Selecto.Rule.Contract do
   def compile_normalized(normalized) do
     rules = Map.get(normalized, :rules, %{})
 
-    case compile_authored_rules(rules) do
-      {:ok, contract} ->
-        case resolve_subjects(contract, normalized) do
-          {:ok, contract} -> {:ok, %{contract | origins: Map.get(normalized, :rule_origins, %{})}}
-          {:error, error} -> {:error, [error]}
-        end
+    {contract, errors} =
+      case collect_authored_rules(rules) do
+        {:ok, contract} -> {contract, []}
+        {:partial, contract, errors} -> {contract, errors}
+        {:error, errors} -> {nil, List.wrap(errors)}
+      end
 
-      {:error, error} when is_map(error) ->
-        {:error, [error]}
+    result =
+      if contract do
+        case resolve_subjects(contract, normalized) do
+          {:ok, resolved} when errors == [] ->
+            {:ok, %{resolved | origins: Map.get(normalized, :rule_origins, %{})}}
+
+          {:ok, _} ->
+            {:error, errors}
+
+          {:error, findings} ->
+            {:error, errors ++ List.wrap(findings)}
+        end
+      else
+        {:error, errors}
+      end
+
+    case result do
+      {:ok, _} = ok ->
+        ok
 
       {:error, errors} ->
-        {:error, errors}
+        errors = List.wrap(errors)
+
+        errors =
+          if map_size(Map.get(normalized, :rule_locations, %{})) > 0,
+            do: Enum.map(errors, &portable_diagnostic/1),
+            else: errors
+
+        {:error, remap_locations(errors, normalized)}
     end
+  end
+
+  defp remap_locations(errors, normalized) do
+    locations = Map.get(normalized, :rule_locations, %{})
+
+    Enum.map(errors, fn error ->
+      case Map.get(error, :path) do
+        [:rules, registry, id | tail] when registry in [:definitions, :bindings] ->
+          case Map.get(locations, id) do
+            nil ->
+              error
+
+            path ->
+              Map.put(
+                error,
+                :path,
+                path ++
+                  if(error.code == :invalid_related_value_rule, do: [], else: Enum.drop(tail, 1))
+              )
+          end
+
+        _ ->
+          error
+      end
+    end)
   end
 
   @doc false
@@ -428,32 +477,77 @@ defmodule Selecto.Rule.Contract do
   defp normalize_projected_stages(stages) when is_list(stages),
     do: MapSet.new(stages, &to_string/1)
 
-  defp compile_authored_rules(rules) when rules in [nil, %{}] do
-    {:ok, finish(%__MODULE__{definitions: %{}, normalizers: %{}, bindings: %{}})}
-  end
-
-  defp compile_authored_rules(rules) when is_map(rules) do
-    with :ok <- known_keys(rules, @rules_keys, [:rules]),
-         :ok <- require_schema(rules),
-         {:ok, definitions} <- compile_registry(value(rules, :definitions, %{}), :definition),
-         {:ok, normalizers} <- compile_registry(value(rules, :normalizers, %{}), :normalizer),
-         {:ok, bindings} <- compile_registry(value(rules, :bindings, %{}), :binding),
-         :ok <- validate_bindings(bindings, definitions, normalizers),
-         :ok <- portable_tests(definitions, bindings),
-         :ok <- consistent_normalizers(bindings, normalizers) do
-      {:ok,
-       finish(%__MODULE__{
-         definitions: definitions,
-         normalizers: normalizers,
-         bindings: bindings
-       })}
+  defp compile_authored_rules(rules) do
+    case collect_authored_rules(rules) do
+      {:partial, _, errors} -> {:error, errors}
+      result -> result
     end
   end
 
-  defp compile_authored_rules(other) do
+  defp collect_authored_rules(rules) when rules in [nil, %{}] do
+    {:ok, finish(%__MODULE__{definitions: %{}, normalizers: %{}, bindings: %{}})}
+  end
+
+  defp collect_authored_rules(rules) when is_map(rules) do
+    with :ok <- known_keys(rules, @rules_keys, [:rules]), :ok <- require_schema(rules) do
+      {definitions, de} = compile_registry(value(rules, :definitions, %{}), :definition)
+      {normalizers, ne} = compile_registry(value(rules, :normalizers, %{}), :normalizer)
+      {bindings, be} = compile_registry(value(rules, :bindings, %{}), :binding)
+      # A declared but invalid definition/normalizer is a failed prerequisite;
+      # independently valid bindings and their subjects still get evaluated.
+      declared_definitions = declared_rule_ids(value(rules, :definitions, %{}))
+      declared_normalizers = declared_rule_ids(value(rules, :normalizers, %{}))
+
+      ready =
+        Map.reject(bindings, fn {_, binding} ->
+          (de != [] and map_size(definitions) == 0) or
+            (MapSet.member?(declared_definitions, binding.rule.id) and
+               not Map.has_key?(definitions, binding.rule.id)) or
+            (not is_nil(binding.normalizer) and
+               ((ne != [] and map_size(normalizers) == 0) or
+                  (MapSet.member?(declared_normalizers, binding.normalizer.id) and
+                     not Map.has_key?(normalizers, binding.normalizer.id))))
+        end)
+
+      {bindings, reference_errors} =
+        Enum.reduce(ready, {%{}, []}, fn {id, binding}, {valid, errors} ->
+          case validate_binding(id, binding, definitions, normalizers) do
+            [] -> {Map.put(valid, id, binding), errors}
+            findings -> {valid, errors ++ findings}
+          end
+        end)
+
+      extra =
+        Enum.flat_map(
+          [portable_tests(definitions, bindings), consistent_normalizers(bindings, normalizers)],
+          fn
+            :ok -> []
+            {:error, errors} -> List.wrap(errors)
+          end
+        )
+
+      errors = de ++ ne ++ be ++ reference_errors ++ extra
+
+      contract =
+        finish(%__MODULE__{
+          definitions: definitions,
+          normalizers: normalizers,
+          bindings: bindings
+        })
+
+      if errors == [], do: {:ok, contract}, else: {:partial, contract, errors}
+    end
+  end
+
+  defp collect_authored_rules(other) do
     {:error,
      [error(:invalid_rules_section, [:rules], "rules must be a map", actual: kind(other))]}
   end
+
+  defp declared_rule_ids(registry) when is_map(registry),
+    do: MapSet.new(Map.keys(registry), &maybe_id/1)
+
+  defp declared_rule_ids(_), do: MapSet.new()
 
   defp require_schema(rules) do
     case value(rules, :schema) do
@@ -473,7 +567,7 @@ defmodule Selecto.Rule.Contract do
   defp compile_registry(registry, entry_kind) when is_map(registry) do
     registry
     |> Enum.sort_by(fn {id, _spec} -> maybe_id(id) || "" end)
-    |> Enum.reduce_while({:ok, %{}}, fn {id, spec}, {:ok, acc} ->
+    |> Enum.reduce({%{}, []}, fn {id, spec}, {acc, errors} ->
       valid_id? = non_empty_id?(id)
       id = maybe_id(id)
 
@@ -496,14 +590,14 @@ defmodule Selecto.Rule.Contract do
         end
 
       case result do
-        {:ok, compiled} -> {:cont, {:ok, Map.put(acc, id, compiled)}}
-        {:error, error} -> {:halt, {:error, [error]}}
+        {:ok, compiled} -> {Map.put(acc, id, compiled), errors}
+        {:error, error} -> {acc, errors ++ List.wrap(error)}
       end
     end)
   end
 
   defp compile_registry(other, entry_kind) do
-    {:error,
+    {%{},
      [
        error(
          :invalid_rule_registry,
@@ -1080,67 +1174,118 @@ defmodule Selecto.Rule.Contract do
     with :ok <- known_keys(test, allowed, path), do: {:ok, %{"op" => value(test, :op)}}
   end
 
-  defp validate_bindings(bindings, definitions, normalizers) do
-    Enum.reduce_while(bindings, :ok, fn {id, binding}, :ok ->
-      path = [:rules, :bindings, id]
-      definition = Map.get(definitions, binding.rule.id)
-      normalizer = binding.normalizer && Map.get(normalizers, binding.normalizer.id)
+  defp validate_binding(id, binding, definitions, normalizers) do
+    path = [:rules, :bindings, id]
+    definition = Map.get(definitions, binding.rule.id)
+    normalizer = binding.normalizer && Map.get(normalizers, binding.normalizer.id)
 
-      cond do
-        is_nil(definition) or definition.version != binding.rule.version ->
-          {:halt,
-           {:error,
-            [
-              error(
-                :unresolved_rule_reference,
-                path ++ [:rule],
-                "binding rule id/version does not resolve"
-              )
-            ]}}
+    rule_errors =
+      if is_nil(definition) or definition.version != binding.rule.version,
+        do: [
+          error(
+            :unresolved_rule_reference,
+            path ++ [:rule],
+            "binding rule id/version does not resolve"
+          )
+        ],
+        else: []
 
-        binding.normalizer &&
-            (is_nil(normalizer) or normalizer.version != binding.normalizer.version) ->
-          {:halt,
-           {:error,
-            [
-              error(
-                :unresolved_normalizer_reference,
-                path ++ [:normalizer],
-                "binding normalizer id/version does not resolve"
-              )
-            ]}}
+    normalizer_errors =
+      if binding.normalizer &&
+           (is_nil(normalizer) or normalizer.version != binding.normalizer.version),
+         do: [
+           error(
+             :unresolved_normalizer_reference,
+             path ++ [:normalizer],
+             "binding normalizer id/version does not resolve"
+           )
+         ],
+         else: []
 
-        true ->
-          {:cont, :ok}
-      end
-    end)
+    rule_errors ++ normalizer_errors
   end
 
   defp resolve_subjects(contract, normalized) do
-    contract.bindings
-    |> Enum.reduce_while({:ok, %{}}, fn {id, binding}, {:ok, bindings} ->
-      case subject_type(binding.subject, normalized) do
-        {:ok, type} ->
-          resolve_subject_type(binding, type, contract, bindings, id)
+    {bindings, errors} =
+      Enum.reduce(contract.bindings, {%{}, []}, fn {id, binding}, {bindings, errors} ->
+        case subject_type(binding.subject, normalized) do
+          {:ok, type} ->
+            related =
+              if Map.get(normalized, :json_admission, false),
+                do: related_path_errors(binding, contract, normalized),
+                else: []
 
-        :error ->
-          {:halt,
-           {:error,
-            error(
-              :unresolved_rule_subject,
-              [:rules, :bindings, id, :subject],
-              "rule subject does not resolve in its declared scope",
-              scope: binding.subject.scope,
-              path: binding.subject.path,
-              action: binding.subject[:action]
-            )}}
-      end
-    end)
-    |> case do
-      {:ok, bindings} -> {:ok, %{contract | bindings: bindings}}
-      {:error, _error} = error -> error
-    end
+            case resolve_subject_type(binding, type, contract, bindings, id) do
+              {:cont, {:ok, bindings}} -> {bindings, errors ++ related}
+              {:halt, {:error, error}} -> {bindings, errors ++ related ++ List.wrap(error)}
+            end
+
+          :error ->
+            {bindings,
+             errors ++
+               [
+                 error(
+                   :unresolved_rule_subject,
+                   [:rules, :bindings, id, :subject, :path],
+                   "rule subject does not resolve"
+                 )
+               ]}
+        end
+      end)
+
+    if errors == [], do: {:ok, %{contract | bindings: bindings}}, else: {:error, errors}
   end
+
+  # Related semantic paths share the binding namespace. Nested object members
+  # are payload data; only the first segment resolves against domain columns.
+  defp related_path_errors(%{subject: %{scope: scope}}, _contract, _normalized)
+       when scope in ["evidence", "transaction"], do: []
+
+  defp related_path_errors(binding, contract, normalized) do
+    definition = Map.fetch!(contract.definitions, binding.rule.id)
+    path = [:rules, :definitions, binding.rule.id, :test]
+
+    related_paths(definition.test, path, binding.subject, normalized) ++
+      related_paths(
+        binding.condition,
+        [:rules, :bindings, binding.id, :condition],
+        binding.subject,
+        normalized
+      )
+  end
+
+  defp related_paths(test, path, subject, normalized) when is_map(test) do
+    own =
+      if test["op"] in ["path.test", "value.compare_path", "temporal.compare_path"] do
+        target = test["path"]
+
+        if subject[:nested_data] == true or
+             match?({:ok, _}, subject_type(%{subject | path: target}, normalized)),
+           do: [],
+           else: [
+             error(:invalid_related_value_rule, path ++ [:path], "related path does not resolve")
+           ]
+      else
+        []
+      end
+
+    own ++
+      Enum.flat_map(["test", "rule"], fn key ->
+        child_subject =
+          if key == "test" and test["op"] == "path.test",
+            do: Map.put(subject, :nested_data, true),
+            else: subject
+
+        related_paths(test[key], path ++ [key], child_subject, normalized)
+      end) ++
+      (List.wrap(test["rules"])
+       |> Enum.with_index()
+       |> Enum.flat_map(fn {child, index} ->
+         related_paths(child, path ++ [:rules, index], subject, normalized)
+       end))
+  end
+
+  defp related_paths(_, _, _, _), do: []
 
   defp subject_type(%{scope: "action_input", action: action, path: [field | _]}, normalized) do
     case normalized |> Map.get(:actions, %{}) |> find_entry(action) |> action_input_spec(field) do
@@ -1150,13 +1295,17 @@ defmodule Selecto.Rule.Contract do
   end
 
   defp subject_type(%{scope: "input", path: [field | _]}, normalized) do
-    if known_write_subject?(normalized, field),
-      do: {:ok, write_subject_type(normalized, field)},
-      else: :error
+    if known_write_subject?(normalized, field) or
+         (Map.get(normalized, :json_admission, false) and
+            field in Core.relation_fields(Map.get(normalized, :source, %{}))),
+       do: {:ok, write_subject_type(normalized, field)},
+       else: :error
   end
 
-  defp subject_type(%{scope: scope, path: [field | _]}, normalized)
-       when scope in ["candidate", "transaction", "evidence"] do
+  defp subject_type(%{scope: scope}, _normalized) when scope in ["transaction", "evidence"],
+    do: {:ok, "unknown"}
+
+  defp subject_type(%{scope: "candidate", path: [field | _]}, normalized) do
     cond do
       field in Core.relation_fields(Map.get(normalized, :source, %{})) ->
         {:ok, source_field_type(normalized, field)}
@@ -1500,7 +1649,7 @@ defmodule Selecto.Rule.Contract do
       {:error,
        error(
          :invalid_rule_path,
-         error_path,
+         error_path ++ [Enum.find_index(path, &(not non_empty_id?(&1)))],
          "rule paths must contain non-empty string/atom segments"
        )}
     end

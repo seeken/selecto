@@ -577,3 +577,5 @@ fresh clock sample and cursor. A stream may outlive its opening process and be
 reduced repeatedly; an unenumerated stream holds no checkout or producer.
 Connection-free validation and compilation errors are returned when requested;
 database sampling, cursor and read failures surface during enumeration.
+
+Authored JSON documents: see [offline domain check](docs/domain_check.md) for the library, CLI and MCP contract.

@@ -25,6 +25,15 @@ defmodule Selecto.Rule.FieldRules do
   @metadata ~w(message when id on stage enforcement version)
 
   def lower(domain) when is_map(domain) do
+    case collect(domain) do
+      {:ok, lowered, origins, [], _locations} -> {:ok, lowered, origins}
+      {:ok, _lowered, _origins, errors, _locations} -> {:error, errors}
+      {:error, _} = error -> error
+    end
+  end
+
+  @doc false
+  def collect(domain) when is_map(domain) do
     try do
       writes = map_or_empty(get(domain, :writes, %{}))
       refuse(writes)
@@ -46,7 +55,9 @@ defmodule Selecto.Rule.FieldRules do
         )
 
       origins =
-        Map.new(get(rules, :bindings, %{}), fn {id, _} -> {to_string(id), "top-level"} end)
+        Map.new(map_or_empty(get(rules, :bindings, %{})), fn {id, _} ->
+          {to_string(id), "top-level"}
+        end)
 
       {writes, rules, origins} =
         Enum.reduce([:fields, :relationships], {writes, rules, origins}, fn kind, {w, r, o} ->
@@ -77,7 +88,7 @@ defmodule Selecto.Rule.FieldRules do
           else: domain
 
       domain =
-        if map_size(get(rules, :bindings, %{})) > 0 or has?(domain, :rules),
+        if map_size(map_or_empty(get(rules, :bindings, %{}))) > 0 or has?(domain, :rules),
           do:
             put(
               domain,
@@ -89,14 +100,20 @@ defmodule Selecto.Rule.FieldRules do
             ),
           else: domain
 
-      if Enum.any?(origins, fn {_, o} -> o != "top-level" end) do
-        case Selecto.Rule.Contract.compile_rules(rules, diagnostics: :portable) do
-          {:ok, _} -> {:ok, domain, origins}
-          {:error, errors} -> {:error, errors}
+      {errors, origins} = Map.pop(origins, :errors, [])
+      {locations, origins} = Map.pop(origins, :locations, %{})
+
+      compiled_errors =
+        if Enum.any?(origins, fn {_, origin} -> origin != "top-level" end) do
+          case Selecto.Rule.Contract.compile_rules(rules, diagnostics: :portable) do
+            {:ok, _} -> []
+            {:error, findings} -> findings
+          end
+        else
+          []
         end
-      else
-        {:ok, domain, origins}
-      end
+
+      {:ok, domain, origins, Enum.reverse(errors) ++ compiled_errors, locations}
     catch
       {:field_rules, error} -> {:error, [error]}
     end
@@ -134,162 +151,193 @@ defmodule Selecto.Rule.FieldRules do
       Enum.sort_by(specs, fn {id, _} -> to_string(id) end),
       {%{}, rules, origins},
       fn {field, spec}, {out, r, o} ->
-        if is_map(spec) or Keyword.keyword?(spec) do
-          spec = object(spec)
+        field_path =
+          if action,
+            do: ["actions", action, "inputs", to_string(field)],
+            else: ["writes", to_string(kind), to_string(field)]
 
-          if has?(spec, :validations),
-            do:
-              fail(
-                "field validations is unsupported; use rules (validators is the deprecated alias)"
-              )
+        try do
+          if is_map(spec) or Keyword.keyword?(spec) do
+            spec = object(spec)
 
-          if has?(spec, :constraints),
-            do: fail("field constraints is not enforced; use field rules")
+            if has?(spec, :validations),
+              do:
+                fail(
+                  "field validations is unsupported; use rules (validators is the deprecated alias)"
+                )
 
-          if kind == :relationships and has?(spec, :unique_by),
-            do:
-              fail(
-                "relationship unique_by is not enforced; use relationship rules with unique_by"
-              )
+            if has?(spec, :constraints),
+              do: fail("field constraints is not enforced; use field rules")
 
-          if kind == :relationships and has?(spec, :normalize),
-            do: fail("relationship normalize is unsupported; put normalize on child fields")
+            if kind == :relationships and has?(spec, :unique_by),
+              do:
+                fail(
+                  "relationship unique_by is not enforced; use relationship rules with unique_by"
+                )
 
-          if kind != :fields and has?(spec, :validators),
-            do: fail("validators is only a write-field alias; use rules")
+            if kind == :relationships and has?(spec, :normalize),
+              do: fail("relationship normalize is unsupported; put normalize on child fields")
 
-          entries = get(spec, :rules, [])
-          if not is_list(entries), do: fail("rules must be an array")
+            if kind != :fields and has?(spec, :validators),
+              do: fail("validators is only a write-field alias; use rules")
 
-          entries =
-            Enum.map(entries, &{&1, "field rule"}) ++
-              Enum.map(aliases(get(spec, :validators, [])), &{&1, "validator alias"})
+            entries = get(spec, :rules, [])
+            if not is_list(entries), do: fail("rules must be an array")
 
-          if action && is_nil(operation) && (entries != [] or has?(spec, :normalize)),
-            do:
-              fail(
-                "action #{action} field rules require execution.operation so they can apply",
-                :rule_never_applies
-              )
+            entries =
+              Enum.map(entries, &{&1, "field rule"}) ++
+                Enum.map(aliases(get(spec, :validators, [])), &{&1, "validator alias"})
 
-          prefix = if action, do: "#{action}.#{field}", else: to_string(field)
-          stage = if action, do: "action_input", else: "candidate"
+            if action && is_nil(operation) && (entries != [] or has?(spec, :normalize)),
+              do:
+                fail(
+                  "action #{action} field rules require execution.operation so they can apply",
+                  :rule_never_applies
+                )
 
-          default_ops =
-            if action, do: [string(operation) || "update"], else: ~w(insert update upsert)
+            prefix = if action, do: "#{action}.#{field}", else: to_string(field)
+            stage = if action, do: "action_input", else: "candidate"
 
-          writable_ops = if action, do: default_ops, else: writable_operations(spec, kind)
+            default_ops =
+              if action, do: [string(operation) || "update"], else: ~w(insert update upsert)
 
-          {r, entries} =
-            if has?(spec, :normalize) do
-              id = prefix <> ".normalize"
+            writable_ops = if action, do: default_ops, else: writable_operations(spec, kind)
 
-              if Map.has_key?(r["normalizers"], id),
-                do: fail("duplicate normalizer id #{id}; use a top-level normalizer binding")
+            {r, entries} =
+              if has?(spec, :normalize) do
+                id = prefix <> ".normalize"
 
-              r =
-                put_in(r, ["normalizers", id], %{
-                  "version" => 1,
-                  "steps" => steps(get(spec, :normalize))
-                })
+                if Map.has_key?(r["normalizers"], id),
+                  do: fail("duplicate normalizer id #{id}; use a top-level normalizer binding")
 
-              # The contract defines normalization as a separate location binding.
-              {r,
-               entries ++
-                 [
-                   {%{
-                      "id" => id,
-                      "any" => [%{"present" => true}, %{"absent" => true}],
-                      "on" => default_ops,
-                      "stage" => stage
-                    }, "field rule"}
-                 ]}
-            else
-              {r, entries}
-            end
+                r =
+                  put_in(r, ["normalizers", id], %{
+                    "version" => 1,
+                    "steps" => steps(get(spec, :normalize))
+                  })
 
-          {r, o} =
-            Enum.reduce(entries, {r, o}, fn {entry, origin}, {r, o} ->
-              entry = syntax(object(entry))
-              {test, check} = test(entry, 0, true)
-              id = Map.get(entry, "id", prefix <> "." <> check)
+                # The contract defines normalization as a separate location binding.
+                {r,
+                 entries ++
+                   [
+                     {%{
+                        "id" => id,
+                        "any" => [%{"present" => true}, %{"absent" => true}],
+                        "on" => default_ops,
+                        "stage" => stage
+                      }, "field rule"}
+                   ]}
+              else
+                {r, entries}
+              end
 
-              if not is_binary(id) or id == "",
-                do: fail("field rule id must be a nonempty string")
+            {r, o} =
+              Enum.reduce(Enum.with_index(entries), {r, o}, fn {{entry, origin}, index}, {r, o} ->
+                location =
+                  if action,
+                    do: ["actions", action, "inputs", to_string(field), "rules", index],
+                    else: ["writes", to_string(kind), to_string(field), "rules", index]
 
-              if Map.has_key?(r["bindings"], id) or Map.has_key?(r["definitions"], id),
-                do: fail("duplicate rule id #{id}; supply an explicit id")
+                try do
+                  entry = syntax(object(entry))
+                  {test, check} = test(entry, 0, true)
+                  id = Map.get(entry, "id", prefix <> "." <> check)
 
-              scope = Map.get(entry, "stage", stage)
+                  if not is_binary(id) or id == "",
+                    do: fail("field rule id must be a nonempty string")
 
-              if scope == "action_input" != (stage == "action_input"),
-                do:
-                  fail(
-                    "action inputs require action_input stage; write fields cannot use action_input"
-                  )
+                  if Map.has_key?(r["bindings"], id) or Map.has_key?(r["definitions"], id),
+                    do: fail("duplicate rule id #{id}; supply an explicit id")
 
-              ops = Map.get(entry, "on", default_ops)
+                  scope = Map.get(entry, "stage", stage)
 
-              if not is_list(ops) or ops == [] or
-                   Enum.any?(ops, &(&1 not in ~w(insert update upsert delete))) or
-                   length(Enum.uniq(ops)) != length(ops),
-                 do: fail("on must be a nonempty array of unique operations")
+                  if scope == "action_input" != (stage == "action_input"),
+                    do:
+                      fail(
+                        "action inputs require action_input stage; write fields cannot use action_input"
+                      )
 
-              if not Enum.any?(ops, &(&1 in writable_ops)),
-                do:
-                  fail(
-                    "rule for #{action || field} never applies to #{operation || Enum.join(writable_ops, ",")}",
-                    :rule_never_applies
-                  )
+                  ops = Map.get(entry, "on", default_ops)
 
-              if action && operation && string(operation) not in ops,
-                do:
-                  fail(
-                    "rule for action #{action} never applies to #{operation}",
-                    :rule_never_applies
-                  )
+                  if not is_list(ops) or ops == [] or
+                       Enum.any?(ops, &(&1 not in ~w(insert update upsert delete))) or
+                       length(Enum.uniq(ops)) != length(ops),
+                     do: fail("on must be a nonempty array of unique operations")
 
-              version = version(Map.get(entry, "version", 1))
-              definition = %{"version" => version, "test" => test}
+                  if not Enum.any?(ops, &(&1 in writable_ops)),
+                    do:
+                      fail(
+                        "rule for #{action || field} never applies to #{operation || Enum.join(writable_ops, ",")}",
+                        :rule_never_applies
+                      )
 
-              definition =
-                if Map.has_key?(entry, "message") do
-                  if not is_binary(entry["message"]),
-                    do: fail("field rule message must be a string")
+                  if action && operation && string(operation) not in ops,
+                    do:
+                      fail(
+                        "rule for action #{action} never applies to #{operation}",
+                        :rule_never_applies
+                      )
 
-                  Map.put(definition, "message", %{"default" => entry["message"]})
-                else
-                  definition
+                  version = version(Map.get(entry, "version", 1))
+                  definition = %{"version" => version, "test" => test}
+
+                  definition =
+                    if Map.has_key?(entry, "message") do
+                      if not is_binary(entry["message"]),
+                        do: fail("field rule message must be a string")
+
+                      Map.put(definition, "message", %{"default" => entry["message"]})
+                    else
+                      definition
+                    end
+
+                  subject = %{"scope" => scope, "path" => [to_string(field)]}
+                  subject = if action, do: Map.put(subject, "action", action), else: subject
+
+                  binding = %{
+                    "subject" => subject,
+                    "operations" => ops,
+                    "rule" => %{"id" => id, "version" => version},
+                    "enforcement" => Map.get(entry, "enforcement", "required")
+                  }
+
+                  binding =
+                    if id == prefix <> ".normalize" and has?(spec, :normalize),
+                      do: Map.put(binding, "normalizer", %{"id" => id, "version" => 1}),
+                      else: binding
+
+                  binding =
+                    if Map.has_key?(entry, "when"),
+                      do: Map.put(binding, "condition", condition(entry["when"])),
+                      else: binding
+
+                  {r
+                   |> put_in(["definitions", id], definition)
+                   |> put_in(["bindings", id], binding),
+                   o
+                   |> Map.put(id, origin)
+                   |> Map.update(:locations, %{id => location}, &Map.put(&1, id, location))}
+                catch
+                  {:field_rules, error} ->
+                    {r,
+                     Map.update(
+                       o,
+                       :errors,
+                       [Map.put(error, :path, location)],
+                       &[Map.put(error, :path, location) | &1]
+                     )}
                 end
+              end)
 
-              subject = %{"scope" => scope, "path" => [to_string(field)]}
-              subject = if action, do: Map.put(subject, "action", action), else: subject
-
-              binding = %{
-                "subject" => subject,
-                "operations" => ops,
-                "rule" => %{"id" => id, "version" => version},
-                "enforcement" => Map.get(entry, "enforcement", "required")
-              }
-
-              binding =
-                if id == prefix <> ".normalize" and has?(spec, :normalize),
-                  do: Map.put(binding, "normalizer", %{"id" => id, "version" => 1}),
-                  else: binding
-
-              binding =
-                if Map.has_key?(entry, "when"),
-                  do: Map.put(binding, "condition", condition(entry["when"])),
-                  else: binding
-
-              {r |> put_in(["definitions", id], definition) |> put_in(["bindings", id], binding),
-               Map.put(o, id, origin)}
-            end)
-
-          clean = Enum.reduce([:rules, :normalize, :validators], spec, &drop(&2, &1))
-          {Map.put(out, field, clean), r, o}
-        else
-          {Map.put(out, field, spec), r, o}
+            clean = Enum.reduce([:rules, :normalize, :validators], spec, &drop(&2, &1))
+            {Map.put(out, field, clean), r, o}
+          else
+            {Map.put(out, field, spec), r, o}
+          end
+        catch
+          {:field_rules, error} ->
+            error = Map.put(error, :path, field_path)
+            {Map.put(out, field, spec), r, Map.update(o, :errors, [error], &[error | &1])}
         end
       end
     )

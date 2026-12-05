@@ -1,0 +1,78 @@
+# Authored domain check
+
+Selecto is local, undeployed, pre-release library code tested with synthetic fixtures.
+
+`Selecto.Domain.check/2` checks an authored JSON document offline, using the same
+collector as `Selecto.Domain.load_json/1`. Pass JSON text or a string-keyed JSON
+object. Native Elixir maps continue to use `Selecto.Domain.validate/1` and its
+native compatibility diagnostics. The authored boundary collects independent
+findings, suppresses checks whose prerequisites are invalid, and never opens a
+database, resolves a publication, or loads a module named by the document.
+
+```elixir
+result = Selecto.Domain.check(File.read!("orders.domain.json"))
+result["valid"]
+# Optional static adapter declaration; no connection is made:
+Selecto.Domain.check(document, adapter_config: %{
+  "adapter" => "postgresql", "allowed_roles" => ["reader"],
+  "context" => %{"role" => "reader"}
+})
+```
+
+Results have `valid`, `domain`, numeric `schema_version` (or null), `errors`
+and `warnings`. Valid schema 2 results carry the loaded RFC 8785 SHA-256
+`fingerprint`; valid schema 1 results carry `fingerprint: null`. Invalid results
+omit it. Supplying `adapter_config` adds a separate `adapter_errors` array;
+`valid` requires both error arrays to be empty. Findings contain `code`,
+`severity`, `path`, RFC 6901 `pointer`, fixed `message`, and fixed `suggestion`.
+They are unique by path/code and ordered by UTF-16 path tokens, numeric indices,
+then code. Messages never interpolate submitted values.
+
+Limits apply before normalization, migration or fingerprinting: 16,777,216
+UTF-8 bytes, depth 64 below the root (including scalar leaves), and 65,536 UTF-8
+bytes per string/key. Parsed objects use compact UTF-8 JSON size. Non-JSON terms
+are refused. Schema versions are numeric 1/2; omitted/null and legacy string
+"1" select version 1. Other versions refuse. Input does not create identifier
+atoms; runtime identifier conversion uses `Selecto.Identifier` where required.
+
+Authoring warnings are `missing_field_description`, `unused_schema`,
+`unused_join`, and `domain_schema_deprecated`. Warnings accompany errors and do
+not alter admission or fingerprints. A tenantless lookup can be shared data;
+it is not automatically a tenant leak. Field-local rules keep submitted
+locations, and related paths use their binding's input/candidate/action-input
+scope. Evidence and transaction values remain host-owned JSON.
+
+With `selecto_mix` in the host project:
+
+```sh
+mix selecto.domain.check --format json orders.domain.json
+mix selecto.domain.check --strict one.domain.json two.domain.json
+mix selecto.domain.check --adapter-config adapter.json orders.domain.json
+# Exported normalized envelopes use a separate task:
+mix selecto.domain.artifact.check orders.normalized.json
+```
+
+`--format text|json` defaults to text. One JSON input produces one result;
+multiple inputs produce an array in argument order. Exit 0 means valid, even
+with warnings; exit 1 means errors or warnings under `--strict`; exit 2 means
+usage, unreadable/invalid UTF-8 files, or refused adapter configuration. Strict
+affects status only. Readable malformed JSON is a validation error (1). An
+unreadable position is `{"file":"submitted filename","unreadable":true}`.
+Status 2 takes precedence. Text prints errors before warnings and escapes
+controls and Unicode format characters in filenames and pointers.
+The Mix task uses `exit({:shutdown, code})` for nonzero statuses; in-process
+callers must catch exits. No host application is started by this task.
+
+The MCP tool `validate_domain` accepts exactly `{"document": OBJECT}` and returns
+the result directly as `structuredContent`. Invalid documents are successful
+tool invocations with `valid:false`. Authentication, rate limits, and the
+existing tool-call telemetry span still apply. It is discoverable without a
+published domain in standalone and integrated modes. It accepts no filename,
+URL, adapter configuration, stored domain ID, engine or trusted context.
+Transport budgets may be smaller than the library limits.
+
+The normative contract is `selecto-protocol/spec/domain-check-v1.md` and the
+certification harness `docs/domain_check.md`, profile `domain_check` 1.0.0.
+Core's synthetic shared corpus covers load/check verdict and fingerprint
+agreement. `MIX_ENV=test mix run scripts/bench_domain_check.exs` measures a
+4,000-schema/association input against load time.

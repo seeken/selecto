@@ -41,19 +41,24 @@ defmodule Selecto.Domain.JsonV1 do
   # Errors for keys outside the tables, a join type outside @join_types and a
   # `through` that is not an object, each `:invalid_domain` with a `reason`.
   @spec errors(map()) :: [map()]
-  def errors(domain) when is_map(domain) do
+  def errors(domain, version \\ 1)
+
+  def errors(domain, version) when is_map(domain) do
+    top = if version == 2, do: ["tenant" | @top_level], else: @top_level
+    source_keys = if version == 2, do: ["field_order" | @source], else: @source
+    relation_keys = if version == 2, do: ["field_order" | @relation], else: @relation
     schemas = value(domain, "schemas")
     schemas = if is_map(schemas), do: schemas, else: %{}
     source = value(domain, "source")
 
     []
-    |> unknown(domain, @top_level, [])
-    |> unknown(source, @source, [:source])
+    |> unknown(domain, top, [])
+    |> unknown(source, source_keys, [:source])
     |> associations(source, [:source])
     |> then(fn errors ->
       Enum.reduce(sorted(schemas), errors, fn {name, relation}, errors ->
         errors
-        |> unknown(relation, @relation, [:schemas, name])
+        |> unknown(relation, relation_keys, [:schemas, name])
         |> associations(relation, [:schemas, name])
       end)
     end)
@@ -61,7 +66,7 @@ defmodule Selecto.Domain.JsonV1 do
     |> Enum.reverse()
   end
 
-  def errors(_domain), do: []
+  def errors(_domain, _version), do: []
 
   defp associations(errors, relation, path) when is_map(relation) do
     case value(relation, "associations") do

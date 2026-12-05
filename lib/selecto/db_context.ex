@@ -20,6 +20,70 @@ defmodule Selecto.DBContext do
   @spec keys() :: [atom()]
   def keys, do: @keys
 
+  @doc false
+  # Static JSON declaration admission shares declaration!/1 and normalize/2
+  # with runtime execution. No adapter module or connection is resolved.
+  def check_config(config) do
+    allowed = ~w(adapter context allowed_roles allowed_settings db_context tenant_binding)
+    adapters = ~w(postgresql sqlite mysql mariadb duckdb)
+
+    cond do
+      config["adapter"] not in adapters -> [%{code: :invalid_adapter, path: []}]
+      Map.keys(config) -- allowed != [] -> [%{code: :invalid_db_context, path: []}]
+      true -> static_context(config)
+    end
+  end
+
+  defp static_context(config) do
+    opts =
+      Enum.flat_map(@keys, fn key ->
+        case Map.fetch(config, Atom.to_string(key)) do
+          :error -> []
+          {:ok, value} -> [{key, static_option(key, value)}]
+        end
+      end)
+
+    declaration = declaration!(opts)
+    context = config["context"]
+
+    context =
+      if is_map(context),
+        do:
+          Map.new(context, fn
+            {"role", value} -> {:role, value}
+            {"settings", value} -> {:settings, value}
+            entry -> entry
+          end),
+        else: context
+
+    nonempty = not is_nil(context) and context != %{} and context != %{settings: %{}}
+
+    result =
+      if config["adapter"] != "postgresql" and nonempty,
+        do: {:error, error(:unsupported_feature)},
+        else: normalize(context, declaration)
+
+    case result do
+      {:ok, _} -> []
+      {:error, error} -> [%{code: error.code, path: []}]
+    end
+  rescue
+    _error in Selecto.Error -> [%{code: :invalid_db_context, path: []}]
+  end
+
+  defp static_option(:db_context, "optional"), do: :optional
+  defp static_option(:db_context, "required"), do: :required
+
+  defp static_option(:tenant_binding, value) when is_map(value),
+    do:
+      Map.new(value, fn
+        {"setting", value} -> {:setting, value}
+        {"path", value} -> {:path, value}
+        entry -> entry
+      end)
+
+  defp static_option(_, value), do: value
+
   @doc "Executes a direct library-owned read through a declared adapter runtime."
   @spec execute(Context.t(), iodata(), list(), keyword()) ::
           {:ok, term()} | {:error, Selecto.Error.t()}

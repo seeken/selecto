@@ -187,6 +187,7 @@ defmodule Selecto.FieldRulesShapeTest do
 
   test "public raw, normalized, JSON and source-colocated entry routes lower identically" do
     domain = %{
+      name: "Rules",
       source: %{
         source_table: "rules",
         primary_key: :id,

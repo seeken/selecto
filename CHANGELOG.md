@@ -96,6 +96,9 @@ and [native builder migration](docs/native_builder_migration.md) guides.
 
 #### Added
 
+- Offline authored-domain `Selecto.Domain.check/2`, shared with the bounded JSON loader: all independent findings, authoring warnings, static adapter diagnostics and stable wire results. The JSON loader now enforces the domain_check 1.0.0 admission rules and input limits.
+
+
 - Data Rules: field, relationship and action-input rules plus normalizers lower
   at domain load into one `selecto.data_rules.v1` artifact. Direct writes,
   actions and nested child domains evaluate them, and results carry

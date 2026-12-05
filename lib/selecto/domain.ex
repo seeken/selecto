@@ -20,7 +20,6 @@ defmodule Selecto.Domain do
   alias Selecto.Domain.EditorNormalization
   alias Selecto.Domain.Inspector
   alias Selecto.Domain.JsonRuntime
-  alias Selecto.Domain.JsonV1
   alias Selecto.Domain.NestedCapabilityMatrix
   alias Selecto.Domain.Projector
   alias Selecto.Domain.SchemaV2
@@ -175,6 +174,32 @@ defmodule Selecto.Domain do
         {:error, %{diagnostics | errors: diagnostics.errors ++ errors}}
     end
   end
+
+  defp collect_version_1(domain) do
+    {:ok, normalized, diagnostics} = normalize_lowered(domain)
+
+    case Selecto.Rule.FieldRules.collect(normalized.domain) do
+      {:ok, lowered, origins, errors, locations} ->
+        result =
+          normalized_domain(
+            domain,
+            lowered,
+            normalized.schema_version,
+            normalized.domain_version,
+            normalized.domain_fingerprint,
+            normalized.sections
+          )
+
+        {:ok, result |> Map.put(:rule_origins, origins) |> maybe_rule_locations(locations),
+         %{diagnostics | errors: diagnostics.errors ++ errors}}
+
+      {:error, errors} ->
+        {:ok, normalized, %{diagnostics | errors: diagnostics.errors ++ errors}}
+    end
+  end
+
+  defp maybe_rule_locations(result, locations) when map_size(locations) == 0, do: result
+  defp maybe_rule_locations(result, locations), do: Map.put(result, :rule_locations, locations)
 
   defp normalize_lowered(domain) do
     {schema_version, schema_version_inferred, schema_version_warnings} = schema_version(domain)
@@ -393,28 +418,36 @@ defmodule Selecto.Domain do
   """
   @spec load_json(binary()) :: {:ok, map()} | {:error, Selecto.Error.t()}
   def load_json(json) when is_binary(json) do
-    with {:ok, document} <- Jason.decode(json),
-         {:ok, _normalized, _diagnostics} <- validate_json(document) do
-      {:ok, JsonRuntime.from_document(document)}
-    else
-      {:error, %Jason.DecodeError{}} ->
-        {:error,
-         Selecto.Error.new(:configuration_error, "Invalid JSON domain document",
-           code: :invalid_json
-         )}
+    case Selecto.Domain.Check.collect(json) do
+      {:ok, document, _normalized, _warnings} ->
+        {:ok, JsonRuntime.from_document(document)}
 
-      {:error, %Diagnostics{} = diagnostics} ->
+      {:error, errors, _document, _warnings} ->
         {:error,
          Selecto.Error.new(:configuration_error, "Invalid domain document",
-           code: :invalid_domain,
-           details: %{errors: Enum.map(diagnostics.errors, &Map.take(&1, [:code, :path]))}
+           code: json_load_error_code(errors),
+           details: %{errors: Enum.map(errors, &Map.take(&1, [:code, :path]))}
          )}
     end
-  rescue
-    error in Selecto.Error -> {:error, error}
   end
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
+
+  defp json_load_error_code(errors) do
+    if Enum.any?(errors, &(Map.get(&1, :reason) == :invalid_json)),
+      do: :invalid_json,
+      else: :invalid_domain
+  end
+
+  @doc """
+  Checks bounded authored JSON (text or a string-keyed object) offline.
+
+  Uses the JSON loader's collector. Returns the domain-check v1 wire result;
+  `adapter_config: config` adds static adapter diagnostics separately. No I/O,
+  database, module discovery or publication is performed.
+  """
+  @spec check(term(), keyword()) :: map()
+  defdelegate check(document, opts \\ []), to: Selecto.Domain.Check
 
   @doc """
   Validates a schema-v1 JSON domain document: the canonical JSON v1 parser.
@@ -439,25 +472,29 @@ defmodule Selecto.Domain do
   """
   @spec validate_json(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
   def validate_json(document) do
-    key_errors =
-      if is_map(document) and not SchemaV2.version_2?(document),
-        do: JsonV1.errors(document),
-        else: []
+    case Selecto.Domain.Check.collect(document) do
+      {:ok, _document, normalized, warnings} ->
+        {:ok, normalized, Diagnostics.new(warnings: warnings)}
 
-    case validate(document) do
-      {:ok, normalized, diagnostics} when key_errors == [] ->
-        {:ok, normalized, diagnostics}
+      {:error, errors, _document, warnings} ->
+        {:error, Diagnostics.new(errors: errors, warnings: warnings)}
+    end
+  end
 
-      {:ok, _normalized, diagnostics} ->
-        {:error, %{diagnostics | errors: key_errors}}
-
-      {:error, diagnostics} ->
-        {:error, %{diagnostics | errors: key_errors ++ diagnostics.errors}}
+  @doc false
+  def validate_json_contract(document) do
+    with {:ok, normalized, diagnostics} <- collect_version_1(document) do
+      normalized = Map.put(normalized, :json_admission, true)
+      version_1_result(normalized, diagnostics, Contract.errors(normalized))
     end
   end
 
   defp validate_version_1(domain) do
-    with {:ok, normalized, diagnostics} <- normalize(domain) do
+    with {:ok, normalized, diagnostics} <-
+           if(is_map(domain) and not top_level_tenant?(domain),
+             do: collect_version_1(domain),
+             else: normalize(domain)
+           ) do
       version_1_result(normalized, diagnostics, Contract.errors(normalized))
     end
   end

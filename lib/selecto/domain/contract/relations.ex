@@ -10,6 +10,32 @@ defmodule Selecto.Domain.Contract.Relations do
   @relation_required_keys [:primary_key, :fields, :columns]
   @instant_storage_types [:utc_datetime, :utc_datetime_usec]
 
+  @doc false
+  # These declarations do not require a constructed domain. The JSON loader
+  # evaluates them even when schema-v2 shape prevents execution conversion.
+  def raw_json_errors(document) do
+    schemas = Selecto.Domain.JsonAdmission.object(document["schemas"])
+
+    Enum.flat_map(Selecto.Domain.JsonAdmission.relations(document), fn {path, relation} ->
+      if is_map(relation) do
+        column_errors = validate_relation_columns([], :source, relation, path)
+        computed = ComputedPredicates.validate([], relation, schemas)
+
+        computed =
+          Enum.map(computed, fn error ->
+            Map.update!(error, :path, fn
+              [:source | tail] -> path ++ tail
+              location -> location
+            end)
+          end)
+
+        column_errors ++ computed
+      else
+        []
+      end
+    end)
+  end
+
   def validate(errors, source, schemas) do
     errors
     |> validate_relation(:source, source, [:source])
@@ -315,6 +341,30 @@ defmodule Selecto.Domain.Contract.Relations do
     end
   end
 
+  defp validate_column_items(errors, field, column, path) do
+    if Core.has_key?(column, :items) and
+         not (Core.enum_value?(Core.map_value(column, :type), [:array]) and
+                Core.enum_value?(Core.map_value(column, :items), [
+                  :string,
+                  :integer,
+                  :decimal,
+                  :boolean,
+                  :date,
+                  :uuid
+                ])) do
+      [
+        Core.error(
+          :invalid_domain,
+          path ++ [:columns, field, :items],
+          "invalid array element declaration"
+        )
+        | errors
+      ]
+    else
+      errors
+    end
+  end
+
   # An optional description, for people choosing or reading the field
   # (Selecto.Domain.Description).
   defp validate_column_description(errors, relation_id, field, column, path) do
@@ -552,6 +602,7 @@ defmodule Selecto.Domain.Contract.Relations do
     if is_map(definition) do
       acc =
         acc
+        |> validate_column_items(field, definition, path)
         |> validate_column_storage(relation_id, field, definition, path)
         |> validate_column_description(relation_id, field, definition, path)
 

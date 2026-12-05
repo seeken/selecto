@@ -319,18 +319,31 @@ defmodule Selecto.Domain.WriteContract do
     end
   end
 
+  @doc false
+  def field_mask_errors(fields) do
+    Enum.map(invalid_field_masks(fields), fn %{field: field, option: option} ->
+      %{
+        code: :invalid_write_field_operation,
+        path: ["writes", "fields", field, Atom.to_string(option)]
+      }
+    end)
+  end
+
+  defp invalid_field_masks(fields) do
+    for {field, spec} <- fields,
+        key <- [:required_on, :forbidden_on],
+        value = Core.map_value(spec, key),
+        not is_nil(value),
+        not (is_list(value) and
+               Enum.all?(
+                 value,
+                 &(&1 in [:insert, :update, :upsert, "insert", "update", "upsert"])
+               )),
+        do: %{field: field, option: key}
+  end
+
   defp validate_field_masks(fields) do
-    invalid =
-      for {field, spec} <- fields,
-          key <- [:required_on, :forbidden_on],
-          value = Core.map_value(spec, key),
-          not is_nil(value),
-          not (is_list(value) and
-                 Enum.all?(
-                   value,
-                   &(&1 in [:insert, :update, :upsert, "insert", "update", "upsert"])
-                 )),
-          do: %{field: field, option: key}
+    invalid = invalid_field_masks(fields)
 
     case invalid do
       [] ->

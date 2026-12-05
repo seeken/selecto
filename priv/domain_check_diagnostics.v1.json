@@ -1,0 +1,32 @@
+{
+  "profile": "domain_check",
+  "version": "1.0.0",
+  "default_suggestion": "Correct this declaration using the domain schema and the diagnostic code.",
+  "suggestions": {
+    "invalid_tenant_field": "Name a column declared in source.columns.",
+    "invalid_tenant_write_field": "Name a distinct column declared in source.columns.",
+    "invalid_tenant_pin": "Use a declared root column and a scalar equality value.",
+    "writes_scope_tenant_removed": "Move tenancy to the top-level tenant declaration.",
+    "fields_removed": "Remove fields and declare columns; use field_order for ordering.",
+    "tenant_field_removed": "Declare root tenancy in tenant.field.",
+    "invalid_field_order": "List every column exactly once.",
+    "domain_schema_deprecated": "Migrate this document to schema version 2.",
+    "missing_field_description": "Add a concise description to this column.",
+    "unused_schema": "Remove the unused schema or reference it from an association.",
+    "unused_join": "Remove the unused join or select a field through it.",
+    "invalid_write_field_option": "Remove conflicting writable and immutable or server-managed flags.",
+    "domain_input_too_large": "Reduce the UTF-8 document to at most 16777216 bytes.",
+    "domain_input_too_deep": "Reduce nesting to at most 64 levels below the root.",
+    "domain_string_too_long": "Reduce each string and object key to at most 65536 UTF-8 bytes."
+  },
+  "new_error_codes": [
+    "domain_input_too_large",
+    "domain_input_too_deep",
+    "domain_string_too_long"
+  ],
+  "new_warning_codes": [
+    "missing_field_description",
+    "unused_schema",
+    "unused_join"
+  ]
+}

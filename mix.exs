@@ -39,6 +39,7 @@ defmodule Selecto.MixProject do
           "docs/function_verification.md",
           "docs/formal_verification.md",
           "docs/telemetry.md",
+          "docs/domain_check.md",
           "docs/contexts.md",
           "docs/db_context.md",
           "docs/query_library.md",
@@ -195,6 +196,8 @@ defmodule Selecto.MixProject do
         "docs/write_adapter_protocol.md",
         "docs/updato",
         "priv/telemetry_events.json",
+        "priv/domain_check_diagnostics.v1.json",
+        "docs/domain_check.md",
         "priv/query_enforced_scalar_v2_type_classes.json",
         "guides",
         ".formatter.exs"
