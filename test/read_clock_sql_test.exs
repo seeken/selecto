@@ -38,6 +38,27 @@ defmodule Selecto.ReadClockSQLTest do
     refute Map.has_key?(ReadClock.context(query), :local_now)
   end
 
+  test "clock context restores on exceptions and stays local to its process" do
+    query = %Selecto{adapter: Adapter, set: %{timezone: "UTC", as_of: "2026-03-15"}}
+    child = %{query | set: %{timezone: "UTC", as_of: "1999-01-01"}}
+
+    assert_raise RuntimeError, fn ->
+      ReadClock.with_context(query, fn ->
+        assert Task.await(Task.async(fn -> ReadClock.date(child) end)) == ~D[1999-01-01]
+
+        assert_raise ArgumentError, fn ->
+          ReadClock.with_context(child, fn -> raise ArgumentError end)
+        end
+
+        assert ReadClock.date(child) == ~D[2026-03-15]
+        raise "outer failure"
+      end)
+    end
+
+    assert ReadClock.date(child) == ~D[1999-01-01]
+    refute Map.has_key?(ReadClock.context(query), :local_now)
+  end
+
   test "local dates share the frozen instant even across a midnight boundary" do
     query = %Selecto{adapter: Adapter, set: %{timezone: "America/Denver"}}
 

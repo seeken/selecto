@@ -21,12 +21,15 @@ defmodule Selecto.DatabaseClockRegressionsTest do
 
     def rollback(_, reason), do: throw({:rollback, reason})
 
-    def execute(_, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], []) do
+    def execute(_, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], opts) do
       send(self(), :sampled)
+      send(self(), {:sample_budget, opts})
+      Process.sleep(Process.get(:clock_sample_delay, 0))
       {:ok, %{rows: [["UTC", ~D[2026-03-15]]]}}
     end
 
     def execute(_, _, _, _) do
+      send(self(), :query_sent)
       Process.sleep(20)
       {:error, %Postgrex.Error{postgres: %{code: :query_canceled, pg_code: "57014"}}}
     end
@@ -56,6 +59,55 @@ defmodule Selecto.DatabaseClockRegressionsTest do
     assert checkout_timeout > 5
   end
 
+  test "sampling consumes the statement budget instead of restarting it" do
+    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+    Process.put(:clock_sample_delay, 40)
+
+    assert {:error, %Selecto.Error{type: :timeout_error, details: %{timeout: 20}}} =
+             Selecto.execute(query, timeout: 20)
+
+    assert_receive {:sample_budget, sample_opts}
+    assert sample_opts[:selecto_read]
+    assert sample_opts[:timeout] in 1..20
+    refute_receive :query_sent
+    refute Process.get(:selecto_executor_task_deadline)
+  end
+
+  test "sampling inside a host transaction also consumes the read budget" do
+    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+
+    assert {:error, %Selecto.Error{type: :timeout_error, details: %{timeout: 20}}} =
+             Selecto.transaction(query, fn scoped ->
+               Process.put(:clock_sample_delay, 40)
+               Selecto.execute(scoped, timeout: 20)
+             end)
+
+    assert_receive {:sample_budget, sample_opts}
+    assert sample_opts[:timeout] in 1..20
+    refute_receive :query_sent
+    refute Process.get(:selecto_executor_task_deadline)
+  end
+
+  test "default clock checkout covers the full default statement budget and cleanup" do
+    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+    assert :ok = Selecto.ReadClock.with_read(query, [], fn _ -> :ok end)
+    assert_receive {:checkout_timeout, 35_000}
+    assert_receive {:sample_budget, sample_opts}
+    assert sample_opts[:timeout] in 1..30_000
+    assert sample_opts[:selecto_default_timeout]
+  end
+
+  test "a zero budget sends no clock sample or statement" do
+    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+
+    assert {:error, %Selecto.Error{type: :timeout_error, details: %{timeout: 0}}} =
+             Selecto.execute(query, timeout: 0)
+
+    refute_receive :sampled
+    refute_receive :query_sent
+    refute_receive {:checkout_timeout, _}
+  end
+
   test "invalid grouping order sends neither a clock sample nor a checkout" do
     query =
       Selecto.configure!(@domain, self(), adapter: TimedAdapter)
@@ -65,6 +117,41 @@ defmodule Selecto.DatabaseClockRegressionsTest do
 
     assert {:error, %Selecto.Error{}} = Selecto.execute(query)
     refute_receive :sampled
+    refute_receive {:checkout_timeout, _}
+  end
+
+  test "structural refusals with elapsed clocks send no session-zone lookup" do
+    domain = put_in(@domain.source.fields, [:id, :value, :started, :hours])
+
+    domain =
+      put_in(
+        domain.source.columns,
+        Map.merge(@domain.source.columns, %{
+          started: %{type: :utc_datetime},
+          hours: %{
+            type: :decimal,
+            computed: %{
+              kind: :temporal_delta,
+              from: "started",
+              to: "now",
+              unit: "hour"
+            }
+          }
+        })
+      )
+
+    query =
+      Selecto.configure!(domain, self(), adapter: TimedAdapter)
+      |> Selecto.select(["hours"])
+      |> Selecto.as_of("2026-03-15")
+      |> Selecto.group_by(Selecto.Expr.grouping_sets([["hours"], []]))
+      |> Selecto.order_by({"value", :asc})
+
+    assert {:error, %Selecto.Error{details: %{reason: :ordering_not_selected}}} =
+             Selecto.execute(query)
+
+    refute_receive :sampled
+    refute_receive :query_sent
     refute_receive {:checkout_timeout, _}
   end
 
@@ -173,6 +260,7 @@ defmodule Selecto.DatabaseClockRegressionsTest do
     {sql, params} = Selecto.to_sql(query)
     assert sql =~ "AT TIME ZONE 'UTC'"
     assert sql =~ " AS DATE)"
-    assert "America/Denver" in params
+    assert sql =~ "AT TIME ZONE 'America/Denver'"
+    assert params == []
   end
 end

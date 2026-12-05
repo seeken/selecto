@@ -73,8 +73,11 @@ defmodule Selecto.ReadClock do
 
   @doc "Runs compilation and every read on the clock's owning connection."
   def with_read(query, opts, fun) do
-    # Reject structural refusals before a checkout or clock sample sends SQL.
-    :ok = Selecto.GroupingSets.check!(query)
+    # Ordering equivalence may compile selected clock expressions. Validate on
+    # a disposable connection-free query so that even that path cannot issue
+    # a session-zone lookup before a structural refusal.
+    structural = Selecto.with_runtime_connection(query, :compile_only)
+    :ok = with_context(structural, fn -> Selecto.GroupingSets.check!(structural) end)
     adapter = RuntimeContext.adapter(query)
     scoped? = match?(%{metadata: %{transaction_scope: _}}, query.runtime)
 
@@ -87,47 +90,55 @@ defmodule Selecto.ReadClock do
          Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb] and
          Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) and
          Selecto.AdapterSupport.callback_available?(adapter, :rollback, 2) do
-      case Selecto.Transaction.run(
-             query,
-             fn scoped ->
-               scoped =
-                 if opts[:read_clock_stream],
-                   do: put_in(scoped.runtime.metadata[:read_clock_stream_owned], true),
-                   else: scoped
+      Selecto.Executor.with_read_timeout(opts, fn ->
+        case Selecto.Transaction.run(
+               query,
+               fn scoped ->
+                 scoped =
+                   if opts[:read_clock_stream],
+                     do: put_in(scoped.runtime.metadata[:read_clock_stream_owned], true),
+                     else: scoped
 
-               scoped = scope_set_branches(scoped, query.runtime, scoped.runtime)
-               result = with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
+                 scoped = scope_set_branches(scoped, query.runtime, scoped.runtime)
+                 result = with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
 
-               case result do
-                 {:error, error} ->
-                   Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
+                 case result do
+                   {:error, error} ->
+                     Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
 
-                 value ->
-                   value
-               end
-             end,
-             checkout_opts(opts)
-           ) do
-        {:ok, result} -> result
-        {:error, error} -> {:error, error}
-      end
-    else
-      Selecto.DBContext.preview(query, opts, fn scoped, _opts ->
-        with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
+                   value ->
+                     value
+                 end
+               end,
+               checkout_opts(opts)
+             ) do
+          {:ok, result} -> result
+          {:error, error} -> {:error, error}
+        end
       end)
+    else
+      read = fn ->
+        Selecto.DBContext.preview(query, opts, fn scoped, _opts ->
+          with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
+        end)
+      end
+
+      if scoped? and Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb],
+        do: Selecto.Executor.with_read_timeout(opts, read),
+        else: read.()
     end
   end
 
-  # Leave time for clock sampling/compilation and consuming a cancelled reply.
-  # The executor still receives the original query budget, on this checkout.
+  # The checkout's watchdog must cover the statement plus reply cleanup,
+  # including the executor's default budget, not the driver's 15s default.
+  # Its allowance never extends the shared statement deadline.
   defp checkout_opts(opts) do
-    case opts[:timeout] do
-      timeout when is_integer(timeout) and timeout >= 0 ->
-        Keyword.put(opts, :timeout, timeout + 5_000)
+    timeout = opts[:timeout] || 30_000
+    timeout = if opts[:read_clock_stream], do: timeout, else: min(timeout, 300_000)
 
-      _ ->
-        opts
-    end
+    if is_integer(timeout) and timeout >= 0,
+      do: Keyword.put(opts, :timeout, timeout + 5_000),
+      else: opts
   end
 
   # Set validation compares retained operands with the outer query. Rebind
@@ -200,7 +211,12 @@ defmodule Selecto.ReadClock do
   end
 
   defp sample(adapter, connection) do
-    adapter.execute(connection, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], [])
+    adapter.execute(
+      connection,
+      "SELECT current_setting('TimeZone'), CURRENT_DATE",
+      [],
+      Selecto.Executor.clock_sample_options()
+    )
   rescue
     error -> {:error, Selecto.Error.from_reason(error)}
   catch
@@ -451,13 +467,16 @@ defmodule Selecto.ReadClock do
   defp clock_literal(%NaiveDateTime{} = value), do: ["'", NaiveDateTime.to_iso8601(value), "'"]
   defp clock_literal(%DateTime{} = value), do: ["'", DateTime.to_iso8601(value), "'"]
 
+  @doc false
+  def zone_literal(zone), do: ["'", zone |> validate_zone!() |> String.replace("'", "''"), "'"]
+
   defp local_clock_sql(query, expression, zone) do
     fragment = %Selecto.Dialect.ComputedValue{
       operation: :local_clock,
       expression: expression,
       # This finite IANA zone has been validated against the timezone database;
       # it too must be identical when a local clock is a grouping expression.
-      path: [["'", zone |> validate_zone!() |> String.replace("'", "''"), "'"]]
+      path: [zone_literal(zone)]
     }
 
     case Selecto.DialectSupport.render_computed_value(query.adapter, fragment, query) do

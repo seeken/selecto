@@ -5,7 +5,7 @@ defmodule Selecto.DatabaseClockTest do
   defmodule Adapter do
     def name, do: :postgresql
 
-    def execute(test, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], []) do
+    def execute(test, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], _opts) do
       send(test, :sampled)
       {:ok, %{rows: [["America/Los_Angeles", ~D[1999-12-31]]]}}
     end

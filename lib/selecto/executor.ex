@@ -1522,16 +1522,47 @@ defmodule Selecto.Executor do
   # that does not finish within the timeout yields the same timeout error
   # however it ends, an exit or throw the same connection error, and an
   # exception is raised again.
+  @doc false
+  # Streaming's producer owns its documented stream/receive budgets.
+  def with_read_timeout(opts, work) do
+    if opts[:read_clock_stream] do
+      work.()
+    else
+      do_with_read_timeout(opts, work)
+    end
+  end
+
+  defp do_with_read_timeout(opts, work) do
+    with_adapter_timeout(opts, query_id(), System.monotonic_time(:millisecond), fn deadline ->
+      with_execution_deadline(deadline, work)
+    end)
+  end
+
+  @doc false
+  def clock_sample_options do
+    case Process.get(@task_deadline) do
+      nil -> []
+      deadline -> [selecto_read: true] ++ deadline_options(deadline)
+    end
+  end
+
   defp with_adapter_timeout(opts, query_id, start_time, work) do
     timeout = effective_timeout(opts)
     started_at = System.monotonic_time(:millisecond)
+    deadline = {started_at + timeout, timeout_source(opts)}
+
+    deadline =
+      case Process.get(@task_deadline) do
+        {outer, _source} = inherited when outer < elem(deadline, 0) -> inherited
+        _ -> deadline
+      end
 
     outcome =
-      if timeout == 0 do
+      if timeout == 0 or elem(deadline, 0) <= started_at do
         :not_started
       else
         try do
-          {:done, work.({started_at + timeout, timeout_source(opts)})}
+          {:done, work.(deadline)}
         catch
           :exit, reason -> {:exited, reason}
           :throw, value -> {:exited, {{:nocatch, value}, __STACKTRACE__}}
@@ -1541,7 +1572,7 @@ defmodule Selecto.Executor do
 
     # The deadline is a millisecond tick, and an adapter's timer can end the
     # work within that tick: reaching it counts as timing out.
-    if outcome == :not_started or System.monotonic_time(:millisecond) - started_at >= timeout do
+    if outcome == :not_started or System.monotonic_time(:millisecond) >= elem(deadline, 0) do
       timeout_result(timeout, query_id, start_time)
     else
       case outcome do

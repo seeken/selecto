@@ -2141,7 +2141,7 @@ defmodule Selecto.Builder.Sql.Select do
           render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
             operation: :local_clock,
             expression: instant,
-            path: [{:param, zone}]
+            path: [Selecto.ReadClock.zone_literal(zone)]
           })
 
         Selecto.ReadClock.render!(selecto, :cast, local, "date")
