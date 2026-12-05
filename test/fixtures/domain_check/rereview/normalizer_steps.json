@@ -1,0 +1,1 @@
+{"joins":{},"name":"Items","rules":{"bindings":{},"definitions":{},"normalizers":{"n":{"steps":5,"version":1}},"schema":"selecto.data_rules.v1"},"schema_version":2,"schemas":{},"source":{"associations":{},"columns":{"id":{"description":"Identifier","type":"integer"},"name":{"description":"Name","type":"string"}},"primary_key":"id","source_table":"items"}}

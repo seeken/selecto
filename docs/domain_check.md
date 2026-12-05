@@ -86,3 +86,5 @@ certification harness `docs/domain_check.md`, profile `domain_check` 1.0.0.
 Core's synthetic shared corpus covers load/check verdict and fingerprint
 agreement. `MIX_ENV=test mix run scripts/bench_domain_check.exs` measures a
 4,000-schema/association input against load time.
+
+Contract diagnostics are exhaustively mapped by a source-inventory test. An unexpected internal code is logged for diagnosis and returns `invalid_domain` at its nearest declaration. Authored mistakes remain successful validation results across the library, CLI and MCP. Lowered field, relationship and action-input rules retain their submitted `rules/i` locations. Non-array semantic paths use the containing declaration; invalid path elements retain their array index (wire specification rows 130 and 137). Only `events` uses `invalid_section_shape`; other refused registry/container shapes use `invalid_domain` (rows 100 and 165).

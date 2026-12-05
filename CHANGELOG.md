@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Keep authored-domain diagnostics total: map all contract codes to admission rows, retain submitted lowered-rule locations, and report non-array semantic paths at their declarations. Cache repeated diagnostic path tokens and compose nested prefixes once for deep trees.
+
 - Domain-check fixes: collect rule failures without repeated list copying,
   retain nested domain paths, and project canonical rule shape diagnostics to
   the portable admission catalog. JSON and native validation now both admit

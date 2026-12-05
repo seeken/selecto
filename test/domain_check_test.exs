@@ -385,6 +385,138 @@ defmodule Selecto.DomainCheckTest do
              Enum.map(~w(a b c), &[:rules, :definitions, &1, :version])
   end
 
+  test "all rereview authoring documents return wire results and agree with load" do
+    files = Path.wildcard(Path.join(__DIR__, "fixtures/domain_check/rereview/*.json"))
+    assert length(files) >= 60
+
+    for file <- files do
+      json = File.read!(file)
+      result = Domain.check(json)
+      assert is_boolean(result["valid"]), file
+      assert result["valid"] == match?({:ok, _}, Domain.load_json(json)), file
+    end
+  end
+
+  test "ordinary editor and declaration authoring mistakes use their admission row" do
+    for {file, code, pointer} <- [
+          {"editor_dup_field", "invalid_domain", "/editors/e/fields/1"},
+          {"editor_readonly_required", "invalid_domain", "/editors/e/fields/0"},
+          {"editor_boolean", "invalid_domain", "/editors/e/fields/0"},
+          {"editor_control", "invalid_domain", "/editors/e/fields/0"},
+          {"editor_actions", "invalid_domain", "/editors/e"},
+          {"editor_rows", "invalid_domain", "/editors/e"},
+          {"co_domain_not_map", "invalid_domain", "/co_domains/c"},
+          {"co_domain_search", "invalid_domain", "/co_domains/c"},
+          {"imports_bogus", "invalid_domain", "/imports"},
+          {"action_selection", "invalid_domain", "/actions/a"},
+          {"action_preconditions", "invalid_domain", "/actions/a"},
+          {"filters_bad", "invalid_domain", "/filters/f"},
+          {"ratio_measures_bad", "invalid_domain", ""},
+          {"nested_scalar", "invalid_domain", "/writes/relationships/kids"}
+        ] do
+      result = Domain.check(review_document(file))
+      assert Enum.any?(result["errors"], &(&1["code"] == code and &1["pointer"] == pointer)), file
+    end
+  end
+
+  test "lowered contract failures retain every submitted sibling location without synthetic definitions" do
+    for {rule, code} <- [
+          {%{"multiple_of" => 0}, "invalid_data_rules_contract"},
+          {%{"pattern" => "("}, "invalid_text_pattern"},
+          {%{"one_of" => 5}, "invalid_data_rules_contract"},
+          {%{"type" => "bogus"}, "invalid_data_rules_contract"}
+        ],
+        kind <- ["fields", "relationships", "inputs"] do
+      spec = %{"rules" => [rule, Map.put(rule, "id", "second")], "insertable" => true}
+
+      {document, prefix} =
+        if kind == "inputs" do
+          {%{
+             "actions" => %{
+               "a" => %{
+                 "inputs" => %{"name" => Map.delete(spec, "insertable")},
+                 "execution" => %{"operation" => "insert", "kind" => "write"}
+               }
+             }
+           }, "/actions/a/inputs/name/rules/"}
+        else
+          {%{"writes" => %{kind => %{"name" => spec}}}, "/writes/#{kind}/name/rules/"}
+        end
+
+      result = Domain.check(Map.merge(baseline(), document))
+      errors = Enum.filter(result["errors"], &(&1["code"] == code))
+
+      assert Enum.map(errors, & &1["pointer"]) == [prefix <> "0", prefix <> "1"],
+             inspect({kind, rule, result})
+
+      refute Enum.any?(result["errors"], &String.starts_with?(&1["pointer"], "/rules/"))
+    end
+  end
+
+  test "non-array semantic paths use the declaration; invalid array elements retain the element" do
+    for {file, pointer} <- [
+          {"subject_path_str", "/rules/bindings/b1"},
+          {"compare_path_str", "/rules/definitions/cmp"},
+          {"subject_empty_elem", "/rules/bindings/b1/subject/path/1"},
+          {"compare_path_null_elem", "/rules/definitions/cmp/test/path/1"}
+        ] do
+      assert [%{"code" => "invalid_data_rules_contract", "pointer" => ^pointer}] =
+               Domain.check(review_document(file))["errors"]
+    end
+  end
+
+  test "non-event section shapes use the generic declaration row" do
+    # domain-check-v1.md:100 defines invalid root/registry shapes; :165
+    # reserves invalid_section_shape for events. Nested D composes at :80-83.
+    for section <-
+          ~w(operations required_filters experiences domain_dependencies capabilities functions
+                      published_views source_relationships required_group_by) do
+      assert [%{"code" => "invalid_domain", "pointer" => pointer}] =
+               Domain.check(Map.put(baseline(), section, 5))["errors"]
+
+      assert pointer == "/" <> section
+    end
+
+    assert [%{"code" => "invalid_section_shape", "pointer" => "/events"}] =
+             Domain.check(Map.put(baseline(), "events", 5))["errors"]
+  end
+
+  test "cached diagnostic tokens preserve mixed UTF-16 order and pointer escaping" do
+    errors =
+      for token <- ["a/b", "a~b", "é", "𐀀", "", "10", 10, 2],
+          do: %{code: :invalid_domain, path: [token]}
+
+    rows = Selecto.Domain.Check.findings(errors, "error")
+
+    assert Enum.map(rows, & &1["path"]) == [
+             [2],
+             [10],
+             ["10"],
+             ["a/b"],
+             ["a~b"],
+             ["é"],
+             ["𐀀"],
+             [""]
+           ]
+
+    assert Enum.map(rows, & &1["pointer"]) == [
+             "/2",
+             "/10",
+             "/10",
+             "/a~1b",
+             "/a~0b",
+             "/é",
+             "/𐀀",
+             "/"
+           ]
+  end
+
+  defp review_document(name),
+    do:
+      Path.join(__DIR__, "fixtures/domain_check/rereview/#{name}.json")
+      |> File.read!()
+      |> Jason.decode!()
+
   defp rule_domain(scope, path, reference \\ "present") do
     Map.put(baseline(), "rules", %{
       "schema" => "selecto.data_rules.v1",

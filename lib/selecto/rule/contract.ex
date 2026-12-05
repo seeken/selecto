@@ -381,13 +381,14 @@ defmodule Selecto.Rule.Contract do
              do: Enum.map(errors, &portable_diagnostic/1),
              else: errors
 
-        {:error, remap_locations(errors, normalized)}
+        {:error, remap_locations(errors, Map.get(normalized, :rule_locations, %{}))}
     end
   end
 
-  defp remap_locations(errors, normalized) do
-    locations = Map.get(normalized, :rule_locations, %{})
-
+  @doc false
+  # Shared by field lowering and final contract compilation so generated
+  # definitions/bindings never escape as submitted diagnostic locations.
+  def remap_locations(errors, locations) do
     Enum.map(errors, fn error ->
       case Map.get(error, :path) do
         [:rules, registry, id | tail] when registry in [:definitions, :bindings] ->

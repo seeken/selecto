@@ -16,6 +16,7 @@ defmodule Selecto.Domain do
   alias Selecto.Domain.CompositionContract
   alias Selecto.Domain.ConsumerProjectionRelease
   alias Selecto.Domain.Contract
+  alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Diagnostics
   alias Selecto.Domain.EditorNormalization
   alias Selecto.Domain.Inspector
@@ -401,14 +402,14 @@ defmodule Selecto.Domain do
   # Each nested declaration is a domain root under the admission table's D.
   # Contract.Writes validates the relationship itself without recursing again.
   defp native_nested_errors(domain) when is_map(domain) do
-    writes = Selecto.Domain.Contract.Shared.Core.map_value(domain, :writes)
+    writes = Core.map_value(domain, :writes)
 
     relationships =
-      if is_map(writes), do: Selecto.Domain.Contract.Shared.Core.map_value(writes, :relationships)
+      if is_map(writes), do: Core.map_value(writes, :relationships)
 
     if is_map(relationships) do
       Enum.flat_map(relationships, fn {name, spec} ->
-        child = if is_map(spec), do: Selecto.Domain.Contract.Shared.Core.map_value(spec, :domain)
+        child = if is_map(spec), do: Core.map_value(spec, :domain)
 
         if is_map(child) do
           case validate(child) do

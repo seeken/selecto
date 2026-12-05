@@ -1,0 +1,1 @@
+{"joins":{},"json_schemas":5,"name":"Items","schema_version":2,"schemas":{},"source":{"associations":{},"columns":{"id":{"description":"Identifier","type":"integer"},"name":{"description":"Name","type":"string"}},"primary_key":"id","source_table":"items"}}

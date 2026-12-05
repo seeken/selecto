@@ -1,0 +1,1 @@
+{"choice_sources":{"x":5},"joins":{},"name":"Items","schema_version":2,"schemas":{},"source":{"associations":{},"columns":{"id":{"description":"Identifier","type":"integer"},"name":{"description":"Name","type":"string"}},"primary_key":"id","source_table":"items"}}

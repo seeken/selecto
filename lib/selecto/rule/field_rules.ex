@@ -70,7 +70,10 @@ defmodule Selecto.Rule.FieldRules do
       {actions, rules, state} =
         Enum.reduce(registry(get(domain, :actions, %{})), {%{}, rules, state}, fn {action, spec},
                                                                                   {a, r, o} ->
-          operation = get(get(spec, :execution, %{}), :operation)
+          # Invalid operation containers belong to the action contract. Do not
+          # stringify them while lowering unrelated (or absent) input rules.
+          raw_operation = get(get(spec, :execution, %{}), :operation)
+          operation = if is_binary(raw_operation) or is_atom(raw_operation), do: raw_operation
 
           {inputs, r, o} =
             locations(get(spec, :inputs, %{}), :inputs, to_string(action), operation, r, o)
@@ -107,7 +110,7 @@ defmodule Selecto.Rule.FieldRules do
         if Enum.any?(origins, fn {_, origin} -> origin != "top-level" end) do
           case Selecto.Rule.Contract.compile_rules(rules, diagnostics: :portable) do
             {:ok, _} -> []
-            {:error, findings} -> findings
+            {:error, findings} -> Selecto.Rule.Contract.remap_locations(findings, locations)
           end
         else
           []

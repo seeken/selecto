@@ -1,12 +1,143 @@
 defmodule Selecto.Domain.Check do
   @moduledoc false
+  require Logger
   alias Selecto.Domain
   alias Selecto.Domain.JsonAdmission
   alias Selecto.Domain.JsonInput
   alias Selecto.Domain.JsonV1
   alias Selecto.Domain.SchemaV2
 
-  @codes ~w(fts5_index_not_root db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep domain_input_too_large domain_schema_deprecated domain_string_too_long event_item_on_non_list field_not_public fields_removed foreign_key_tenant_scope_undeclared invalid_adapter invalid_catalog invalid_columns invalid_data_rules_contract invalid_db_context invalid_domain invalid_event_additional_fields invalid_event_data_contract invalid_event_enum invalid_event_field_id invalid_event_field_option invalid_event_field_spec invalid_event_id invalid_event_schema_version invalid_event_spec invalid_field_order invalid_field_rules invalid_host_bound_field invalid_host_bound_fields invalid_identifier invalid_join_conditions invalid_query_library invalid_query_member invalid_query_segment_group invalid_readonly invalid_related_value_rule invalid_row_revision invalid_rule_version invalid_schema_version invalid_section_shape invalid_segment_parameter invalid_source_kind invalid_tenant invalid_tenant_context invalid_tenant_field invalid_tenant_pin invalid_tenant_pins invalid_tenant_satisfied_by invalid_tenant_write_field invalid_text_pattern invalid_unique_key invalid_unique_keys invalid_write_field_operation invalid_write_field_option missing_field_description query_definition_not_found query_field_not_found query_projection_cycle query_segment_cycle rule_never_applies tenant_field_removed unknown_association unknown_domain_key unknown_field unknown_rule_option unknown_tenant_key unresolved_rule_reference unsupported_event_field_type unsupported_feature unsupported_rule_operator unused_join unused_schema write_field_not_found writes_scope_tenant_removed)a
+  @codes ~w(
+    fts5_index_not_root db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep
+    domain_input_too_large domain_schema_deprecated domain_string_too_long event_item_on_non_list field_not_public
+    fields_removed foreign_key_tenant_scope_undeclared invalid_adapter invalid_catalog invalid_columns
+    invalid_data_rules_contract invalid_db_context invalid_domain invalid_event_additional_fields invalid_event_data_contract
+    invalid_event_enum invalid_event_field_id invalid_event_field_option invalid_event_field_spec invalid_event_id
+    invalid_event_schema_version invalid_event_spec invalid_field_order invalid_field_rules invalid_host_bound_field
+    invalid_host_bound_fields invalid_identifier invalid_join_conditions invalid_query_library invalid_query_member
+    invalid_query_segment_group invalid_readonly invalid_related_value_rule invalid_row_revision invalid_rule_version
+    invalid_schema_version invalid_section_shape invalid_segment_parameter invalid_source_kind invalid_tenant
+    invalid_tenant_context invalid_tenant_field invalid_tenant_pin invalid_tenant_pins invalid_tenant_satisfied_by
+    invalid_tenant_write_field invalid_text_pattern invalid_unique_key invalid_unique_keys invalid_write_field_operation
+    invalid_write_field_option missing_field_description query_definition_not_found query_field_not_found query_projection_cycle
+    query_segment_cycle rule_never_applies tenant_field_removed unknown_association unknown_domain_key
+    unknown_field unknown_rule_option unknown_tenant_key unresolved_rule_reference unsupported_event_field_type
+    unsupported_feature unsupported_rule_operator unused_join unused_schema write_field_not_found
+    writes_scope_tenant_removed
+  )a
+
+  # A conservative inventory includes diagnostics from adjacent native APIs too.
+  # Declaration-shape refusals use the generic invalid_domain admission row
+  # (domain-check-v1.md:100); specific table rows are handled below first.
+  @declaration_codes ~w(
+    not_version_1
+    action_capability_not_found action_event_not_found action_execution_set_mismatch action_missing_transition
+    action_precondition_field_not_found action_transition_edge_not_found action_transition_field_not_found action_transition_missing_required_keys
+    ambiguous_domain_keys blank capability_empty_operations capability_missing_operations
+    choice_source_capability_not_found choice_source_missing_required_keys choice_source_not_found choice_source_relationship_not_found
+    configuration_error declared_fingerprint_dropped duplicate_import_header_alias duplicate_import_key_field
+    duplicate_import_option duplicate_join_alias duplicate_write_field_id duplicate_write_operation_id
+    duplicate_write_relationship_id equal_to_excluded excluded forbidden
+    host_bound_field host_bound_upsert_unsupported import_action_input_not_found import_action_not_found
+    import_field_not_found import_field_not_write_enabled import_key_field_not_found incompatible_contract_version
+    incomplete_consumer_target invalid_choice_source_caption_source invalid_choice_source_description_source invalid_choice_source_domain
+    invalid_choice_source_filter_expression invalid_choice_source_filter_operands invalid_choice_source_filter_operator invalid_choice_source_filter_path
+    invalid_choice_source_label_field invalid_choice_source_presentation_cardinality invalid_choice_source_presentation_control invalid_choice_source_presentation_mode
+    invalid_choice_source_source_path invalid_choice_source_value_field invalid_choice_source_value_source invalid_co_domain_domain
+    invalid_co_domain_id invalid_co_domain_projection invalid_co_domain_view invalid_collection_count
+    invalid_contract_value invalid_detail_action_capability invalid_domain_id invalid_editor_collection_id
+    invalid_editor_id invalid_field_reference_caption_source invalid_field_reference_value_source invalid_filter_capability
+    invalid_function_capability invalid_import_action_id invalid_import_action_input_id invalid_import_field_id
+    invalid_import_key_set_id invalid_join_alias invalid_operand invalid_published_view_capability
+    invalid_registry invalid_registry_context invalid_registry_result invalid_resolver
+    invalid_resolver_result invalid_runtime_domain invalid_source_relationship_capability invalid_source_relationship_filter_expression
+    invalid_source_relationship_filter_operands invalid_source_relationship_filter_operator invalid_source_relationship_filter_path invalid_source_relationship_target_domain
+    invalid_source_relationship_target_field invalid_static_filter_expression invalid_text_length missing_features
+    missing_field missing_filter missing_query_member negated_rule_matched
+    nested_identity_required nested_omission_policy_required nested_read_bounds_required normalizer_error
+    normalizer_profile normalizer_type not_equal not_included
+    not_integer not_multiple not_version_ null
+    null_values_foreign_key numeric_bound numeric_range offline_nested_controls_required
+    optimistic_lock_field_not_found pattern_mismatch projection_sections proposed_sections
+    read_only_relationship_mutation record_editor_not_found record_editor_target_not_required related_value_comparison
+    required required_import_action_input_missing resolver_required row_revision_upsert_unsupported
+    shared_relationship_target_mutation temporal_comparison tenant_scope_field_not_found text_mismatch
+    transition_field_not_found unsafe_write_fragment unsupported_json_filter_shape validation
+    validation_error write_capability_missing computed_owner_key_read_only computed_predicate_cycle
+    computed_predicate_not_boolean domain_composition_collision domain_migration_ambiguous duplicate_collection_value
+    duplicate_composition_path_id duplicate_editor_collection duplicate_editor_field duplicate_import_key_set_id
+    duplicate_values_foreign_key duplicate_write_authoring editor_action_not_found editor_collection_not_many
+    editor_readonly_required event_stream_execution_has_write_keys field_choice_source_not_bound field_choice_source_not_found
+    field_not_found field_reference_caption_field_not_found field_reference_choice_source_not_found foreign_key_field_not_found
+    invalid_action_capability invalid_action_eligibility_field invalid_action_execution invalid_action_execution_kind
+    invalid_action_execution_operation invalid_action_execution_set invalid_action_id invalid_action_input_id
+    invalid_action_input_required invalid_action_possible_events invalid_action_precondition invalid_action_precondition_comparator
+    invalid_action_precondition_field invalid_action_precondition_value invalid_action_preconditions invalid_action_selection
+    invalid_action_transition invalid_action_transition_field invalid_action_transition_state invalid_association_join_strategy
+    invalid_association_mutation_mode invalid_capability_id invalid_capability_operation invalid_capability_operations
+    invalid_choice_source_capability invalid_choice_source_constraint_policy invalid_choice_source_constraint_policy_key invalid_choice_source_constraint_policy_mode
+    invalid_choice_source_filters invalid_choice_source_id invalid_choice_source_order_by invalid_choice_source_order_by_direction
+    invalid_choice_source_order_by_entry invalid_choice_source_presentation invalid_choice_source_relationship invalid_co_domain
+    invalid_co_domain_field invalid_co_domain_parameters invalid_co_domain_reference invalid_co_domain_result
+    invalid_co_domain_result_field invalid_co_domain_search invalid_co_domain_search_configuration invalid_co_domain_search_mode
+    invalid_co_domain_search_rank invalid_co_domain_shape invalid_collection_item invalid_collection_sum
+    invalid_consumer_feature_scope invalid_consumer_registry_id invalid_detail_action_id invalid_domain_contract
+    invalid_domain_dependency invalid_domain_dependency_identifier invalid_domain_dependency_reference invalid_domain_dependency_reference_list
+    invalid_domain_dependency_string invalid_domain_dependency_uses invalid_domain_overlay invalid_editor_action
+    invalid_editor_actions invalid_editor_boolean invalid_editor_collection invalid_editor_collection_field
+    invalid_editor_collection_fields invalid_editor_collection_limit invalid_editor_collection_order invalid_editor_collections
+    invalid_editor_control invalid_editor_option invalid_editor_options invalid_editor_rows
+    invalid_editor_string invalid_event_stream_aggregate invalid_event_stream_bounded_context invalid_event_stream_consistency
+    invalid_event_stream_id invalid_field_choice_source invalid_field_reference invalid_field_reference_caption_field
+    invalid_field_reference_choice_source invalid_filter_choice_description invalid_filter_config invalid_filter_field
+    invalid_filter_id invalid_filter_type invalid_foreign_key_constraint invalid_foreign_key_reference
+    invalid_foreign_key_required invalid_foreign_key_source invalid_foreign_key_tenant_field invalid_foreign_keys
+    invalid_fts5_index invalid_function_allowed_in invalid_function_arg_name invalid_function_arg_source
+    invalid_function_arg_spec invalid_function_args invalid_function_call_site invalid_function_id
+    invalid_function_kind invalid_function_returns invalid_function_spec invalid_function_sql_name
+    invalid_import_action_input_spec invalid_import_action_inputs invalid_import_action_spec invalid_import_actions
+    invalid_import_boolean invalid_import_contract_version invalid_import_default_decision invalid_import_enabled
+    invalid_import_enum_list invalid_import_field_policy invalid_import_field_spec invalid_import_fields
+    invalid_import_header_alias invalid_import_header_aliases invalid_import_idempotency invalid_import_key_fields
+    invalid_import_key_set invalid_import_key_sets invalid_import_label invalid_import_option
+    invalid_import_trusted_provider invalid_link_delta_ownership invalid_normalized_domain invalid_operation
+    invalid_optimistic_lock invalid_options_request_target invalid_pattern invalid_published_surface_reference
+    invalid_published_surface_result_type invalid_published_view_column invalid_published_view_columns invalid_published_view_database_name
+    invalid_published_view_id invalid_published_view_index invalid_published_view_index_columns invalid_published_view_index_option
+    invalid_published_view_indexes invalid_published_view_kind invalid_published_view_query invalid_published_view_refresh
+    invalid_published_view_spec invalid_query invalid_query_function_id invalid_query_group_wrapper
+    invalid_query_order_direction invalid_ratio_measure invalid_record_editor_navigation invalid_record_editor_payload
+    invalid_record_editor_size invalid_record_editor_title invalid_related_value_type invalid_relation_source
+    invalid_relation_values invalid_relation_values_row invalid_relationship_cardinality_mode invalid_root_values
+    invalid_source_relationship invalid_source_relationship_filters invalid_source_relationship_id invalid_source_relationship_source_field
+    invalid_source_relationship_source_path invalid_source_relationship_virtual_join invalid_source_relationship_virtual_join_entry invalid_source_relationship_virtual_join_required
+    invalid_source_relationship_virtual_join_source_field invalid_source_relationship_virtual_join_working_field invalid_sum_value invalid_temporal_value
+    invalid_tenant_required invalid_tenant_scope invalid_transition_field invalid_transition_state
+    invalid_transition_targets invalid_type invalid_write_cardinality invalid_write_operation
+    invalid_write_operation_fields invalid_write_relationship invalid_write_relationship_operation invalid_write_relationship_option
+    missing_contract missing_detail_action_module missing_foreign_key_reference missing_foreign_key_source
+    missing_function_arg_type missing_import_trusted_provider missing_object_key missing_provider_contract
+    missing_related_value missing_sum_field missing_unique_field missing_write_relationship_policy
+    provider_fingerprint_changed query_function_arg_count_mismatch query_function_call_site_not_allowed query_function_not_found
+    rule_evaluation_error schema_version_inferred source_relationship_missing_required_keys source_relationship_not_found
+    source_relationship_source_field_not_found source_relationship_virtual_join_missing_required_keys source_relationship_virtual_join_working_field_not_found unknown_co_domain_key
+    unknown_domain_dependency_key unknown_foreign_key_tenant_field unknown_import_property unknown_object_key
+    unknown_sections unknown_write_operation unsatisfied_required_filter unsupported_consumer_projection
+    unsupported_nested_extensions unsupported_rule unsupported_schema_version write_operation_field_not_found
+    write_policy_missing
+  )a
+
+  @rule_shape_codes ~w(
+    conflicting_rule_bounds duplicate_rule_id invalid_logical_rule invalid_membership_rule
+    invalid_native_constraint invalid_normalizer invalid_normalizer_profile invalid_normalizer_steps
+    invalid_number_literal invalid_numeric_factor invalid_numeric_range invalid_object_shape_rule
+    invalid_path_test_rule invalid_rule_bound invalid_rule_bounds invalid_rule_entry
+    invalid_rule_enum invalid_rule_id invalid_rule_length_unit invalid_rule_message
+    invalid_rule_operations invalid_rule_projection invalid_rule_reference invalid_rule_subject
+    invalid_rules_input invalid_temporal_comparison_rule invalid_text_rule invalid_type_rule
+    invalid_unique_rule invalid_value_rule missing_rule_action missing_rule_bound
+    rule_depth_exceeded rule_subject_type_mismatch
+  )a
 
   @catalog Path.expand("../../../priv/domain_check_diagnostics.v1.json", __DIR__)
   @external_resource @catalog
@@ -138,36 +269,37 @@ defmodule Selecto.Domain.Check do
     rules ++ events
   end
 
-  defp nested(document, projection) do
+  defp nested(document, projection, prefix \\ [], findings \\ {[], []}) do
     JsonAdmission.object(JsonAdmission.object(document["writes"])["relationships"])
-    |> Enum.reduce({[], []}, fn {name, spec}, {errors, warnings} ->
+    |> Enum.reduce(findings, fn {name, spec}, {errors, warnings} = acc ->
       case Map.fetch(JsonAdmission.object(spec), "domain") do
         {:ok, domain} ->
-          path = ["writes", "relationships", name, "domain"]
+          prefix = ["domain", name, "relationships", "writes" | prefix]
 
           {de, dw} =
-            case nested_document(domain, projection) do
+            case nested_local(domain) do
               {:ok, _, _, warnings} -> {[], warnings}
-              {:error, errors, _, warnings} -> {errors, warnings}
+              {:error, errors, _, warnings} -> {project_errors(errors, projection), warnings}
             end
 
-          prefix = fn rows ->
-            Enum.map(rows, &Map.update(&1, :path, path, fn p -> path ++ p end))
+          prepend = fn rows, acc ->
+            Enum.reduce(rows, acc, fn row, acc ->
+              [Map.put(row, :path, Enum.reverse(prefix, Map.get(row, :path, []))) | acc]
+            end)
           end
 
-          {Enum.reverse(prefix.(de), errors), Enum.reverse(prefix.(dw), warnings)}
+          acc = {prepend.(de, errors), prepend.(dw, warnings)}
+          if is_map(domain), do: nested(domain, projection, prefix, acc), else: acc
 
         _ ->
-          {errors, warnings}
+          acc
       end
     end)
   end
 
   # The root input walk has already bounded and admitted every nested value.
-  defp nested_document(domain, projection) when is_map(domain),
-    do: collect_document(domain, projection)
-
-  defp nested_document(_, _), do: {:error, [%{code: :invalid_domain, path: []}], nil, []}
+  defp nested_local(domain) when is_map(domain), do: collect_local(domain)
+  defp nested_local(_), do: {:error, [%{code: :invalid_domain, path: []}], nil, []}
 
   # The v2 portable ordering tuple is represented by a JSON array. Convert
   # only that syntax for contract validation; identity uses the authored bytes.
@@ -226,11 +358,12 @@ defmodule Selecto.Domain.Check do
 
   defp translate(errors), do: Enum.flat_map(errors, &translate_error/1)
 
-  defp translate_error(%{reason: :unknown_domain_key, path: path, keys: keys}) do
+  @doc false
+  def translate_error(%{reason: :unknown_domain_key, path: path, keys: keys}) do
     Enum.map(keys, &%{code: :unknown_domain_key, path: path ++ [&1]})
   end
 
-  defp translate_error(%{code: code} = error) do
+  def translate_error(%{code: code} = error) do
     path = Map.get(error, :path, [])
     legacy = Map.get(error, :legacy_code, code)
     code = if code == :invalid_domain, do: Map.get(error, :reason, code), else: code
@@ -287,29 +420,32 @@ defmodule Selecto.Domain.Check do
           {:invalid_data_rules_contract, [:rules]}
 
         :invalid_data_rules_contract
-        when legacy in [:invalid_rule_subject_path, :invalid_rule_path, :unresolved_rule_subject] ->
+        when legacy in [:invalid_rule_subject_path, :invalid_rule_path] ->
+          {:invalid_data_rules_contract, semantic_path_location(path)}
+
+        :invalid_data_rules_contract when legacy == :unresolved_rule_subject ->
           {:invalid_data_rules_contract, path}
 
         :invalid_data_rules_contract ->
-          {:invalid_data_rules_contract, Enum.take(path, 3)}
+          {:invalid_data_rules_contract, rule_declaration(path)}
 
         c when c in [:invalid_rule_version, :invalid_text_pattern, :unknown_rule_option] ->
-          {c, Enum.take(path, 3)}
+          {c, rule_declaration(path)}
 
         :unsupported_normalizer ->
-          {:invalid_data_rules_contract, Enum.take(path, 3)}
+          {:invalid_data_rules_contract, rule_declaration(path)}
 
         c when c in [:invalid_rule_subject_path, :invalid_rule_path] ->
-          {:invalid_data_rules_contract, path}
+          {:invalid_data_rules_contract, semantic_path_location(path)}
 
         :unresolved_rule_subject ->
           {:invalid_data_rules_contract, path}
 
         :unresolved_normalizer_reference ->
-          {:unresolved_rule_reference, Enum.take(path, 3)}
+          {:unresolved_rule_reference, rule_declaration(path)}
 
         :unresolved_rule_reference ->
-          {:unresolved_rule_reference, Enum.take(path, 3)}
+          {:unresolved_rule_reference, rule_declaration(path)}
 
         c
         when c in [
@@ -320,7 +456,7 @@ defmodule Selecto.Domain.Check do
                :invalid_rule_registry,
                :invalid_rules_section
              ] ->
-          {:invalid_data_rules_contract, Enum.take(path, 3)}
+          {:invalid_data_rules_contract, rule_declaration(path)}
 
         c
         when c in [
@@ -351,7 +487,7 @@ defmodule Selecto.Domain.Check do
                :invalid_query_member_query,
                :invalid_query_member_spec
              ] ->
-          {:invalid_query_member, Enum.take(path, 3)}
+          {:invalid_query_member, rule_declaration(path)}
 
         c
         when c in [
@@ -404,39 +540,145 @@ defmodule Selecto.Domain.Check do
                :source_field_missing_column,
                :schema_field_missing_column
              ] ->
-          {:invalid_domain, path}
+          {:invalid_domain, declaration_path(path)}
 
         :filter_field_not_found ->
           {:invalid_domain, Enum.take(path, 1)}
 
         c when c in [:conflicting_normalizers, :evaluation_limit] ->
-          {:invalid_data_rules_contract, Enum.take(path, 3)}
+          {:invalid_data_rules_contract, rule_declaration(path)}
+
+        :invalid_section_shape ->
+          if path in [[:events], ["events"]],
+            do: {:invalid_section_shape, path},
+            else: {:invalid_domain, declaration_path(path)}
+
+        c when c in ~w(invalid_query_member_capability)a ->
+          {:invalid_query_member, Enum.take(path, 3)}
+
+        c
+        when c in ~w(invalid_query_member_alias invalid_query_member_columns invalid_query_member_field invalid_query_member_id invalid_query_member_join invalid_query_member_join_id invalid_query_member_join_type invalid_query_member_kind invalid_query_member_on invalid_query_member_options invalid_query_member_ordinality invalid_query_member_rows invalid_query_member_source)a ->
+          {:invalid_query_member, Enum.take(path, 3)}
+
+        c when c in @rule_shape_codes ->
+          {:invalid_data_rules_contract, rule_declaration(path)}
+
+        c when c in @declaration_codes ->
+          {:invalid_domain, declaration_path(path)}
 
         c when c in @codes ->
           {c, path}
 
         other ->
-          raise ArgumentError, "unmapped domain-check diagnostic: #{other}"
+          # Never put internal diagnostics (or submitted values) on the wire.
+          # The exhaustive source-inventory test, rather than this path, enforces
+          # mapping completeness. An unexpected refusal uses the generic row.
+          Logger.warning("unmapped domain-check diagnostic: #{inspect(other)}")
+          {:invalid_domain, declaration_path(path)}
       end
 
     [%{code: code, path: path}]
   end
 
+  # Row 130 is a declaration shape error. Row 137 retains an offending
+  # array element, recognizable by its integer index, even below an AST node.
+  defp semantic_path_location(path) do
+    if is_integer(List.last(path)), do: path, else: rule_declaration(path)
+  end
+
+  defp rule_declaration([root, kind, name, rules, index | _])
+       when root in [:writes, "writes"] and
+              kind in [:fields, "fields", :relationships, "relationships"] and
+              rules in [:rules, "rules"] and is_integer(index),
+       do: [root, kind, name, rules, index]
+
+  defp rule_declaration([root, action, inputs, name, rules, index | _])
+       when root in [:actions, "actions"] and inputs in [:inputs, "inputs"] and
+              rules in [:rules, "rules"] and is_integer(index),
+       do: [root, action, inputs, name, rules, index]
+
+  defp rule_declaration(path), do: Enum.take(path, 3)
+
+  # Generic declaration refusals point at authored declarations, not options.
+  # The source inventory also exercises native-only diagnostic codes here.
+  defp declaration_path([root | _]) when root in [:ratio_measures, "ratio_measures"], do: []
+
+  defp declaration_path([root, id, fields, index | _])
+       when root in [:editors, "editors"] and fields in [:fields, "fields"] and is_integer(index),
+       do: [root, id, fields, index]
+
+  defp declaration_path([root | _] = path)
+       when root in [
+              :editors,
+              "editors",
+              :detail_actions,
+              "detail_actions",
+              :co_domains,
+              "co_domains",
+              :actions,
+              "actions",
+              :filters,
+              "filters",
+              :choice_sources,
+              "choice_sources",
+              :source_relationships,
+              "source_relationships",
+              :capabilities,
+              "capabilities",
+              :functions,
+              "functions",
+              :published_views,
+              "published_views"
+            ],
+       do: Enum.take(path, 2)
+
+  defp declaration_path([root, kind | _] = path)
+       when root in [:writes, "writes"] and
+              kind in [
+                :relationships,
+                "relationships",
+                :fields,
+                "fields",
+                :operations,
+                "operations",
+                :constraints,
+                "constraints",
+                :transitions,
+                "transitions"
+              ],
+       do: Enum.take(path, 3)
+
+  defp declaration_path([root | _] = path) when root in [:imports, "imports"],
+    do: Enum.take(path, 1)
+
+  defp declaration_path([root | _] = path) when root in [:rules, "rules"],
+    do: rule_declaration(path)
+
+  defp declaration_path(path), do: path
+
   def findings(errors, severity) do
-    errors
-    |> Enum.map(fn error ->
-      code = to_string(error.code)
+    # Cache each token's pointer escape and UTF-16 ordering key once. Deep
+    # branching trees repeat almost every token across thousands of findings.
+    {rows, _cache} =
+      Enum.map_reduce(errors, %{}, fn error, cache ->
+        path =
+          Enum.map(Map.get(error, :path, []), &if(is_integer(&1), do: &1, else: to_string(&1)))
 
-      path =
-        Enum.map(Map.get(error, :path, []), fn token ->
-          if is_integer(token), do: token, else: to_string(token)
-        end)
+        {tokens, cache} = Enum.map_reduce(path, cache, &finding_token/2)
+        code = to_string(error.code)
+        row = {Enum.map(tokens, &elem(&1, 0)), code, path, Enum.map(tokens, &elem(&1, 1))}
+        {row, cache}
+      end)
 
+    rows
+    |> Enum.uniq_by(fn {_, code, path, _} -> {path, code} end)
+    |> Enum.sort_by(fn {key, code, _, _} -> {key, code} end)
+    |> Enum.map(fn {_, code, path, pointer} ->
       %{
         "code" => code,
         "severity" => severity,
         "path" => path,
-        "pointer" => pointer(path),
+        "pointer" => IO.iodata_to_binary(pointer),
         "message" =>
           if(severity == "error",
             do: "Domain validation failed: #{code}.",
@@ -446,25 +688,38 @@ defmodule Selecto.Domain.Check do
           Map.get(@diagnostics["suggestions"], code, @diagnostics["default_suggestion"])
       }
     end)
-    |> Enum.uniq_by(&{&1["path"], &1["code"]})
-    |> Enum.sort_by(&{path_key(&1["path"]), &1["code"]})
   end
 
-  defp pointer(path),
-    do:
-      Enum.map_join(
-        path,
-        "",
-        &("/" <> (&1 |> to_string() |> String.replace("~", "~0") |> String.replace("/", "~1")))
-      )
+  defp finding_token(token, cache) do
+    case Map.fetch(cache, token) do
+      {:ok, value} ->
+        {value, cache}
 
-  defp path_key(path),
-    do:
-      Enum.map(path, fn token ->
-        if is_integer(token),
-          do: {0, token},
-          else: {1, :unicode.characters_to_binary(token, :utf8, {:utf16, :big})}
-      end)
+      :error ->
+        key = if is_integer(token), do: {0, token}, else: {1, token_order(token)}
+        text = to_string(token)
+
+        escaped =
+          if :binary.match(text, ["~", "/"]) == :nomatch,
+            do: text,
+            else: text |> String.replace("~", "~0") |> String.replace("/", "~1")
+
+        value = {key, ["/", escaped]}
+        {value, Map.put(cache, token, value)}
+    end
+  end
+
+  defp token_order(token) do
+    # ASCII's byte order equals UTF-16. Widen it without Unicode conversion;
+    # keep the common key representation so mixed Unicode sorting is correct.
+    if ascii?(token),
+      do: for(<<c <- token>>, into: <<>>, do: <<0, c>>),
+      else: :unicode.characters_to_binary(token, :utf8, {:utf16, :big})
+  end
+
+  defp ascii?(<<>>), do: true
+  defp ascii?(<<c, tail::binary>>) when c < 128, do: ascii?(tail)
+  defp ascii?(_), do: false
 
   def adapter_errors(input) do
     case JsonInput.read(input) do

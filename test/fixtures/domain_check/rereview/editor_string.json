@@ -1,0 +1,1 @@
+{"editors":{"e":{"fields":["name"],"title":5}},"joins":{},"name":"Items","schema_version":2,"schemas":{},"source":{"associations":{},"columns":{"id":{"description":"Identifier","type":"integer"},"name":{"description":"Name","type":"string"}},"primary_key":"id","source_table":"items"},"writes":{"fields":{"name":{"updatable":true}},"operations":{"update":{"enabled":true}}}}

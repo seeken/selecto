@@ -95,6 +95,47 @@ defmodule DomainCheckBench do
     })
   end
 
+  # Three warnings per node, matching the re-review's deep branching shape.
+  def shape(:deep_branch, n), do: deep_branch(n)
+
+  defp deep_branch(n) do
+    leaf = %{
+      "schema_version" => 1,
+      "name" => "L",
+      "schemas" => %{},
+      "source" => %{
+        "source_table" => "t",
+        "primary_key" => "id",
+        "fields" => ["id", "parent_id"],
+        "associations" => %{},
+        "columns" => %{"id" => %{"type" => "integer"}, "parent_id" => %{"type" => "integer"}}
+      }
+    }
+
+    if n == 0 do
+      leaf
+    else
+      child = deep_branch(n - 1)
+
+      spec = %{
+        "enabled" => true,
+        "writable" => true,
+        "cardinality" => "many",
+        "allowed_ops" => ["insert"],
+        "ownership" => "owned",
+        "child_key" => "parent_id",
+        "parent_key" => "id",
+        "identity_fields" => ["id"],
+        "domain" => child
+      }
+
+      Map.put(leaf, "writes", %{
+        "operations" => %{"insert" => %{"enabled" => true}},
+        "relationships" => %{"a" => spec, "b" => spec}
+      })
+    end
+  end
+
   defp tree(0, _),
     do: base() |> Map.put("schema_version", 1) |> put_in(["source", "fields"], ["id"])
 
@@ -187,7 +228,8 @@ for {shape, sizes} <- [
       subjects: [10000, 20000, 40000],
       selection_path: [8000, 16000, 32000],
       chain: [4, 8, 12, 15],
-      branch: [3, 5, 7]
+      branch: [3, 5, 7],
+      deep_branch: [6, 8, 10, 12]
     ] do
   DomainCheckBench.run(shape, sizes)
 end
