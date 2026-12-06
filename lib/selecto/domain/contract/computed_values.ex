@@ -25,6 +25,7 @@ defmodule Selecto.Domain.Contract.ComputedValues do
   """
 
   alias Selecto.Domain.Contract.ComputedPredicates
+  alias Selecto.Domain.Contract.Shared.Core
 
   @arithmetic ~w(add subtract multiply divide)
   @case_functions ~w(lower upper)
@@ -68,7 +69,7 @@ defmodule Selecto.Domain.Contract.ComputedValues do
       is_nil(type) ->
         {:ok, ["literal", value, inferred_literal_type(value)]}
 
-      to_string(type) in @cast_types ->
+      Core.scalar_string(type) in @cast_types ->
         {:ok, ["literal", value, to_string(type)]}
 
       true ->
@@ -106,7 +107,7 @@ defmodule Selecto.Domain.Contract.ComputedValues do
   end
 
   defp normalize_node("cast", [value, type]) do
-    if to_string(type) in @cast_types do
+    if Core.scalar_string(type) in @cast_types do
       with {:ok, normalized} <- normalize(value),
            do: {:ok, ["cast", mark_inferred(normalized, value), to_string(type)]}
     else
@@ -228,7 +229,12 @@ defmodule Selecto.Domain.Contract.ComputedValues do
   defp filter_fields([op, operand]) when op in [:not, "not"], do: filter_fields(operand)
 
   defp filter_fields([_op, field | rest]) when is_atom(field) or is_binary(field) do
-    references = for [tag, ref] <- rest, tag in [:field, "field"], do: to_string(ref)
+    references =
+      for [tag, ref] <- rest,
+          tag in [:field, "field"],
+          is_atom(ref) or is_binary(ref),
+          do: to_string(ref)
+
     [to_string(field) | references]
   end
 
@@ -374,7 +380,7 @@ defmodule Selecto.Domain.Contract.ComputedValues do
   def category(nil), do: :unknown
   def category(:unknown), do: :unknown
 
-  def category(type) do
+  def category(type) when is_atom(type) or is_binary(type) or is_number(type) do
     case type |> to_string() |> String.downcase() do
       t when t in ~w(string text varchar char citext uuid) ->
         :string
@@ -401,6 +407,8 @@ defmodule Selecto.Domain.Contract.ComputedValues do
         :other
     end
   end
+
+  def category(_type), do: :other
 
   defp mark_inferred(["literal", value, type], [tag, value])
        when is_binary(value) and tag in ["literal", :literal],

@@ -1,0 +1,1 @@
+{"source":{"columns":{"refund_days":{"computed":{"kind":"temporal_delta","unit":{}},"type":"integer"}}}}

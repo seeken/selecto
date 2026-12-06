@@ -12,17 +12,39 @@ defmodule Selecto.Write.SharedContract do
           []
 
         {:ok, value} ->
-          if valid?(key, value, source),
-            do: [],
-            else: [
-              %{
-                code: :invalid_domain,
-                path: [:writes, key],
-                message: "invalid shared write declaration #{key}"
-              }
-            ]
+          declaration_errors(key, value, source)
       end
     end)
+  end
+
+  defp declaration_errors(key, value, source) when key in [:row_revision] do
+    if valid?(key, value, source),
+      do: [],
+      else: [M.error(:invalid_row_revision, [:writes, key], "invalid row revision")]
+  end
+
+  defp declaration_errors(key, value, source) when is_map(value) do
+    Enum.flat_map(value, fn {id, spec} ->
+      if valid?(key, %{id => spec}, source),
+        do: [],
+        else: [
+          M.error(
+            if(key == :unique_keys, do: :invalid_unique_key, else: :invalid_host_bound_field),
+            [:writes, key, id],
+            "invalid shared write declaration"
+          )
+        ]
+    end)
+  end
+
+  defp declaration_errors(key, _value, _source) do
+    [
+      M.error(
+        if(key == :unique_keys, do: :invalid_unique_keys, else: :invalid_host_bound_fields),
+        [:writes, key],
+        "invalid shared write registry"
+      )
+    ]
   end
 
   defp physical?(source, field) do
@@ -40,15 +62,15 @@ defmodule Selecto.Write.SharedContract do
 
     keys?(spec, ~w(column columns required)) and
       is_nil(column) != is_nil(columns) and is_list(fields) and length(fields) in 1..32 and
-      length(Enum.uniq_by(fields, &to_string/1)) == length(fields) and
       Enum.all?(fields, &physical?(source, &1)) and
+      length(Enum.uniq_by(fields, &to_string/1)) == length(fields) and
       (not match?({:ok, _}, M.fetch_key(spec, :required)) or
          required in [true, false, 0, 1, "0", "1"])
   end
 
   defp valid?(:host_bound_fields, fields, source) when is_map(fields) do
     Enum.all?(fields, fn {field, spec} ->
-      mode = M.map_value(spec, :mode) |> to_string()
+      mode = M.map_value(spec, :mode) |> M.scalar_string()
       context = M.map_value(spec, :source)
 
       physical?(source, field) and keys?(spec, ~w(mode source)) and
@@ -76,8 +98,8 @@ defmodule Selecto.Write.SharedContract do
     Enum.all?(keys, fn {name, fields} ->
       Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, to_string(name)) and is_list(fields) and
         length(fields) in 1..16 and
-        length(Enum.uniq_by(fields, &to_string/1)) == length(fields) and
-        Enum.all?(fields, &physical?(source, &1))
+        Enum.all?(fields, &physical?(source, &1)) and
+        length(Enum.uniq_by(fields, &to_string/1)) == length(fields)
     end)
   end
 

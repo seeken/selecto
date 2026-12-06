@@ -1596,7 +1596,7 @@ defmodule Selecto.Domain.Contract.Writes do
   defp referenced_table(relation, key) do
     case Core.map_value(relation, :source_table) || Core.map_value(relation, :table) do
       nil -> key && to_string(key)
-      table -> to_string(table)
+      table -> Core.scalar_string(table)
     end
   end
 

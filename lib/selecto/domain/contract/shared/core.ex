@@ -199,6 +199,12 @@ defmodule Selecto.Domain.Contract.Shared.Core do
     ArgumentError -> nil
   end
 
+  # Document values may be containers. Never invoke String.Chars on those:
+  # validators must reject the declaration through their ordinary error path.
+  def scalar_string(value) when is_binary(value), do: value
+  def scalar_string(value) when is_atom(value) or is_number(value), do: to_string(value)
+  def scalar_string(_value), do: nil
+
   def field_id(field) when is_atom(field), do: Atom.to_string(field)
   def field_id(field) when is_binary(field), do: field
   def field_id(field), do: inspect(field)

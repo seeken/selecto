@@ -210,7 +210,7 @@ defmodule Selecto.Domain.JoinConditions do
     Selecto.Domain.flag(column, :redacted, false) or
       Enum.any?(
         List.wrap(Core.map_value(relation, :redact_fields) || []),
-        &(to_string(&1) == name)
+        &(Core.scalar_string(&1) == name)
       ) or
       (not is_nil(domain_name) and domain_name in context.domain_redacted)
   end
@@ -298,7 +298,7 @@ defmodule Selecto.Domain.JoinConditions do
         target: target,
         name: name,
         root?: root?,
-        domain_redacted: Enum.map(domain_redacted, &to_string/1)
+        domain_redacted: Enum.map(List.wrap(domain_redacted), &Core.scalar_string/1)
       }
 
       case problem(Core.map_value(association, :conditions), association, context) do
@@ -322,7 +322,7 @@ defmodule Selecto.Domain.JoinConditions do
 
   defp declared_side(side, name, column, fields, relation, context, index) do
     cond do
-      not Enum.any?(List.wrap(fields), &(to_string(&1) == name)) or not is_map(column) ->
+      not Enum.any?(List.wrap(fields), &(Core.scalar_string(&1) == name)) or not is_map(column) ->
         {:problem, "#{side} field #{name} is not a field", %{index: index, field: name}}
 
       Core.has_key?(column, :computed) ->

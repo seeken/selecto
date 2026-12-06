@@ -147,7 +147,7 @@ defmodule Selecto.Domain.Shorthand.Computed do
 
   defp duration_options(unit, otherwise, minimum) do
     cond do
-      to_string(unit) not in ~w(day hour fractional_day) ->
+      unit not in [:day, :hour, :fractional_day, "day", "hour", "fractional_day"] ->
         {:error, "temporal_delta unit must be day, hour or fractional_day"}
 
       otherwise not in [nil, :now, "now"] ->
@@ -392,7 +392,7 @@ defmodule Selecto.Domain.Shorthand.Computed do
   end
 
   defp registry_value(registry, key) do
-    key = to_string(key)
+    key = Selecto.Domain.Contract.Shared.Core.scalar_string(key)
     Enum.find_value(registry, fn {id, value} -> if to_string(id) == key, do: value end)
   end
 

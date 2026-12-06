@@ -55,6 +55,7 @@ defmodule Selecto.QueryMembers.Data do
   alias Selecto.Builder.ExactCompare
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Expr, as: X
+  alias Selecto.Domain.Contract.Shared.Core
 
   @aggregates ~w(count sum avg min max)
   @query_keys ~w(select filter group_by order_by limit)
@@ -99,7 +100,7 @@ defmodule Selecto.QueryMembers.Data do
         unless is_map(get(spec, :correlations)) and map_size(get(spec, :correlations)) > 0,
           do: raise(ArgumentError, "correlations must be a non-empty map")
 
-        unless to_string(get(spec, :join_type) || "left") in ~w(left inner cross),
+        unless Core.scalar_string(get(spec, :join_type) || "left") in ~w(left inner cross),
           do: raise(ArgumentError, "join_type must be left, inner, or cross")
     end
 
@@ -346,7 +347,7 @@ defmodule Selecto.QueryMembers.Data do
       to_string(get(entry, :aggregate)) == "count" and is_nil(get(entry, :field)) ->
         X.as(X.count("*"), as)
 
-      to_string(get(entry, :aggregate)) in @aggregates ->
+      Core.scalar_string(get(entry, :aggregate)) in @aggregates ->
         fun = String.to_existing_atom(to_string(get(entry, :aggregate)))
         X.as(apply(X, fun, [to_string(get(entry, :field))]), as)
 
@@ -431,7 +432,7 @@ defmodule Selecto.QueryMembers.Data do
     end)
   end
 
-  defp recursive?(spec), do: to_string(get(spec, :kind) || "") == "recursive"
+  defp recursive?(spec), do: get(spec, :kind) in [:recursive, "recursive"]
 
   defp check_source!(spec) do
     source = get(spec, :source)
@@ -470,7 +471,7 @@ defmodule Selecto.QueryMembers.Data do
             if not allow_previous? and contains_previous?(get(entry, :value)),
               do: raise(ArgumentError, "previous is available only in a recursive step")
 
-          to_string(get(entry, :aggregate)) in @aggregates ->
+          Core.scalar_string(get(entry, :aggregate)) in @aggregates ->
             :ok
 
           true ->

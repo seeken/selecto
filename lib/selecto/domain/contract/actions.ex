@@ -197,8 +197,8 @@ defmodule Selecto.Domain.Contract.Actions do
     ]
 
   defp row_presentation(errors, mode, maximum, presentation, path, action_id) do
-    mode = to_string(mode)
-    presentation = to_string(presentation)
+    mode = Core.scalar_string(mode)
+    presentation = Core.scalar_string(presentation)
 
     if presentation == "toolbar" or (mode == "rows" and maximum == 1) do
       errors

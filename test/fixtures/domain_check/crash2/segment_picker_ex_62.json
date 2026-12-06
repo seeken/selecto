@@ -1,0 +1,1 @@
+{"query_library":{"segment_picker_groups":{"state":{"choices":[{"label":"Open","segment":"open"},{"label":"Closed","segment":"closed"}],"default":{},"label":"State"}},"segments":{"closed":{},"open":{}}},"source":{"columns":{}}}

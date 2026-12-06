@@ -51,7 +51,10 @@ defmodule Selecto.ComputedOwnerKeys do
                not String.contains?(field, ".") and is_map(col) and
                  is_nil(M.map_value(col, :computed)) and
                  M.map_value(col, :redacted) not in [true, 1, "1"] and
-                 field not in Enum.map(M.map_value(relation, :redact_fields) || [], &to_string/1)
+                 field not in Enum.map(
+                   List.wrap(M.map_value(relation, :redact_fields)),
+                   &M.scalar_string/1
+                 )
              end),
            {:ok, type} <- Values.infer(normalized, &M.map_value(column(relation, &1), :type)),
            true <- Values.compatible?(M.map_value(column, :type), type) do

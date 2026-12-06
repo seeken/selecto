@@ -1,0 +1,1 @@
+{"writes":{"relationships":{"links":{"domain":{"source":{"columns":{},"fields":["order_id"],"source_table":{}},"writes":{"constraints":{"foreign_keys":{"order_id":{"references":{"tenant_field":"tenant_id"}}}}}}}}}}

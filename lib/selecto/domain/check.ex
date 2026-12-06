@@ -192,7 +192,7 @@ defmodule Selecto.Domain.Check do
   defp collect_document(document, projection) do
     {nested_errors, nested_warnings} = nested(document, projection)
 
-    case collect_local(document) do
+    case guard_document(document, &collect_local/1) do
       {:ok, doc, normalized, warnings} when nested_errors == [] ->
         {:ok, doc, normalized, warnings ++ nested_warnings}
 
@@ -203,6 +203,38 @@ defmodule Selecto.Domain.Check do
         {:error, project_errors(errors, projection) ++ nested_errors, doc,
          warnings ++ nested_warnings}
     end
+  end
+
+  @doc false
+  def guard_document(document, collector) do
+    collector.(document)
+  rescue
+    exception -> {:error, unexpected_errors(exception, __STACKTRACE__), document, []}
+  end
+
+  @doc false
+  def unexpected_errors(exception, stacktrace) do
+    # Log only the exception class and code site, never exception text, arguments
+    # or submitted content. CI/fuzzing enables this flag to expose every fallback.
+    site =
+      case Enum.find(stacktrace, fn {module, _, _, _} ->
+             String.starts_with?(Atom.to_string(module), "Elixir.Selecto")
+           end) do
+        {module, function, arity, _} ->
+          {module, function, if(is_list(arity), do: length(arity), else: arity)}
+
+        _ ->
+          :unknown
+      end
+
+    Logger.error(
+      "domain document validation rescue: #{inspect(exception.__struct__)} at #{inspect(site)}"
+    )
+
+    if System.get_env("SELECTO_DOMAIN_CHECK_RAISE_ON_RESCUE") == "1",
+      do: reraise(exception, stacktrace)
+
+    [%{code: :invalid_domain, path: []}]
   end
 
   defp collect_local(document) do
@@ -298,7 +330,7 @@ defmodule Selecto.Domain.Check do
   end
 
   # The root input walk has already bounded and admitted every nested value.
-  defp nested_local(domain) when is_map(domain), do: collect_local(domain)
+  defp nested_local(domain) when is_map(domain), do: guard_document(domain, &collect_local/1)
   defp nested_local(_), do: {:error, [%{code: :invalid_domain, path: []}], nil, []}
 
   # The v2 portable ordering tuple is represented by a JSON array. Convert
@@ -370,6 +402,10 @@ defmodule Selecto.Domain.Check do
 
     {code, path} =
       case code do
+        :invalid_join_conditions ->
+          {:invalid_join_conditions,
+           Enum.take_while(path, &(&1 not in [:conditions, "conditions"]))}
+
         :invalid_json ->
           {:invalid_domain, path}
 

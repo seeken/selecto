@@ -14,7 +14,7 @@ defmodule Selecto.AssociationAggregate do
   def errors(source, schemas, field, column, spec) do
     association = get(M.map_value(source, :associations), M.map_value(spec, :association))
     target = get(schemas, M.map_value(association, :queryable))
-    function = M.map_value(spec, :function) |> to_string()
+    function = M.map_value(spec, :function) |> M.scalar_string()
     value = Selecto.ComputedOwnerKeys.column(target, M.map_value(spec, :field))
 
     options =
@@ -76,8 +76,8 @@ defmodule Selecto.AssociationAggregate do
     one =
       M.map_value(association, :cardinality) in [:one, "one"] or
         (is_nil(M.map_value(association, :cardinality)) and
-           to_string(M.map_value(association, :related_key)) ==
-             to_string(M.map_value(target, :primary_key)))
+           M.scalar_string(M.map_value(association, :related_key)) ==
+             M.scalar_string(M.map_value(target, :primary_key)))
 
     is_map(target) and one and is_nil(M.map_value(association, :through)) and
       physical_path?(target, schemas, rest)
@@ -99,7 +99,8 @@ defmodule Selecto.AssociationAggregate do
 
       is_map(through) and is_map(bridge) and is_list(keys) and length(keys) in 1..8 and
         length(Enum.uniq(keys)) == length(keys) and
-        to_string(M.map_value(through, :owner_key)) in Enum.map(keys, &to_string/1) and
+        Enum.all?(keys, &M.non_empty_atom_or_string?/1) and
+        M.scalar_string(M.map_value(through, :owner_key)) in Enum.map(keys, &M.scalar_string/1) and
         Enum.all?(keys ++ if(is_nil(exclude), do: [], else: [exclude]), fn key ->
           col = Selecto.ComputedOwnerKeys.column(bridge, key)
 
@@ -182,7 +183,7 @@ defmodule Selecto.AssociationAggregate do
     inner = put_in(inner.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
     {inner, scope_alias} = Selecto.RelatedRowFilter.inherit_tenant_scope(query, inner)
 
-    function = M.map_value(spec, :function) |> to_string()
+    function = M.map_value(spec, :function) |> M.scalar_string()
     field = M.map_value(spec, :field)
 
     selector =

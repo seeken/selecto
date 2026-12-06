@@ -214,7 +214,7 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
   defp declared_type(declared, category) do
     if ComputedValues.compatible?(declared, category),
       do: :ok,
-      else: {:error, "computed value type #{category} does not match declared type #{declared}"}
+      else: {:error, "computed value type does not match declared type"}
   end
 
   defp validate_predicate_column(errors, graph, field, column, computed, fields, kind, relations) do

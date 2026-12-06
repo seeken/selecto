@@ -1,0 +1,1 @@
+{"source":{"associations":{"price":{"conditions":[{"left":"ordered_on","op":"gte","right":"valid_from"}]}},"columns":{},"fields":{}}}

@@ -1,0 +1,1 @@
+{"source":{"columns":{"backup_id":{"type":{}},"warehouse_id":{"computed":{"expression":["case",[["eq","use_backup",1],["field","backup_id"]]],"kind":"expression"}}},"fields":["use_backup"]}}

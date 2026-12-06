@@ -379,7 +379,7 @@ defmodule Selecto.Domain.Contract.Imports do
 
   defp validate_trusted_provider(errors, spec, sources, path) do
     provider = Core.map_value(spec, :trusted_provider)
-    trusted? = is_list(sources) and Enum.any?(sources, &(to_string(&1) == "trusted"))
+    trusted? = is_list(sources) and Enum.any?(sources, &(&1 in [:trusted, "trusted"]))
 
     cond do
       trusted? and not Core.non_empty_atom_or_string?(provider) ->

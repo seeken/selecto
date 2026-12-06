@@ -21,7 +21,12 @@ defmodule Selecto.SegmentPicker do
           Enum.flat_map(groups, fn {_id, group} ->
             case M.map_value(group, :choices) do
               choices when is_list(choices) ->
-                Enum.map(choices, &to_string(M.map_value(&1, :segment)))
+                Enum.flat_map(choices, fn choice ->
+                  case M.map_value(choice, :segment) do
+                    value when is_atom(value) or is_binary(value) -> [to_string(value)]
+                    _ -> []
+                  end
+                end)
 
               _ ->
                 []
@@ -45,6 +50,7 @@ defmodule Selecto.SegmentPicker do
       is_list(choices) and length(choices) >= 2 and
         Enum.all?(choices, fn choice ->
           is_map(choice) and Enum.all?(Map.keys(choice), &(to_string(&1) in ~w(segment label))) and
+            M.non_empty_atom_or_string?(M.map_value(choice, :segment)) and
             match?({:ok, _}, M.fetch_key(segments, M.map_value(choice, :segment))) and
             nonblank?(M.map_value(choice, :label))
         end)
@@ -59,10 +65,14 @@ defmodule Selecto.SegmentPicker do
            nonblank?(M.map_value(group, :off_label))) and valid_choices and
         length(Enum.uniq_by(choice_ids, &to_string/1)) == length(choice_ids) and
         (not match?({:ok, _}, M.fetch_key(group, :default)) or
-           Enum.any?(choice_ids, &(to_string(&1) == to_string(default)))) and
+           (M.non_empty_atom_or_string?(default) and
+              Enum.any?(choice_ids, &(to_string(&1) == to_string(default))))) and
         (is_nil(views) or
            (is_list(views) and views != [] and
-              Enum.all?(views, &(to_string(&1) in ~w(detail aggregate graph)))))
+              Enum.all?(
+                views,
+                &(&1 in [:detail, :aggregate, :graph, "detail", "aggregate", "graph"])
+              )))
 
     if valid, do: [], else: [error([id], "invalid segment picker group or default")]
   end

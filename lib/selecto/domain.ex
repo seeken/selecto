@@ -482,6 +482,15 @@ defmodule Selecto.Domain do
            details: %{errors: Enum.map(errors, &Map.take(&1, [:code, :path]))}
          )}
     end
+  rescue
+    exception ->
+      errors = Selecto.Domain.Check.unexpected_errors(exception, __STACKTRACE__)
+
+      {:error,
+       Selecto.Error.new(:configuration_error, "Invalid domain document",
+         code: :invalid_domain,
+         details: %{errors: errors}
+       )}
   end
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
