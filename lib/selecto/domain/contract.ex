@@ -94,7 +94,7 @@ defmodule Selecto.Domain.Contract do
     |> Kernel.++(Values.validate(normalized_domain))
     |> Kernel.++(JoinConditions.errors(normalized_domain))
     |> Joins.validate(joins, source, schemas)
-    |> Query.validate(query, field_index, Map.get(normalized_domain, :json_admission, false))
+    |> Query.validate(query, field_index)
     |> QueryMembersValidator.validate(query)
     |> PublishedViews.validate(query)
     |> Writes.validate(writes, field_index, %{source: source, schemas: schemas})

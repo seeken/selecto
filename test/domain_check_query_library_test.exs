@@ -153,6 +153,18 @@ defmodule Selecto.DomainCheckQueryLibraryTest do
     end
   end
 
+  test "native library validation also refuses malformed path fields" do
+    for library <- [
+          %{"projections" => %{"summary" => %{"fields" => [%{}]}}},
+          %{"orderings" => %{"by_id" => %{"order_by" => [{%{}, :asc}]}}}
+        ] do
+      assert {:error, diagnostics} =
+               Domain.validate(Map.put(document(1), "query_library", library))
+
+      assert Enum.any?(diagnostics.errors, &(&1.code == :query_field_not_found))
+    end
+  end
+
   test "native selection map and tuple expressions retain their existing admission" do
     doc =
       document(1)

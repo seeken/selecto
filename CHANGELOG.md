@@ -2,7 +2,7 @@
 
 ## V 0.6.0 - 2026-12-14
 
-- Refuse object-valued JSON query-library fields and segment literals, report
+- Refuse object-valued query-library fields and portable segment literals, report
   projection field errors at their portable declaration paths, and deduplicate
   native action-operation diagnostics.
 
