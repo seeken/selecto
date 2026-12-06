@@ -84,6 +84,22 @@ defmodule Selecto.DomainCheckTest do
     assert_raise ArgumentError, fn -> Domain.load_json(%{}) end
   end
 
+  test "the public rule compiler retains normalization refusals" do
+    document = %{
+      "source" => %{
+        "columns" => %{
+          "refund_days" => %{
+            "type" => "integer",
+            "computed" => %{"kind" => "temporal_delta", "unit" => %{}}
+          }
+        }
+      }
+    }
+
+    assert {:ok, _, %{errors: [_ | _]}} = Domain.normalize(document)
+    assert {:error, [_ | _]} = Selecto.Rule.Contract.compile(document)
+  end
+
   for probe <- @corpus["cases"] do
     @probe probe
     test "shared normative probe #{probe["id"]}" do

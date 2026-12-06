@@ -57,7 +57,8 @@ defmodule Selecto.Rule.Contract do
 
   def compile(input) when is_map(input) do
     case Domain.normalize(input) do
-      {:ok, normalized, _diagnostics} -> compile_normalized(normalized)
+      {:ok, normalized, %{errors: []}} -> compile_normalized(normalized)
+      {:ok, _normalized, diagnostics} -> {:error, diagnostics.errors}
       {:error, diagnostics} -> {:error, diagnostics.errors}
     end
   end
