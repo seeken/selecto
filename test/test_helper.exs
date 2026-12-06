@@ -1,3 +1,6 @@
+# Fail every suite (and inherited CLI child) on unexpected validator rescues.
+System.put_env("SELECTO_DOMAIN_CHECK_RAISE_ON_RESCUE", "1")
+
 Code.require_file("support/selecto_db_postgresql_adapter.exs", __DIR__)
 Code.require_file("support/selecto_json_dialect_stubs.exs", __DIR__)
 Code.require_file("support/selecto_db_dialect_stubs.exs", __DIR__)
