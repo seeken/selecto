@@ -363,6 +363,13 @@ defmodule Selecto.Domain.Check do
 
   defp validation_form(doc, _version), do: doc
 
+  defp query_library_field_path([:query_library, registry, _id, member | _] = path)
+       when registry in [:projections, :orderings] and
+              member in [:fields, :associations, :order_by],
+       do: Enum.take(path, 4)
+
+  defp query_library_field_path(path), do: path
+
   defp runtime_errors(document) do
     Selecto.Domain.JsonRuntime.from_document(document)
     []
@@ -578,8 +585,17 @@ defmodule Selecto.Domain.Check do
              ] ->
           {:invalid_domain, declaration_path(path)}
 
+        :query_field_not_found ->
+          {:query_field_not_found, query_library_field_path(path)}
+
         :filter_field_not_found ->
-          {:invalid_domain, Enum.take(path, 1)}
+          case path do
+            [:query_library, :projections | _] ->
+              {:query_field_not_found, query_library_field_path(path)}
+
+            _ ->
+              {:invalid_domain, Enum.take(path, 1)}
+          end
 
         c when c in [:conflicting_normalizers, :evaluation_limit] ->
           {:invalid_data_rules_contract, rule_declaration(path)}

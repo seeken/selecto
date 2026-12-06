@@ -583,8 +583,12 @@ defmodule Selecto.Domain do
     end
   end
 
-  defp version_1_result(_normalized, diagnostics, errors),
-    do: {:error, %{diagnostics | errors: diagnostics.errors ++ errors}}
+  defp version_1_result(_normalized, diagnostics, errors) do
+    # Action shape checks also run during field-rule lowering. Keep one native
+    # diagnostic per declaration when both collectors find the same error.
+    errors = Enum.uniq_by(diagnostics.errors ++ errors, &{&1.code, Map.get(&1, :path, [])})
+    {:error, %{diagnostics | errors: errors}}
+  end
 
   @doc """
   Returns the domain's canonical contract as JSON data, with JSON booleans at

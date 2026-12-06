@@ -2,6 +2,10 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Refuse object-valued JSON query-library fields and segment literals, report
+  projection field errors at their portable declaration paths, and deduplicate
+  native action-operation diagnostics.
+
 - Preserve action-operation refusal through normalization and JSON checks after
   replacing container stringification crashes with diagnostics.
 

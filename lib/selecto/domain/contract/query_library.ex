@@ -6,9 +6,9 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Contract.Shared.FieldReference
 
-  def validate(errors, nil, _field_index, _functions), do: errors
+  def validate(errors, nil, _field_index, _functions, _json_admission), do: errors
 
-  def validate(errors, library, field_index, functions) when is_map(library) do
+  def validate(errors, library, field_index, functions, json_admission) when is_map(library) do
     normalized = %{
       segments: registry(library, :segments),
       projections: registry(library, :projections),
@@ -21,12 +21,12 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
       end)
 
     errors
-    |> validate_segment_fields(normalized.segments, field_index)
-    |> validate_projection_fields(normalized.projections, field_index, functions)
-    |> validate_ordering_fields(normalized.orderings, field_index, functions)
+    |> validate_segment_fields(normalized.segments, field_index, json_admission)
+    |> validate_projection_fields(normalized.projections, field_index, functions, json_admission)
+    |> validate_ordering_fields(normalized.orderings, field_index, functions, json_admission)
   end
 
-  def validate(errors, library, _field_index, _functions) do
+  def validate(errors, library, _field_index, _functions, _json_admission) do
     [
       Core.error(
         :invalid_query_library,
@@ -39,7 +39,7 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
     ]
   end
 
-  defp validate_segment_fields(errors, segments, field_index) do
+  defp validate_segment_fields(errors, segments, field_index, json_admission) do
     Enum.reduce(segments, errors, fn
       {segment_id, spec}, acc when is_map(spec) ->
         spec
@@ -47,12 +47,23 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
         |> List.wrap()
         |> Enum.with_index()
         |> Enum.reduce(acc, fn {filter, index}, filter_errors ->
-          Filters.validate_filter_expression(
-            filter_errors,
-            filter,
-            [:query_library, :segments, segment_id, :filters, index],
-            field_index
-          )
+          if json_admission and is_list(filter) and contains_object?(filter) do
+            [
+              Core.error(
+                :invalid_query_library,
+                [:query_library, :segments, segment_id, :filters],
+                "query-library filter values must not contain objects"
+              )
+              | filter_errors
+            ]
+          else
+            Filters.validate_filter_expression(
+              filter_errors,
+              filter,
+              [:query_library, :segments, segment_id, :filters, index],
+              field_index
+            )
+          end
         end)
 
       {_segment_id, _spec}, acc ->
@@ -60,7 +71,7 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
     end)
   end
 
-  defp validate_projection_fields(errors, projections, field_index, functions) do
+  defp validate_projection_fields(errors, projections, field_index, functions, json_admission) do
     Enum.reduce(projections, errors, fn
       {projection_id, spec}, acc when is_map(spec) ->
         acc
@@ -68,7 +79,8 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
           Core.map_value(spec, :fields),
           [:query_library, :projections, projection_id, :fields],
           field_index,
-          functions
+          functions,
+          json_admission
         )
         |> validate_associations(
           Core.map_value(spec, :associations),
@@ -82,24 +94,42 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
     end)
   end
 
-  defp validate_projection_field_list(errors, fields, path, field_index, functions)
+  defp validate_projection_field_list(
+         errors,
+         fields,
+         path,
+         field_index,
+         functions,
+         json_admission
+       )
        when is_list(fields) do
     fields
     |> Enum.with_index()
     |> Enum.reduce(errors, fn {field, index}, acc ->
-      FieldLists.validate_query_selection_entry(
-        acc,
-        :query_library,
-        field,
-        path ++ [index],
-        field_index,
-        functions
-      )
+      if json_admission and (is_map(field) or is_list(field)) do
+        invalid_portable_field(acc, path)
+      else
+        FieldLists.validate_query_selection_entry(
+          acc,
+          :query_library,
+          field,
+          path ++ [index],
+          field_index,
+          functions
+        )
+      end
     end)
   end
 
-  defp validate_projection_field_list(errors, _fields, _path, _field_index, _functions),
-    do: errors
+  defp validate_projection_field_list(
+         errors,
+         _fields,
+         _path,
+         _field_index,
+         _functions,
+         _json_admission
+       ),
+       do: errors
 
   defp validate_associations(errors, associations, projection_id, parent, field_index)
        when is_list(associations) do
@@ -150,7 +180,7 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
   defp validate_associations(errors, _associations, _projection_id, _parent, _field_index),
     do: errors
 
-  defp validate_ordering_fields(errors, orderings, field_index, functions) do
+  defp validate_ordering_fields(errors, orderings, field_index, functions, json_admission) do
     Enum.reduce(orderings, errors, fn
       {ordering_id, spec}, acc when is_map(spec) ->
         spec
@@ -158,20 +188,45 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
         |> List.wrap()
         |> Enum.with_index()
         |> Enum.reduce(acc, fn {order, index}, order_errors ->
-          FieldLists.validate_query_order_entry(
-            order_errors,
-            :query_library,
-            order,
-            [:query_library, :orderings, ordering_id, :order_by, index],
-            field_index,
-            functions
-          )
+          path = [:query_library, :orderings, ordering_id, :order_by]
+
+          field =
+            case order do
+              {field, _direction} -> field
+              field -> field
+            end
+
+          if json_admission and (is_map(field) or is_list(field)) do
+            invalid_portable_field(order_errors, path)
+          else
+            FieldLists.validate_query_order_entry(
+              order_errors,
+              :query_library,
+              order,
+              path ++ [index],
+              field_index,
+              functions
+            )
+          end
         end)
 
       {_ordering_id, _spec}, acc ->
         acc
     end)
   end
+
+  # Portable library fields are paths. Native tuple/map query expressions in
+  # other selection lists still use FieldLists' existing expression contract.
+  defp invalid_portable_field(errors, path) do
+    [
+      Core.error(:query_field_not_found, path, "query-library field must name a declared field")
+      | errors
+    ]
+  end
+
+  defp contains_object?(value) when is_map(value), do: true
+  defp contains_object?(value) when is_list(value), do: Enum.any?(value, &contains_object?/1)
+  defp contains_object?(_value), do: false
 
   defp registry(library, key) do
     case Core.map_value(library, key) do
