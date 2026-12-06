@@ -70,8 +70,15 @@ defmodule Selecto.Rule.FieldRules do
       {actions, rules, state} =
         Enum.reduce(registry(get(domain, :actions, %{})), {%{}, rules, state}, fn {action, spec},
                                                                                   {a, r, o} ->
-          # Invalid operation containers belong to the action contract. Do not
-          # stringify them while lowering unrelated (or absent) input rules.
+          # Preserve admission when replacing the old container-stringification
+          # exception with a diagnostic, including when there are no input rules.
+          findings =
+            Selecto.Domain.Contract.Actions.execution_operation_shape_errors(
+              get(spec, :execution),
+              [:actions, action]
+            )
+
+          o = %{o | errors: Enum.reverse(findings, o.errors)}
           raw_operation = get(get(spec, :execution, %{}), :operation)
           operation = if is_binary(raw_operation) or is_atom(raw_operation), do: raw_operation
 

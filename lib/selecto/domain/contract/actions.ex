@@ -572,6 +572,9 @@ defmodule Selecto.Domain.Contract.Actions do
     execution = Core.map_value(action, :execution)
 
     cond do
+      execution_operation_shape_errors(execution, path) != [] ->
+        execution_operation_shape_errors(execution, path) ++ errors
+
       is_map(execution) and event_stream_execution?(execution) ->
         validate_event_stream_execution(errors, action_id, execution, events, path)
 
@@ -581,6 +584,21 @@ defmodule Selecto.Domain.Contract.Actions do
       true ->
         validate_direct_action_execution(errors, action_id, action, path)
     end
+  end
+
+  @doc false
+  def execution_operation_shape_errors(execution, path) do
+    operation = if is_map(execution), do: Core.map_value(execution, :operation)
+
+    if is_map(operation) or is_list(operation),
+      do: [
+        Core.error(
+          :invalid_action_execution_operation,
+          path ++ [:execution, :operation],
+          "action execution operation must be a scalar name"
+        )
+      ],
+      else: []
   end
 
   def validate_event_stream_execution(errors, action_id, execution, events, path) do

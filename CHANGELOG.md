@@ -2,6 +2,9 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Preserve action-operation refusal through normalization and JSON checks after
+  replacing container stringification crashes with diagnostics.
+
 - Refuse malformed container-valued authored declarations without raising, isolate unexpected validator failures per document, and add container-swap fuzzing with a fail-fast rescue flag.
 
 - Keep authored-domain diagnostics total: map all contract codes to admission rows, retain submitted lowered-rule locations, and report non-array semantic paths at their declarations. Cache repeated diagnostic path tokens and compose nested prefixes once for deep trees.

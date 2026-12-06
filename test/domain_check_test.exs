@@ -46,6 +46,44 @@ defmodule Selecto.DomainCheckTest do
 
   def input(probe), do: probe["document"]
 
+  test "crash hardening retains refusal of container action operations" do
+    for operation <- [%{"type" => nil}, ["update"]] do
+      document =
+        Map.put(baseline(), "actions", %{
+          "submit" => %{"execution" => %{"operation" => operation}}
+        })
+
+      assert {:error, diagnostics} = Domain.validate(document)
+      assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_action_execution_operation))
+      assert {:error, _} = Domain.normalize(document)
+      assert {:error, _} = Selecto.Rule.Contract.compile(document)
+      assert {:error, %{code: :invalid_domain}} = Domain.load_json(Jason.encode!(document))
+      result = Domain.check(document)
+      refute result["valid"]
+
+      assert Enum.any?(
+               result["errors"],
+               &(&1["pointer"] == "/actions/submit")
+             )
+    end
+  end
+
+  test "the JSON loader retains its public error codes" do
+    assert {:error, %{code: :invalid_json}} = Domain.load_json("{")
+
+    for document <- [
+          nil,
+          [],
+          %{},
+          Map.put(baseline(), "rules", 5),
+          Map.put(baseline(), "query_library", %{"segments" => []})
+        ] do
+      assert {:error, %{code: :invalid_domain}} = Domain.load_json(Jason.encode!(document))
+    end
+
+    assert_raise ArgumentError, fn -> Domain.load_json(%{}) end
+  end
+
   for probe <- @corpus["cases"] do
     @probe probe
     test "shared normative probe #{probe["id"]}" do
