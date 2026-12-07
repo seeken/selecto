@@ -71,6 +71,33 @@ defmodule Selecto.DomainCheckQueryLibraryTest do
     end
   end
 
+  test "portable operands resolve fields and parameters in their segment scope" do
+    for version <- [1, 2],
+        {tag, code} <- [
+          {"field", "query_field_not_found"},
+          {"param", "invalid_segment_parameter"}
+        ] do
+      for known <- [true, false] do
+        name = if known, do: "id", else: "missing"
+
+        doc =
+          put_in(document(version), ["query_library", "segments"], %{
+            "active" => %{
+              "parameters" => %{"id" => %{"type" => "integer"}},
+              "filters" => [["and", ["eq", "id", [tag, name]], ["eq", "id", 1]]]
+            }
+          })
+
+        if known do
+          assert Domain.check(doc)["valid"]
+          assert {:ok, _} = Domain.load_json(Jason.encode!(doc))
+        else
+          assert_refusal(doc, code, ["query_library", "segments", "active", "filters"])
+        end
+      end
+    end
+  end
+
   test "portable projection containers refuse on the shared check and load path" do
     for version <- [1, 2], field <- [%{}, %{"a" => 1}, [%{}]] do
       doc =

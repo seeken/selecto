@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Refuse undeclared portable `field` and segment-local `param` operands through shared load validation, including boolean and related filters.
+
 - Refuse undeclared comparison subjects in portable query-library filters, including boolean groups, through shared load validation.
 
 - Reuse the collected JSON key findings when suppressing constructor-only diagnostics.

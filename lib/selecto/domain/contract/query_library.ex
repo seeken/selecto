@@ -63,7 +63,13 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
             path = [:query_library, :segments, segment_id, :filters, index]
 
             if is_list(filter) do
-              validate_portable_filter_fields(filter_errors, filter, path, field_index)
+              validate_portable_filter_fields(
+                filter_errors,
+                filter,
+                path,
+                field_index,
+                Core.map_value(spec, :parameters) || %{}
+              )
             else
               Filters.validate_filter_expression(filter_errors, filter, path, field_index)
             end
@@ -76,7 +82,9 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
   end
 
   # Portable filters are JSON arrays; native tuple filters retain their own validator.
-  defp validate_portable_filter_fields(errors, [op | children], path, fields)
+  defp validate_portable_filter_fields(errors, filter, path, fields, parameters, prefix \\ "")
+
+  defp validate_portable_filter_fields(errors, [op | children], path, fields, parameters, prefix)
        when op in ["and", "or", :and, :or] do
     children =
       case children do
@@ -84,20 +92,116 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
         items -> items
       end
 
-    Enum.reduce(children, errors, &validate_portable_filter_fields(&2, &1, path, fields))
+    Enum.reduce(
+      children,
+      errors,
+      &validate_portable_filter_fields(&2, &1, path, fields, parameters, prefix)
+    )
   end
 
-  defp validate_portable_filter_fields(errors, [op, child], path, fields)
+  defp validate_portable_filter_fields(errors, [op, child], path, fields, parameters, prefix)
        when op in ["not", :not],
-       do: validate_portable_filter_fields(errors, child, path, fields)
+       do: validate_portable_filter_fields(errors, child, path, fields, parameters, prefix)
 
-  defp validate_portable_filter_fields(errors, [op, _association | _], _path, _fields)
+  defp validate_portable_filter_fields(
+         errors,
+         [op, association, child],
+         path,
+         fields,
+         parameters,
+         prefix
+       )
+       when op in ["exists", :exists] and is_binary(association),
+       do:
+         validate_portable_filter_fields(
+           errors,
+           child,
+           path,
+           fields,
+           parameters,
+           prefix <> association <> "."
+         )
+
+  defp validate_portable_filter_fields(
+         errors,
+         [op, _association],
+         _path,
+         _fields,
+         _parameters,
+         _prefix
+       )
        when op in ["exists", :exists], do: errors
 
-  defp validate_portable_filter_fields(errors, [_op, field | _], path, fields),
-    do: FieldLists.validate_query_field_reference(errors, :query_library, field, path, fields)
+  defp validate_portable_filter_fields(
+         errors,
+         [_op, field | operands],
+         path,
+         fields,
+         parameters,
+         prefix
+       ) do
+    errors =
+      FieldLists.validate_query_field_reference(
+        errors,
+        :query_library,
+        scoped_field(field, prefix),
+        path,
+        fields
+      )
 
-  defp validate_portable_filter_fields(errors, _filter, _path, _fields), do: errors
+    Enum.reduce(
+      operands,
+      errors,
+      &validate_portable_operand(&2, &1, path, fields, parameters, prefix)
+    )
+  end
+
+  defp validate_portable_filter_fields(errors, _filter, _path, _fields, _parameters, _prefix),
+    do: errors
+
+  defp validate_portable_operand(errors, [tag, field], path, fields, _parameters, prefix)
+       when tag in ["field", :field],
+       do:
+         FieldLists.validate_query_field_reference(
+           errors,
+           :query_library,
+           scoped_field(field, prefix),
+           path,
+           fields
+         )
+
+  defp validate_portable_operand(errors, [tag, name], path, _fields, parameters, _prefix)
+       when tag in ["param", :param] do
+    if (is_atom(name) or is_binary(name)) and is_map(parameters) and
+         Core.has_key?(parameters, name),
+       do: errors,
+       else: [
+         Core.error(
+           :invalid_segment_parameter,
+           Enum.take(path, 4),
+           "segment operand names an undeclared parameter"
+         )
+         | errors
+       ]
+  end
+
+  defp validate_portable_operand(errors, values, path, fields, parameters, prefix)
+       when is_list(values),
+       do:
+         Enum.reduce(
+           values,
+           errors,
+           &validate_portable_operand(&2, &1, path, fields, parameters, prefix)
+         )
+
+  defp validate_portable_operand(errors, _value, _path, _fields, _parameters, _prefix), do: errors
+
+  defp scoped_field(field, ""), do: field
+
+  defp scoped_field(field, prefix) when is_atom(field) or is_binary(field),
+    do: prefix <> Core.field_id(field)
+
+  defp scoped_field(field, _prefix), do: field
 
   defp validate_projection_fields(errors, projections, field_index, functions) do
     Enum.reduce(projections, errors, fn
