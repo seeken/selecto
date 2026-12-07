@@ -271,6 +271,24 @@ defmodule SelectoUpdato.WriteContractReuseTest do
     end
   end
 
+  test "a domain changed between two writes governs the second" do
+    narrow = domain()
+    wide = domain(%{tenant_id: %{insertable: true, updatable: true}})
+    assert {wide.name, wide.domain_fingerprint} == {narrow.name, narrow.domain_fingerprint}
+
+    for write <- [
+          &SelectoUpdato.preview(&1, @engine),
+          &SelectoUpdato.execute(&1, @engine),
+          &run([&1])
+        ] do
+      outcomes =
+        for domain <- [wide, narrow, wide, narrow],
+            do: domain |> update(%{tenant_id: 9}) |> write.() |> elem(0)
+
+      assert outcomes == [:ok, :error, :ok, :error]
+    end
+  end
+
   test "a domain that fails to compile is not remembered" do
     broken = put_in(domain(), [:writes, :operations], %{})
     assert WriteContract.known(broken) == nil
