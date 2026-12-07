@@ -470,12 +470,8 @@ defmodule Selecto.DomainCheckTest do
         ] do
       result = Domain.check(review_document(file))
       assert Enum.any?(result["errors"], &(&1["code"] == code and &1["pointer"] == pointer)), file
-      if file == "nested_scalar" do
-        assert Enum.map(result["errors"], &{&1["code"], &1["pointer"]}) == [
-                 {"invalid_domain", "/writes/relationships/kids"},
-                 {"invalid_domain", "/writes/relationships/kids/domain"}
-               ]
-      end
+
+      if file == "nested_scalar", do: assert(length(result["errors"]) == 1)
     end
   end
 

@@ -29,8 +29,32 @@ defmodule Selecto.DomainCheckReviewCasesTest do
 
       if @probe["expected_errors"] == [] do
         {:ok, domain} = loaded
-        assert domain.domain_fingerprint == @probe["expected_fingerprint"]
+        assert Map.get(domain, :domain_fingerprint) == @probe["expected_fingerprint"]
       end
+    end
+  end
+
+  test "scalar children retain the independent paired write relationship finding" do
+    baseline =
+      File.read!(Path.join(__DIR__, "fixtures/domain_check/scalar_relationship.json"))
+      |> Jason.decode!()
+
+    for version <- [1, 2], scalar <- [false, 0, [], true] do
+      doc =
+        baseline
+        |> Map.put("schema_version", version)
+        |> put_in(["writes", "relationships", "children", "domain"], scalar)
+
+      doc = if version == 2, do: update_in(doc["source"], &Map.delete(&1, "fields")), else: doc
+
+      for input <- [doc, Jason.encode!(doc)] do
+        assert Enum.map(Selecto.Domain.check(input)["errors"], &{&1["code"], &1["pointer"]}) == [
+                 {"invalid_domain", "/writes/relationships/children"},
+                 {"invalid_domain", "/writes/relationships/children/domain"}
+               ]
+      end
+
+      assert {:error, _} = Selecto.Domain.load_json(Jason.encode!(doc))
     end
   end
 end

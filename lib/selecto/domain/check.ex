@@ -259,6 +259,10 @@ defmodule Selecto.Domain.Check do
           do: SchemaV2.to_version_1(document),
           else: Map.put(document, "schema_version", 1)
 
+      # Omitted authored registries use empty defaults; native authoring keeps
+      # its existing required-section diagnostics.
+      execution = Map.put_new(execution, "schemas", %{})
+
       case Domain.validate_json_contract(validation_form(execution, version)) do
         {:ok, normalized, diagnostics} ->
           errors = errors ++ contract_errors(diagnostics.errors, document, key_errors)
@@ -398,6 +402,23 @@ defmodule Selecto.Domain.Check do
       |> MapSet.new(& &1.path)
 
     errors
+    |> Enum.map(fn
+      %{code: :invalid_write_relationship_option, path: [:writes, :relationships, name, :domain]} =
+          error ->
+        # A paired write contract is independently refused at its relationship;
+        # the nested collector still reports the scalar child at /domain.
+        spec =
+          JsonAdmission.object(
+            JsonAdmission.object(JsonAdmission.object(document["writes"])["relationships"])[name]
+          )
+
+        if is_map(spec["write"]),
+          do: %{error | path: [:writes, :relationships, name]},
+          else: error
+
+      error ->
+        error
+    end)
     |> Enum.reject(fn error ->
       error.code == :missing_required_keys and Map.get(error, :keys) == [:primary_key] and
         MapSet.member?(unknown, Map.get(error, :path))
@@ -688,6 +709,11 @@ defmodule Selecto.Domain.Check do
 
   # Generic declaration refusals point at authored declarations, not options.
   # The source inventory also exercises native-only diagnostic codes here.
+  defp declaration_path([root, kind, name, domain])
+       when root in [:writes, "writes"] and kind in [:relationships, "relationships"] and
+              domain in [:domain, "domain"],
+       do: [root, kind, name, domain]
+
   defp declaration_path([root, kind, _name, rules, index | _] = path)
        when root in [:writes, "writes"] and
               kind in [:fields, "fields", :relationships, "relationships"] and

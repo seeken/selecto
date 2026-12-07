@@ -1,0 +1,82 @@
+{
+  "joins": {},
+  "name": "Graph parents",
+  "schema_version": 1,
+  "schemas": {},
+  "source": {
+    "associations": {},
+    "columns": {
+      "id": {
+        "type": "integer"
+      },
+      "label": {
+        "type": "string"
+      }
+    },
+    "fields": [
+      "id",
+      "label"
+    ],
+    "primary_key": "id",
+    "source_table": "selecto_cert_graph_parents"
+  },
+  "writes": {
+    "fields": {
+      "id": {
+        "insertable": true
+      },
+      "label": {
+        "insertable": true,
+        "updatable": true
+      }
+    },
+    "operations": {
+      "delete": {
+        "enabled": true
+      },
+      "insert": {
+        "enabled": true
+      },
+      "update": {
+        "enabled": true
+      },
+      "upsert": {
+        "conflict_targets": [
+          [
+            "label"
+          ]
+        ],
+        "enabled": true
+      }
+    },
+    "relationships": {
+      "children": {
+        "allowed_ops": [
+          "insert",
+          "update",
+          "delete",
+          "upsert"
+        ],
+        "cardinality": "many",
+        "child_key": "parent_id",
+        "delete_missing": false,
+        "domain": false,
+        "identity_fields": [
+          "id"
+        ],
+        "ownership": "owned",
+        "parent_key": "id",
+        "strategy": "sync",
+        "writable": true,
+        "write": {
+          "unique_by": [
+            [
+              "parent_id",
+              "note"
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

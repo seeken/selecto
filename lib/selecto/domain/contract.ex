@@ -37,7 +37,7 @@ defmodule Selecto.Domain.Contract do
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Write.SharedContract
 
-  @required_sections [:source]
+  @required_sections [:source, :schemas]
 
   @type error :: %{
           required(:code) => atom(),
