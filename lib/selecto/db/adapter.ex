@@ -31,6 +31,10 @@ defmodule Selecto.DB.Adapter do
     result or stream decoding take the zone and today from the operation they
     are given and never from the query, and `prepare_read/2` sends no SQL.
   - Any other answer, or none, keeps the sample on every read.
+  - A read that skips the sample has no transaction, so `execute/4` takes the
+    connection itself. Its options carry `selecto_checkout_timeout: milliseconds`,
+    the time that transaction would have allowed. Where the driver limits a
+    checkout, use this limit for it, not the driver's default or configured one.
 
   Streaming contract:
 

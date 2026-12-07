@@ -28,8 +28,9 @@ defmodule Selecto.DatabaseClockRegressionsTest do
       {:ok, %{rows: [["UTC", ~D[2026-03-15]]]}}
     end
 
-    def execute(_, _, _, _) do
+    def execute(_, _, _, opts) do
       send(self(), :query_sent)
+      send(self(), {:query_budget, opts})
       Process.sleep(20)
       {:error, %Postgrex.Error{postgres: %{code: :query_canceled, pg_code: "57014"}}}
     end
@@ -96,6 +97,53 @@ defmodule Selecto.DatabaseClockRegressionsTest do
     assert sample_opts[:timeout] in 1..20
     refute_receive :query_sent
     refute Process.get(:selecto_executor_task_deadline)
+  end
+
+  test "a read that skips the sample keeps the budget of one that does not" do
+    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+
+    for {opts, budget} <- [{[timeout: 5], 5}, {[timeout: 400_000], 300_000}, {[], 30_000}] do
+      Selecto.execute(Selecto.as_of(query, "yesterday"), opts)
+      assert_receive {:checkout_timeout, checkout_timeout}
+      assert checkout_timeout == budget + 5_000
+      assert_receive {:sample_budget, _opts}
+      flush_budgets()
+
+      assert {:error, %Selecto.Error{} = error} = Selecto.execute(query, opts)
+      if budget == 5, do: assert(%{type: :timeout_error, details: %{timeout: 5}} = error)
+
+      assert_receive {:query_budget, query_opts}
+      assert query_opts[:selecto_checkout_timeout] == checkout_timeout
+      assert query_opts[:timeout] in 1..budget
+      assert query_opts[:selecto_default_timeout] == if(opts == [], do: true)
+      refute_received {:checkout_timeout, _}
+      refute_received {:sample_budget, _}
+    end
+
+    refute Process.get(:selecto_executor_task_deadline)
+  end
+
+  test "a read in a caller's transaction, or with a zone, gets no checkout limit of its own" do
+    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+    opts = [timeout: 1_000]
+
+    Selecto.transaction(query, fn scoped -> Selecto.execute(scoped, opts) end)
+    assert_receive {:query_budget, in_transaction}
+    Selecto.execute(Selecto.timezone(query, "UTC"), opts)
+    assert_receive {:query_budget, zoned}
+
+    for query_opts <- [in_transaction, zoned] do
+      assert query_opts[:timeout] in 1..1_000
+      refute Keyword.has_key?(query_opts, :selecto_checkout_timeout)
+    end
+  end
+
+  defp flush_budgets do
+    receive do
+      {:query_budget, _opts} -> flush_budgets()
+    after
+      0 -> :ok
+    end
   end
 
   test "default clock checkout covers the full default statement budget and cleanup" do

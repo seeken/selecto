@@ -143,9 +143,12 @@ defmodule Selecto.ReadClock do
         read_in_transaction(query, opts, fun, clock)
 
       owns_transaction? ->
-        # Only the sample would need the transaction, so try without either.
+        # Only the sample would need the transaction, so try without either. The
+        # statement may hold its connection as long as the transaction could.
+        bounded = put_in(query.set[:read_checkout_timeout], checkout_timeout(opts))
+
         with {:ok, _opts} <- Selecto.Transaction.admit(query, opts),
-             @clock_required <- attempt(query, fun),
+             @clock_required <- attempt(bounded, fun),
              do: read_in_transaction(query, opts, fun, :sample)
 
       true ->
@@ -255,12 +258,16 @@ defmodule Selecto.ReadClock do
   # including the executor's default budget, not the driver's 15s default.
   # Its allowance never extends the shared statement deadline.
   defp checkout_opts(opts) do
+    case checkout_timeout(opts) do
+      nil -> opts
+      timeout -> Keyword.put(opts, :timeout, timeout)
+    end
+  end
+
+  defp checkout_timeout(opts) do
     timeout = opts[:timeout] || 30_000
     timeout = if opts[:read_clock_stream], do: timeout, else: min(timeout, 300_000)
-
-    if is_integer(timeout) and timeout >= 0,
-      do: Keyword.put(opts, :timeout, timeout + 5_000),
-      else: opts
+    if is_integer(timeout) and timeout >= 0, do: timeout + 5_000
   end
 
   # Set validation compares retained operands with the outer query. Rebind
@@ -522,7 +529,7 @@ defmodule Selecto.ReadClock do
   # `query` as its caller gave it, for code outside the read it came from.
   def release(query) do
     if unresolved?(query),
-      do: %{query | set: Map.delete(query.set, :read_clock_resolved)},
+      do: %{query | set: Map.drop(query.set, [:read_clock_resolved, :read_checkout_timeout])},
       else: query
   end
 

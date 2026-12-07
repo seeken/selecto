@@ -132,6 +132,12 @@ defmodule Selecto.Executor do
         do: Keyword.put(opts, :selecto_read_clock_owned, true),
         else: Keyword.delete(opts, :selecto_read_clock_owned)
 
+    opts =
+      case selecto.set[:read_checkout_timeout] do
+        nil -> Keyword.delete(opts, :selecto_checkout_timeout)
+        timeout -> Keyword.put(opts, :selecto_checkout_timeout, timeout)
+      end
+
     case selecto |> Map.get(:set) |> Kernel.||(%{}) |> Map.get(:qualified_relations) do
       relations when is_map(relations) and map_size(relations) > 0 ->
         Keyword.put(opts, :selecto_qualified_relations, relations)

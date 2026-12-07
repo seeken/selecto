@@ -317,7 +317,15 @@ defmodule Selecto.Builder.SetOperations do
   defp comparable_set(set) do
     set
     |> Map.drop(
-      @storage_keys ++ [:timezone, :as_of, :as_of_input, :read_today, :read_clock_resolved]
+      @storage_keys ++
+        [
+          :timezone,
+          :as_of,
+          :as_of_input,
+          :read_today,
+          :read_clock_resolved,
+          :read_checkout_timeout
+        ]
     )
     |> Map.delete(:set_operations)
     |> Map.put(:order_by, [])

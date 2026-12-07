@@ -58,7 +58,13 @@ defmodule Selecto.Telemetry.QueryText do
     # Admit only plain public physical projections. All richer forms fail closed.
     simple =
       Enum.all?(set, fn {key, value} ->
-        key in [:selected, :timezone, :read_today, :read_clock_resolved] or
+        key in [
+          :selected,
+          :timezone,
+          :read_today,
+          :read_clock_resolved,
+          :read_checkout_timeout
+        ] or
           value in [nil, false, [], %{}]
       end)
 
