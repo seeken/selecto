@@ -87,6 +87,13 @@ defmodule Selecto.Domain.Contract.Shared.Core do
 
   def relation_fields(_relation), do: []
 
+  # `field in relation_fields(relation)` for one field id. A declared column is
+  # found by its key, without building the list.
+  def relation_field?(relation, field) when is_binary(field) do
+    match?({:ok, _column}, fetch_key(map_value(relation, :columns), field)) or
+      field in relation_fields(relation)
+  end
+
   # Query-library paths may follow declared associations without a join entry.
   # Resolve only submitted paths, so cyclic schema graphs never need expansion.
   def library_field_index(fields, source, schemas),

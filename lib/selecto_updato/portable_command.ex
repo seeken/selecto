@@ -202,7 +202,10 @@ defmodule SelectoUpdato.PortableCommand do
            |> Keyword.merge(record_state_opts)
            |> Keyword.put(:rule_candidate_relation, relation)
            |> Keyword.put(:rule_candidate_types, portable_field_types(contract))
-           |> Keyword.put(:upsert_choice_candidate?, choice_candidate?(operation))
+           |> Keyword.put(
+             :upsert_choice_candidate?,
+             operation.type == :upsert and choice_candidate?(operation)
+           )
            |> Keyword.put(:context, context),
          {:ok, insert_admission} <-
            insert_admission(operation, contract, context, query_predicate, opts),
@@ -238,17 +241,16 @@ defmodule SelectoUpdato.PortableCommand do
            apply_foreign_key_sources(assignments, operation, contract, context),
          predicate <- normalized_write_once_predicate(operation, contract, assignments, predicate),
          :ok <- validate_values_foreign_keys(operation.domain, assignments, relation),
-         {:ok, foreign_key_guards} <-
-           foreign_key_guards(operation, contract, assignments, context),
          {:ok, command} <-
-           write_command(
+           final_command(
+             provisional,
              operation,
              contract,
              assignments,
              %{command_attrs | predicate: predicate},
              query_predicate,
-             foreign_key_guards,
-             insert_admission
+             insert_admission,
+             context
            ),
          {:ok, command} <-
            finalize_storage_assignments(
@@ -489,6 +491,47 @@ defmodule SelectoUpdato.PortableCommand do
       |> with_host_fields(operation)
     )
     |> Command.new()
+  end
+
+  # The provisional command is a pure function of its assignments, predicate
+  # and the values every command of this compile shares. When validation and
+  # normalization changed neither, building and validating it again would give
+  # the same command.
+  defp final_command(
+         %Command{assignments: assignments, predicate: predicate} = provisional,
+         _operation,
+         _contract,
+         final_assignments,
+         %{predicate: final_predicate},
+         _query_predicate,
+         _insert_admission,
+         _context
+       )
+       when assignments === final_assignments and predicate === final_predicate,
+       do: {:ok, provisional}
+
+  defp final_command(
+         _provisional,
+         operation,
+         contract,
+         assignments,
+         attrs,
+         query_predicate,
+         insert_admission,
+         context
+       ) do
+    with {:ok, foreign_key_guards} <-
+           foreign_key_guards(operation, contract, assignments, context) do
+      write_command(
+        operation,
+        contract,
+        assignments,
+        attrs,
+        query_predicate,
+        foreign_key_guards,
+        insert_admission
+      )
+    end
   end
 
   defp validate_storage_assignments(
@@ -1717,7 +1760,7 @@ defmodule SelectoUpdato.PortableCommand do
     spec = WriteContract.field_spec(contract, field_id) || %{}
 
     cond do
-      field_id not in Core.relation_fields(contract.source) -> :unknown
+      not Core.relation_field?(contract.source, field_id) -> :unknown
       not WriteContract.writable?(contract, operation, field_id) -> :not_writable
       spec_value(spec, :server_managed) == true -> :server_managed
       operation == :update and spec_value(spec, :immutable) == true -> :immutable
@@ -3048,10 +3091,10 @@ defmodule SelectoUpdato.PortableCommand do
   # whether or not the column is caller-insertable. A caller-supplied value
   # of the same column is checked like any other.
   defp governed_fill?(contract, %Operation{} = operation, field, value, context) do
-    not caller_supplied?(operation, field) and
-      (single_pinned_site?(contract, field, value) or
-         (tenant_field?(contract.scope[:root_tenant_column] || "", field) and
-            value == context[:tenant_id]))
+    (single_pinned_site?(contract, field, value) or
+       (tenant_field?(contract.scope[:root_tenant_column] || "", field) and
+          value == context[:tenant_id])) and
+      not caller_supplied?(operation, field)
   end
 
   defp caller_supplied?(%Operation{type: :update, changes: changes}, field),

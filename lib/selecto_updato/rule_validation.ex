@@ -740,6 +740,9 @@ defmodule SelectoUpdato.RuleValidation do
     Map.new(values, fn {key, value} -> {to_string(key), value} end)
   end
 
+  defp rules_for_fields(%WriteContract{rules: %Contract{bindings: bindings} = rules})
+       when map_size(bindings) == 0, do: rules
+
   defp rules_for_fields(%WriteContract{rules: rules, source: source}) do
     ids =
       source

@@ -73,13 +73,37 @@ defmodule SelectoUpdato.Multi do
     end)
   end
 
+  # Walks the operations in order until `stop?` picks one, and returns whether
+  # it did and the members before it. A member travels with the contract
+  # compiled for it or, when the walk needed none (a delete), for a member
+  # before it. That contract is all members share, and it is used only for an
+  # operation on exactly its domain.
+  defp walk(operations, known, stop?) do
+    {stopped?, members, known} =
+      Enum.reduce_while(operations, {false, [], known}, fn {name, operation},
+                                                           {false, members, known} ->
+        {nested?, known} = nested_member(operation, known)
+
+        if stop?.(operation, nested?, known),
+          do: {:halt, {true, members, known}},
+          else: {:cont, {false, [{name, operation, known} | members], known}}
+      end)
+
+    {stopped?, Enum.reverse(members), known}
+  end
+
+  defp nested_member(operation, known) do
+    case SelectoUpdato.NestedGraph.detect_nested(operation, known) do
+      {:ok, contract, nested?} -> {nested?, {operation.domain, contract}}
+      :error -> {false, known}
+    end
+  end
+
   defp execute_operations(operations, selecto, compile_opts, opts) do
-    protected? =
-      Enum.any?(operations, fn {_name, operation} ->
-        SelectoUpdato.NestedGraph.nested?(operation) or
-          PortableCommand.requires_prepared_record_state?(operation) or
-          SelectoUpdato.NestedGraph.nested?(operation) or
-          native_storage_rules?(operation, compile_opts)
+    {protected?, _members, known} =
+      walk(operations, nil, fn operation, nested?, known ->
+        nested? or PortableCommand.requires_prepared_record_state?(operation, known) or
+          native_storage_rules?(operation, known, compile_opts)
       end)
 
     capabilities = prepared_capabilities(selecto)
@@ -93,9 +117,11 @@ defmodule SelectoUpdato.Multi do
         prepared?
       )
 
+    {nested?, members, _known} =
+      walk(operations, known, fn _operation, nested?, _known -> nested? end)
+
     cond do
-      Enum.any?(operations, fn {_, op} -> SelectoUpdato.NestedGraph.nested?(op) end) or
-          (protected? and length(operations) > 1) ->
+      nested? or (protected? and length(operations) > 1) ->
         {:error,
          Error.new(
            :unsupported_operation,
@@ -121,7 +147,7 @@ defmodule SelectoUpdato.Multi do
             )
             |> Keyword.put(:require_protected_record_state, true)
 
-          prepare_batch(operations, selecto, prepared_opts)
+          prepare_batch(members, selecto, prepared_opts)
         end
 
         Selecto.Write.execute_prepared(
@@ -138,7 +164,7 @@ defmodule SelectoUpdato.Multi do
 
       true ->
         with {:ok, commands, context} <-
-               compile_operations(operations, selecto, compile_opts, false),
+               compile_operations(members, selecto, compile_opts, false),
              {:ok, batch} <- Batch.new(commands) do
           GovernedWrite.execute(selecto, batch, Keyword.put(opts, :context, context))
         end
@@ -206,14 +232,14 @@ defmodule SelectoUpdato.Multi do
      )}
   end
 
-  defp compile_operations(operations, selecto, opts, protected?) do
-    operations
-    |> Enum.reduce_while({:ok, [], %{}}, fn {name, operation}, {:ok, commands, context} ->
+  defp compile_operations(members, selecto, opts, protected?) do
+    members
+    |> Enum.reduce_while({:ok, [], %{}}, fn {name, operation, known}, {:ok, commands, context} ->
       # A trusted engine tenant on the target bounds every batch member.
       case SelectoUpdato.Executor.engine_tenant_opts(operation, selecto, opts) do
         {:ok, opts} ->
           operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts)
-          compile_member(name, operation, opts, protected?, commands, context)
+          compile_member(name, operation, known, opts, protected?, commands, context)
 
         {:error, error} ->
           {:halt, {:error, error}}
@@ -221,8 +247,8 @@ defmodule SelectoUpdato.Multi do
     end)
   end
 
-  defp compile_member(name, operation, opts, protected?, commands, context) do
-    case compile_batch_operation(name, operation, opts, protected?) do
+  defp compile_member(name, operation, known, opts, protected?, commands, context) do
+    case compile_batch_operation(name, operation, known, opts, protected?) do
       {:ok, write, operation_context} ->
         with {:ok, command} <- batch_command(write) do
           case merge_context(context, operation_context) do
@@ -248,12 +274,12 @@ defmodule SelectoUpdato.Multi do
 
   # Only our prepared callback can select this path. Caller-supplied providers
   # cannot claim that a batch has an adapter-owned protected loader.
-  defp compile_batch_operation(_name, operation, opts, true),
-    do: PortableCommand.compile_internal(operation, opts)
+  defp compile_batch_operation(_name, operation, known, opts, true),
+    do: PortableCommand.compile_internal(operation, opts, known)
 
-  defp compile_batch_operation(name, operation, opts, false) do
-    if PortableCommand.requires_prepared_record_state?(operation) or
-         native_storage_rules?(operation, opts) do
+  defp compile_batch_operation(name, operation, known, opts, false) do
+    if PortableCommand.requires_prepared_record_state?(operation, known) or
+         native_storage_rules?(operation, known, opts) do
       {:error,
        Error.new(
          :unsupported_operation,
@@ -265,13 +291,13 @@ defmodule SelectoUpdato.Multi do
          }
        )}
     else
-      PortableCommand.compile_internal(operation, opts)
+      PortableCommand.compile_internal(operation, opts, known)
     end
   end
 
-  defp native_storage_rules?(operation, opts) do
+  defp native_storage_rules?(operation, known, opts) do
     Keyword.get(opts, :storage_backend) == :sqlite and
-      case DomainWriteContract.compile(operation.domain) do
+      case DomainWriteContract.compile(operation.domain, known) do
         {:ok, contract} ->
           SelectoUpdato.RuleValidation.requires_storage_candidate?(operation.type, contract)
 
@@ -306,9 +332,9 @@ defmodule SelectoUpdato.Multi do
     end
   end
 
-  defp prepare_batch(operations, selecto, prepared_opts) do
+  defp prepare_batch(members, selecto, prepared_opts) do
     with {:ok, commands, context} <-
-           compile_operations(operations, selecto, prepared_opts, true),
+           compile_operations(members, selecto, prepared_opts, true),
          {:ok, batch} <- Batch.new(commands) do
       GovernedWrite.prepared(batch, context)
     else

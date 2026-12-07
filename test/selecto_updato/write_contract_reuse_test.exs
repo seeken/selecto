@@ -5,6 +5,7 @@ defmodule SelectoUpdato.WriteContractReuseTest do
   # Not async: the call trace is global.
   use ExUnit.Case, async: false
 
+  alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.WriteContract
   alias Selecto.Write.{Authorization, Batch, Command, Graph, Preview, Result}
   alias SelectoUpdato.{NestedGraph, PortableCommand}
@@ -129,6 +130,147 @@ defmodule SelectoUpdato.WriteContractReuseTest do
     end
   end
 
+  describe "a batch" do
+    test "fetches the contract of neighbouring operations on one domain once" do
+      domain = domain()
+
+      operations =
+        for n <- 1..20,
+            operation <- [
+              insert(domain, %{name: "row #{n}"}),
+              update(domain, %{name: "renamed #{n}"}),
+              delete(domain)
+            ],
+            do: operation
+
+      assert {{:ok, results}, 1} = fetches(fn -> run(operations) end)
+      assert map_size(results) == 60
+    end
+
+    test "governs each member as it is governed alone, across operations, tables and tenants" do
+      scoped =
+        put_in(domain(), [:writes, :scope], %{tenant: %{required: true, field: :tenant_id}})
+
+      other = put_in(domain(), [:source, :source_table], "others")
+      opts = [context: %{tenant_id: 3}]
+
+      operations = [
+        insert(domain(), %{name: "a", tenant_id: 1}),
+        insert(scoped, %{name: "b"}),
+        update(other, %{name: "c"}),
+        delete(scoped),
+        update(scoped, %{name: "d"}),
+        delete(other),
+        insert(scoped, %{name: "e", tenant_id: 3}),
+        delete(domain())
+      ]
+
+      assert {:ok, _results} = run(operations, opts)
+      assert_received {:written, %Batch{commands: commands}}
+
+      alone =
+        for operation <- operations do
+          assert {:ok, command, _context} =
+                   operation
+                   |> SelectoUpdato.apply_execution_scope(opts)
+                   |> PortableCommand.compile(opts)
+
+          command
+        end
+
+      assert commands === alone
+
+      assert Enum.map(commands, &Map.has_key?(&1.metadata, :tenant_fields)) ==
+               [false, true, false, true, true, false, true, false]
+    end
+
+    test "refuses the member its own domain refuses, wherever it stands" do
+      wide = domain(%{tenant_id: %{insertable: true, updatable: true}})
+      allowed = update(wide, %{tenant_id: 9})
+      refused = update(domain(), %{tenant_id: 9})
+
+      for position <- 0..4 do
+        operations = List.insert_at(List.duplicate(allowed, 4), position, refused)
+
+        assert {:error, %{type: :write_field_not_writable, details: %{field: :tenant_id}}} =
+                 run(operations)
+
+        refute_received {:written, _batch}
+      end
+
+      assert {:ok, _results} = run(List.duplicate(allowed, 4))
+
+      # The first refusal in order is the one reported.
+      unknown = update(wide, %{missing: 1})
+      assert {:error, %{type: :unknown_field}} = run([allowed, unknown, refused])
+      assert {:error, %{type: :write_field_not_writable}} = run([allowed, refused, unknown])
+    end
+
+    test "keeps a member's broken domain from its neighbours, and its neighbours' from it" do
+      broken = put_in(domain(), [:writes, :operations], %{})
+      good = insert(domain(), %{name: "good"})
+
+      for operations <- [
+            [good, insert(broken, %{name: "bad"})],
+            [insert(broken, %{name: "bad"}), good],
+            [good, delete(broken), good]
+          ] do
+        assert {:error, %{type: :write_policy_missing}} = run(operations)
+        assert {:ok, _results} = run([good, good])
+      end
+    end
+
+    test "keeps exact values, and a later change to an operation does not reach it" do
+      domain =
+        domain(%{price: %{insertable: true}, quantity: %{insertable: true}})
+        |> update_in([:source, :fields], &(&1 ++ [:price, :quantity]))
+        |> update_in(
+          [:source, :columns],
+          &Map.merge(&1, %{price: %{type: :decimal}, quantity: %{type: :integer}})
+        )
+
+      values = [
+        {Decimal.new("1.0"), 9_007_199_254_740_993},
+        {Decimal.new("1.00"), 9_007_199_254_740_992},
+        {Decimal.new("12345678901234567890.123456789"), -1}
+      ]
+
+      operations =
+        for {price, quantity} <- values, do: insert(domain, %{price: price, quantity: quantity})
+
+      multi = %SelectoUpdato.Multi{operations: Enum.with_index(operations, &{&2, &1})}
+
+      changed = SelectoUpdato.insert(hd(operations), %{price: Decimal.new(0), quantity: 0})
+      assert {:ok, _results} = SelectoUpdato.run(multi, @engine)
+      assert_received {:written, %Batch{commands: commands}}
+      assert Enum.map(commands, &{literal(&1, "price"), literal(&1, "quantity")}) === values
+
+      # An operation pointed at another domain after it was composed is
+      # governed by that domain.
+      closed = %{changed | domain: put_in(domain, [:writes, :fields, :price], %{updatable: true})}
+
+      assert {:error, %{type: :write_field_not_writable}} = run(operations ++ [closed])
+    end
+  end
+
+  test "a declared field is recognized exactly as the list of declared fields has it" do
+    columns = %{:name => %{}, "code" => %{}, 1 => %{}, nil => %{}, {:a, 1} => %{}}
+
+    for fields <- [nil, [], [:id, "other", 2, {:b, 2}], :junk],
+        columns <- [nil, %{}, columns, :junk],
+        relation <- [
+          %{fields: fields, columns: columns},
+          %{"fields" => fields, "columns" => columns},
+          %{}
+        ],
+        field <-
+          ~w(id other name code 1 2 nil missing) ++
+            ["", "{:a, 1}", "{:b, 2}", "never an atom #{inspect(make_ref())}"] ++
+            [String.duplicate("x", 300), <<255>>] do
+      assert Core.relation_field?(relation, field) == field in Core.relation_fields(relation)
+    end
+  end
+
   test "a domain that fails to compile is not remembered" do
     broken = put_in(domain(), [:writes, :operations], %{})
     assert WriteContract.known(broken) == nil
@@ -140,6 +282,16 @@ defmodule SelectoUpdato.WriteContractReuseTest do
       assert {:ok, %Preview{statements: [%{params: [%Command{}]}]}} =
                SelectoUpdato.preview(insert(domain(), %{name: "new"}), @engine)
     end
+  end
+
+  defp run(operations, opts \\ []) do
+    multi = %SelectoUpdato.Multi{operations: Enum.with_index(operations, &{&2, &1})}
+    SelectoUpdato.run(multi, @engine, opts)
+  end
+
+  defp literal(command, field) do
+    %{value: {:literal, value}} = Enum.find(command.assignments, &(&1.field == field))
+    value
   end
 
   # Runs `fun` in a fresh process and counts its reads of the contract cache.
