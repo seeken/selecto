@@ -413,17 +413,8 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
-  def prep_selector(selecto, {:case, case_spec}, _retarget_aliases) do
-    # Use the CaseExpression builder for the new specification format
-    {case_sql, params} = CaseExpression.build_case_for_select(case_spec, selecto)
-    {case_sql, [], params}
-  end
-
-  def prep_selector(selecto, {:case_when, case_spec}, _retarget_aliases) do
-    # Use the CaseExpression builder for the new specification format
-    {case_sql, params} = CaseExpression.build_case_for_select(case_spec, selecto)
-    {case_sql, [], params}
-  end
+  def prep_selector(selecto, {tag, case_spec}, retarget_aliases) when tag in [:case, :case_when],
+    do: CaseExpression.build_selector(case_spec, selecto, retarget_aliases)
 
   def prep_selector(selecto, {func, fields}, retarget_aliases)
       when func in [:concat, :coalesce, :greatest, :least, :nullif] do

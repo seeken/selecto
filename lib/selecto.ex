@@ -2875,7 +2875,7 @@ defmodule Selecto do
   ## Parameters
 
   - `selecto` - The Selecto instance
-  - `column` - Column to test against
+  - `column` - Field to test, named as in `select/2`: a root, joined (`"film.rating"`) or computed field
   - `when_clauses` - List of {value, result} tuples for WHEN conditions
   - `opts` - Options including :else and :as
 

@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- `Selecto.case_select/4` now treats its column as a field of the query, as `Selecto.select/2` does. A column whose name is an SQL keyword, such as `user`, is read correctly; it could return the wrong label without an error. Joined and computed fields work, and tenant scope and association policy apply to a joined one. `Selecto.case_when_select/3` now adds the joins that its conditions need. Breaking refusal: a column that the domain does not declare, or withholds, raises `ArgumentError`.
+
 - Previewing or executing one governed write is faster: the domain's write contract is looked up once and passed along, instead of at every step. It is reused only for the exact domain it was compiled from. The checks, refusals and SQL are unchanged.
 
 - Compiling many governed writes is faster, one by one or in a `SelectoUpdato` batch. Work whose result could not affect a command is no longer repeated. Each command still has its own tenant scope, policy checks, typed values, refusal and position.

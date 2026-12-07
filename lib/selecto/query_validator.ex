@@ -2,6 +2,7 @@ defmodule Selecto.QueryValidator do
   @moduledoc false
 
   alias Selecto.Advanced.ArrayOperations.Spec, as: ArraySpec
+  alias Selecto.Advanced.CaseExpression.Spec, as: CaseSpec
   alias Selecto.Advanced.JsonOperations.Spec, as: JsonSpec
   alias Selecto.Builder.Provenance
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
@@ -341,6 +342,9 @@ defmodule Selecto.QueryValidator do
     Enum.each(pairs, &validate_case_pair!(selecto, &1))
     validate_case_result!(selecto, else_clause)
   end
+
+  defp validate_selector!(selecto, {:case, %CaseSpec{type: :simple, column: column}}),
+    do: validate_field_reference!(selecto, column)
 
   defp validate_selector!(selecto, {func, fields})
        when func in [:concat, :coalesce, :greatest, :least, :nullif] and is_list(fields) do
