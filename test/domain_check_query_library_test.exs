@@ -50,6 +50,27 @@ defmodule Selecto.DomainCheckQueryLibraryTest do
     result
   end
 
+  test "portable filters validate undeclared comparison subjects through load admission" do
+    for version <- [1, 2],
+        filter <- [
+          ["eq", "nope", 1],
+          ["and", [["eq", "id", 1], ["eq", "nope", 1]]],
+          ["not", ["eq", "nope", 1]]
+        ] do
+      doc =
+        put_in(document(version), ["query_library", "segments"], %{
+          "active" => %{"filters" => [filter]}
+        })
+
+      assert_refusal(doc, "query_field_not_found", [
+        "query_library",
+        "segments",
+        "active",
+        "filters"
+      ])
+    end
+  end
+
   test "portable projection containers refuse on the shared check and load path" do
     for version <- [1, 2], field <- [%{}, %{"a" => 1}, [%{}]] do
       doc =

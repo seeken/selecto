@@ -370,8 +370,8 @@ defmodule Selecto.Domain.Check do
   defp validation_form(doc, _version), do: doc
 
   defp query_library_field_path([:query_library, registry, _id, member | _] = path)
-       when registry in [:projections, :orderings] and
-              member in [:fields, :associations, :order_by],
+       when registry in [:projections, :orderings, :segments] and
+              member in [:fields, :associations, :order_by, :filters],
        do: Enum.take(path, 4)
 
   defp query_library_field_path(path), do: path

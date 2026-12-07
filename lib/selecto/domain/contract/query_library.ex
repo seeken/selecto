@@ -60,12 +60,13 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
               | filter_errors
             ]
           else
-            Filters.validate_filter_expression(
-              filter_errors,
-              filter,
-              [:query_library, :segments, segment_id, :filters, index],
-              field_index
-            )
+            path = [:query_library, :segments, segment_id, :filters, index]
+
+            if is_list(filter) do
+              validate_portable_filter_fields(filter_errors, filter, path, field_index)
+            else
+              Filters.validate_filter_expression(filter_errors, filter, path, field_index)
+            end
           end
         end)
 
@@ -73,6 +74,30 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
         acc
     end)
   end
+
+  # Portable filters are JSON arrays; native tuple filters retain their own validator.
+  defp validate_portable_filter_fields(errors, [op | children], path, fields)
+       when op in ["and", "or", :and, :or] do
+    children =
+      case children do
+        [items] when is_list(items) -> items
+        items -> items
+      end
+
+    Enum.reduce(children, errors, &validate_portable_filter_fields(&2, &1, path, fields))
+  end
+
+  defp validate_portable_filter_fields(errors, [op, child], path, fields)
+       when op in ["not", :not],
+       do: validate_portable_filter_fields(errors, child, path, fields)
+
+  defp validate_portable_filter_fields(errors, [op, _association | _], _path, _fields)
+       when op in ["exists", :exists], do: errors
+
+  defp validate_portable_filter_fields(errors, [_op, field | _], path, fields),
+    do: FieldLists.validate_query_field_reference(errors, :query_library, field, path, fields)
+
+  defp validate_portable_filter_fields(errors, _filter, _path, _fields), do: errors
 
   defp validate_projection_fields(errors, projections, field_index, functions) do
     Enum.reduce(projections, errors, fn
