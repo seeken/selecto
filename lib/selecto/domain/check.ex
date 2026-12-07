@@ -686,11 +686,6 @@ defmodule Selecto.Domain.Check do
 
   # Generic declaration refusals point at authored declarations, not options.
   # The source inventory also exercises native-only diagnostic codes here.
-  defp declaration_path([root, kind, name, domain])
-       when root in [:writes, "writes"] and kind in [:relationships, "relationships"] and
-              domain in [:domain, "domain"],
-       do: [root, kind, name, domain]
-
   defp declaration_path([root, kind, _name, rules, index | _] = path)
        when root in [:writes, "writes"] and
               kind in [:fields, "fields", :relationships, "relationships"] and
