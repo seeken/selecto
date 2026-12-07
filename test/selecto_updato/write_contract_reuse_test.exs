@@ -75,6 +75,41 @@ defmodule SelectoUpdato.WriteContractReuseTest do
              fetches(fn -> SelectoUpdato.execute(operation, @engine) end)
   end
 
+  test "a write its adapter cannot govern is refused, whatever its payload keys" do
+    rules = %{
+      schema: "selecto.data_rules.v1",
+      normalizers: %{},
+      definitions: %{named: %{version: 1, test: %{op: "presence.non_null"}}},
+      bindings: %{
+        named: %{subject: %{scope: :candidate, path: [:name]}, rule: %{id: :named, version: 1}}
+      }
+    }
+
+    ruled =
+      domain()
+      |> put_in([:source, :tenant_field], :tenant_id)
+      |> put_in([:writes, :operations, :upsert], %{
+        enabled: true,
+        conflict_targets: [[:tenant_id, :id]]
+      })
+      |> put_in([:writes, :fields, :id], %{insertable: true})
+      |> Map.put(:rules, rules)
+
+    for key <- [:extra, {:tuple, 1}, %{map: 1}, make_ref()] do
+      operation =
+        ruled
+        |> SelectoUpdato.new()
+        |> SelectoUpdato.upsert(%{key => 1, :id => 1, :name => "x"})
+        |> SelectoUpdato.conflict_target([:tenant_id, :id])
+
+      assert {:error, %{details: %{code: code}}} =
+               SelectoUpdato.execute(operation, @engine, context: %{tenant_id: 7})
+
+      assert code in [:upsert_rule_strategy_unsupported, :native_rule_candidates_unsupported]
+      refute_received {:written, _write}
+    end
+  end
+
   test "a nested write fetches the parent's and the child's contract once each" do
     children = for n <- 1..20, do: %{name: "child #{n}"}
     operation = insert(family(), %{name: "parent", children: children})

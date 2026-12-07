@@ -148,13 +148,10 @@ defmodule SelectoUpdato.Executor do
 
   # Every step of a write that carries values needs its contract. A write
   # without values (a delete) can be refused before any step does, so its
-  # contract is left to the step that needs it.
-  defp values_contract(operation) do
-    case SelectoUpdato.NestedGraph.detect_nested(operation) do
-      {:ok, contract, _nested?} -> {operation.domain, contract}
-      :error -> nil
-    end
-  end
+  # contract is left to the step that needs it. The payload is not read here:
+  # a key the later steps refuse must reach them.
+  defp values_contract(%Operation{type: :delete}), do: nil
+  defp values_contract(%Operation{domain: domain}), do: DomainWriteContract.known(domain)
 
   defp execute_write(operation, known, selecto, capabilities, compile_opts, opts) do
     prepared? = prepared_candidate_write?(operation, known, selecto, capabilities, opts)
