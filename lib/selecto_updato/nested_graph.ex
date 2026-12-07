@@ -21,21 +21,22 @@ defmodule SelectoUpdato.NestedGraph do
 
   @type row_ref :: {String.t(), String.t(), atom() | String.t()}
 
-  @spec nested?(Operation.t()) :: boolean()
-  def nested?(%Operation{} = operation) do
-    case detect_nested(operation) do
+  @spec nested?(Operation.t(), WriteContract.known() | nil) :: boolean()
+  def nested?(%Operation{} = operation, known \\ nil) do
+    case detect_nested(operation, known) do
       {:ok, _contract, nested?} -> nested?
       :error -> false
     end
   end
 
   @doc false
-  @spec detect_nested(Operation.t()) :: {:ok, WriteContract.t(), boolean()} | :error
-  def detect_nested(%Operation{} = operation) do
+  @spec detect_nested(Operation.t(), WriteContract.known() | nil) ::
+          {:ok, WriteContract.t(), boolean()} | :error
+  def detect_nested(%Operation{} = operation, known \\ nil) do
     payload = payload(operation)
 
     with true <- is_map(payload),
-         {:ok, contract} <- WriteContract.compile(operation.domain) do
+         {:ok, contract} <- WriteContract.compile(operation.domain, known) do
       relationship_keys = contract.relationships |> Map.keys() |> MapSet.new(&to_string/1)
 
       {:ok, contract,
@@ -52,20 +53,21 @@ defmodule SelectoUpdato.NestedGraph do
     do: compile_internal(operation, PortableCommand.public_options(opts))
 
   @doc false
-  def compile_internal(%Operation{} = operation, opts) when is_list(opts) do
-    Selecto.Rule.Budget.with_scope(fn -> compile_scoped(operation, opts) end)
+  def compile_internal(%Operation{} = operation, opts, known \\ nil) when is_list(opts) do
+    Selecto.Rule.Budget.with_scope(fn -> compile_scoped(operation, opts, known) end)
   end
 
-  defp compile_scoped(operation, opts) do
+  defp compile_scoped(operation, opts, known) do
     with {:ok, domain} <- DomainInput.normalize_write_authoring(operation.domain),
          operation = %{operation | domain: domain},
          :ok <- SelectoUpdato.WriteContract.validate_writes_shape(domain),
-         {:ok, contract} <- compile_contract(operation.domain),
+         {:ok, contract} <- compile_contract(operation.domain, known),
+         known = {operation.domain, contract},
          {:ok, flat_payload, nested_payload} <- split_payload(payload(operation), contract),
          :ok <- ensure_root_changes(operation, flat_payload),
          {:ok, root_operation} <- put_payload(operation, flat_payload),
          {:ok, root_command, context} <-
-           PortableCommand.compile_flat_internal(root_operation, opts),
+           PortableCommand.compile_flat_internal(root_operation, opts, known),
          {:ok, root_key} <- primary_key(operation.domain),
          {:ok, root_command} <- resolve_root_upsert(root_command, root_key, contract, opts),
          root_command = ensure_returning(root_command, [root_key]),
@@ -86,7 +88,7 @@ defmodule SelectoUpdato.NestedGraph do
            |> Keyword.put(:collection_parent_field_types, field_types(contract))
            |> Keyword.put(
              :graph_root_tenant,
-             PortableCommand.graph_root_tenant(root_operation, context)
+             PortableCommand.graph_root_tenant(root_operation, context, known)
            ),
          {:ok, child_nodes} <-
            compile_relationships(
@@ -689,7 +691,11 @@ defmodule SelectoUpdato.NestedGraph do
                child_key: child_key
              }),
            {:ok, command, _context} <-
-             PortableCommand.compile_flat_internal(child_operation, child_opts) do
+             PortableCommand.compile_flat_internal(
+               child_operation,
+               child_opts,
+               {child_domain, child_contract}
+             ) do
         command = scope_child_upsert(command, entry, identity_fields)
         command = ensure_returning(command, identity_fields)
         command = ensure_returning_for_nested(command, child_domain, nested_payload)
@@ -2114,8 +2120,8 @@ defmodule SelectoUpdato.NestedGraph do
     end)
   end
 
-  defp compile_contract(domain) do
-    case WriteContract.compile(domain) do
+  defp compile_contract(domain, known \\ nil) do
+    case WriteContract.compile(domain, known) do
       {:ok, contract} -> {:ok, contract}
       {:error, error} -> {:error, Error.new(error.type, error.message, details: error.details)}
     end

@@ -40,6 +40,9 @@ defmodule Selecto.Domain.WriteContract do
           fields_declared?: boolean()
         }
 
+  @typedoc false
+  @type known :: {term(), t()}
+
   @enforce_keys [:source, :operations, :fields]
   defstruct source: %{},
             operations: %{},
@@ -65,6 +68,28 @@ defmodule Selecto.Domain.WriteContract do
   def compile(%Selecto{domain: domain}), do: compile(domain)
   def compile(domain) when is_map(domain), do: Cache.fetch(domain, &compile_uncached/1)
   def compile(input), do: compile_uncached(input)
+
+  @doc false
+  # Pairs a domain with its compiled contract, so that one write can hand the
+  # contract on instead of fetching it again at each step. A domain that does
+  # not compile has no pair.
+  @spec known(term(), known() | nil) :: known() | nil
+  def known(domain, previous \\ nil) do
+    case compile(domain, previous) do
+      {:ok, contract} -> {domain, contract}
+      {:error, _error} -> nil
+    end
+  end
+
+  @doc false
+  # `compile/1`, answered from `known` when that contract was compiled from
+  # exactly this domain term. A name or fingerprint is never compared, so any
+  # other domain, however similar, compiles as usual.
+  @spec compile(term(), known() | nil) :: {:ok, t()} | {:error, Error.t()}
+  def compile(domain, {known_domain, %__MODULE__{} = contract}) when known_domain === domain,
+    do: {:ok, contract}
+
+  def compile(domain, _known), do: compile(domain)
 
   @doc false
   # The uncached compilation, a pure function of its input.

@@ -28,14 +28,18 @@ defmodule SelectoUpdato.PortableCommand do
 
   def compile(operation, opts), do: compile_internal(operation, public_options(opts))
 
+  # The internal compilers take the contract their caller already holds for the
+  # operation's domain (`WriteContract.known/2`). It is an argument, not an
+  # option, so `compile/2` callers cannot supply one, and it is used only when
+  # it was compiled from exactly `operation.domain`.
   @doc false
-  def compile_internal(operation, opts \\ [])
+  def compile_internal(operation, opts \\ [], known \\ nil)
 
-  def compile_internal(%Operation{} = operation, opts) when is_list(opts) do
-    Selecto.Rule.Budget.with_scope(fn -> compile_scoped(operation, opts) end)
+  def compile_internal(%Operation{} = operation, opts, known) when is_list(opts) do
+    Selecto.Rule.Budget.with_scope(fn -> compile_scoped(operation, opts, known) end)
   end
 
-  def compile_internal(%PlannedOperation{}, _opts) do
+  def compile_internal(%PlannedOperation{}, _opts, _known) do
     {:error,
      Error.new(:authorization, "Opaque planned operations cannot be compiled directly",
        details: %{code: :opaque_planned_operation}
@@ -72,19 +76,21 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   @doc false
-  @spec requires_prepared_record_state?(Operation.t()) :: boolean()
-  def requires_prepared_record_state?(%Operation{type: type} = operation)
+  @spec requires_prepared_record_state?(Operation.t(), WriteContract.known() | nil) :: boolean()
+  def requires_prepared_record_state?(operation, known \\ nil)
+
+  def requires_prepared_record_state?(%Operation{type: type} = operation, _known)
       when type in [:update, :delete] and not is_nil(operation.row_revision), do: true
 
-  def requires_prepared_record_state?(%Operation{type: operation, domain: domain})
+  def requires_prepared_record_state?(%Operation{type: operation, domain: domain}, known)
       when operation in [:update, :upsert] do
-    case WriteContract.compile(domain) do
+    case WriteContract.compile(domain, known) do
       {:ok, contract} -> RuleValidation.requires_record_state?(operation, contract)
       _ -> false
     end
   end
 
-  def requires_prepared_record_state?(%Operation{}), do: false
+  def requires_prepared_record_state?(%Operation{}, _known), do: false
 
   @doc false
   @spec compile_flat(Operation.t(), keyword()) ::
@@ -93,36 +99,36 @@ defmodule SelectoUpdato.PortableCommand do
     result =
       with {:ok, contract} <- compile_contract(operation.domain),
            :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
-        compile_flat_internal(operation, public_options(opts))
+        compile_flat_internal(operation, public_options(opts), {operation.domain, contract})
       end
 
     invalidate_rejected_action(operation, result)
   end
 
   @doc false
-  def compile_flat_internal(%Operation{} = operation, opts) when is_list(opts) do
-    Selecto.Rule.Budget.with_scope(fn -> compile_flat_scoped(operation, opts) end)
+  def compile_flat_internal(%Operation{} = operation, opts, known \\ nil) when is_list(opts) do
+    Selecto.Rule.Budget.with_scope(fn -> compile_flat_scoped(operation, opts, known) end)
   end
 
-  defp compile_flat_scoped(operation, opts) do
-    # Library-only path for graph bindings and adapter-derived state. Compile
-    # the contract from the operation's own domain on every call.
+  defp compile_flat_scoped(operation, opts, known) do
+    # Library-only path for graph bindings and adapter-derived state. The
+    # contract always comes from the operation's own domain.
     result =
-      with {:ok, contract} <- compile_contract(operation.domain) do
+      with {:ok, contract} <- compile_contract(operation.domain, known) do
         do_compile_flat(operation, contract, opts)
       end
 
     invalidate_rejected_action(operation, result)
   end
 
-  defp compile_scoped(%Operation{} = operation, opts) do
+  defp compile_scoped(%Operation{} = operation, opts, known) do
     result =
       with :ok <-
              SharedContract.preflight(
                operation,
                Keyword.get(opts, :storage_backend)
              ) do
-        compile_nested_or_flat(operation, opts)
+        compile_nested_or_flat(operation, opts, known)
       end
 
     invalidate_rejected_action(operation, result)
@@ -661,8 +667,8 @@ defmodule SelectoUpdato.PortableCommand do
   defp record_state_predicate(%Operation{type: :update}, predicate, _assignments),
     do: {:ok, predicate}
 
-  defp compile_contract(domain) do
-    case WriteContract.compile(domain) do
+  defp compile_contract(domain, known \\ nil) do
+    case WriteContract.compile(domain, known) do
       {:ok, contract} -> {:ok, contract}
       {:error, error} -> {:error, Error.new(error.type, error.message, details: error.details)}
     end
@@ -2894,12 +2900,12 @@ defmodule SelectoUpdato.PortableCommand do
   @doc false
   # The root's tenant columns and pinned site set (nil when unpinned), handed
   # to graph children.
-  @spec graph_root_tenant(Operation.t(), map()) :: map() | nil
-  def graph_root_tenant(%Operation{} = operation, context) do
+  @spec graph_root_tenant(Operation.t(), map(), WriteContract.known() | nil) :: map() | nil
+  def graph_root_tenant(%Operation{} = operation, context, known \\ nil) do
     # The root tenant column is source.tenant_field, else the write scope's
     # tenant field: a root tenanted only by
     # writes.scope.tenant still checks its children's tenant columns.
-    with {:ok, contract} <- compile_contract(operation.domain),
+    with {:ok, contract} <- compile_contract(operation.domain, known),
          declared when not is_nil(declared) <-
            map_value(contract.source, :tenant_field) || get_in(contract.scope, [:tenant, :field]) do
       effective = effective_tenant_contract(contract, operation, context)
@@ -3177,21 +3183,21 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp term_names(_term), do: []
 
-  defp compile_nested_or_flat(operation, opts) do
-    case NestedGraph.detect_nested(operation) do
-      {:ok, _contract, true} ->
+  defp compile_nested_or_flat(operation, opts, known) do
+    case NestedGraph.detect_nested(operation, known) do
+      {:ok, contract, true} ->
         if map_size(Selecto.HostBindings.fields(operation.domain)) > 0,
           do:
             SharedContract.error(
               :unsupported_feature,
               "nested host-bound writes are unsupported"
             ),
-          else: NestedGraph.compile_internal(operation, opts)
+          else: NestedGraph.compile_internal(operation, opts, {operation.domain, contract})
 
       {:ok, contract, false} ->
-        # Contract was compiled from this operation's own domain within this
-        # call, so it is safe to reuse; the shared pipeline stays private so
-        # callers can never inject a foreign contract.
+        # The contract was compiled from this operation's own domain, so it is
+        # safe to reuse; the shared pipeline stays private so callers can never
+        # inject a foreign contract.
         with :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
           do_compile_flat(operation, contract, opts)
         end
@@ -3199,7 +3205,7 @@ defmodule SelectoUpdato.PortableCommand do
       :error ->
         # Nested detection could not even compile the contract; let the flat
         # path surface the precise contract error.
-        compile_flat_internal(operation, opts)
+        compile_flat_internal(operation, opts, known)
     end
   end
 

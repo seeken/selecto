@@ -125,12 +125,14 @@ defmodule SelectoUpdato.Executor do
     end)
   end
 
-  # One execute is one write transaction: one catalog scope.
+  # One execute is one write transaction: one catalog scope and one contract.
   defp do_execute_scoped(operation, selecto, compile_opts, opts) do
     capabilities = write_capabilities(selecto)
+    known = values_contract(operation)
 
-    with :ok <- ensure_native_rule_support(operation, selecto, capabilities),
-         {:ok, result} <- execute_write(operation, selecto, capabilities, compile_opts, opts) do
+    with :ok <- ensure_native_rule_support(operation, known, selecto, capabilities),
+         {:ok, result} <-
+           execute_write(operation, known, selecto, capabilities, compile_opts, opts) do
       {:ok, envelope(result, operation, opts)}
     else
       {:error, %Selecto.Write.Error{} = error} ->
@@ -144,8 +146,18 @@ defmodule SelectoUpdato.Executor do
     end
   end
 
-  defp execute_write(operation, selecto, capabilities, compile_opts, opts) do
-    prepared? = prepared_candidate_write?(operation, selecto, capabilities, opts)
+  # Every step of a write that carries values needs its contract. A write
+  # without values (a delete) can be refused before any step does, so its
+  # contract is left to the step that needs it.
+  defp values_contract(operation) do
+    case SelectoUpdato.NestedGraph.detect_nested(operation) do
+      {:ok, contract, _nested?} -> {operation.domain, contract}
+      :error -> nil
+    end
+  end
+
+  defp execute_write(operation, known, selecto, capabilities, compile_opts, opts) do
+    prepared? = prepared_candidate_write?(operation, known, selecto, capabilities, opts)
 
     compile_opts =
       SelectoUpdato.ColumnCatalog.options(compile_opts, operation, selecto, prepared?)
@@ -172,7 +184,7 @@ defmodule SelectoUpdato.Executor do
           |> Keyword.put(:protected_rule_transaction?, true)
 
         prepared_opts =
-          if PortableCommand.requires_prepared_record_state?(operation) do
+          if PortableCommand.requires_prepared_record_state?(operation, known) do
             Keyword.put(prepared_opts, :require_protected_record_state, true)
           else
             prepared_opts
@@ -180,7 +192,7 @@ defmodule SelectoUpdato.Executor do
 
         # Governance runs inside the adapter's transaction against the
         # protected state; only then does the write get its authorization.
-        prepare_candidate_write(operation, prepared_opts)
+        prepare_candidate_write(operation, known, prepared_opts)
       end
 
       # The preparation returns its own authorization; one supplied by the
@@ -191,22 +203,22 @@ defmodule SelectoUpdato.Executor do
         Keyword.drop(opts, [:candidate_state_provider, :authorization])
       )
     else
-      execute_unprepared(operation, selecto, compile_opts, opts)
+      execute_unprepared(operation, known, selecto, compile_opts, opts)
     end
   end
 
-  defp prepared_candidate_write?(operation, %Selecto{adapter: adapter}, capabilities, opts) do
+  defp prepared_candidate_write?(operation, known, %Selecto{adapter: adapter}, capabilities, opts) do
     native = native_rule_candidates?(capabilities)
 
     required_native =
       native and
-        requires_native_candidate?(operation)
+        requires_native_candidate?(operation, known)
 
     (required_native or
        (not Keyword.has_key?(opts, :candidate_state_provider) and
           not Keyword.has_key?(opts, :record_state_provider))) and
-      (required_native or SelectoUpdato.NestedGraph.nested?(operation) or
-         PortableCommand.requires_prepared_record_state?(operation)) and
+      (required_native or SelectoUpdato.NestedGraph.nested?(operation, known) or
+         PortableCommand.requires_prepared_record_state?(operation, known)) and
       is_atom(adapter) and Code.ensure_loaded?(adapter) and
       function_exported?(adapter, :execute_prepared_write, 3)
   end
@@ -234,11 +246,12 @@ defmodule SelectoUpdato.Executor do
   defp protected_upsert_candidates?(capabilities),
     do: Map.get(capabilities, :protected_upsert_candidates, false) == true
 
-  defp ensure_native_rule_support(operation, %Selecto{adapter: adapter}, capabilities) do
+  defp ensure_native_rule_support(operation, known, %Selecto{adapter: adapter}, capabilities) do
     sqlite? = sqlite_adapter?(adapter)
 
     cond do
-      operation.type == :upsert and PortableCommand.requires_prepared_record_state?(operation) and
+      operation.type == :upsert and
+        PortableCommand.requires_prepared_record_state?(operation, known) and
           not protected_upsert_candidates?(capabilities) ->
         {:error,
          Error.new(
@@ -248,7 +261,7 @@ defmodule SelectoUpdato.Executor do
          )}
 
       sqlite? and not native_rule_candidates?(capabilities) and
-          required_domain_rules?(operation.domain, operation.type) ->
+          required_domain_rules?(operation.domain, operation.type, known) ->
         {:error,
          Error.new(
            :unsupported_operation,
@@ -261,8 +274,8 @@ defmodule SelectoUpdato.Executor do
     end
   end
 
-  defp required_domain_rules?(domain, operation) do
-    case DomainWriteContract.compile(domain) do
+  defp required_domain_rules?(domain, operation, known \\ nil) do
+    case DomainWriteContract.compile(domain, known) do
       {:ok, contract} ->
         SelectoUpdato.RuleValidation.requires_storage_candidate?(operation, contract) or
           Enum.any?(contract.relationships, fn {_name, relationship} ->
@@ -301,31 +314,29 @@ defmodule SelectoUpdato.Executor do
     with :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
          {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
-         :ok <- preview_collection_rules(operation) do
+         known = DomainWriteContract.known(operation.domain),
+         :ok <- preview_collection_rules(operation, known) do
       Selecto.DBContext.preview(selecto, opts, fn scoped, opts ->
-        do_preview(operation, scoped, opts)
+        do_preview(operation, known, scoped, opts)
       end)
     end
   end
 
-  defp preview_collection_rules(operation) do
-    case DomainWriteContract.compile(operation.domain) do
-      {:ok, contract} ->
-        if operation.type in [:update, :upsert] and
-             SelectoUpdato.RuleValidation.protected_collection_rules?(contract, operation.type),
-           do:
-             {:error,
-              Error.new(:validation, "Protected collection preview requires execution state",
-                details: %{code: :required_data_rule_pending}
-              )},
-           else: :ok
+  # A domain without a contract is refused by the compiler below.
+  defp preview_collection_rules(_operation, nil), do: :ok
 
-      _ ->
-        :ok
-    end
+  defp preview_collection_rules(operation, {_domain, contract}) do
+    if operation.type in [:update, :upsert] and
+         SelectoUpdato.RuleValidation.protected_collection_rules?(contract, operation.type),
+       do:
+         {:error,
+          Error.new(:validation, "Protected collection preview requires execution state",
+            details: %{code: :required_data_rule_pending}
+          )},
+       else: :ok
   end
 
-  defp do_preview(%Operation{} = operation, %Selecto{} = selecto, opts) do
+  defp do_preview(%Operation{} = operation, known, %Selecto{} = selecto, opts) do
     operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts)
 
     compile_opts =
@@ -336,8 +347,8 @@ defmodule SelectoUpdato.Executor do
     capabilities = write_capabilities(selecto)
 
     result =
-      with :ok <- ensure_native_rule_support(operation, selecto, capabilities),
-           do: preview_write(operation, selecto, capabilities, compile_opts, opts)
+      with :ok <- ensure_native_rule_support(operation, known, selecto, capabilities),
+           do: preview_write(operation, known, selecto, capabilities, compile_opts, opts)
 
     case result do
       {:error, %Selecto.Write.Error{} = error} -> {:error, from_write_error(error)}
@@ -345,9 +356,9 @@ defmodule SelectoUpdato.Executor do
     end
   end
 
-  defp preview_write(operation, selecto, capabilities, compile_opts, opts) do
+  defp preview_write(operation, known, selecto, capabilities, compile_opts, opts) do
     prepared? =
-      prepared_candidate_write?(operation, selecto, capabilities, opts) and
+      prepared_candidate_write?(operation, known, selecto, capabilities, opts) and
         function_exported?(selecto.adapter, :preview_prepared_write, 3)
 
     compile_opts =
@@ -367,12 +378,13 @@ defmodule SelectoUpdato.Executor do
           |> Keyword.put(:protected_upsert_candidates?, protected_upsert?)
           |> Keyword.put(:native_rule_candidate?, native_candidates?)
 
-        PortableCommand.compile_internal(operation, prepared_opts)
+        PortableCommand.compile_internal(operation, prepared_opts, known)
       end
 
       selecto.adapter.preview_prepared_write(selecto.connection, prepare, opts)
     else
-      with {:ok, command, context} <- PortableCommand.compile_internal(operation, compile_opts) do
+      with {:ok, command, context} <-
+             PortableCommand.compile_internal(operation, compile_opts, known) do
         write_opts =
           opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
 
@@ -440,8 +452,8 @@ defmodule SelectoUpdato.Executor do
     end
   end
 
-  defp execute_unprepared(operation, selecto, compile_opts, opts) do
-    if PortableCommand.requires_prepared_record_state?(operation) do
+  defp execute_unprepared(operation, known, selecto, compile_opts, opts) do
+    if PortableCommand.requires_prepared_record_state?(operation, known) do
       {:error,
        Error.new(
          :unsupported_operation,
@@ -449,7 +461,8 @@ defmodule SelectoUpdato.Executor do
          details: %{code: :upsert_rule_strategy_unsupported}
        )}
     else
-      with {:ok, command, context} <- PortableCommand.compile_internal(operation, compile_opts) do
+      with {:ok, command, context} <-
+             PortableCommand.compile_internal(operation, compile_opts, known) do
         write_opts =
           opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
 
@@ -465,8 +478,8 @@ defmodule SelectoUpdato.Executor do
     end
   end
 
-  defp prepare_candidate_write(operation, prepared_opts) do
-    case PortableCommand.compile_internal(operation, prepared_opts) do
+  defp prepare_candidate_write(operation, known, prepared_opts) do
+    case PortableCommand.compile_internal(operation, prepared_opts, known) do
       {:ok, write, context} ->
         GovernedWrite.prepared(write, context)
 
@@ -475,10 +488,10 @@ defmodule SelectoUpdato.Executor do
     end
   end
 
-  defp requires_native_candidate?(operation) do
-    case DomainWriteContract.compile(operation.domain) do
+  defp requires_native_candidate?(operation, known) do
+    case DomainWriteContract.compile(operation.domain, known) do
       {:ok, contract} ->
-        SelectoUpdato.NestedGraph.nested?(operation) or
+        SelectoUpdato.NestedGraph.nested?(operation, known) or
           SelectoUpdato.RuleValidation.requires_storage_candidate?(operation.type, contract)
 
       _ ->

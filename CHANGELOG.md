@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Previewing or executing one governed write is faster: the domain's write contract is looked up once and passed along, instead of at every step. It is reused only for the exact domain it was compiled from. The checks, refusals and SQL are unchanged.
+
 - Loading a domain that declares no field or association synonyms is faster. The synonym checks and their messages are unchanged.
 
 - PostgreSQL reads that set no time zone no longer ask the session for its zone and date when nothing in the read uses them. Such a read is one statement again, with no transaction of its own. Reads that use a zone or today, contain host SQL or a CTE or LATERAL builder function, or report `timezone` in their response still ask once. The time a read may take is the same either way: 30 seconds or its `timeout:`. DuckDB reads still always ask. An adapter that wraps the PostgreSQL adapter keeps asking too, unless it declares `read_clock_independence/0` itself (see `Selecto.DB.Adapter`).
