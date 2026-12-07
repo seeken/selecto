@@ -143,7 +143,7 @@ defmodule Selecto.Performance.Hooks do
   def with_hooks(selecto, execution_fn, options \\ []) do
     Selecto.Transaction.public_operation(selecto, fn ->
       options =
-        if match?(%Selecto{runtime: %{metadata: %{transaction_scope: _}}}, selecto),
+        if options[:cache] && Selecto.Transaction.active?(selecto),
           do: Keyword.put(options, :cache, false),
           else: options
 

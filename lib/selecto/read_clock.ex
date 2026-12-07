@@ -86,7 +86,7 @@ defmodule Selecto.ReadClock do
     :ok = with_context(structural, fn -> Selecto.GroupingSets.check!(structural) end)
     adapter = RuntimeContext.adapter(query)
     scoped? = match?(%{metadata: %{transaction_scope: _}}, query.runtime)
-    host? = not scoped? and host_transaction?(adapter, query)
+    host? = not scoped? and Selecto.Transaction.host?(query)
 
     needs_scope? =
       is_nil(query.set[:timezone]) and is_nil(opts[:default_timezone]) and
@@ -121,13 +121,6 @@ defmodule Selecto.ReadClock do
          do: Selecto.Executor.with_read_timeout(opts, read),
          else: read.()
     end
-  end
-
-  # Query only the adapter's held connection, including an aborted host frame.
-  # Older adapters retain their existing transaction path.
-  defp host_transaction?(adapter, query) do
-    Selecto.AdapterSupport.callback_available?(adapter, :in_transaction?, 1) and
-      adapter.in_transaction?(RuntimeContext.connection(query))
   end
 
   defp read_in_transaction(query, opts, fun, failure) do

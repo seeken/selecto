@@ -78,7 +78,7 @@ defmodule Selecto.Executor do
     # Transaction reads must neither consume committed snapshots from the shared
     # cache nor publish rows that can still be rolled back.
     opts =
-      if match?(%{metadata: %{transaction_scope: _}}, selecto.runtime),
+      if opts[:cache] && Selecto.Transaction.active?(selecto),
         do: Keyword.put(opts, :cache, false),
         else: opts
 

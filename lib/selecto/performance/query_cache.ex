@@ -227,7 +227,7 @@ defmodule Selecto.Performance.QueryCache do
   def cached_execute(selecto, execute_fn, options \\ []) do
     result =
       with :ok <- Selecto.Transaction.validate_scope(selecto) do
-        if match?(%Selecto{runtime: %{metadata: %{transaction_scope: _}}}, selecto),
+        if Selecto.Transaction.active?(selecto),
           do: execute_fn.(selecto),
           else: do_cached_execute(selecto, execute_fn, options)
       end

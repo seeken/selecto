@@ -68,6 +68,43 @@ defmodule Selecto.Performance.QueryCacheScopeTest do
              QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
   end
 
+  defmodule HostAdapter do
+    defdelegate connect(connection), to: Adapter
+    def supports?(feature), do: feature == :execute_timeout
+    defdelegate placeholder(index), to: Adapter
+    defdelegate quote_identifier(identifier), to: Adapter
+
+    def in_transaction?(_connection), do: Process.get(:host_transaction, false)
+    def execute(_connection, _sql, _params, _opts), do: {:ok, Process.get(:host_rows)}
+  end
+
+  test "reads in a host transaction neither use nor publish shared cache entries", ctx do
+    engine =
+      ctx.engine.domain
+      |> Selecto.configure!(self(), adapter: HostAdapter, rollup_sort_fix: false)
+      |> Selecto.select(["id"])
+      |> Selecto.timezone("UTC")
+
+    read = fn rows ->
+      Process.put(:host_rows, %{rows: rows, columns: ["id"]})
+      assert {:ok, {read, _, _}} = Selecto.execute(engine, cache: true)
+      read
+    end
+
+    Process.put(:host_transaction, true)
+    assert [[1], [99]] = read.([[1], [99]])
+    assert {:ok, :local} = QueryCache.cached_execute(engine, fn _ -> {:ok, :local} end)
+
+    Process.put(:host_transaction, false)
+    assert [[1]] = read.([[1]])
+    assert [[1]] = read.([[2]])
+    assert {:ok, :committed} = QueryCache.cached_execute(engine, fn _ -> {:ok, :committed} end)
+
+    Process.put(:host_transaction, true)
+    assert [[1], [99]] = read.([[1], [99]])
+    assert {:ok, :local} = QueryCache.cached_execute(engine, fn _ -> {:ok, :local} end)
+  end
+
   test "an escaped engine is refused even when its query is already cached", ctx do
     assert {:ok, :committed} =
              QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)

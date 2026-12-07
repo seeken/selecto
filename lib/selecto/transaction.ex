@@ -189,6 +189,24 @@ defmodule Selecto.Transaction do
   defp nested_failure(_reason),
     do: Error.new(:transaction_rollback, "Nested transaction failed", code: :transaction_rollback)
 
+  # Rows read inside any open transaction, Selecto's or the host's, must stay
+  # out of the shared result cache.
+  @doc false
+  def active?(%Selecto{runtime: %Context{metadata: %{transaction_scope: _scope}}}), do: true
+  def active?(selecto), do: host?(selecto)
+
+  # Query only the adapter's held connection, including an aborted host frame.
+  # Adapters without the callback report no host transaction.
+  @doc false
+  def host?(%Selecto{runtime: %Context{}} = selecto) do
+    adapter = Context.adapter(selecto)
+
+    Selecto.AdapterSupport.callback_available?(adapter, :in_transaction?, 1) and
+      adapter.in_transaction?(Context.connection(selecto))
+  end
+
+  def host?(_selecto), do: false
+
   @doc false
   def scope_stream(selecto, {:ok, enumerable}) do
     case selecto do
