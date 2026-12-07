@@ -186,12 +186,11 @@ defmodule Selecto.ReadClock do
       declares_independence?(RuntimeContext.adapter(query))
   end
 
-  # An adapter written before this capability may not expect the question.
+  # The adapter names itself: an adapter that wraps another and delegates this
+  # to it answers with the other's name, and so has not declared anything.
   defp declares_independence?(adapter) do
-    Selecto.AdapterSupport.callback_available?(adapter, :supports?, 1) and
-      adapter.supports?(:read_clock_independence) == true
-  rescue
-    _exception -> false
+    Selecto.AdapterSupport.callback_available?(adapter, :read_clock_independence, 0) and
+      adapter.read_clock_independence() == adapter
   end
 
   # `fun` on the query with no clock: its result, or @clock_required.

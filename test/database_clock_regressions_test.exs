@@ -8,6 +8,7 @@ defmodule Selecto.DatabaseClockRegressionsTest do
     defdelegate quote_identifier(field), to: SelectoDBPostgreSQL.Adapter
     def name, do: :postgresql
     def supports?(_), do: true
+    def read_clock_independence, do: __MODULE__
 
     def transaction(connection, fun, opts) do
       send(self(), {:checkout_timeout, opts[:timeout]})

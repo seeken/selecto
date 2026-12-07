@@ -25,15 +25,19 @@ defmodule Selecto.DB.Adapter do
   Read clock independence contract:
 
   - PostgreSQL and DuckDB reads without a zone sample the session's zone and
-    date. Core skips that for a read whose compile never asks for them, but only
-    on an adapter whose `supports?(:read_clock_independence)` is `true`.
-  - Return `true` only when rendering, `prepare_read/2`, parameter encoding and
+    date, in a transaction that they open for it. Core skips both for a read
+    whose compile never asks for them, but only on an adapter that declares it:
+    `read_clock_independence/0` returns the adapter's own module
+    (`def read_clock_independence, do: __MODULE__`). Any other answer, or none,
+    keeps the sample on every read.
+  - Declare it only when rendering, `prepare_read/2`, parameter encoding and
     result or stream decoding take the zone and today from the operation they
     are given and never from the query, and `prepare_read/2` sends no SQL.
-  - Only exactly `true` counts. Any other answer, or none, keeps the sample on
-    every read. A catch-all `supports?(_feature), do: true` answers this too: an
-    adapter that has one and does not meet the rule above needs a
-    `supports?(:read_clock_independence), do: false` clause before it.
+  - Declare it also only when nothing depends on the sample or its transaction
+    being there, such as a tenant setting applied in `transaction/3`, and when a
+    read that times out is over before `execute/4` returns.
+  - An adapter that wraps another must declare this itself. Delegating the
+    callback returns the wrapped module, which does not count.
   - A read that skips the sample has no transaction, so `execute/4` takes the
     connection itself. Its options carry `selecto_checkout_timeout: milliseconds`,
     the time that transaction would have allowed. Where the driver limits a
@@ -255,8 +259,14 @@ defmodule Selecto.DB.Adapter do
   @callback qualify_tenant_prefix(Selecto.t(), iodata()) ::
               {:ok, String.t()} | {:error, Selecto.Error.t()}
   @callback supports?(atom()) :: boolean()
+  @doc """
+  Optional. The adapter's own module (`__MODULE__`), to declare that its reads do
+  not depend on the session clock sample: see "Read clock independence contract".
+  """
+  @callback read_clock_independence() :: module()
 
   @optional_callbacks qualify_tenant_prefix: 2,
+                      read_clock_independence: 0,
                       adapter_contract_version: 0,
                       execute_query: 4,
                       parameter_placeholder: 2,

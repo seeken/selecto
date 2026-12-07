@@ -25,7 +25,7 @@ defmodule Selecto.ReadClockIndependenceTest do
         def dialect, do: Selecto.ReadClockIndependenceTest.Dialect
         def name, do: :postgresql
 
-        def supports?(:read_clock_independence), do: unquote(opts[:independence])
+        unquote(opts[:do])
         def supports?(_feature), do: true
 
         # The test process is the connection: streams run in another process.
@@ -57,23 +57,43 @@ defmodule Selecto.ReadClockIndependenceTest do
   end
 
   defmodule Adapter do
-    use Recording, independence: true
+    use Recording, do: def(read_clock_independence, do: __MODULE__)
   end
 
   defmodule SilentAdapter do
-    use Recording, independence: false
-  end
-
-  defmodule StrictAdapter do
-    use Recording, independence: raise("unknown feature")
+    use Recording, []
   end
 
   defmodule TruthyAdapter do
-    use Recording, independence: :partly
+    use Recording, do: def(read_clock_independence, do: true)
+  end
+
+  # Wraps Adapter, and delegates everything but the transaction, which the host
+  # relies on to run before each read.
+  defmodule WrappingAdapter do
+    for {name, arity} <- Adapter.__info__(:functions), {name, arity} != {:transaction, 3} do
+      args = Macro.generate_arguments(arity, __MODULE__)
+      defdelegate unquote(name)(unquote_splicing(args)), to: Adapter
+    end
+
+    def transaction(test, fun, opts) do
+      send(test, :tenant_set)
+      Adapter.transaction(test, fun, opts)
+    end
+  end
+
+  # Meets the contract itself, and says so.
+  defmodule DeclaringWrapper do
+    for {name, arity} <- Adapter.__info__(:functions), name != :read_clock_independence do
+      args = Macro.generate_arguments(arity, __MODULE__)
+      defdelegate unquote(name)(unquote_splicing(args)), to: Adapter
+    end
+
+    def read_clock_independence, do: __MODULE__
   end
 
   defmodule PoolAdapter do
-    use Recording, independence: true
+    use Recording, do: def(read_clock_independence, do: __MODULE__)
     def stream_scope(_connection), do: :producer
   end
 
@@ -349,11 +369,15 @@ defmodule Selecto.ReadClockIndependenceTest do
   end
 
   test "an adapter that does not declare independence keeps the sample" do
-    for adapter <- [SilentAdapter, StrictAdapter, TruthyAdapter] do
+    for adapter <- [SilentAdapter, TruthyAdapter, WrappingAdapter] do
       read = query(domain(), adapter)
       assert {:ok, _} = Selecto.execute(read)
       assert {adapter, sent()} == {adapter, [:begin, :sample, :statement]}
     end
+
+    assert_received :tenant_set
+    assert {:ok, _} = Selecto.execute(query(domain(), DeclaringWrapper))
+    assert sent() == [:statement]
   end
 
   test "a read with no zone stays out of the result cache, sampled or not" do
