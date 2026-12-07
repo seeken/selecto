@@ -178,6 +178,16 @@ defmodule Selecto.Builder.Provenance do
 
   def count_filter, do: Process.put(@nodes, Process.get(@nodes, 0) + 1)
 
+  @doc "What has been marked and counted so far, for restore_counts/1."
+  def counts, do: {Process.get(@raw, false), Process.get(@nodes, 0)}
+
+  @doc "Forgets what was marked and counted since counts/0, by a compile that was dropped."
+  def restore_counts({raw, nodes}) do
+    Process.put(@raw, raw)
+    Process.put(@nodes, nodes)
+    :ok
+  end
+
   @doc "Runs `fun`: `{result, marked?, filter_nodes}`, adding to any outer capture."
   def capture(fun) do
     raw = Process.get(@raw, false)

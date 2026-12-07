@@ -5,6 +5,7 @@ defmodule Selecto.ReadClock do
   """
 
   alias Selecto.Builder.OwnerKey
+  alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Runtime.Context, as: RuntimeContext
   @context_key {__MODULE__, :context}
@@ -193,11 +194,18 @@ defmodule Selecto.ReadClock do
       adapter.read_clock_independence() == adapter
   end
 
-  # `fun` on the query with no clock: its result, or @clock_required.
+  # `fun` on the query with no clock: its result, or @clock_required. A dropped
+  # attempt leaves nothing in the counts of a compile around it.
   defp attempt(query, fun) do
-    fun.(put_in(query.set[:read_clock_resolved], false))
-  catch
-    :throw, @clock_required -> @clock_required
+    counts = Provenance.counts()
+
+    try do
+      fun.(put_in(query.set[:read_clock_resolved], false))
+    catch
+      :throw, @clock_required ->
+        Provenance.restore_counts(counts)
+        @clock_required
+    end
   end
 
   defp read_clocked(query, opts, fun, :sample),

@@ -469,6 +469,19 @@ defmodule Selecto.ReadClockIndependenceTest do
              unresolved |> ReadClock.release() |> Selecto.select(["age"]) |> Selecto.to_sql()
   end
 
+  test "a compile dropped for want of a clock does not count towards the filter limit" do
+    filters = List.duplicate({"name", nil}, 25_000) ++ [{"age", {:>, 0}}]
+    nested = put_in(query().set[:filtered], filters)
+
+    read =
+      Selecto.with_cte(query(), "nested", fn ->
+        assert {:ok, _} = Selecto.execute(nested)
+        query()
+      end)
+
+    assert {:ok, _} = Selecto.execute(read)
+  end
+
   test "an abandoned compile is not reported" do
     test = self()
     handler = {__MODULE__, make_ref()}
