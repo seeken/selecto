@@ -535,14 +535,10 @@ defmodule Selecto.Executor do
 
   defp lateral_query(_spec, _query), do: []
 
-  # A builder is host code: it could use the zone or date of the query it
-  # receives, or run reads and transactions of its own.
   defp built(builders) do
-    Selecto.ReadClock.require_clock!()
-
     Enum.flat_map(builders, fn builder ->
       try do
-        case builder.() do
+        case Selecto.ReadClock.builder(builder) do
           %{domain: domain} = inner when is_map(domain) -> [inner]
           _other -> []
         end
@@ -748,12 +744,16 @@ defmodule Selecto.Executor do
         Selecto.ReadClock.unresolved?(selecto) ->
           # A compile dropped for want of a clock is not the read's compile: its
           # span opens, from when the work began, once the outcome is known.
-          Selecto.Telemetry.deferred_span([:compile], %{}, fn ->
-            capture_execution_read(selecto)
-          end)
+          Selecto.ReadClock.observe(
+            &Selecto.Telemetry.deferred_span([:compile], %{}, &1),
+            fn -> capture_execution_read(selecto) end
+          )
 
         true ->
-          Selecto.Telemetry.span([:compile], %{}, fn -> capture_execution_read(selecto) end)
+          Selecto.ReadClock.observe(
+            &Selecto.Telemetry.span([:compile], %{}, &1),
+            fn -> capture_execution_read(selecto) end
+          )
       end
 
     compiled = %{

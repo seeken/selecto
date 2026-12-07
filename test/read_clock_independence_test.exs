@@ -286,12 +286,12 @@ defmodule Selecto.ReadClockIndependenceTest do
     end
   end
 
-  test "a read inside a compile without a clock drops that compile, even if caught" do
+  test "a read inside a builder drops a compile without a clock, even if caught" do
     unresolved = put_in(query().set[:read_clock_resolved], false)
 
     attempt = fn fields ->
       try do
-        Selecto.execute(Selecto.select(query(), fields))
+        ReadClock.builder(fn -> Selecto.execute(Selecto.select(query(), fields)) end)
       catch
         :throw, _ -> :caught
       end
@@ -467,6 +467,98 @@ defmodule Selecto.ReadClockIndependenceTest do
 
     assert {_sql, _params} =
              unresolved |> ReadClock.release() |> Selecto.select(["age"]) |> Selecto.to_sql()
+  end
+
+  # Runs `outer` with a handler that reads `inner` at each compile event.
+  defp handled(event, outer, inner) do
+    test = self()
+    handler = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler,
+      [:selecto, :telemetry, :compile, event],
+      fn _, _, _, _ ->
+        if self() == test and is_nil(Process.put(:handling, true)) do
+          result = Selecto.execute(inner)
+          Process.delete(:handling)
+          send(test, {:handled, result, statements()})
+        end
+      end,
+      nil
+    )
+
+    sent()
+    result = Selecto.execute(outer)
+    kept? = Enum.any?(:telemetry.list_handlers([:selecto]), &(&1.id == handler))
+    :telemetry.detach(handler)
+    {result, statements(), kept?, handled()}
+  end
+
+  defp handled do
+    receive do
+      {:handled, result, statements} -> [{result, statements} | handled()]
+    after
+      0 -> []
+    end
+  end
+
+  defp statements do
+    receive do
+      {:statement, sql, params} -> [{sql, params} | statements()]
+      event when event in [:begin, :sample] -> statements()
+    after
+      0 -> []
+    end
+  end
+
+  test "a telemetry handler's own read keeps its own clock, and the handler stays attached" do
+    march = Selecto.filter(query(), [{"at", {:on, "2026-03"}}])
+
+    reads = [
+      plain: query(),
+      session: march,
+      zoned: Selecto.timezone(march, "America/Los_Angeles"),
+      other_zone: Selecto.timezone(march, "Asia/Tokyo"),
+      token: Selecto.as_of(march, "yesterday"),
+      cte: Selecto.with_cte(march, "march", fn -> march end)
+    ]
+
+    alone = fn read ->
+      sent()
+      {Selecto.execute(read), statements()}
+    end
+
+    for event <- [:start, :stop], {outer_name, outer} <- reads, {inner_name, inner} <- reads do
+      name = {event, outer_name, inner_name}
+      {result, statements, kept?, handled} = handled(event, outer, inner)
+      assert {name, true} == {name, kept?}
+      assert {name, {result, statements}} == {name, alone.(outer)}
+      assert {name, handled} == {name, [alone.(inner)]}
+    end
+  end
+
+  test "a read other host code starts during a compile is not part of it" do
+    unresolved = put_in(query().set[:read_clock_resolved], false)
+
+    tokyo =
+      query() |> Selecto.filter([{"at", {:on, "2026-03"}}]) |> Selecto.timezone("Asia/Tokyo")
+
+    denver = put_in(query().set[:read_clock_resolved], true) |> Selecto.timezone("America/Denver")
+    assert {:ok, _} = Selecto.execute(tokyo)
+    expected = statements()
+
+    for outer <- [unresolved, denver] do
+      assert {:ok, _} = ReadClock.compile(outer, fn -> Selecto.execute(tokyo) end)
+      assert statements() == expected
+    end
+
+    # What the compile itself consulted is still known after it.
+    assert catch_throw(
+             ReadClock.compile(unresolved, fn ->
+               catch_throw(ReadClock.zone(unresolved))
+               Selecto.execute(tokyo)
+             end)
+           ) == {ReadClock, :clock_required}
   end
 
   test "a compile dropped for want of a clock does not count towards the filter limit" do

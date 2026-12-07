@@ -123,15 +123,10 @@ defmodule Selecto.Builder.CteSql do
     end)
   end
 
-  # Generate SQL for individual CTE. Its builders are host code.
-  defp generate_cte_sql(%Spec{} = spec) do
-    Selecto.ReadClock.require_clock!()
-    do_generate_cte_sql(spec)
-  end
-
-  defp do_generate_cte_sql(%Spec{type: :normal} = spec) do
+  # Generate SQL for individual CTE
+  defp generate_cte_sql(%Spec{type: :normal} = spec) do
     # Execute the query builder to get the Selecto query
-    selecto_query = spec.query_builder.()
+    selecto_query = Selecto.ReadClock.builder(spec.query_builder)
     # Generate SQL from the Selecto query
     {sql_iodata, _aliases} = Sql.build_iodata(selecto_query, [])
     sql_iodata = rewrite_cte_root_alias(sql_iodata, spec.name)
@@ -153,12 +148,16 @@ defmodule Selecto.Builder.CteSql do
     {cte_definition, params}
   end
 
-  defp do_generate_cte_sql(%Spec{type: :recursive} = spec) do
+  defp generate_cte_sql(%Spec{type: :recursive} = spec) do
     # For recursive CTEs, we need special handling of the CTE reference
     cte_ref = create_cte_reference(spec.name)
 
     {base_selecto, recursive_selecto, columns} =
-      bound_recursion(spec, spec.base_query.(), spec.recursive_query.(cte_ref))
+      bound_recursion(
+        spec,
+        Selecto.ReadClock.builder(spec.base_query),
+        Selecto.ReadClock.builder(fn -> spec.recursive_query.(cte_ref) end)
+      )
 
     # Execute base query
     {base_sql_iodata, _base_aliases} = Sql.build_iodata(base_selecto, [])

@@ -10,6 +10,7 @@ defmodule Selecto.ReadClock do
   alias Selecto.Runtime.Context, as: RuntimeContext
   @context_key {__MODULE__, :context}
   @consulted_key {__MODULE__, :consulted}
+  @builder_key {__MODULE__, :builder}
   @clock_required {__MODULE__, :clock_required}
 
   @tokens ~w(yesterday end_of_last_week end_of_last_month end_of_last_quarter end_of_last_year)
@@ -88,10 +89,10 @@ defmodule Selecto.ReadClock do
   @doc false
   # The same for a lazy stream on a connection its caller holds: the sample
   # (prepare/2) opens no transaction, which would end before the rows are read.
-  def with_prepared_read(query, opts, fun) do
-    require_clock!()
-    query = release(query)
+  def with_prepared_read(query, opts, fun),
+    do: as_own_read(fn -> do_with_prepared_read(release(query), opts, fun) end)
 
+  defp do_with_prepared_read(query, opts, fun) do
     if samples?(query, opts) and on_demand?(query, opts) do
       with @clock_required <- attempt(query, fun),
            {:ok, prepared} <- prepare(query, opts),
@@ -101,12 +102,10 @@ defmodule Selecto.ReadClock do
     end
   end
 
-  defp with_read(query, opts, fun, clock) do
-    # A read started while another compiles without a clock takes that read's
-    # clock, so the other must have one first.
-    require_clock!()
-    query = release(query)
+  defp with_read(query, opts, fun, clock),
+    do: as_own_read(fn -> do_with_read(release(query), opts, fun, clock) end)
 
+  defp do_with_read(query, opts, fun, clock) do
     # Ordering equivalence may compile selected clock expressions. Validate on
     # a disposable connection-free query so that even that path cannot issue
     # a session-zone lookup before a structural refusal.
@@ -579,6 +578,62 @@ defmodule Selecto.ReadClock do
       {nil, {kind, reason, stacktrace}} -> :erlang.raise(kind, reason, stacktrace)
     end
   end
+
+  @doc false
+  # Runs `span` around `fun`, the compile it reports. Telemetry handlers are host
+  # code: they run outside the compile's clock, and `fun` runs inside it. Without
+  # a clock, a compile that consults one throws, so its span is never finished.
+  def observe(span, fun) do
+    case Process.get(@context_key) do
+      nil ->
+        span.(fun)
+
+      :unresolved ->
+        # Already consulted, and caught: this compile will be dropped.
+        if Process.get(@consulted_key), do: clock_required!()
+        isolated(fn -> span.(fn -> compile_without_clock(fun) end) end)
+
+      context ->
+        isolated(fn -> span.(fn -> in_context(context, fun) end) end)
+    end
+  end
+
+  @doc false
+  # Runs a CTE or LATERAL builder. It is host code: it could use the zone or date
+  # of the query it receives, so the read needs its clock first. The reads it runs
+  # itself take that clock too, because the statement holds what they find.
+  def builder(fun) do
+    require_clock!()
+    previous = Process.put(@builder_key, true)
+
+    try do
+      fun.()
+    after
+      restore({@builder_key, previous})
+    end
+  end
+
+  # A read that other host code starts while a read compiles, such as a telemetry
+  # or log handler, is not part of that read and takes nothing from its clock.
+  defp as_own_read(fun) do
+    if Process.get(@builder_key) || is_nil(Process.get(@context_key)),
+      do: fun.(),
+      else: isolated(fun)
+  end
+
+  defp isolated(fun) do
+    outer =
+      for key <- [@context_key, @consulted_key, @builder_key], do: {key, Process.delete(key)}
+
+    try do
+      fun.()
+    after
+      Enum.each(outer, &restore/1)
+    end
+  end
+
+  defp restore({key, nil}), do: Process.delete(key)
+  defp restore({key, value}), do: Process.put(key, value)
 
   @doc false
   # For builders of text or callbacks that could depend on the zone or today
