@@ -69,10 +69,10 @@ defmodule Selecto.Domain.Contract.ComputedPredicates do
   def to_filter([op, field]) when op in [:not_null, "not_null"], do: {field, :not_null}
 
   def to_filter([op, field, values]) when op in [:in, "in"] and is_list(values),
-    do: {field, {:in, values}}
+    do: {field, {:in, Enum.map(values, &value_operand/1)}}
 
   def to_filter([op, field, left, right]) when op in [:between, "between"],
-    do: {field, {:between, left, right}}
+    do: {field, {:between, value_operand(left), value_operand(right)}}
 
   def to_filter([op, field, value]) when op in [:eq, "eq"], do: {field, value_operand(value)}
 

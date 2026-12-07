@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Resolve portable parameters in both `between` bounds and every `in` list member through the same typed segment parameter contract as `eq`, including nested boolean and related filters.
+
 - Default omitted authored `schemas` to an empty registry on the returned runtime domain, through configure and query execution. Query-library dotted projection fields require a declared join; unsupported portable `starts_with` and `csv_in` segment arrays refuse at load with `invalid_query_library`. Native tuple text predicates retain their existing behavior.
 
 - Resolve parameters transitively through segment includes and groups, accept native atom parameter keys with portable string operands, and suppress redundant field findings under unknown `exists` associations.

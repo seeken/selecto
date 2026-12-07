@@ -1,0 +1,2033 @@
+{
+  "reference": "Perl ae19331, public apply_segment and SQLite execution; synthetic items fixture",
+  "cases": [
+    {
+      "id": "v1/eq",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v2/eq",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v1/ne",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "ne",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v2/ne",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "ne",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v1/gt",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "gt",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v2/gt",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "gt",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v1/gte",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "gte",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v2/gte",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "gte",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v1/lt",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "lt",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "id": "v2/lt",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "lt",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "id": "v1/lte",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "lte",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v2/lte",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "lte",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v1/between-lower",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "between",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ],
+                  4
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v2/between-lower",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "between",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ],
+                  4
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v1/between-upper",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "between",
+                  "id",
+                  2,
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 4
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v2/between-upper",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "between",
+                  "id",
+                  2,
+                  [
+                    "param",
+                    "n"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 4
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v1/between-both",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "between",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ],
+                  [
+                    "param",
+                    "m"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                },
+                "m": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": "2",
+        "m": "4"
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v2/between-both",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "between",
+                  "id",
+                  [
+                    "param",
+                    "n"
+                  ],
+                  [
+                    "param",
+                    "m"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                },
+                "m": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": "2",
+        "m": "4"
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v1/in-first",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "in",
+                  "name",
+                  [
+                    [
+                      "param",
+                      "p"
+                    ],
+                    "apple"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "p": "fig"
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v2/in-first",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "in",
+                  "name",
+                  [
+                    [
+                      "param",
+                      "p"
+                    ],
+                    "apple"
+                  ]
+                ]
+              ],
+              "parameters": {
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "p": "fig"
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v1/in-last",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "in",
+                  "name",
+                  [
+                    "apple",
+                    [
+                      "param",
+                      "p"
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "p": "fig"
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v2/in-last",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "in",
+                  "name",
+                  [
+                    "apple",
+                    [
+                      "param",
+                      "p"
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "p": "fig"
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v1/in-all",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "in",
+                  "id",
+                  [
+                    [
+                      "param",
+                      "n"
+                    ],
+                    [
+                      "param",
+                      "m"
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                },
+                "m": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": "2",
+        "m": 4
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v2/in-all",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "in",
+                  "id",
+                  [
+                    [
+                      "param",
+                      "n"
+                    ],
+                    [
+                      "param",
+                      "m"
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                },
+                "m": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": "2",
+        "m": 4
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v1/nested",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "not",
+                  [
+                    "or",
+                    [
+                      "between",
+                      "id",
+                      [
+                        "param",
+                        "n"
+                      ],
+                      4
+                    ],
+                    [
+                      "in",
+                      "name",
+                      [
+                        "apple",
+                        [
+                          "param",
+                          "p"
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                },
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2,
+        "p": "fig"
+      },
+      "rows": [
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v2/nested",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "not",
+                  [
+                    "or",
+                    [
+                      "between",
+                      "id",
+                      [
+                        "param",
+                        "n"
+                      ],
+                      4
+                    ],
+                    [
+                      "in",
+                      "name",
+                      [
+                        "apple",
+                        [
+                          "param",
+                          "p"
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                },
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2,
+        "p": "fig"
+      },
+      "rows": [
+        [
+          5
+        ]
+      ]
+    },
+    {
+      "id": "v1/exists-between",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          },
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Id"
+              },
+              "name": {
+                "type": "string",
+                "description": "Name"
+              }
+            },
+            "associations": {},
+            "fields": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "exists",
+                  "par",
+                  [
+                    "between",
+                    "id",
+                    [
+                      "param",
+                      "n"
+                    ],
+                    4
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v2/exists-between",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Id"
+              },
+              "name": {
+                "type": "string",
+                "description": "Name"
+              }
+            },
+            "associations": {}
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "exists",
+                  "par",
+                  [
+                    "between",
+                    "id",
+                    [
+                      "param",
+                      "n"
+                    ],
+                    4
+                  ]
+                ]
+              ],
+              "parameters": {
+                "n": {
+                  "type": "integer",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "n": 2
+      },
+      "rows": [
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ]
+      ]
+    },
+    {
+      "id": "v1/exists-in",
+      "document": {
+        "schema_version": 1,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          },
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Id"
+              },
+              "name": {
+                "type": "string",
+                "description": "Name"
+              }
+            },
+            "associations": {},
+            "fields": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "exists",
+                  "par",
+                  [
+                    "in",
+                    "name",
+                    [
+                      "apple",
+                      [
+                        "param",
+                        "p"
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "p": "fig"
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    },
+    {
+      "id": "v2/exists-in",
+      "document": {
+        "schema_version": 2,
+        "name": "Parameters",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Id"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Id"
+              },
+              "name": {
+                "type": "string",
+                "description": "Name"
+              }
+            },
+            "associations": {}
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "exists",
+                  "par",
+                  [
+                    "in",
+                    "name",
+                    [
+                      "apple",
+                      [
+                        "param",
+                        "p"
+                      ]
+                    ]
+                  ]
+                ]
+              ],
+              "parameters": {
+                "p": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "params": {
+        "p": "fig"
+      },
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  ]
+}
