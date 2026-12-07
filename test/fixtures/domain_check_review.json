@@ -5231,6 +5231,1125 @@
       "expected_domain": "Items",
       "expected_schema_version": 2,
       "expected_fingerprint": "7520a2e1d7bcb99a809f7833d13d5fcbfe91154de5e2c2a4b1125f5115603df1"
+    },
+    {
+      "id": "root_v1_null_schemas",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": null,
+        "joins": {}
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "root_v1_null_joins",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "root_v1_null_writes",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "root_v1_null_actions",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "actions": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "v1_unknown_filter_field",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "nope",
+                  1
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B1"
+      ]
+    },
+    {
+      "id": "v1_unknown_field_operand",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "field",
+                    "nope"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "v1_unknown_param_operand",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "param",
+                    "zz"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_segment_parameter",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "v1_missing_schemas",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "joins": {}
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "v1_dotted_projection",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          },
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Identifier"
+              },
+              "title": {
+                "type": "string",
+                "description": "Title"
+              }
+            },
+            "fields": [
+              "id",
+              "title"
+            ]
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "projections": {
+            "p": {
+              "fields": [
+                "par.title"
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "v1_operator_starts_with",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "starts_with",
+                  "name",
+                  "x"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "v1_operator_csv_in",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "csv_in",
+                  "id",
+                  "1,2"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "root_v2_null_schemas",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": null,
+        "joins": {}
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "root_v2_null_joins",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "root_v2_null_writes",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "root_v2_null_actions",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "actions": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "v2_unknown_filter_field",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "nope",
+                  1
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B1"
+      ]
+    },
+    {
+      "id": "v2_unknown_field_operand",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "field",
+                    "nope"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "v2_unknown_param_operand",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "param",
+                    "zz"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_segment_parameter",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "v2_missing_schemas",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "joins": {}
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": "864c62c438d40931b05be034a6ea143b6d914c31a3027c8d7b0421184495bac9"
+    },
+    {
+      "id": "v2_dotted_projection",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Identifier"
+              },
+              "title": {
+                "type": "string",
+                "description": "Title"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "projections": {
+            "p": {
+              "fields": [
+                "par.title"
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": "a6daf97e4e52f1c3e6824f79854a149ffa7dbcad0c45b371d0fa1920547ed90a"
+    },
+    {
+      "id": "v2_operator_starts_with",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "starts_with",
+                  "name",
+                  "x"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": "a577e1e996e88474c8fc5bdfe9f270618ca55254d7ceef059879240bfd4e4b63"
+    },
+    {
+      "id": "v2_operator_csv_in",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "csv_in",
+                  "id",
+                  "1,2"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": "ec78b9773c8deb5ea6bbcaabd8d2bfce7126d1d3aa197ea55fcbe8f9286fba26"
     }
   ]
 }

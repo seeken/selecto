@@ -1,6 +1,6 @@
 {
   "profile": "domain_check",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "source_corpus": "priv/domain_conformance/v2.json#DS201",
   "excluded": [
     "v2_schema_version_1 is not schema 2; the separate legacy probe tests schema 1"
@@ -7167,6 +7167,6558 @@
       "expected_warnings": [],
       "expected_domain": "Items",
       "expected_schema_version": 2
+    },
+    {
+      "id": "document-110",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "tenant": 5,
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_tenant",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "tenant"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_invalid_tenant_non_object"
+      ]
+    },
+    {
+      "id": "document-111",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "tenant_required": 5,
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_tenant_context",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_invalid_tenant_required"
+      ]
+    },
+    {
+      "id": "document-112",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {},
+                "rules": 5
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "rules"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_invalid_rules_scalar"
+      ]
+    },
+    {
+      "id": "document-113",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {},
+                "rules": {
+                  "schema": "selecto.data_rules.v1",
+                  "definitions": {},
+                  "normalizers": {},
+                  "bindings": {
+                    "missing_check": {
+                      "operations": [
+                        "insert"
+                      ],
+                      "rule": {
+                        "id": "no_such_rule",
+                        "version": 1
+                      },
+                      "subject": {
+                        "scope": "candidate",
+                        "path": [
+                          "id"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "unresolved_rule_reference",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "rules",
+            "bindings",
+            "missing_check"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_unresolved_rule_binding"
+      ]
+    },
+    {
+      "id": "document-114",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "unexpected_key": 1,
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "unknown_domain_key",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "unexpected_key"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_unknown_top_level_key"
+      ]
+    },
+    {
+      "id": "document-115",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_missing_source"
+      ]
+    },
+    {
+      "id": "document-116",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 7,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "fields": [
+                    "id"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_schema_version",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_invalid_schema_version"
+      ]
+    },
+    {
+      "id": "document-117",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": 5
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_scalar_domain"
+      ]
+    },
+    {
+      "id": "document-118",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": null,
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "source",
+            "columns",
+            "id"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_null_column_type"
+      ]
+    },
+    {
+      "id": "document-119",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "operations": [
+                "bogus"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "candidate"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "test": {
+                "op": "presence.required"
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "bindings",
+            "b1"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_bad_operations"
+      ]
+    },
+    {
+      "id": "document-120",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "bogus"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "test": {
+                "op": "presence.required"
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "bindings",
+            "b1"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_bad_scope"
+      ]
+    },
+    {
+      "id": "document-121",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "enforcement": "bogus",
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "candidate"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "test": {
+                "op": "presence.required"
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "bindings",
+            "b1"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_bad_enforcement"
+      ]
+    },
+    {
+      "id": "document-122",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "candidate"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "test": {
+                "op": "path.test",
+                "path": "name",
+                "test": {
+                  "op": "presence.required"
+                }
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "definitions",
+            "d"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_pathtest_str"
+      ]
+    },
+    {
+      "id": "document-123",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "candidate"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "test": {
+                "min": -1,
+                "op": "text.length"
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "definitions",
+            "d"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_length_bad"
+      ]
+    },
+    {
+      "id": "document-124",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "candidate"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "message": 5,
+              "test": {
+                "op": "presence.required"
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "definitions",
+            "d"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_message_bad"
+      ]
+    },
+    {
+      "id": "document-125",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "candidate"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "test": {
+                "op": "text.pattern",
+                "pattern": "("
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_text_pattern",
+          "path": [
+            "rules",
+            "definitions",
+            "d"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_text_pattern"
+      ]
+    },
+    {
+      "id": "document-126",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "rules": {
+          "bindings": {
+            "b1": {
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d",
+                "version": 1
+              },
+              "subject": {
+                "path": [
+                  "name"
+                ],
+                "scope": "candidate"
+              }
+            }
+          },
+          "definitions": {
+            "d": {
+              "test": {
+                "op": "value.in",
+                "values": 5
+              },
+              "version": 1
+            }
+          },
+          "normalizers": {},
+          "schema": "selecto.data_rules.v1"
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "unsupported_rule_operator",
+          "path": [
+            "rules",
+            "definitions",
+            "d",
+            "test",
+            "op"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#r_enum_bad"
+      ]
+    },
+    {
+      "id": "document-127",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_missing_name"
+      ]
+    },
+    {
+      "id": "document-128",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {},
+                "joins": {},
+                "rules": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "rules"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_null_rules"
+      ]
+    },
+    {
+      "id": "document-129",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {
+                  "unused": 5
+                },
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        },
+        {
+          "code": "unused_schema",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "unused"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_unused_scalar_schema"
+      ]
+    },
+    {
+      "id": "document-130",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {
+                  "a~/b": {
+                    "source_table": "unused",
+                    "columns": {
+                      "id": {
+                        "type": null,
+                        "description": "ID"
+                      }
+                    },
+                    "fields": [
+                      "id"
+                    ]
+                  }
+                },
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b",
+            "columns",
+            "id"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        },
+        {
+          "code": "unused_schema",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_unused_null_type"
+      ]
+    },
+    {
+      "id": "document-131",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {
+                  "a~/b": {
+                    "source_table": "unused",
+                    "columns": {
+                      "id": {
+                        "type": "integer",
+                        "description": "ID"
+                      }
+                    },
+                    "fields": [
+                      "id"
+                    ],
+                    "unexpected": 1
+                  }
+                },
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "unknown_domain_key",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b",
+            "unexpected"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        },
+        {
+          "code": "unused_schema",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_unused_unknown_key"
+      ]
+    },
+    {
+      "id": "document-132",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_missing_name"
+      ]
+    },
+    {
+      "id": "document-133",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {},
+                "rules": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "rules"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_null_rules"
+      ]
+    },
+    {
+      "id": "document-134",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {
+                  "unused": 5
+                },
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "unused_schema",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "unused"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_unused_scalar_schema"
+      ]
+    },
+    {
+      "id": "document-135",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {
+                  "a~/b": {
+                    "source_table": "unused",
+                    "columns": {
+                      "id": {
+                        "type": null,
+                        "description": "ID"
+                      }
+                    }
+                  }
+                },
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b",
+            "columns",
+            "id"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "unused_schema",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_unused_null_type"
+      ]
+    },
+    {
+      "id": "document-136",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {
+                  "a~/b": {
+                    "source_table": "unused",
+                    "columns": {
+                      "id": {
+                        "type": "integer",
+                        "description": "ID"
+                      }
+                    },
+                    "unexpected": 1
+                  }
+                },
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "unknown_domain_key",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b",
+            "unexpected"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "unused_schema",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schemas",
+            "a~/b"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_unused_unknown_key"
+      ]
+    },
+    {
+      "id": "document-137",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        },
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "present": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "input",
+                "path": [
+                  "name"
+                ]
+              },
+              "rule": {
+                "id": "present",
+                "version": 1
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "df203f7fd0c9344e86c7557be7d7d66cdea8588ca6af2046d25f8a3824e840c7",
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#ex_compat_input_nonwrite"
+      ]
+    },
+    {
+      "id": "document-138",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        },
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "present": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "evidence",
+                "path": [
+                  "host_owned",
+                  "payload"
+                ]
+              },
+              "rule": {
+                "id": "present",
+                "version": 1
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "1f79b9f79a39f7c75feb22f8eabfdbb1d75730377d25d1ce204572487f4a4681",
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#ex_compat_evidence"
+      ]
+    },
+    {
+      "id": "document-139",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        },
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "present": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "transaction",
+                "path": [
+                  "host_owned",
+                  "payload"
+                ]
+              },
+              "rule": {
+                "id": "present",
+                "version": 1
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "83ae2c233b97d8be83b55aa8c47e9885bbc18740b45ce2a53e6a28e3d6b497ea",
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#ex_compat_transaction"
+      ]
+    },
+    {
+      "id": "document-140",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        },
+        "writes": {
+          "relationships": {
+            "kids": {
+              "domain": {
+                "joins": {},
+                "name": "Items",
+                "schema_version": 2,
+                "schemas": {},
+                "source": {
+                  "associations": {},
+                  "columns": {
+                    "id": {
+                      "description": "Identifier",
+                      "type": "integer"
+                    },
+                    "name": {
+                      "description": "Name",
+                      "type": "string"
+                    }
+                  },
+                  "primary_key": "id",
+                  "source_table": "items"
+                },
+                "tenant_required": "x"
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_tenant_context",
+          "path": [
+            "writes",
+            "relationships",
+            "kids",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#ex_compat_nested_tenant"
+      ]
+    },
+    {
+      "id": "document-141",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        },
+        "writes": {
+          "relationships": {
+            "kids": {
+              "domain": {
+                "joins": {},
+                "name": "Items",
+                "schema_version": 2,
+                "schemas": {},
+                "source": {
+                  "associations": {},
+                  "columns": {
+                    "id": {
+                      "description": "Identifier",
+                      "type": "integer"
+                    },
+                    "name": {
+                      "description": "Name",
+                      "type": "string"
+                    }
+                  },
+                  "primary_key": "id",
+                  "source_table": "items"
+                },
+                "rules": 5
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "writes",
+            "relationships",
+            "kids",
+            "domain",
+            "rules"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#ex_compat_nested_rules"
+      ]
+    },
+    {
+      "id": "document-142",
+      "document": {
+        "joins": {},
+        "name": "Items",
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "description": "Identifier",
+              "type": "integer"
+            },
+            "name": {
+              "description": "Name",
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        },
+        "writes": {
+          "relationships": {
+            "kids": {
+              "domain": {
+                "joins": {},
+                "name": "Items",
+                "schema_version": 2,
+                "schemas": {},
+                "source": {
+                  "associations": {},
+                  "columns": {
+                    "id": {
+                      "description": "Identifier",
+                      "type": "integer"
+                    },
+                    "name": {
+                      "description": "Name",
+                      "type": "string"
+                    }
+                  },
+                  "primary_key": "id",
+                  "source_table": "items"
+                },
+                "rules": {
+                  "schema": "selecto.data_rules.v1",
+                  "definitions": {
+                    "present": {
+                      "version": 1,
+                      "test": {
+                        "op": "presence.required"
+                      }
+                    }
+                  },
+                  "normalizers": {},
+                  "bindings": {
+                    "b1": {
+                      "subject": {
+                        "scope": "candidate",
+                        "path": [
+                          "name"
+                        ]
+                      },
+                      "rule": {
+                        "id": "absent",
+                        "version": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "unresolved_rule_reference",
+          "path": [
+            "writes",
+            "relationships",
+            "kids",
+            "domain",
+            "rules",
+            "bindings",
+            "b1"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#ex_compat_nested_unresolved"
+      ]
+    },
+    {
+      "id": "document-143",
+      "document": {
+        "schema_version": 1,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          },
+          "fields": [
+            "id"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {},
+                "extensions": {
+                  "n": 9007199254740993
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "domain_fingerprint_unrepresentable",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 1,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_unrepresentable_integer_v1_parent"
+      ]
+    },
+    {
+      "id": "document-144",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {},
+                "extensions": {
+                  "n": 9007199254740993
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "domain_fingerprint_unrepresentable",
+          "path": []
+        },
+        {
+          "code": "domain_fingerprint_unrepresentable",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_unrepresentable_integer_v2_parent"
+      ]
+    },
+    {
+      "id": "document-145",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": null,
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_null_schemas_registry"
+      ]
+    },
+    {
+      "id": "document-146",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {},
+                "joins": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_null_joins_registry"
+      ]
+    },
+    {
+      "id": "document-147",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {},
+                "joins": {},
+                "writes": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_null_writes_registry"
+      ]
+    },
+    {
+      "id": "document-148",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 1,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  },
+                  "fields": [
+                    "id"
+                  ]
+                },
+                "schemas": {},
+                "joins": {},
+                "actions": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain",
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v1_null_actions_registry"
+      ]
+    },
+    {
+      "id": "document-149",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": null,
+                "joins": {}
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_null_schemas_registry"
+      ]
+    },
+    {
+      "id": "document-150",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_null_joins_registry"
+      ]
+    },
+    {
+      "id": "document-151",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {},
+                "writes": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_null_writes_registry"
+      ]
+    },
+    {
+      "id": "document-152",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": {
+                "schema_version": 2,
+                "name": "Children",
+                "source": {
+                  "source_table": "children",
+                  "primary_key": "id",
+                  "columns": {
+                    "id": {
+                      "type": "integer",
+                      "description": "Child identifier"
+                    }
+                  }
+                },
+                "schemas": {},
+                "joins": {},
+                "actions": null
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_v2_null_actions_registry"
+      ]
+    },
+    {
+      "id": "document-153",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": null
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_null_domain"
+      ]
+    },
+    {
+      "id": "document-154",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": []
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_array_domain"
+      ]
+    },
+    {
+      "id": "document-155",
+      "document": {
+        "schema_version": 2,
+        "name": "Parents",
+        "source": {
+          "source_table": "parents",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Parent identifier"
+            }
+          }
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+          "relationships": {
+            "child": {
+              "domain": true
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": [
+            "writes",
+            "relationships",
+            "child",
+            "domain"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Parents",
+      "expected_schema_version": 2,
+      "sources": [
+        "../perlnest/PROPOSED-DCK001.json#nested_boolean_domain"
+      ]
+    },
+    {
+      "id": "document-156",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                {}
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  1
+                ]
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "projections",
+            "summary",
+            "fields"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex5-001"
+      ]
+    },
+    {
+      "id": "document-157",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  1
+                ]
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  {},
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "orderings",
+            "by_id",
+            "order_by"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex5-002"
+      ]
+    },
+    {
+      "id": "document-158",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  {
+                    "a": 1
+                  }
+                ]
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_query_library",
+          "path": [
+            "query_library",
+            "segments",
+            "active",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex5-003"
+      ]
+    },
+    {
+      "id": "document-159",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    {}
+                  ]
+                ]
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_query_library",
+          "path": [
+            "query_library",
+            "segments",
+            "active",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex5-004"
+      ]
+    },
+    {
+      "id": "document-160",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "nope"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  1
+                ]
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "projections",
+            "summary",
+            "fields"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex5-005"
+      ]
+    },
+    {
+      "id": "document-161",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                {}
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_query_library",
+          "path": [
+            "query_library",
+            "segments",
+            "active",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex6-001"
+      ]
+    },
+    {
+      "id": "document-162",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                {
+                  "a": 1
+                }
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_query_library",
+          "path": [
+            "query_library",
+            "segments",
+            "active",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex6-002"
+      ]
+    },
+    {
+      "id": "document-163",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                {
+                  "field": "id",
+                  "op": "eq",
+                  "value": 1
+                }
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "asc"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_query_library",
+          "path": [
+            "query_library",
+            "segments",
+            "active",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex6-003",
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex6-004"
+      ]
+    },
+    {
+      "id": "document-164",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  1
+                ]
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                [
+                  "id",
+                  "sideways"
+                ]
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_query_library",
+          "path": [
+            "query_library",
+            "orderings",
+            "by_id",
+            "order_by"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex6-005"
+      ]
+    },
+    {
+      "id": "document-165",
+      "document": {
+        "joins": {},
+        "name": "SchemaConformance",
+        "query_library": {
+          "projections": {
+            "identity": {
+              "fields": [
+                "id"
+              ]
+            },
+            "summary": {
+              "fields": [
+                "name"
+              ],
+              "projections": [
+                "identity"
+              ]
+            }
+          },
+          "segments": {
+            "active": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  1
+                ]
+              ],
+              "parameters": {
+                "minimum": {
+                  "default": 1,
+                  "type": "integer"
+                }
+              }
+            },
+            "composed": {
+              "segment_groups": [
+                {
+                  "operator": "xor",
+                  "segments": [
+                    "active",
+                    "other"
+                  ]
+                }
+              ],
+              "segments": [
+                "active"
+              ]
+            },
+            "other": {}
+          },
+          "views": {
+            "list": {
+              "projection": "summary",
+              "segments": [
+                "composed"
+              ]
+            }
+          },
+          "orderings": {
+            "by_id": {
+              "order_by": [
+                {
+                  "field": "id",
+                  "direction": "asc"
+                }
+              ]
+            }
+          }
+        },
+        "schema_version": 2,
+        "schemas": {},
+        "source": {
+          "associations": {},
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "primary_key": "id",
+          "source_table": "items"
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_query_library",
+          "path": [
+            "query_library",
+            "orderings",
+            "by_id",
+            "order_by"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "id",
+            "description"
+          ]
+        },
+        {
+          "code": "missing_field_description",
+          "path": [
+            "source",
+            "columns",
+            "name",
+            "description"
+          ]
+        }
+      ],
+      "expected_domain": "SchemaConformance",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-ex5.json#proposed-ex6-006"
+      ]
+    },
+    {
+      "id": "document-166",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "path.test",
+                "path": [
+                  "cat",
+                  "label"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "input",
+                "path": [
+                  "name"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_related_value_rule",
+          "path": [
+            "rules",
+            "definitions",
+            "d1",
+            "test",
+            "path"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-assoc_path_candidate-input"
+      ]
+    },
+    {
+      "id": "document-167",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "path.test",
+                "path": [
+                  "cat",
+                  "label"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "candidate",
+                "path": [
+                  "name"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_related_value_rule",
+          "path": [
+            "rules",
+            "definitions",
+            "d1",
+            "test",
+            "path"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-assoc_path_candidate"
+      ]
+    },
+    {
+      "id": "document-168",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "input",
+                "path": [
+                  "cat"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "bindings",
+            "b1",
+            "subject",
+            "path"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-assoc_subject_candidate-input"
+      ]
+    },
+    {
+      "id": "document-169",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "candidate",
+                "path": [
+                  "cat"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_data_rules_contract",
+          "path": [
+            "rules",
+            "bindings",
+            "b1",
+            "subject",
+            "path"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-assoc_subject_candidate"
+      ]
+    },
+    {
+      "id": "document-170",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "action_input",
+                "path": [
+                  "name",
+                  "nested"
+                ],
+                "action": "submit"
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required",
+              "condition": {
+                "op": "path.test",
+                "path": [
+                  "name",
+                  "x"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          }
+        },
+        "actions": {
+          "submit": {
+            "inputs": {
+              "name": {}
+            },
+            "execution": {
+              "operation": "update"
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "f583c28fe8e3476bb24e79d0bef200230ec331088635092667dffc4d897d3bac",
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-deep-action_input-condition"
+      ]
+    },
+    {
+      "id": "document-171",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "path.test",
+                "path": [
+                  "name",
+                  "x"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "action_input",
+                "path": [
+                  "name",
+                  "nested"
+                ],
+                "action": "submit"
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        },
+        "actions": {
+          "submit": {
+            "inputs": {
+              "name": {}
+            },
+            "execution": {
+              "operation": "update"
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "92d0a82550c7123ea8e1fa3e2e7caa4f5571d6c3271fdd1e4f6fbca336ebe618",
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-deep-action_input-definition"
+      ]
+    },
+    {
+      "id": "document-172",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "candidate",
+                "path": [
+                  "name",
+                  "nested"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required",
+              "condition": {
+                "op": "path.test",
+                "path": [
+                  "name",
+                  "x"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "b446dc3052cb883a989a2d09362a676333efa1bd2de3ec3dfa3005a9f1ecd865",
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-deep-candidate-condition"
+      ]
+    },
+    {
+      "id": "document-173",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "path.test",
+                "path": [
+                  "name",
+                  "x"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "candidate",
+                "path": [
+                  "name",
+                  "nested"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "0ed560781d43fce10b42f58ee2062758dca7e20c8f6489b4eeb05d6bfec889ff",
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-deep-candidate-definition"
+      ]
+    },
+    {
+      "id": "document-174",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "presence.required"
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "input",
+                "path": [
+                  "name",
+                  "nested"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required",
+              "condition": {
+                "op": "path.test",
+                "path": [
+                  "name",
+                  "x"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "d251ca7f45e3b88f893aa4869026f5cd7999fdc757bba895dc29a74b9c8d3073",
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-deep-input-condition"
+      ]
+    },
+    {
+      "id": "document-175",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "path.test",
+                "path": [
+                  "name",
+                  "x"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "input",
+                "path": [
+                  "name",
+                  "nested"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "109e86d91b3e3fb27b53d2c8610d10d67e3922f0699f00a2de48a153236c2b27",
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-deep-input-definition"
+      ]
+    },
+    {
+      "id": "document-176",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "cat_id": {
+              "type": "integer",
+              "description": "c"
+            }
+          },
+          "associations": {
+            "cat": {
+              "queryable": "cat",
+              "owner_key": "cat_id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "cat": {
+            "source_table": "cats",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "x"
+              },
+              "label": {
+                "type": "string",
+                "description": "x"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "rules": {
+          "schema": "selecto.data_rules.v1",
+          "definitions": {
+            "d1": {
+              "version": 1,
+              "test": {
+                "op": "path.test",
+                "path": [
+                  "name",
+                  "x"
+                ],
+                "test": {
+                  "op": "presence.required"
+                }
+              }
+            }
+          },
+          "normalizers": {},
+          "bindings": {
+            "b1": {
+              "subject": {
+                "scope": "candidate",
+                "path": [
+                  "name"
+                ]
+              },
+              "operations": [
+                "insert"
+              ],
+              "rule": {
+                "id": "d1",
+                "version": 1
+              },
+              "enforcement": "required"
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "expected_fingerprint": "7520a2e1d7bcb99a809f7833d13d5fcbfe91154de5e2c2a4b1125f5115603df1",
+      "sources": [
+        "../domainports/PROPOSED-DCK001-go5.json#go5-deep_scalar_path"
+      ]
+    },
+    {
+      "id": "document-177",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": null,
+        "joins": {}
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-178",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-179",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-180",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "actions": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-181",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "nope",
+                  1
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B1"
+      ]
+    },
+    {
+      "id": "document-182",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "field",
+                    "nope"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "document-183",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "param",
+                    "zz"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_segment_parameter",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "document-184",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "joins": {}
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "document-185",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          },
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Identifier"
+              },
+              "title": {
+                "type": "string",
+                "description": "Title"
+              }
+            },
+            "fields": [
+              "id",
+              "title"
+            ]
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "projections": {
+            "p": {
+              "fields": [
+                "par.title"
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "document-186",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "starts_with",
+                  "name",
+                  "x"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "document-187",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "csv_in",
+                  "id",
+                  "1,2"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "document-188",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": null,
+        "joins": {}
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-189",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-190",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-191",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "actions": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-192",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "nope",
+                  1
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B1"
+      ]
+    },
+    {
+      "id": "document-193",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "field",
+                    "nope"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "document-194",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "param",
+                    "zz"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_segment_parameter",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "document-195",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "joins": {}
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": "864c62c438d40931b05be034a6ea143b6d914c31a3027c8d7b0421184495bac9"
+    },
+    {
+      "id": "document-196",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {
+            "par": {
+              "queryable": "parents",
+              "owner_key": "id",
+              "related_key": "id"
+            }
+          }
+        },
+        "schemas": {
+          "parents": {
+            "source_table": "parents",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer",
+                "description": "Identifier"
+              },
+              "title": {
+                "type": "string",
+                "description": "Title"
+              }
+            }
+          }
+        },
+        "joins": {},
+        "query_library": {
+          "projections": {
+            "p": {
+              "fields": [
+                "par.title"
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": "a6daf97e4e52f1c3e6824f79854a149ffa7dbcad0c45b371d0fa1920547ed90a"
+    },
+    {
+      "id": "document-197",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "starts_with",
+                  "name",
+                  "x"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": "a577e1e996e88474c8fc5bdfe9f270618ca55254d7ceef059879240bfd4e4b63"
+    },
+    {
+      "id": "document-198",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "csv_in",
+                  "id",
+                  "1,2"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX-BRIEF.md#B2"
+      ],
+      "expected_fingerprint": "ec78b9773c8deb5ea6bbcaabd8d2bfce7126d1d3aa197ea55fcbe8f9286fba26"
     }
   ],
   "cli_cases": [
