@@ -585,8 +585,9 @@ defmodule Selecto.Domain do
 
   defp version_1_result(_normalized, diagnostics, errors) do
     # Action shape checks also run during field-rule lowering. Keep one native
-    # diagnostic per declaration when both collectors find the same error.
-    errors = Enum.uniq_by(diagnostics.errors ++ errors, &{&1.code, Map.get(&1, :path, [])})
+    # diagnostic for identical findings, preserving distinct details at a path.
+    errors = Enum.uniq(diagnostics.errors ++ errors)
+
     {:error, %{diagnostics | errors: errors}}
   end
 

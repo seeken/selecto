@@ -6,9 +6,11 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Contract.Shared.FieldReference
 
-  def validate(errors, nil, _field_index, _functions), do: errors
+  def validate(errors, library, field_index, functions, json_admission \\ false)
 
-  def validate(errors, library, field_index, functions) when is_map(library) do
+  def validate(errors, nil, _field_index, _functions, _json_admission), do: errors
+
+  def validate(errors, library, field_index, functions, json_admission) when is_map(library) do
     normalized = %{
       segments: registry(library, :segments),
       projections: registry(library, :projections),
@@ -21,12 +23,12 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
       end)
 
     errors
-    |> validate_segment_fields(normalized.segments, field_index)
+    |> validate_segment_fields(normalized.segments, field_index, json_admission)
     |> validate_projection_fields(normalized.projections, field_index, functions)
     |> validate_ordering_fields(normalized.orderings, field_index, functions)
   end
 
-  def validate(errors, library, _field_index, _functions) do
+  def validate(errors, library, _field_index, _functions, _json_admission) do
     [
       Core.error(
         :invalid_query_library,
@@ -39,7 +41,7 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
     ]
   end
 
-  defp validate_segment_fields(errors, segments, field_index) do
+  defp validate_segment_fields(errors, segments, field_index, json_admission) do
     Enum.reduce(segments, errors, fn
       {segment_id, spec}, acc when is_map(spec) ->
         spec
@@ -47,7 +49,8 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
         |> List.wrap()
         |> Enum.with_index()
         |> Enum.reduce(acc, fn {filter, index}, filter_errors ->
-          if is_list(filter) and contains_object?(filter) do
+          if (json_admission and is_map(filter)) or
+               (is_list(filter) and contains_object?(filter)) do
             [
               Core.error(
                 :invalid_query_library,
@@ -193,17 +196,25 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
               field -> field
             end
 
-          if is_map(field) or is_list(field) do
-            invalid_portable_field(order_errors, path)
-          else
-            FieldLists.validate_query_order_entry(
-              order_errors,
-              :query_library,
-              order,
-              path ++ [index],
-              field_index,
-              functions
-            )
+          cond do
+            is_map(order) or is_list(order) ->
+              [
+                Core.error(:invalid_query_library, path, "invalid query-library ordering entry")
+                | order_errors
+              ]
+
+            is_map(field) or is_list(field) ->
+              invalid_portable_field(order_errors, path)
+
+            true ->
+              FieldLists.validate_query_order_entry(
+                order_errors,
+                :query_library,
+                order,
+                path ++ [index],
+                field_index,
+                functions
+              )
           end
         end)
 

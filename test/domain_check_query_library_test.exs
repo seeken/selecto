@@ -100,6 +100,71 @@ defmodule Selecto.DomainCheckQueryLibraryTest do
     end
   end
 
+  test "JSON segment filter objects refuse while native map filters remain valid" do
+    for version <- [1, 2],
+        filter <- [
+          %{},
+          %{"a" => 1},
+          %{"field" => "id", "op" => "eq", "value" => 1},
+          %{"field" => "nope", "op" => "eq", "value" => 1}
+        ] do
+      doc =
+        put_in(document(version), ["query_library", "segments"], %{
+          "active" => %{"filters" => [filter]}
+        })
+
+      assert_refusal(doc, "invalid_query_library", [
+        "query_library",
+        "segments",
+        "active",
+        "filters"
+      ])
+    end
+
+    doc =
+      put_in(document(1), ["query_library", "segments"], %{
+        "active" => %{filters: [%{field: "id", op: :eq, value: 1}]}
+      })
+
+    assert {:ok, _, %{errors: []}} = Domain.validate(doc)
+  end
+
+  test "malformed ordering entries use the invalid library shape diagnostic" do
+    for version <- [1, 2],
+        order <- [["id", "sideways"], %{}, %{"field" => "id", "direction" => "asc"}] do
+      doc =
+        put_in(document(version), ["query_library", "orderings"], %{
+          "by_id" => %{"order_by" => [order]}
+        })
+
+      assert_refusal(doc, "invalid_query_library", [
+        "query_library",
+        "orderings",
+        "by_id",
+        "order_by"
+      ])
+    end
+  end
+
+  test "native diagnostics preserve distinct findings sharing a code and path" do
+    # Missing projection references share the member path but retain the
+    # authored value in each finding's details.
+    doc =
+      put_in(document(1), ["query_library", "projections"], %{
+        "summary" => %{"projections" => ["missing", "other_missing", "missing"]}
+      })
+
+    assert {:error, diagnostics} = Domain.validate(doc)
+    errors = Enum.filter(diagnostics.errors, &(&1.code == :query_projection_not_found))
+    assert length(errors) == 2
+
+    assert Enum.uniq(Enum.map(errors, & &1.path)) == [
+             [:query_library, :projections, "summary", :projections]
+           ]
+
+    assert length(Enum.uniq(Enum.map(errors, & &1.message))) == 2
+  end
+
   test "projection paths stop at fields and retain escaped identifiers" do
     for version <- [1, 2] do
       doc =

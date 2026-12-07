@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Refuse object segment filters only for authored JSON, report malformed ordering entries as invalid query libraries, and retain distinct native diagnostic details when merging collectors.
+
 - Refuse object-valued query-library fields and portable segment literals, report
   projection field errors at their portable declaration paths, and deduplicate
   native action-operation diagnostics.
