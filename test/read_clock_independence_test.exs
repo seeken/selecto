@@ -152,8 +152,7 @@ defmodule Selecto.ReadClockIndependenceTest do
         |> Selecto.select(["name", {:count, "*"}, {:sum, "id"}, {:max, "day"}])
         |> Selecto.group_by(["name"]),
       join: Selecto.select(base, ["id", "parent.name"]),
-      set: Selecto.union(base, Selecto.filter(base, [{"id", {:>, 3}}])),
-      cte: Selecto.with_cte(base, "plain", fn -> Selecto.select(base, ["id"]) end)
+      set: Selecto.union(base, Selecto.filter(base, [{"id", {:>, 3}}]))
     }
 
     for {name, query} <- independent do
@@ -181,6 +180,8 @@ defmodule Selecto.ReadClockIndependenceTest do
       set_right: Selecto.union(base, aged),
       set_left: Selecto.union(aged, base),
       cte: Selecto.with_cte(base, "aged", fn -> aged end),
+      # A builder is host code, whatever it returns.
+      cte_builder: Selecto.with_cte(base, "plain", fn -> base end),
       order: Selecto.order_by(base, ["age"]),
       group: base |> Selecto.select(["age"]) |> Selecto.group_by(["age"]),
       aggregate: Selecto.select(base, [{:max, "age"}]),
@@ -201,6 +202,90 @@ defmodule Selecto.ReadClockIndependenceTest do
       assert {name, {:ok, _}} = {name, Selecto.execute(query)}
       assert {name, sent()} == {name, [:begin, :sample, :statement]}
     end
+  end
+
+  # Each shape reads while its CTE is built. The clock read comes first, so an
+  # attempt without a clock would fail it, and the plain read would hide that.
+  defp builders(base) do
+    run = fn engine, fields -> Selecto.execute(Selecto.select(engine, fields)) end
+
+    %{
+      plain: fn -> run.(base, ["id"]) end,
+      clock: fn -> run.(base, ["age"]) end,
+      clock_then_plain: fn -> [run.(base, ["age"]), run.(base, ["id"])] end,
+      rescued: fn ->
+        aged =
+          try do
+            run.(base, ["age"])
+          catch
+            _kind, _reason -> :caught
+          end
+
+        [aged, run.(base, ["id"])]
+      end,
+      transaction: fn -> Selecto.transaction(base, &run.(&1, ["age"])) end
+    }
+  end
+
+  defp built(acc \\ []) do
+    receive do
+      {:built, result} -> built([result | acc])
+    after
+      0 -> acc
+    end
+  end
+
+  test "reads a CTE builder runs see what they see when every read samples" do
+    for shape <- Map.keys(builders(query())), joined? <- [false, true] do
+      [skipping, sampling] =
+        for adapter <- [Adapter, SilentAdapter] do
+          read = fn base ->
+            build = builders(base)[shape]
+
+            base
+            |> Selecto.with_cte("built", fn ->
+              send(self(), {:built, build.()})
+              base
+            end)
+            |> Selecto.execute()
+          end
+
+          base = query(domain(), adapter)
+          result = if joined?, do: Selecto.transaction(base, read), else: read.(base)
+          sent()
+          {result, built()}
+        end
+
+      assert {shape, {:ok, _}} = {shape, elem(skipping, 0)}
+      assert {shape, skipping} == {shape, sampling}
+    end
+  end
+
+  test "a read inside a compile without a clock drops that compile, even if caught" do
+    unresolved = put_in(query().set[:read_clock_resolved], false)
+
+    attempt = fn fields ->
+      try do
+        Selecto.execute(Selecto.select(query(), fields))
+      catch
+        :throw, _ -> :caught
+      end
+    end
+
+    for reads <- [[["id"]], [["age"]], [["age"], ["id"]]] do
+      assert catch_throw(ReadClock.compile(unresolved, fn -> Enum.each(reads, attempt) end)) ==
+               {ReadClock, :clock_required}
+
+      assert sent() == []
+    end
+
+    # A compile inside the attempt is part of it, and keeps what it recorded.
+    assert catch_throw(
+             ReadClock.compile(unresolved, fn ->
+               attempt.(["age"])
+               ReadClock.compile(unresolved, fn -> :built end)
+             end)
+           ) == {ReadClock, :clock_required}
   end
 
   test "counts, sums and single rows decide for themselves" do

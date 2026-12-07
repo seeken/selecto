@@ -88,6 +88,7 @@ defmodule Selecto.ReadClock do
   # The same for a lazy stream on a connection its caller holds: the sample
   # (prepare/2) opens no transaction, which would end before the rows are read.
   def with_prepared_read(query, opts, fun) do
+    require_clock!()
     query = release(query)
 
     if samples?(query, opts) and on_demand?(query, opts) do
@@ -100,6 +101,9 @@ defmodule Selecto.ReadClock do
   end
 
   defp with_read(query, opts, fun, clock) do
+    # A read started while another compiles without a clock takes that read's
+    # clock, so the other must have one first.
+    require_clock!()
     query = release(query)
 
     # Ordering equivalence may compile selected clock expressions. Validate on
@@ -527,29 +531,35 @@ defmodule Selecto.ReadClock do
   # statement). Without a clock, a consultation anywhere inside discards the
   # whole outcome, even where a builder caught it and went on.
   def compile(query, fun) do
-    if unresolved?(query) do
-      Process.delete(@consulted_key)
+    cond do
+      not unresolved?(query) -> fun.()
+      # Part of a compile that already runs without a clock, which checks it.
+      Process.get(@context_key) == :unresolved -> fun.()
+      true -> compile_without_clock(fun)
+    end
+  end
 
-      outcome =
-        try do
-          {:ok, in_context(:unresolved, fun)}
-        catch
-          kind, reason -> {kind, reason, __STACKTRACE__}
-        end
+  defp compile_without_clock(fun) do
+    Process.delete(@consulted_key)
 
-      case {Process.delete(@consulted_key), outcome} do
-        {true, _outcome} -> throw(@clock_required)
-        {nil, {:ok, result}} -> result
-        {nil, {kind, reason, stacktrace}} -> :erlang.raise(kind, reason, stacktrace)
+    outcome =
+      try do
+        {:ok, in_context(:unresolved, fun)}
+      catch
+        kind, reason -> {kind, reason, __STACKTRACE__}
       end
-    else
-      fun.()
+
+    case {Process.delete(@consulted_key), outcome} do
+      {true, _outcome} -> throw(@clock_required)
+      {nil, {:ok, result}} -> result
+      {nil, {kind, reason, stacktrace}} -> :erlang.raise(kind, reason, stacktrace)
     end
   end
 
   @doc false
   # For builders of text or callbacks that could depend on the zone or today
-  # without asking for them: such a read keeps its sample.
+  # without asking for them: such a read keeps its sample. Called before host
+  # code runs, so host code never runs in an attempt that may be dropped.
   def require_clock! do
     if Process.get(@context_key) == :unresolved, do: clock_required!()
     :ok

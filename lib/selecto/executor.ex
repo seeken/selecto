@@ -521,15 +521,16 @@ defmodule Selecto.Executor do
   defp cte_queries(%{query_builder: builder}) when is_function(builder, 0), do: built([builder])
   defp cte_queries(_spec), do: []
 
-  # The builder receives the query, and could read its zone or date.
-  defp lateral_query(%{subquery_builder: builder}, query) when is_function(builder, 1) do
-    Selecto.ReadClock.require_clock!()
-    built([fn -> builder.(query) end])
-  end
+  defp lateral_query(%{subquery_builder: builder}, query) when is_function(builder, 1),
+    do: built([fn -> builder.(query) end])
 
   defp lateral_query(_spec, _query), do: []
 
+  # A builder is host code: it could use the zone or date of the query it
+  # receives, or run reads and transactions of its own.
   defp built(builders) do
+    Selecto.ReadClock.require_clock!()
+
     Enum.flat_map(builders, fn builder ->
       try do
         case builder.() do

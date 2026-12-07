@@ -123,8 +123,13 @@ defmodule Selecto.Builder.CteSql do
     end)
   end
 
-  # Generate SQL for individual CTE
-  defp generate_cte_sql(%Spec{type: :normal} = spec) do
+  # Generate SQL for individual CTE. Its builders are host code.
+  defp generate_cte_sql(%Spec{} = spec) do
+    Selecto.ReadClock.require_clock!()
+    do_generate_cte_sql(spec)
+  end
+
+  defp do_generate_cte_sql(%Spec{type: :normal} = spec) do
     # Execute the query builder to get the Selecto query
     selecto_query = spec.query_builder.()
     # Generate SQL from the Selecto query
@@ -148,7 +153,7 @@ defmodule Selecto.Builder.CteSql do
     {cte_definition, params}
   end
 
-  defp generate_cte_sql(%Spec{type: :recursive} = spec) do
+  defp do_generate_cte_sql(%Spec{type: :recursive} = spec) do
     # For recursive CTEs, we need special handling of the CTE reference
     cte_ref = create_cte_reference(spec.name)
 

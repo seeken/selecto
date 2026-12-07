@@ -2703,7 +2703,9 @@ defmodule Selecto do
 
   - `selecto` - The Selecto instance
   - `name` - CTE name (must be valid SQL identifier)
-  - `query_builder` - Function that returns a Selecto query for the CTE
+  - `query_builder` - Function that returns a Selecto query for the CTE. It runs
+    several times while one read is checked and compiled, so it should return the
+    same query each time and have no side effects.
   - `opts` - Options including :columns, :dependencies, and optional :join
 
   Join shortcut options (`:join`):
