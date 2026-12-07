@@ -68,6 +68,10 @@ defmodule Selecto.ReadClockIndependenceTest do
     use Recording, independence: raise("unknown feature")
   end
 
+  defmodule TruthyAdapter do
+    use Recording, independence: :partly
+  end
+
   defmodule PoolAdapter do
     use Recording, independence: true
     def stream_scope(_connection), do: :producer
@@ -333,7 +337,7 @@ defmodule Selecto.ReadClockIndependenceTest do
   end
 
   test "an adapter that does not declare independence keeps the sample" do
-    for adapter <- [SilentAdapter, StrictAdapter] do
+    for adapter <- [SilentAdapter, StrictAdapter, TruthyAdapter] do
       read = query(domain(), adapter)
       assert {:ok, _} = Selecto.execute(read)
       assert {adapter, sent()} == {adapter, [:begin, :sample, :statement]}

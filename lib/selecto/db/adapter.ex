@@ -30,7 +30,10 @@ defmodule Selecto.DB.Adapter do
   - Return `true` only when rendering, `prepare_read/2`, parameter encoding and
     result or stream decoding take the zone and today from the operation they
     are given and never from the query, and `prepare_read/2` sends no SQL.
-  - Any other answer, or none, keeps the sample on every read.
+  - Only exactly `true` counts. Any other answer, or none, keeps the sample on
+    every read. A catch-all `supports?(_feature), do: true` answers this too: an
+    adapter that has one and does not meet the rule above needs a
+    `supports?(:read_clock_independence), do: false` clause before it.
   - A read that skips the sample has no transaction, so `execute/4` takes the
     connection itself. Its options carry `selecto_checkout_timeout: milliseconds`,
     the time that transaction would have allowed. Where the driver limits a

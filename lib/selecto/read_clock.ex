@@ -188,7 +188,8 @@ defmodule Selecto.ReadClock do
 
   # An adapter written before this capability may not expect the question.
   defp declares_independence?(adapter) do
-    Selecto.AdapterSupport.supports_feature?(adapter, :read_clock_independence)
+    Selecto.AdapterSupport.callback_available?(adapter, :supports?, 1) and
+      adapter.supports?(:read_clock_independence) == true
   rescue
     _exception -> false
   end
