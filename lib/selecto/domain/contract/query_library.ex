@@ -25,7 +25,11 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
     errors
     |> validate_segment_fields(normalized.segments, field_index, json_admission)
     |> validate_projection_fields(normalized.projections, field_index, functions)
-    |> validate_ordering_fields(normalized.orderings, field_index, functions)
+    |> validate_ordering_fields(
+      normalized.orderings,
+      ordering_field_index(field_index),
+      functions
+    )
   end
 
   def validate(errors, library, _field_index, _functions, _json_admission) do
@@ -308,6 +312,11 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
 
   defp validate_associations(errors, _associations, _projection_id, _parent, _field_index),
     do: errors
+
+  # Association-path admission here concerns projections and filter subjects.
+  # Preserve the existing ordering contract independently of that resolver.
+  defp ordering_field_index(%{library_fields: fields}), do: fields
+  defp ordering_field_index(fields), do: fields
 
   defp validate_ordering_fields(errors, orderings, field_index, functions) do
     Enum.reduce(orderings, errors, fn
