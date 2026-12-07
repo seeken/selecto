@@ -22,6 +22,16 @@ defmodule Selecto.DB.Adapter do
   additional governed sources, but they do not turn the root relation into a
   free-form query option.
 
+  Read clock independence contract:
+
+  - PostgreSQL and DuckDB reads without a zone sample the session's zone and
+    date. Core skips that for a read whose compile never asks for them, but only
+    on an adapter whose `supports?(:read_clock_independence)` is `true`.
+  - Return `true` only when rendering, `prepare_read/2`, parameter encoding and
+    result or stream decoding take the zone and today from the operation they
+    are given and never from the query, and `prepare_read/2` sends no SQL.
+  - Any other answer, or none, keeps the sample on every read.
+
   Streaming contract:
 
   - `supports?(:stream)` should return `true` only when `stream/4` is

@@ -1390,6 +1390,7 @@ defmodule Selecto.Builder.Sql.Where do
   defp raw_literal!(_selecto, _conf, _value), do: :ok
 
   defp build_datetime_predicate(selecto, field, operation, part, predicate, options \\ %{}) do
+    Selecto.ReadClock.require_clock!()
     refuse_timestamp_operator(selecto, field, "a date part or format")
     conf = field_conf(selecto, field)
     {expression, joins, params} = Select.prep_selector(selecto, field)

@@ -73,28 +73,50 @@ defmodule Selecto.Telemetry do
     span_for([:selecto, :telemetry] ++ suffix, metadata, fun)
   end
 
+  @doc false
+  # span/3 that emits nothing until `fun` has returned or raised, then reports it
+  # with the time it began. A throw from `fun` abandons the span unreported.
+  def deferred_span(suffix, metadata, fun)
+      when is_list(suffix) and is_map(metadata) and is_function(fun, 0) do
+    started = {System.monotonic_time(), System.system_time()}
+
+    finish =
+      try do
+        result = fun.()
+        fn -> result end
+      rescue
+        exception ->
+          stacktrace = __STACKTRACE__
+          fn -> reraise exception, stacktrace end
+      end
+
+    do_span([:selecto, :telemetry] ++ suffix, metadata, finish, started)
+  end
+
   @doc "Emits a safe span in another Selecto Elixir package namespace."
   def span_for(event, metadata, fun)
-      when is_list(event) and is_map(metadata) and is_function(fun, 0) do
+      when is_list(event) and is_map(metadata) and is_function(fun, 0),
+      do: do_span(event, metadata, fun, nil)
+
+  defp do_span(event, metadata, fun, started) do
     if Selecto.Telemetry.Runtime.enabled?() do
       Selecto.Telemetry.Native.run(
         event,
         Map.merge(Context.current_operation() || %{}, sanitize_metadata(metadata)),
-        fn -> native_span(event, metadata, fun) end
+        fn -> native_span(event, metadata, fun, started) end
       )
     else
-      native_span(event, metadata, fun)
+      native_span(event, metadata, fun, started)
     end
   end
 
-  defp native_span(event, metadata, fun) do
+  defp native_span(event, metadata, fun, started) do
     inherited = Context.current_operation() || Selecto.Telemetry.Native.operation_context()
 
     metadata =
       inherited |> Map.merge(sanitize_metadata(metadata)) |> Map.put_new(:schema_version, 1)
 
-    started_at = System.monotonic_time()
-    system_time = System.system_time()
+    {started_at, system_time} = started || {System.monotonic_time(), System.system_time()}
 
     if Selecto.Telemetry.Runtime.enabled?(),
       do: Selecto.Telemetry.Runtime.native_clock(event, started_at, system_time)

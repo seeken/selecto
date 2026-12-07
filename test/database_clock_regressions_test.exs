@@ -49,7 +49,10 @@ defmodule Selecto.DatabaseClockRegressionsTest do
   }
 
   test "a clock-owned transaction returns the final timeout, with its original budget" do
-    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+    query =
+      Selecto.configure!(@domain, self(), adapter: TimedAdapter)
+      |> Selecto.select(["id"])
+      |> Selecto.as_of("yesterday")
 
     assert {:error, %Selecto.Error{type: :timeout_error, details: %{timeout: 5}}} =
              Selecto.execute(query, timeout: 5)
@@ -60,7 +63,11 @@ defmodule Selecto.DatabaseClockRegressionsTest do
   end
 
   test "sampling consumes the statement budget instead of restarting it" do
-    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+    query =
+      Selecto.configure!(@domain, self(), adapter: TimedAdapter)
+      |> Selecto.select(["id"])
+      |> Selecto.as_of("yesterday")
+
     Process.put(:clock_sample_delay, 40)
 
     assert {:error, %Selecto.Error{type: :timeout_error, details: %{timeout: 20}}} =
@@ -74,7 +81,10 @@ defmodule Selecto.DatabaseClockRegressionsTest do
   end
 
   test "sampling inside a host transaction also consumes the read budget" do
-    query = Selecto.configure!(@domain, self(), adapter: TimedAdapter) |> Selecto.select(["id"])
+    query =
+      Selecto.configure!(@domain, self(), adapter: TimedAdapter)
+      |> Selecto.select(["id"])
+      |> Selecto.as_of("yesterday")
 
     assert {:error, %Selecto.Error{type: :timeout_error, details: %{timeout: 20}}} =
              Selecto.transaction(query, fn scoped ->

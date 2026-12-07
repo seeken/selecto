@@ -8,6 +8,8 @@ defmodule Selecto.ReadClock do
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Runtime.Context, as: RuntimeContext
   @context_key {__MODULE__, :context}
+  @consulted_key {__MODULE__, :consulted}
+  @clock_required {__MODULE__, :clock_required}
 
   @tokens ~w(yesterday end_of_last_week end_of_last_month end_of_last_quarter end_of_last_year)
 
@@ -72,7 +74,34 @@ defmodule Selecto.ReadClock do
   end
 
   @doc "Runs compilation and every read on the clock's owning connection."
-  def with_read(query, opts, fun) do
+  def with_read(query, opts, fun), do: with_read(query, opts, fun, :sample)
+
+  @doc false
+  # For a `fun` that compiles and runs `query` itself and returns nothing that
+  # names the zone. The read first compiles without a clock (compile/2). If
+  # nothing consults one, the statement is the same for every zone and date and
+  # runs as it is. If anything does, the attempt ends before its statement is
+  # sent, and the read samples its clock and compiles again.
+  def with_query_read(query, opts, fun), do: with_read(query, opts, fun, :on_demand)
+
+  @doc false
+  # The same for a lazy stream on a connection its caller holds: the sample
+  # (prepare/2) opens no transaction, which would end before the rows are read.
+  def with_prepared_read(query, opts, fun) do
+    query = release(query)
+
+    if samples?(query, opts) and on_demand?(query, opts) do
+      with @clock_required <- attempt(query, fun),
+           {:ok, prepared} <- prepare(query, opts),
+           do: fun.(prepared)
+    else
+      with {:ok, prepared} <- prepare(query, opts), do: fun.(prepared)
+    end
+  end
+
+  defp with_read(query, opts, fun, clock) do
+    query = release(query)
+
     # Ordering equivalence may compile selected clock expressions. Validate on
     # a disposable connection-free query so that even that path cannot issue
     # a session-zone lookup before a structural refusal.
@@ -85,45 +114,109 @@ defmodule Selecto.ReadClock do
 
     :ok = with_context(structural, fn -> Selecto.GroupingSets.check!(structural) end)
     adapter = RuntimeContext.adapter(query)
-    scoped? = match?(%{metadata: %{transaction_scope: _}}, query.runtime)
-    host? = not scoped? and Selecto.Transaction.host?(query)
+    session_clock? = session_clock?(query)
+    samples? = samples?(query, opts)
 
-    needs_scope? =
-      is_nil(query.set[:timezone]) and is_nil(opts[:default_timezone]) and
-        opts[:timezones] != "utc"
+    caller_owned? =
+      match?(%{metadata: %{transaction_scope: _}}, query.runtime) or
+        Selecto.Transaction.host?(query)
 
-    if not scoped? and not host? and
-         (needs_scope? or opts[:read_clock_stream] == true or not is_nil(opts[:db_context])) and
-         Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb] and
-         Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) and
-         Selecto.AdapterSupport.callback_available?(adapter, :rollback, 2) do
-      # Transaction rollback normalizes its reason to Selecto.Error. The read
-      # callback's own refusal (an API 4xx, a typed refusal) must reach the
-      # caller unchanged, so it travels beside the rollback, keyed per call.
-      failure = {__MODULE__, :read_failure, make_ref()}
+    # These need one connection for the whole read, sampled or not.
+    framed? = opts[:read_clock_stream] == true or not is_nil(opts[:db_context])
 
-      Selecto.Executor.with_read_timeout(opts, fn ->
-        try do
-          read_in_transaction(query, opts, fun, failure)
-        after
-          Process.delete(failure)
+    clock =
+      if clock == :on_demand and samples? and on_demand?(query, opts),
+        do: :on_demand,
+        else: :sample
+
+    owns_transaction? =
+      session_clock? and not caller_owned? and (samples? or framed?) and
+        Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) and
+        Selecto.AdapterSupport.callback_available?(adapter, :rollback, 2)
+
+    cond do
+      owns_transaction? and (framed? or clock == :sample) ->
+        read_in_transaction(query, opts, fun, clock)
+
+      owns_transaction? ->
+        # Only the sample would need the transaction, so try without either.
+        with {:ok, _opts} <- Selecto.Transaction.admit(query, opts),
+             @clock_required <- attempt(query, fun),
+             do: read_in_transaction(query, opts, fun, :sample)
+
+      true ->
+        read = fn ->
+          Selecto.DBContext.preview(query, opts, fn scoped, _opts ->
+            read_clocked(scoped, opts, fun, clock)
+          end)
         end
-      end)
-    else
-      read = fn ->
-        Selecto.DBContext.preview(query, opts, fn scoped, _opts ->
-          with {:ok, prepared} <- snapshot(scoped, opts), do: fun.(prepared)
-        end)
-      end
 
-      if (scoped? or host?) and
-           Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb],
-         do: Selecto.Executor.with_read_timeout(opts, read),
-         else: read.()
+        if caller_owned? and session_clock?,
+          do: Selecto.Executor.with_read_timeout(opts, read),
+          else: read.()
     end
   end
 
-  defp read_in_transaction(query, opts, fun, failure) do
+  # Whether the zone and today come from the connection's session.
+  defp samples?(query, opts) do
+    session_clock?(query) and is_nil(query.set[:timezone]) and is_nil(opts[:default_timezone]) and
+      opts[:timezones] != "utc"
+  end
+
+  defp session_clock?(query) do
+    query
+    |> RuntimeContext.adapter()
+    |> Selecto.AdapterSupport.adapter_name()
+    |> Kernel.in([:postgresql, :duckdb])
+  end
+
+  # A configured clock still needs the sampled zone, and a symbolic date needs
+  # today. A provider compiles out of sight. The adapter must declare that its
+  # own rendering, encoding and decoding never use the read's clock.
+  defp on_demand?(query, opts) do
+    is_nil(query.provider) and is_nil(opts[:clock]) and
+      query.set[:read_clock_resolved] != true and not token?(query.set[:as_of]) and
+      declares_independence?(RuntimeContext.adapter(query))
+  end
+
+  # An adapter written before this capability may not expect the question.
+  defp declares_independence?(adapter) do
+    Selecto.AdapterSupport.supports_feature?(adapter, :read_clock_independence)
+  rescue
+    _exception -> false
+  end
+
+  # `fun` on the query with no clock: its result, or @clock_required.
+  defp attempt(query, fun) do
+    fun.(put_in(query.set[:read_clock_resolved], false))
+  catch
+    :throw, @clock_required -> @clock_required
+  end
+
+  defp read_clocked(query, opts, fun, :sample),
+    do: with({:ok, prepared} <- snapshot(query, opts), do: fun.(prepared))
+
+  defp read_clocked(query, opts, fun, :on_demand) do
+    with @clock_required <- attempt(query, fun),
+         do: read_clocked(query, opts, fun, :sample)
+  end
+
+  defp read_in_transaction(query, opts, fun, clock) do
+    # Transaction rollback normalizes its reason to Selecto.Error. The read
+    # callback's own refusal (an API 4xx, a typed refusal) must reach the
+    # caller unchanged, so it travels beside the rollback, keyed per call.
+    failure = {__MODULE__, :read_failure, make_ref()}
+
+    Selecto.Executor.with_read_timeout(opts, fn ->
+      try do
+        do_read_in_transaction(query, opts, fun, failure, clock)
+      after
+        Process.delete(failure)
+      end
+    end)
+  end
+
+  defp do_read_in_transaction(query, opts, fun, failure, clock) do
     case Selecto.Transaction.run(
            query,
            fn scoped ->
@@ -136,20 +229,16 @@ defmodule Selecto.ReadClock do
 
              scoped = scope_set_branches(scoped, query.runtime, scoped.runtime)
 
-             case snapshot(scoped, opts) do
-               {:ok, prepared} ->
-                 case fun.(prepared) do
-                   {:error, error} ->
-                     Process.put(failure, {:error, error})
-                     Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
-
-                   value ->
-                     value
-                 end
-
-               {:error, error} ->
+             read = fn prepared ->
+               with {:error, error} <- fun.(prepared) do
+                 Process.put(failure, {:error, error})
                  Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
+               end
              end
+
+             # `read` rolls back its own errors: one returned here is the sample's.
+             with {:error, error} <- read_clocked(scoped, opts, read, clock),
+                  do: Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
            end,
            checkout_opts(opts)
          ) do
@@ -198,6 +287,7 @@ defmodule Selecto.ReadClock do
   defp snapshot(%{set: %{read_clock_resolved: true}} = query, _opts), do: {:ok, query}
 
   defp snapshot(query, opts) do
+    query = release(query)
     zone = Map.get(query.set, :timezone) || opts[:default_timezone]
 
     with {:ok, zone, sampled_date} <- effective_zone(query, zone, opts) do
@@ -294,6 +384,7 @@ defmodule Selecto.ReadClock do
     value = Map.get(query.set, :as_of)
 
     if token?(value) do
+      if unresolved?(query), do: clock_required!()
       zone = Map.get(query.set, :timezone) || "Etc/UTC"
       date = resolve_token!(value, zone, clock)
 
@@ -349,12 +440,12 @@ defmodule Selecto.ReadClock do
 
   @doc "Today's date for a date helper inside the current read compilation."
   def current_date do
-    context = Process.get(@context_key) || %{}
+    context = context(%{set: %{}})
     date(%{set: Map.put_new(context, :timezone, "UTC"), adapter: nil})
   end
 
   @doc false
-  def current_zone, do: (Process.get(@context_key) || %{})[:timezone] || "UTC"
+  def current_zone, do: context(%{set: %{}})[:timezone] || "UTC"
 
   @doc "Wire metadata for an already resolved read clock."
   def metadata(query) do
@@ -379,27 +470,96 @@ defmodule Selecto.ReadClock do
   end
 
   def with_context(query, fun) do
-    previous = Process.get(@context_key)
+    in_context(Process.get(@context_key) || initial_context(query), fn ->
+      OwnerKey.with_context(fun)
+    end)
+  end
 
-    context =
-      previous || Map.take(resolve(query).set, [:as_of, :timezone, :read_today])
+  defp in_context(context, fun) do
+    previous = Process.get(@context_key)
 
     # Host-local timestamps must also be identical across repeated expressions
     # and nested queries in this statement. Database clocks stay database-owned.
-    context = Map.put_new_lazy(context, :local_now, &DateTime.utc_now/0)
+    context =
+      if is_map(context),
+        do: Map.put_new_lazy(context, :local_now, &DateTime.utc_now/0),
+        else: context
 
     Process.put(@context_key, context)
 
     try do
-      OwnerKey.with_context(fun)
+      fun.()
     after
       if previous, do: Process.put(@context_key, previous), else: Process.delete(@context_key)
     end
   end
 
-  def context(query),
-    do:
-      Process.get(@context_key) || Map.take(resolve(query).set, [:as_of, :timezone, :read_today])
+  defp initial_context(query) do
+    if unresolved?(query),
+      do: :unresolved,
+      else: Map.take(resolve(query).set, [:as_of, :timezone, :read_today])
+  end
+
+  # Every zone, date or instant the compiler uses comes through here.
+  def context(query) do
+    case Process.get(@context_key) || initial_context(query) do
+      :unresolved -> clock_required!()
+      context -> context
+    end
+  end
+
+  @doc false
+  # Whether this read is compiling without a clock. `false`, unlike a missing
+  # key, says so: there is no zone or date to fall back on, only a refusal.
+  def unresolved?(%{set: %{read_clock_resolved: false}}), do: true
+  def unresolved?(_query), do: false
+
+  @doc false
+  # `query` as its caller gave it, for code outside the read it came from.
+  def release(query) do
+    if unresolved?(query),
+      do: %{query | set: Map.delete(query.set, :read_clock_resolved)},
+      else: query
+  end
+
+  @doc false
+  # Runs everything that compiles a read (its scopes, adapter preparation and
+  # statement). Without a clock, a consultation anywhere inside discards the
+  # whole outcome, even where a builder caught it and went on.
+  def compile(query, fun) do
+    if unresolved?(query) do
+      Process.delete(@consulted_key)
+
+      outcome =
+        try do
+          {:ok, in_context(:unresolved, fun)}
+        catch
+          kind, reason -> {kind, reason, __STACKTRACE__}
+        end
+
+      case {Process.delete(@consulted_key), outcome} do
+        {true, _outcome} -> throw(@clock_required)
+        {nil, {:ok, result}} -> result
+        {nil, {kind, reason, stacktrace}} -> :erlang.raise(kind, reason, stacktrace)
+      end
+    else
+      fun.()
+    end
+  end
+
+  @doc false
+  # For builders of text or callbacks that could depend on the zone or today
+  # without asking for them: such a read keeps its sample.
+  def require_clock! do
+    if Process.get(@context_key) == :unresolved, do: clock_required!()
+    :ok
+  end
+
+  @spec clock_required!() :: no_return()
+  defp clock_required! do
+    Process.put(@consulted_key, true)
+    throw(@clock_required)
+  end
 
   def zone(query) do
     case Map.get(context(query), :timezone) do

@@ -445,6 +445,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:extract, field, format}, retarget_aliases) do
+    Selecto.ReadClock.require_clock!()
     {sel_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
     check_string(format)
     extract_iodata = ["extract( ", format, " from  ", sel_iodata, ")"]
@@ -813,6 +814,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, {:datetime_extract, field, part, options}, retarget_aliases)
       when is_map(options) do
+    Selecto.ReadClock.require_clock!()
     {expression, joins, params} = prep_selector(selecto, field, retarget_aliases)
 
     normalized_part =
@@ -1216,6 +1218,7 @@ defmodule Selecto.Builder.Sql.Select do
   def build_udf(selecto, function_id, args, call_site, retarget_aliases \\ %{})
 
   def build_udf(selecto, function_id, args, call_site, retarget_aliases) when is_list(args) do
+    Selecto.ReadClock.require_clock!()
     spec = Selecto.FunctionSpec.resolve!(selecto, function_id, args, call_site)
 
     sql_name =
@@ -1724,6 +1727,11 @@ defmodule Selecto.Builder.Sql.Select do
   defp to_boolean(value) when value in [true, false], do: value
   defp to_boolean(_value), do: false
 
+  # Their results cannot depend on the session's zone or date. Any other name is
+  # the host's, and may (`current_date`, `date_trunc`): that read keeps its sample.
+  @clock_free_functions ~w(count sum avg min max upper lower trim ltrim rtrim length
+                           abs ceil floor round sqrt power mod)
+
   defp sql_function_name(selecto, :stddev) do
     case Selecto.DialectSupport.aggregate_function_name(selecto.adapter, :stddev, selecto) do
       name when is_binary(name) ->
@@ -1744,7 +1752,14 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
-  defp sql_function_name(_selecto, func_name), do: func_name |> to_string() |> check_string()
+  defp sql_function_name(_selecto, func_name) do
+    name = func_name |> to_string() |> check_string()
+
+    if String.downcase(name) not in @clock_free_functions,
+      do: Selecto.ReadClock.require_clock!()
+
+    name
+  end
 
   defp regular_selector?(selector, domain) when is_binary(selector) do
     case :binary.match(selector, ".") do

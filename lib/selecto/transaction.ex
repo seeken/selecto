@@ -16,10 +16,7 @@ defmodule Selecto.Transaction do
           {:ok, term()} | {:error, Error.t()}
   def run(%Selecto{} = selecto, callback, opts) when is_function(callback, 1) do
     result =
-      with :ok <- validate_scope(selecto),
-           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
-           :ok <- Selecto.Tenant.Prefix.read(selecto),
-           {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts) do
+      with {:ok, opts} <- admit(selecto, opts) do
         do_run(selecto, callback, Keyword.delete(opts, :prefix))
       end
 
@@ -28,6 +25,15 @@ defmodule Selecto.Transaction do
     kind, reason ->
       observe(selecto, {:error, nested_failure(reason)})
       :erlang.raise(kind, reason, __STACKTRACE__)
+  end
+
+  @doc false
+  # What run/3 refuses before it opens anything, in that order.
+  def admit(selecto, opts) do
+    with :ok <- validate_scope(selecto),
+         :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
+         :ok <- Selecto.Tenant.Prefix.read(selecto),
+         do: Selecto.DBContext.prepare(selecto, opts)
   end
 
   defp do_run(selecto, callback, opts) do

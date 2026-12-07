@@ -71,7 +71,8 @@ lists the supported tokens. Resolution retains the original token for API metada
 
 An omitted zone uses the trusted `default_timezone:` execution option, then the
 read connection's session zone. PostgreSQL and DuckDB sample
-`SELECT current_setting('TimeZone'), CURRENT_DATE` once per read. Without a
+`SELECT current_setting('TimeZone'), CURRENT_DATE` once per read, unless nothing
+in the read uses its zone or today: that read is sent alone. Without a
 trusted clock, this sampled date supplies today. SQLite and UTC-only adapters
 use UTC; a non-IANA session zone falls back to UTC. A sampling error fails the
 read. An explicit zone or host default uses the host instant when no `clock:`

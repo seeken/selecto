@@ -53,7 +53,9 @@ defmodule Selecto.Executor do
   def execute(selecto, opts \\ []) do
     Selecto.Telemetry.operation(:execute, selecto, fn ->
       typed(fn ->
-        Selecto.ReadClock.with_read(selecto, opts, fn prepared -> do_execute(prepared, opts) end)
+        Selecto.ReadClock.with_query_read(selecto, opts, fn prepared ->
+          do_execute(prepared, opts)
+        end)
       end)
     end)
   end
@@ -519,8 +521,11 @@ defmodule Selecto.Executor do
   defp cte_queries(%{query_builder: builder}) when is_function(builder, 0), do: built([builder])
   defp cte_queries(_spec), do: []
 
-  defp lateral_query(%{subquery_builder: builder}, query) when is_function(builder, 1),
-    do: built([fn -> builder.(query) end])
+  # The builder receives the query, and could read its zone or date.
+  defp lateral_query(%{subquery_builder: builder}, query) when is_function(builder, 1) do
+    Selecto.ReadClock.require_clock!()
+    built([fn -> builder.(query) end])
+  end
 
   defp lateral_query(_spec, _query), do: []
 
@@ -678,6 +683,10 @@ defmodule Selecto.Executor do
   # before the adapter runs only when they are needed then
   # (put_emitted_names/2).
   defp prepare_read(selecto, execution?) do
+    Selecto.ReadClock.compile(selecto, fn -> do_prepare_read(selecto, execution?) end)
+  end
+
+  defp do_prepare_read(selecto, execution?) do
     selecto = Selecto.ReadClock.resolve(selecto)
     # A CUBE / GROUPING SETS refusal comes before the adapter's prepare_read/2,
     # which may read the catalog: a refused query sends no SQL.
@@ -720,14 +729,21 @@ defmodule Selecto.Executor do
     started_at = System.monotonic_time(:millisecond)
 
     {{sql, aliases, params, joins_in_order}, marked?, nodes} =
-      if execution? do
-        Selecto.Telemetry.span([:compile], %{}, fn ->
-          capture_execution_read(selecto)
-        end)
-      else
-        Provenance.capture(fn ->
-          Selecto.Tenant.Prefix.build(selecto, fn -> Sql.build_with_joins(selecto, []) end)
-        end)
+      cond do
+        not execution? ->
+          capture_read(selecto, fn ->
+            Selecto.Tenant.Prefix.build(selecto, fn -> Sql.build_with_joins(selecto, []) end)
+          end)
+
+        Selecto.ReadClock.unresolved?(selecto) ->
+          # A compile dropped for want of a clock is not the read's compile: its
+          # span opens, from when the work began, once the outcome is known.
+          Selecto.Telemetry.deferred_span([:compile], %{}, fn ->
+            capture_execution_read(selecto)
+          end)
+
+        true ->
+          Selecto.Telemetry.span([:compile], %{}, fn -> capture_execution_read(selecto) end)
       end
 
     compiled = %{
@@ -1702,7 +1718,7 @@ defmodule Selecto.Executor do
   def execute_with_metadata(selecto, opts) do
     Selecto.Telemetry.operation(:execute_with_metadata, selecto, fn ->
       typed(fn ->
-        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+        Selecto.ReadClock.with_query_read(selecto, opts, fn prepared ->
           do_execute_with_metadata(prepared, opts)
         end)
       end)
@@ -1814,7 +1830,7 @@ defmodule Selecto.Executor do
   def execute_count_with_metadata(selecto, opts) do
     Selecto.Telemetry.operation(:count, selecto, fn ->
       typed(fn ->
-        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+        Selecto.ReadClock.with_query_read(selecto, opts, fn prepared ->
           do_execute_count_with_metadata(prepared, opts)
         end)
       end)
@@ -1845,7 +1861,7 @@ defmodule Selecto.Executor do
   def execute_projection_sum_with_metadata(selecto, column, opts) do
     Selecto.Telemetry.operation(:projection_sum, selecto, fn ->
       typed(fn ->
-        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+        Selecto.ReadClock.with_query_read(selecto, opts, fn prepared ->
           do_execute_projection_sum_with_metadata(prepared, column, opts)
         end)
       end)
@@ -2050,10 +2066,9 @@ defmodule Selecto.Executor do
                do: Selecto.ReadClockStream.new(selecto, opts, &do_execute_stream(&1, opts))
         else
           if match?(%{metadata: %{transaction_scope: _}}, selecto.runtime) do
-            Selecto.ReadClock.with_read(selecto, opts, &do_execute_stream(&1, opts))
+            Selecto.ReadClock.with_query_read(selecto, opts, &do_execute_stream(&1, opts))
           else
-            with {:ok, prepared} <- Selecto.ReadClock.prepare(selecto, opts),
-                 do: do_execute_stream(prepared, opts)
+            Selecto.ReadClock.with_prepared_read(selecto, opts, &do_execute_stream(&1, opts))
           end
         end
       end)
@@ -2150,7 +2165,7 @@ defmodule Selecto.Executor do
   def execute_one(selecto, opts \\ []) do
     Selecto.Telemetry.operation(:execute_one, selecto, fn ->
       typed(fn ->
-        Selecto.ReadClock.with_read(selecto, opts, fn prepared ->
+        Selecto.ReadClock.with_query_read(selecto, opts, fn prepared ->
           do_execute_one(prepared, opts)
         end)
       end)
@@ -2558,8 +2573,18 @@ defmodule Selecto.Executor do
     end
   end
 
-  defp capture_execution_read(selecto) do
-    Provenance.capture(fn -> Selecto.gen_sql_with_joins(selecto, []) end)
+  defp capture_execution_read(selecto),
+    do: capture_read(selecto, fn -> Selecto.gen_sql_with_joins(selecto, []) end)
+
+  # Host SQL text says nothing about what it reads, so it keeps its sample.
+  defp capture_read(selecto, build) do
+    {_statement, marked?, _nodes} = captured = Provenance.capture(build)
+
+    if Selecto.ReadClock.unresolved?(selecto) and
+         (marked? or Provenance.config_text?(selecto)),
+       do: Selecto.ReadClock.require_clock!()
+
+    captured
   end
 
   defp transform_rows(rows, columns, aliases, format, format_options) do

@@ -155,7 +155,7 @@ defmodule Selecto.Performance.Hooks do
     compiled = Keyword.get(options, :compiled)
 
     context = %{
-      selecto: selecto,
+      selecto: Selecto.ReadClock.release(selecto),
       options: options,
       query_id: current_query_id(),
       started_at: compiled_started_at(compiled)

@@ -1,0 +1,351 @@
+defmodule Selecto.ReadClockIndependenceTest do
+  use ExUnit.Case, async: true
+
+  alias Selecto.Expr, as: X
+  alias Selecto.ReadClock
+
+  defmodule Dialect do
+    for {name, arity} <- Selecto.TestDialect.PostgreSQL.__info__(:functions),
+        {name, arity} != {:render_computed_value, 2} do
+      args = Macro.generate_arguments(arity, __MODULE__)
+
+      def unquote(name)(unquote_splicing(args)),
+        do: apply(Selecto.TestDialect.PostgreSQL, unquote(name), [unquote_splicing(args)])
+    end
+
+    def render_computed_value(fragment, _query), do: {:ok, ["(", fragment.expression || "1", ")"]}
+  end
+
+  defmodule Recording do
+    defmacro __using__(opts) do
+      quote do
+        defdelegate connect(connection), to: SelectoDBPostgreSQL.Adapter
+        defdelegate placeholder(index), to: SelectoDBPostgreSQL.Adapter
+        defdelegate quote_identifier(name), to: SelectoDBPostgreSQL.Adapter
+        def dialect, do: Selecto.ReadClockIndependenceTest.Dialect
+        def name, do: :postgresql
+
+        def supports?(:read_clock_independence), do: unquote(opts[:independence])
+        def supports?(_feature), do: true
+
+        # The test process is the connection: streams run in another process.
+        def transaction(test, fun, _opts) do
+          send(test, :begin)
+          {:ok, fun.(test)}
+        catch
+          {:rollback, reason} -> {:error, reason}
+        end
+
+        def rollback(_test, reason), do: throw({:rollback, reason})
+
+        def execute(test, "SELECT current_setting('TimeZone'), CURRENT_DATE", [], _opts) do
+          send(test, :sample)
+          {:ok, %{rows: [["America/Denver", ~D[2026-03-15]]]}}
+        end
+
+        def execute(test, sql, params, _opts) do
+          send(test, {:statement, sql, params})
+          {:ok, %{rows: [[1]], columns: ["id"]}}
+        end
+
+        def stream(test, sql, params, _opts) do
+          send(test, {:statement, sql, params})
+          {:ok, [[1], [2]], ["id"]}
+        end
+      end
+    end
+  end
+
+  defmodule Adapter do
+    use Recording, independence: true
+  end
+
+  defmodule SilentAdapter do
+    use Recording, independence: false
+  end
+
+  defmodule StrictAdapter do
+    use Recording, independence: raise("unknown feature")
+  end
+
+  defmodule PoolAdapter do
+    use Recording, independence: true
+    def stream_scope(_connection), do: :producer
+  end
+
+  @age ["days_between", ["field", "day"], ["now"]]
+
+  defp relation do
+    %{
+      source_table: "events",
+      primary_key: :id,
+      fields: [:id, :parent_id, :name, :day, :age],
+      associations: %{},
+      columns: %{
+        id: %{type: :integer},
+        parent_id: %{type: :integer},
+        name: %{type: :string},
+        day: %{type: :date},
+        age: %{type: :integer, computed: %{kind: :expression, expression: @age}}
+      }
+    }
+  end
+
+  defp domain do
+    parent = %{
+      queryable: :parents,
+      field: :parent,
+      owner_key: :parent_id,
+      related_key: :id,
+      cardinality: :one
+    }
+
+    %{
+      name: "Independence",
+      source: %{relation() | associations: %{parent: parent}},
+      schemas: %{parents: relation()},
+      joins: %{parent: %{type: :left, name: "parent"}}
+    }
+  end
+
+  defp with_function do
+    Map.put(domain(), :functions, %{
+      "host_day" => %{
+        kind: :scalar,
+        sql_name: "host_day",
+        args: [%{name: :day, type: :date, source: :selector}],
+        returns: :date,
+        allowed_in: [:select]
+      }
+    })
+  end
+
+  defp query(domain \\ domain(), adapter \\ Adapter),
+    do: Selecto.configure!(domain, self(), adapter: adapter) |> Selecto.select(["id"])
+
+  # What reached the connection, in order.
+  defp sent(acc \\ []) do
+    receive do
+      :begin -> sent([:begin | acc])
+      :sample -> sent([:sample | acc])
+      {:statement, _sql, _params} -> sent([:statement | acc])
+    after
+      0 -> Enum.reverse(acc)
+    end
+  end
+
+  test "a primary-key read is one statement, with no transaction" do
+    original = query() |> Selecto.filter([{"id", 1}])
+    assert {:ok, {[[1]], _, _}} = Selecto.execute(original)
+    assert_received {:statement, _sql, [1]}
+    assert sent() == []
+    refute Map.has_key?(original.set, :read_clock_resolved)
+  end
+
+  test "reads that never ask for the zone or today skip the sample" do
+    base = query()
+
+    independent = %{
+      dates: Selecto.filter(base, [{"day", {:>, ~D[2026-01-01]}}]),
+      aggregates:
+        base
+        |> Selecto.select(["name", {:count, "*"}, {:sum, "id"}, {:max, "day"}])
+        |> Selecto.group_by(["name"]),
+      join: Selecto.select(base, ["id", "parent.name"]),
+      set: Selecto.union(base, Selecto.filter(base, [{"id", {:>, 3}}])),
+      cte: Selecto.with_cte(base, "plain", fn -> Selecto.select(base, ["id"]) end)
+    }
+
+    for {name, query} <- independent do
+      assert {name, {:ok, _}} = {name, Selecto.execute(query)}
+      assert {name, sent()} == {name, [:statement]}
+    end
+  end
+
+  test "a clock hidden anywhere in the read is sampled once, before the statement" do
+    base = query()
+    aged = Selecto.filter(base, [{"age", {:>, 0}}])
+
+    nested =
+      Selecto.join_subquery(base, :dated, Selecto.select(base, ["id", "age"]),
+        on: [%{left: "id", right: "id"}]
+      )
+
+    dependent = %{
+      computed: Selecto.select(base, ["age"]),
+      policy: query(Map.put(domain(), :required_filters, [{"age", {:>, 0}}])),
+      tenant: Selecto.Tenant.require_tenant_filter(base, {"age", {:>, 0}}),
+      joined: Selecto.select(base, ["id", "parent.age"]),
+      joined_filter: Selecto.filter(base, [{"parent.age", {:>, 0}}]),
+      nested: Selecto.select(nested, ["id", "dated.age"]),
+      set_right: Selecto.union(base, aged),
+      set_left: Selecto.union(aged, base),
+      cte: Selecto.with_cte(base, "aged", fn -> aged end),
+      order: Selecto.order_by(base, ["age"]),
+      group: base |> Selecto.select(["age"]) |> Selecto.group_by(["age"]),
+      aggregate: Selecto.select(base, [{:max, "age"}]),
+      shortcut: Selecto.filter(base, [X.date_shortcut("day", "today")]),
+      token: Selecto.as_of(base, "yesterday"),
+      lateral: Selecto.lateral_join(base, :left, fn _ -> base end, "host"),
+      lateral_function:
+        Selecto.lateral_join(base, :left, {:function, :generate_series, [1, 2]}, "series"),
+      registered_function:
+        query(with_function()) |> Selecto.select([{:udf, "host_day", ["day"]}]),
+      native_function: Selecto.select(base, [{:func, :current_date, []}]),
+      raw_sql: Selecto.select(base, [{:raw_sql, "CURRENT_DATE"}]),
+      date_part: Selecto.select(base, [{:extract, "day", "month"}]),
+      date_part_filter: Selecto.filter(base, [{"day", {:datetime_part, :month, 3}}])
+    }
+
+    for {name, query} <- dependent do
+      assert {name, {:ok, _}} = {name, Selecto.execute(query)}
+      assert {name, sent()} == {name, [:begin, :sample, :statement]}
+    end
+  end
+
+  test "counts, sums and single rows decide for themselves" do
+    plain = query()
+    aged = Selecto.filter(plain, [{"age", {:>, 0}}])
+    total = &Selecto.select(&1, [{:field, "id", "total"}])
+
+    for {query, expected} <- [
+          {plain, [:statement]},
+          {aged, [:begin, :sample, :statement]}
+        ] do
+      assert {:ok, _, _} = Selecto.Executor.execute_count_with_metadata(query, [])
+      assert sent() == expected
+      assert {:ok, _, _} = Selecto.execute_with_metadata(query)
+      assert sent() == expected
+      assert {:ok, _} = Selecto.execute_one(query)
+      assert sent() == expected
+
+      assert {:ok, _, _} =
+               Selecto.Executor.execute_projection_sum_with_metadata(total.(query), "total", [])
+
+      assert sent() == expected
+    end
+  end
+
+  test "a stream samples only when it must, in the transaction it already has" do
+    for {adapter, transaction} <- [{PoolAdapter, [:begin]}, {Adapter, []}],
+        {fields, sample} <- [{["id"], []}, {["age"], [:sample]}] do
+      read = query(domain(), adapter) |> Selecto.select(fields)
+      assert {:ok, stream} = Selecto.execute_stream(read)
+      assert length(Enum.to_list(stream)) == 2
+      assert {adapter, sent()} == {adapter, transaction ++ sample ++ [:statement]}
+    end
+  end
+
+  test "a caller's transaction is joined, sampled or not" do
+    assert {:ok, :done} =
+             Selecto.transaction(query(), fn scoped ->
+               assert {:ok, _} = Selecto.execute(scoped)
+               assert sent() == [:begin, :statement]
+               assert {:ok, _} = Selecto.execute(Selecto.select(scoped, ["age"]))
+               assert sent() == [:sample, :statement]
+               :done
+             end)
+  end
+
+  test "an adapter that does not declare independence keeps the sample" do
+    for adapter <- [SilentAdapter, StrictAdapter] do
+      read = query(domain(), adapter)
+      assert {:ok, _} = Selecto.execute(read)
+      assert {adapter, sent()} == {adapter, [:begin, :sample, :statement]}
+    end
+  end
+
+  test "a response that reports its zone, and a configured clock, keep the sample" do
+    assert {:ok, "America/Denver"} =
+             ReadClock.with_read(query(), [], &{:ok, ReadClock.metadata(&1)["timezone"]})
+
+    assert sent() == [:begin, :sample]
+    assert {:ok, _} = Selecto.execute(query(), clock: ~U[2026-03-15 12:00:00Z])
+    assert sent() == [:begin, :sample, :statement]
+  end
+
+  test "explicit and host zones still send one statement" do
+    for {query, opts} <- [
+          {Selecto.timezone(query(), "Asia/Tokyo"), []},
+          {Selecto.select(query(), ["age"]), [default_timezone: "Asia/Tokyo"]}
+        ] do
+      assert {:ok, _} = Selecto.execute(query, opts)
+      assert sent() == [:statement]
+    end
+  end
+
+  test "a refusal is the sampled read's refusal, and sends no statement" do
+    for field <- ["day", "age"] do
+      [refusal, sampled] =
+        for adapter <- [Adapter, SilentAdapter] do
+          read = query(domain(), adapter) |> Selecto.select([field])
+          refused = put_in(read.set.filtered, [{"missing", 1}])
+          error = assert_raise RuntimeError, fn -> Selecto.execute(refused) end
+          refute :statement in sent()
+          error
+        end
+
+      assert refusal == sampled
+    end
+  end
+
+  test "without a clock every accessor refuses, even where a builder swallows it" do
+    unresolved = put_in(query().set[:read_clock_resolved], false)
+
+    accessors = [
+      fn -> ReadClock.context(unresolved) end,
+      fn -> ReadClock.zone(unresolved) end,
+      fn -> ReadClock.date(unresolved) end,
+      fn -> ReadClock.date_sql(unresolved) end,
+      fn -> ReadClock.now_sql(unresolved) end,
+      fn -> ReadClock.calendar_context?(unresolved) end,
+      fn -> ReadClock.current_date() end,
+      fn -> ReadClock.current_zone() end,
+      fn -> ReadClock.resolve(Selecto.as_of(unresolved, "yesterday")) end
+    ]
+
+    for accessor <- accessors do
+      swallow = fn ->
+        try do
+          accessor.()
+        catch
+          :throw, _ -> :swallowed
+        end
+      end
+
+      for build <- [accessor, swallow] do
+        assert catch_throw(ReadClock.compile(unresolved, build)) == {ReadClock, :clock_required}
+      end
+    end
+
+    assert ReadClock.compile(unresolved, fn -> :built end) == :built
+
+    # Outside the read's own compile the marked query still has no clock.
+    assert catch_throw(Selecto.to_sql(Selecto.select(unresolved, ["age"]))) ==
+             {ReadClock, :clock_required}
+
+    assert {_sql, _params} =
+             unresolved |> ReadClock.release() |> Selecto.select(["age"]) |> Selecto.to_sql()
+  end
+
+  test "an abandoned compile is not reported" do
+    test = self()
+    handler = {__MODULE__, make_ref()}
+
+    :telemetry.attach_many(
+      handler,
+      for(phase <- [:start, :stop, :exception], do: [:selecto, :telemetry, :compile, phase]),
+      fn [_, _, _, phase], _, _, _ -> if self() == test, do: send(test, {:compile, phase}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    for query <- [query(), Selecto.select(query(), ["age"])] do
+      assert {:ok, _} = Selecto.execute(query)
+      assert_received {:compile, :start}
+      assert_received {:compile, :stop}
+      refute_received {:compile, _}
+    end
+  end
+end

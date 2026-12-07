@@ -192,6 +192,8 @@ defmodule Selecto.Builder.LateralJoin do
           set: %{}
         }
 
+    # The builder receives the query, and could read its zone or date.
+    Selecto.ReadClock.require_clock!()
     subquery = spec.subquery_builder.(dummy_base)
 
     fragment = %TableFunctionJoin{
@@ -367,6 +369,7 @@ defmodule Selecto.Builder.LateralJoin do
     do: build_table_function_sql(table_function)
 
   defp build_table_function_sql({:function, func_name, args}) do
+    Selecto.ReadClock.require_clock!()
     arg_sql = build_function_args(args)
 
     function_sql = [

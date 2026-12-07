@@ -355,6 +355,7 @@ defmodule Selecto.SQL.Functions do
 
   # Date/time operation helpers
   defp prep_datetime_operation(selecto, operation, args, opts \\ []) do
+    Selecto.ReadClock.require_clock!()
     {expressions, joins, params} = prep_function_args(selecto, args)
 
     part =

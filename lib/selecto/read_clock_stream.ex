@@ -3,9 +3,13 @@ defmodule Selecto.ReadClockStream do
 
   # A producer owns the sample and cursor. Replies go only to the one-shot
   # alias for a currently waiting demand, never to the reducer's PID.
+  #
+  # `open` streams `query` itself here, so it samples only if it needs the clock.
+  # open/3 serves responses built around the read and always samples.
   def new(query, opts, open) do
     context = Selecto.Telemetry.Context.capture()
-    {:ok, resource(fn -> start(query, opts, open, context, self()) end, opts)}
+    read = &Selecto.ReadClock.with_query_read(query, &1, &2)
+    {:ok, resource(fn -> start(read, opts, open, context, self()) end, opts)}
   end
 
   # Transport preparation is eager. Retain bounded prefetched bytes and the
@@ -13,7 +17,8 @@ defmodule Selecto.ReadClockStream do
   # An unused prepared stream retires on its ordinary demand timeout.
   def open(query, opts, open) do
     context = Selecto.Telemetry.Context.capture()
-    state = start(query, opts, open, context, nil)
+    read = &Selecto.ReadClock.with_read(query, &1, &2)
+    state = start(read, opts, open, context, nil)
 
     watcher = watch_consumer(self(), state.pid)
 
@@ -41,7 +46,7 @@ defmodule Selecto.ReadClockStream do
                 watch_consumer(self(), prepared.pid)
                 prepared
               else
-                start(query, opts, open, context, self())
+                start(read, opts, open, context, self())
               end
             end,
             opts
@@ -59,12 +64,12 @@ defmodule Selecto.ReadClockStream do
     Stream.resource(start, &next(&1, opts), &close(&1, opts))
   end
 
-  defp start(query, opts, open, context, consumer) do
+  defp start(read, opts, open, context, consumer) do
     ref = make_ref()
 
     {:ok, pid} =
       Task.Supervisor.start_child(Selecto.TaskSupervisor, fn ->
-        Selecto.Telemetry.Context.run(context, fn -> produce(ref, query, opts, open) end)
+        Selecto.Telemetry.Context.run(context, fn -> produce(ref, read, opts, open) end)
       end)
 
     if consumer, do: watch_consumer(consumer, pid)
@@ -143,13 +148,12 @@ defmodule Selecto.ReadClockStream do
     end
   end
 
-  defp produce(ref, query, opts, open) do
+  defp produce(ref, read, opts, open) do
     try do
       demand(ref, opts)
 
       result =
-        Selecto.ReadClock.with_read(
-          query,
+        read.(
           opts
           |> Keyword.put(:read_clock_stream, true)
           |> Keyword.put_new(:timeout, Keyword.get(opts, :stream_timeout, 30_000)),
