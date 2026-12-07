@@ -143,6 +143,14 @@ defmodule Selecto.DB.Adapter do
   @callback validate_connection(connection()) :: :ok | {:error, term()}
   @callback connection_info(connection()) :: map()
   @callback with_connection(term(), (term() -> term())) :: {:ok, term()} | {:error, term()}
+
+  @doc """
+  Whether this caller already holds a transaction, including an aborted one.
+  Inspect the current checkout without opening or ending a transaction; return
+  false when no checkout is held. Adapters omitting this keep the clock's existing path.
+  """
+  @callback in_transaction?(connection()) :: boolean()
+
   @callback transaction(term(), (term() -> term()), keyword()) :: {:ok, term()} | {:error, term()}
 
   @doc "Aborts the active adapter transaction, preserving its opaque reason until rollback completes."
@@ -250,6 +258,7 @@ defmodule Selecto.DB.Adapter do
                       validate_connection: 1,
                       connection_info: 1,
                       with_connection: 2,
+                      in_transaction?: 1,
                       transaction: 3,
                       rollback: 2,
                       execute_pool: 4,

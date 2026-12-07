@@ -125,6 +125,11 @@ defmodule Selecto.Executor do
       |> put_declared_functions(declared_functions(selecto))
       |> put_raw_mark(raw?)
 
+    opts =
+      if get_in(selecto.runtime.metadata, [:read_clock_owned]),
+        do: Keyword.put(opts, :selecto_read_clock_owned, true),
+        else: Keyword.delete(opts, :selecto_read_clock_owned)
+
     case selecto |> Map.get(:set) |> Kernel.||(%{}) |> Map.get(:qualified_relations) do
       relations when is_map(relations) and map_size(relations) > 0 ->
         Keyword.put(opts, :selecto_qualified_relations, relations)

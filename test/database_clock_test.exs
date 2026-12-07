@@ -105,6 +105,7 @@ defmodule Selecto.DatabaseClockTest do
     assert {:ok, _} =
              ReadClock.with_read(query, [], fn prepared ->
                assert prepared.connection == {:checked_out, self()}
+               assert prepared.runtime.metadata.read_clock_owned
                assert prepared.set.timezone == "America/Los_Angeles"
                {:ok, :read}
              end)
@@ -112,6 +113,35 @@ defmodule Selecto.DatabaseClockTest do
     assert_receive :checkout
     assert_receive :sample_inside_checkout
     refute_receive :sample_outside_checkout
+  end
+
+  defmodule HostAdapter do
+    defdelegate name(), to: ScopedAdapter
+    defdelegate execute(connection, sql, params, opts), to: ScopedAdapter
+    defdelegate transaction(connection, fun, opts), to: ScopedAdapter
+    defdelegate rollback(connection, reason), to: ScopedAdapter
+    def in_transaction?(_connection), do: true
+  end
+
+  test "an adapter-reported host transaction samples without opening or ending a scope" do
+    query = %{
+      query()
+      | adapter: HostAdapter,
+        runtime: Selecto.Runtime.Context.new(HostAdapter, self())
+    }
+
+    refusal = {:error, %{status: 422, code: "invalid_query"}}
+
+    assert ^refusal =
+             ReadClock.with_read(query, [], fn prepared ->
+               assert prepared.connection == self()
+               refute Map.has_key?(prepared.runtime.metadata, :transaction_scope)
+               refute Map.has_key?(prepared.runtime.metadata, :read_clock_owned)
+               refusal
+             end)
+
+    assert_receive :sample_outside_checkout
+    refute_receive :checkout
   end
 
   # DBConnection semantics: rollback/2 aborts the transaction fun, and

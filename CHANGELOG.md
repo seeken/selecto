@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Keep omitted-zone reads in host transactions without nesting or ending them; scope read-only ownership to clock-owned query runtimes.
+
 - Breaking refusal: a parameter declared only by an including segment and used only by its included segment is refused, matching Perl.
 
 - Preserve published domain-check corpus identifiers, retiring document-044 and allocating additions after document-109.

@@ -324,7 +324,12 @@ defmodule Selecto.Transaction do
   defp bind_scope(selecto, connection, ref) do
     scoped = Selecto.with_runtime_connection(selecto, connection)
     runtime = scoped.runtime
-    metadata = Map.put(runtime.metadata, :transaction_scope, {self(), ref})
+
+    metadata =
+      runtime.metadata
+      |> Map.drop([:read_clock_owned, :read_clock_stream_owned])
+      |> Map.put(:transaction_scope, {self(), ref})
+
     %{scoped | runtime: %{runtime | metadata: metadata}}
   end
 

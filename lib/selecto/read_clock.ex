@@ -86,12 +86,13 @@ defmodule Selecto.ReadClock do
     :ok = with_context(structural, fn -> Selecto.GroupingSets.check!(structural) end)
     adapter = RuntimeContext.adapter(query)
     scoped? = match?(%{metadata: %{transaction_scope: _}}, query.runtime)
+    host? = not scoped? and host_transaction?(adapter, query)
 
     needs_scope? =
       is_nil(query.set[:timezone]) and is_nil(opts[:default_timezone]) and
         opts[:timezones] != "utc"
 
-    if not scoped? and
+    if not scoped? and not host? and
          (needs_scope? or opts[:read_clock_stream] == true or not is_nil(opts[:db_context])) and
          Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb] and
          Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) and
@@ -115,16 +116,26 @@ defmodule Selecto.ReadClock do
         end)
       end
 
-      if scoped? and Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb],
-        do: Selecto.Executor.with_read_timeout(opts, read),
-        else: read.()
+      if (scoped? or host?) and
+           Selecto.AdapterSupport.adapter_name(adapter) in [:postgresql, :duckdb],
+         do: Selecto.Executor.with_read_timeout(opts, read),
+         else: read.()
     end
+  end
+
+  # Query only the adapter's held connection, including an aborted host frame.
+  # Older adapters retain their existing transaction path.
+  defp host_transaction?(adapter, query) do
+    Selecto.AdapterSupport.callback_available?(adapter, :in_transaction?, 1) and
+      adapter.in_transaction?(RuntimeContext.connection(query))
   end
 
   defp read_in_transaction(query, opts, fun, failure) do
     case Selecto.Transaction.run(
            query,
            fn scoped ->
+             scoped = put_in(scoped.runtime.metadata[:read_clock_owned], true)
+
              scoped =
                if opts[:read_clock_stream],
                  do: put_in(scoped.runtime.metadata[:read_clock_stream_owned], true),
@@ -227,13 +238,16 @@ defmodule Selecto.ReadClock do
       case sample(query.adapter, connection) do
         {:ok, %{rows: [[zone, date]]}} -> sampled(zone, date)
         {:ok, {[[zone, date]], _columns}} -> sampled(zone, date)
-        {:error, reason} -> {:error, Selecto.Error.from_reason(reason)}
+        {:error, reason} -> {:error, sample_error(query.adapter, reason)}
         _ -> {:error, Selecto.Error.connection_error("Invalid database clock sample")}
       end
     else
       {:ok, "UTC", nil}
     end
   end
+
+  defp sample_error(adapter, reason),
+    do: Selecto.Error.from_driver(reason, Selecto.AdapterSupport.normalize_error(adapter, reason))
 
   defp sample(adapter, connection) do
     adapter.execute(
