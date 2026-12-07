@@ -6,6 +6,8 @@
 
 - A PostgreSQL read with a date filter inside a CTE no longer asks another pool connection for its time zone. With every connection in use, such reads could wait on their own pool.
 
+- Two CTEs with one name are the same CTE if their bodies compile to the same SQL under the read's own time zone and `as_of`. Bodies that differed only in a zone or `as_of` of their own, which the read overrides, were refused as a name collision.
+
 - Reads inside a host's own database transaction bypass the shared result cache, so rows that are later rolled back are never cached and the host sees its own writes.
 
 - Keep omitted-zone reads in host transactions without nesting or ending them; scope read-only ownership to clock-owned query runtimes.
