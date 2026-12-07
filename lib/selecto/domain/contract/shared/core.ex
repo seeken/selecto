@@ -87,8 +87,39 @@ defmodule Selecto.Domain.Contract.Shared.Core do
 
   def relation_fields(_relation), do: []
 
+  # Query-library paths may follow declared associations without a join entry.
+  # Resolve only submitted paths, so cyclic schema graphs never need expansion.
+  def library_field_index(fields, source, schemas),
+    do: %{library_fields: fields, source: source, schemas: schemas}
+
+  def known_field?(%{library_fields: fields, source: source, schemas: schemas}, field)
+      when is_atom(field) or is_binary(field) do
+    field = field_id(field)
+
+    MapSet.member?(fields, field) or
+      library_path?(source, source, schemas, String.split(field, "."))
+  end
+
   def known_field?(_field_index, field) when not (is_atom(field) or is_binary(field)), do: true
   def known_field?(field_index, field), do: MapSet.member?(field_index, field_id(field))
+
+  defp library_path?(relation, _source, _schemas, [field]),
+    do: field in relation_fields(relation)
+
+  defp library_path?(relation, source, schemas, [association | rest]) when is_map(relation) do
+    spec = named_value(map_value(relation, :associations), association)
+    target = if is_map(spec), do: map_value(spec, :queryable)
+    next = if target in [:source, "source"], do: source, else: named_value(schemas, target)
+    is_map(next) and library_path?(next, source, schemas, rest)
+  end
+
+  defp library_path?(_relation, _source, _schemas, _path), do: false
+
+  defp named_value(map, name) when is_map(map) and (is_binary(name) or is_atom(name)) do
+    Enum.find_value(map, fn {key, value} -> if field_id(key) == field_id(name), do: value end)
+  end
+
+  defp named_value(_map, _name), do: nil
 
   def field_in_list?(fields, field) do
     field_id = field_id(field)

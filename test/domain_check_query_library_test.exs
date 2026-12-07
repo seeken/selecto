@@ -98,6 +98,37 @@ defmodule Selecto.DomainCheckQueryLibraryTest do
     end
   end
 
+  test "missing schemas and dotted association projections share loader admission" do
+    for version <- [1, 2] do
+      bare = Map.delete(document(version), "schemas")
+      assert Domain.check(bare)["valid"]
+      assert {:ok, _} = Domain.load_json(Jason.encode!(bare))
+      relation = document(version)["source"]
+
+      doc =
+        document(version)
+        |> put_in(["schemas"], %{"parents" => relation})
+        |> put_in(["source", "associations"], %{
+          "par" => %{"queryable" => "parents", "owner_key" => "id", "related_key" => "id"}
+        })
+        |> put_in(["query_library"], %{
+          "projections" => %{"p" => %{"fields" => ["par.id"]}},
+          "segments" => %{"s" => %{"filters" => [["exists", "par", ["eq", "id", 1]]]}}
+        })
+
+      assert Domain.check(doc)["valid"]
+      assert {:ok, _} = Domain.load_json(Jason.encode!(doc))
+      invalid = put_in(doc, ["query_library", "projections", "p", "fields"], ["par.missing"])
+
+      assert_refusal(invalid, "query_field_not_found", [
+        "query_library",
+        "projections",
+        "p",
+        "fields"
+      ])
+    end
+  end
+
   test "portable projection containers refuse on the shared check and load path" do
     for version <- [1, 2], field <- [%{}, %{"a" => 1}, [%{}]] do
       doc =

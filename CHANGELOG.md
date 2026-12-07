@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Admit omitted `schemas` and resolve query-library dotted fields through declared associations without requiring a join entry; keep unresolved paths refused.
+
 - Refuse undeclared portable `field` and segment-local `param` operands through shared load validation, including boolean and related filters.
 
 - Refuse undeclared comparison subjects in portable query-library filters, including boolean groups, through shared load validation.
