@@ -186,9 +186,11 @@ defmodule Selecto.QueryLibrary do
     values = normalize_parameters!(resolved.parameters, params)
     redacted = redacted_source_fields(selecto)
 
+    normalized = Enum.map(resolved.filters, &Selecto.Expr.normalize_filter/1)
+    Enum.each(normalized, &check_memberships!(&1, values))
+
     filters =
-      resolved.filters
-      |> Enum.map(&Selecto.Expr.normalize_filter/1)
+      normalized
       |> Enum.map(fn filter ->
         domain_filter(filter, Map.merge(redacted, related_redacted_fields(selecto, filter)))
       end)
@@ -221,6 +223,45 @@ defmodule Selecto.QueryLibrary do
     |> Enum.flat_map(&(filter_field_uses(&1, 0) |> elem(1)))
     |> Enum.uniq()
   end
+
+  # In a portable segment filter, ["param", id] in place of a whole `in` list
+  # names the parameter that supplies the list. Only segments have parameters,
+  # so the shared portable conversion would read it as two literal members.
+  # Converted as segments resolve, so a host that reads segment_filters/2 to
+  # decide which fields a caller may filter sees the parameter too.
+  defp membership_operands(_filter, depth) when depth > 64,
+    do: raise(ArgumentError, "query-library segment filters exceed depth")
+
+  defp membership_operands([op, field, [tag, id]], _depth)
+       when op in [:in, "in"] and tag in [:param, "param"],
+       do: {field, {:in, {:param, id}}}
+
+  defp membership_operands([op, field, [tag, reference]], _depth)
+       when op in [:in, "in"] and tag in [:field, "field"],
+       do: {field, {:in, {:ref, reference}}}
+
+  defp membership_operands([op, operands], depth)
+       when op in [:and, :or, "and", "or"] and is_list(operands),
+       do: [op, Enum.map(operands, &membership_operands(&1, depth + 1))]
+
+  defp membership_operands([op | operands], depth)
+       when op in [:and, :or, :not, "and", "or", "not"],
+       do: [op | Enum.map(operands, &membership_operands(&1, depth + 1))]
+
+  defp membership_operands([op, path, condition], depth) when op in [:exists, "exists"],
+    do: [op, path, membership_operands(condition, depth + 1)]
+
+  # Native groups may hold portable filters.
+  defp membership_operands({op, filters}, depth) when op in [:and, :or] and is_list(filters),
+    do: {op, Enum.map(filters, &membership_operands(&1, depth + 1))}
+
+  defp membership_operands({:not, filter}, depth),
+    do: {:not, membership_operands(filter, depth + 1)}
+
+  defp membership_operands({:related_exists, path, condition}, depth),
+    do: {:related_exists, path, membership_operands(condition, depth + 1)}
+
+  defp membership_operands(filter, _depth), do: filter
 
   # Segments give safe access to withheld fields: a segment filter that names a
   # redacted source field resolves it when the values the filter compares it
@@ -364,7 +405,7 @@ defmodule Selecto.QueryLibrary do
     included
     |> merge_resolved(grouped)
     |> merge_resolved(%{
-      filters: map_value(segment, :filters) || [],
+      filters: Enum.map(map_value(segment, :filters) || [], &membership_operands(&1, 0)),
       parameters: map_value(segment, :parameters) || %{},
       ids: [key]
     })
@@ -689,6 +730,26 @@ defmodule Selecto.QueryLibrary do
   defp invalid_parameters!(message) do
     raise ArgumentError, message
   end
+
+  # A whole-list operand must supply a list. This walks filters rather than
+  # matching any {:in, operand} tuple, which is also equality on a field :in.
+  defp check_memberships!({op, filters}, values) when op in [:and, :or] and is_list(filters),
+    do: Enum.each(filters, &check_memberships!(&1, values))
+
+  defp check_memberships!({:not, filter}, values), do: check_memberships!(filter, values)
+
+  defp check_memberships!({:related_exists, _path, filter}, values),
+    do: check_memberships!(filter, values)
+
+  defp check_memberships!({_field, {:in, {:param, id} = parameter}}, values) do
+    unless is_list(substitute_parameters(parameter, values)),
+      do: invalid_parameters!("segment parameter #{inspect(id)} must supply a list for in")
+  end
+
+  defp check_memberships!({_field, {:in, {:ref, _reference}}}, _values),
+    do: invalid_parameters!("segment in filter requires a list, got a field reference")
+
+  defp check_memberships!(_filter, _values), do: :ok
 
   defp substitute_parameters({:param, id}, values) do
     case Map.fetch(values, definition_key(id)) do

@@ -6,6 +6,8 @@
 
 - Preserve published domain-check corpus identifiers, retiring document-044 and allocating additions after document-109.
 
+- A segment parameter in place of a whole portable `in` list, `["in", field, ["param", id]]`, now supplies the list. It was read as the two literal members `param` and the parameter name, which silently returned the wrong rows. A value that is not a list, or a field reference in that position, is refused, matching Perl.
+
 - Resolve portable parameters in both `between` bounds and every `in` list member through the same typed segment parameter contract as `eq`, including nested boolean and related filters.
 
 - Default omitted authored `schemas` to an empty registry on the returned runtime domain, through configure and query execution. Query-library dotted projection fields require a declared join; unsupported portable `starts_with` and `csv_in` segment arrays refuse at load with `invalid_query_library`. Native tuple text predicates retain their existing behavior.
