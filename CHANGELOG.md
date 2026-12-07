@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Expand shared authored load/check admission for nested null rule and registry declarations; locate malformed child domains at their domain root and suppress constructor-only primary-key findings for relations already refused for unknown options. Add 67 review-corpus regression probes.
+
 - Refuse object segment filters only for authored JSON, report malformed ordering entries as invalid query libraries, and retain distinct native diagnostic details when merging collectors.
 
 - Refuse object-valued query-library fields and portable segment literals, report

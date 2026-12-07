@@ -466,10 +466,11 @@ defmodule Selecto.DomainCheckTest do
           {"action_preconditions", "invalid_domain", "/actions/a"},
           {"filters_bad", "invalid_domain", "/filters/f"},
           {"ratio_measures_bad", "invalid_domain", ""},
-          {"nested_scalar", "invalid_domain", "/writes/relationships/kids"}
+          {"nested_scalar", "invalid_domain", "/writes/relationships/kids/domain"}
         ] do
       result = Domain.check(review_document(file))
       assert Enum.any?(result["errors"], &(&1["code"] == code and &1["pointer"] == pointer)), file
+      if file == "nested_scalar", do: assert(length(result["errors"]) == 1)
     end
   end
 

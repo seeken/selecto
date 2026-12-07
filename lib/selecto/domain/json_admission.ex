@@ -39,7 +39,10 @@ defmodule Selecto.Domain.JsonAdmission do
   defp root_errors(doc) do
     required = is_binary(doc["name"]) or is_number(doc["name"]) or is_boolean(doc["name"])
     shape = is_map(doc["source"]) and is_binary(doc["source"]["source_table"])
-    registries = Enum.all?(~w(schemas joins), &(not Map.has_key?(doc, &1) or is_map(doc[&1])))
+
+    registries =
+      Enum.all?(~w(schemas joins writes actions), &(not Map.has_key?(doc, &1) or is_map(doc[&1])))
+
     if required and shape and registries, do: [], else: [error(:invalid_domain, [])]
   end
 

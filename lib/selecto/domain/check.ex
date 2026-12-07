@@ -259,7 +259,7 @@ defmodule Selecto.Domain.Check do
 
       case Domain.validate_json_contract(validation_form(execution, version)) do
         {:ok, normalized, diagnostics} ->
-          errors = errors ++ diagnostics.errors
+          errors = errors ++ contract_errors(diagnostics.errors, document)
 
           if errors == [] do
             runtime_errors = runtime_errors(document)
@@ -272,7 +272,7 @@ defmodule Selecto.Domain.Check do
           end
 
         {:error, diagnostics} ->
-          {:error, errors ++ diagnostics.errors, document, warnings}
+          {:error, errors ++ contract_errors(diagnostics.errors, document), document, warnings}
       end
     else
       independent = independent_errors(document)
@@ -285,6 +285,9 @@ defmodule Selecto.Domain.Check do
       case Map.fetch(document, "rules") do
         :error ->
           []
+
+        {:ok, nil} ->
+          [%{code: :invalid_data_rules_contract, path: [:rules]}]
 
         {:ok, rules} ->
           case Selecto.Rule.Contract.compile_rules(rules, diagnostics: :portable) do
@@ -378,7 +381,32 @@ defmodule Selecto.Domain.Check do
       [%{code: :invalid_domain, path: Map.get(error.details || %{}, :path, [])}]
   end
 
-  defp root_ready?(doc), do: is_map(doc["source"]) and is_map(Map.get(doc, "schemas", %{}))
+  defp root_ready?(doc) do
+    is_map(doc["source"]) and
+      Enum.all?(~w(schemas joins writes actions), &(not Map.has_key?(doc, &1) or is_map(doc[&1])))
+  end
+
+  # A refused relation's unknown keys already prevent its construction. Do
+  # not add a constructor-only missing primary-key error for that relation.
+  defp contract_errors(errors, document) do
+    unknown =
+      document
+      |> JsonV1.errors(JsonAdmission.version(document))
+      |> Enum.filter(&(&1.reason == :unknown_domain_key))
+      |> MapSet.new(& &1.path)
+
+    errors
+    |> Enum.reject(fn error ->
+      error.code == :missing_required_keys and Map.get(error, :keys) == [:primary_key] and
+        MapSet.member?(unknown, Map.get(error, :path))
+    end)
+    |> Kernel.++(
+      if Map.has_key?(document, "rules") and is_nil(document["rules"]),
+        do: [%{code: :invalid_data_rules_contract, path: [:rules]}],
+        else: []
+    )
+  end
+
   defp domain_name(nil), do: nil
 
   defp domain_name(doc) do
@@ -603,7 +631,12 @@ defmodule Selecto.Domain.Check do
         :invalid_section_shape ->
           if path in [[:events], ["events"]],
             do: {:invalid_section_shape, path},
-            else: {:invalid_domain, declaration_path(path)}
+            else:
+              {:invalid_domain,
+               if(path in [[:schemas], [:joins], [:writes], [:actions]],
+                 do: [],
+                 else: declaration_path(path)
+               )}
 
         c when c in ~w(invalid_query_member_capability)a ->
           {:invalid_query_member, Enum.take(path, 3)}
@@ -653,6 +686,11 @@ defmodule Selecto.Domain.Check do
 
   # Generic declaration refusals point at authored declarations, not options.
   # The source inventory also exercises native-only diagnostic codes here.
+  defp declaration_path([root, kind, name, domain])
+       when root in [:writes, "writes"] and kind in [:relationships, "relationships"] and
+              domain in [:domain, "domain"],
+       do: [root, kind, name, domain]
+
   defp declaration_path([root, kind, _name, rules, index | _] = path)
        when root in [:writes, "writes"] and
               kind in [:fields, "fields", :relationships, "relationships"] and
