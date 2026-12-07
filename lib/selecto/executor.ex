@@ -78,11 +78,14 @@ defmodule Selecto.Executor do
     selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
 
     # Transaction reads must neither consume committed snapshots from the shared
-    # cache nor publish rows that can still be rolled back.
+    # cache nor publish rows that can still be rolled back. A read with no zone
+    # set can hold values of its session's zone (an instant cast to text), which
+    # the cache key does not name, whether or not it sampled that zone.
     opts =
-      if opts[:cache] && Selecto.Transaction.active?(selecto),
-        do: Keyword.put(opts, :cache, false),
-        else: opts
+      if opts[:cache] &&
+           (Selecto.ReadClock.unresolved?(selecto) or Selecto.Transaction.active?(selecto)),
+         do: Keyword.put(opts, :cache, false),
+         else: opts
 
     start_time = System.monotonic_time(:millisecond)
     query_id = query_id()

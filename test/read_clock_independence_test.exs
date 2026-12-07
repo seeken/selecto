@@ -340,6 +340,22 @@ defmodule Selecto.ReadClockIndependenceTest do
     end
   end
 
+  test "a read with no zone stays out of the result cache, sampled or not" do
+    opts = [cache: true, cache_namespace: "independence_#{System.unique_integer([:positive])}"]
+    aged = Selecto.select(query(), ["age"])
+
+    for {read, first, again} <- [
+          {query(), [:statement], [:statement]},
+          {aged, [:begin, :sample, :statement], [:begin, :sample, :statement]},
+          {Selecto.timezone(aged, "UTC"), [:statement], []}
+        ] do
+      assert {:ok, _} = Selecto.execute(read, opts)
+      assert sent() == first
+      assert {:ok, _} = Selecto.execute(read, opts)
+      assert sent() == again
+    end
+  end
+
   test "a response that reports its zone, and a configured clock, keep the sample" do
     assert {:ok, "America/Denver"} =
              ReadClock.with_read(query(), [], &{:ok, ReadClock.metadata(&1)["timezone"]})
