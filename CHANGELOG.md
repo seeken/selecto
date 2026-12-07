@@ -4,6 +4,8 @@
 
 - PostgreSQL and DuckDB reads that set no time zone no longer ask the session for its zone and date when nothing in the read uses them. Such a read is one statement again, with no transaction of its own. Reads that use a zone or today, contain host SQL or a CTE or LATERAL builder function, or report `timezone` in their response still ask once. The time a read may take is the same either way: 30 seconds or its `timeout:`.
 
+- A PostgreSQL read with a date filter inside a CTE no longer asks another pool connection for its time zone. With every connection in use, such reads could wait on their own pool.
+
 - Reads inside a host's own database transaction bypass the shared result cache, so rows that are later rolled back are never cached and the host sees its own writes.
 
 - Keep omitted-zone reads in host transactions without nesting or ending them; scope read-only ownership to clock-owned query runtimes.

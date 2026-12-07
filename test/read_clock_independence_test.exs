@@ -83,13 +83,14 @@ defmodule Selecto.ReadClockIndependenceTest do
     %{
       source_table: "events",
       primary_key: :id,
-      fields: [:id, :parent_id, :name, :day, :age],
+      fields: [:id, :parent_id, :name, :day, :at, :age],
       associations: %{},
       columns: %{
         id: %{type: :integer},
         parent_id: %{type: :integer},
         name: %{type: :string},
         day: %{type: :date},
+        at: %{type: :utc_datetime},
         age: %{type: :integer, computed: %{kind: :expression, expression: @age}}
       }
     }
@@ -290,6 +291,17 @@ defmodule Selecto.ReadClockIndependenceTest do
                ReadClock.compile(unresolved, fn -> :built end)
              end)
            ) == {ReadClock, :clock_required}
+  end
+
+  test "CTE bodies compared on their own use the read's clock, not another session's" do
+    base = query()
+    march = Selecto.filter(base, [{"at", {:on, "2026-03"}}])
+    read = Selecto.with_cte(base, "march", fn -> march end)
+
+    assert {:ok, _} = Selecto.execute(read)
+    assert sent() == [:begin, :sample, :statement]
+    assert {:ok, _} = Selecto.execute(Selecto.timezone(read, "Asia/Tokyo"))
+    assert sent() == [:statement]
   end
 
   test "counts, sums and single rows decide for themselves" do

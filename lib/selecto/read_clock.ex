@@ -537,13 +537,22 @@ defmodule Selecto.ReadClock do
   @doc false
   # Runs everything that compiles a read (its scopes, adapter preparation and
   # statement). Without a clock, a consultation anywhere inside discards the
-  # whole outcome, even where a builder caught it and went on.
+  # whole outcome, even where a builder caught it and went on. With one, every
+  # part compiles under it: a CTE body compared on its own asks no session.
   def compile(query, fun) do
     cond do
-      not unresolved?(query) -> fun.()
+      query.set[:read_clock_resolved] == true ->
+        in_context(Process.get(@context_key) || initial_context(query), fun)
+
+      not unresolved?(query) ->
+        fun.()
+
       # Part of a compile that already runs without a clock, which checks it.
-      Process.get(@context_key) == :unresolved -> fun.()
-      true -> compile_without_clock(fun)
+      Process.get(@context_key) == :unresolved ->
+        fun.()
+
+      true ->
+        compile_without_clock(fun)
     end
   end
 
