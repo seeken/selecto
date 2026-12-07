@@ -5666,7 +5666,7 @@
       "expected_fingerprint": null
     },
     {
-      "id": "v1_dotted_projection",
+      "id": "v1_inherited_parameter_segments",
       "document": {
         "schema_version": 1,
         "name": "Items",
@@ -5683,156 +5683,47 @@
               "description": "Name"
             }
           },
-          "associations": {
-            "par": {
-              "queryable": "parents",
-              "owner_key": "id",
-              "related_key": "id"
-            }
-          },
+          "associations": {},
           "fields": [
             "id",
             "name"
           ]
         },
-        "schemas": {
-          "parents": {
-            "source_table": "parents",
-            "primary_key": "id",
-            "columns": {
-              "id": {
-                "type": "integer",
-                "description": "Identifier"
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
               },
-              "title": {
-                "type": "string",
-                "description": "Title"
-              }
-            },
-            "fields": [
-              "id",
-              "title"
-            ]
-          }
-        },
-        "joins": {},
-        "query_library": {
-          "projections": {
-            "p": {
-              "fields": [
-                "par.title"
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [
-        {
-          "code": "domain_schema_deprecated",
-          "path": [
-            "schema_version"
-          ]
-        }
-      ],
-      "expected_domain": "Items",
-      "expected_schema_version": 1,
-      "sources": [
-        "FIX-BRIEF.md#B4"
-      ],
-      "expected_fingerprint": null
-    },
-    {
-      "id": "v1_operator_starts_with",
-      "document": {
-        "schema_version": 1,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {},
-          "fields": [
-            "id",
-            "name"
-          ]
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
               "filters": [
                 [
-                  "starts_with",
-                  "name",
-                  "x"
-                ]
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [
-        {
-          "code": "domain_schema_deprecated",
-          "path": [
-            "schema_version"
-          ]
-        }
-      ],
-      "expected_domain": "Items",
-      "expected_schema_version": 1,
-      "sources": [
-        "FIX-BRIEF.md#B2"
-      ],
-      "expected_fingerprint": null
-    },
-    {
-      "id": "v1_operator_csv_in",
-      "document": {
-        "schema_version": 1,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {},
-          "fields": [
-            "id",
-            "name"
-          ]
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
-              "filters": [
-                [
-                  "csv_in",
+                  "eq",
                   "id",
-                  "1,2"
+                  [
+                    "param",
+                    "p"
+                  ]
                 ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segments": [
+                "a"
               ]
             }
           }
@@ -5850,7 +5741,92 @@
       "expected_domain": "Items",
       "expected_schema_version": 1,
       "sources": [
-        "FIX-BRIEF.md#B2"
+        "FIX2-BRIEF.md#H1"
+      ],
+      "expected_fingerprint": null
+    },
+    {
+      "id": "v1_inherited_parameter_segment_groups",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
+              },
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segment_groups": [
+                {
+                  "operator": "and",
+                  "segments": [
+                    "a"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX2-BRIEF.md#H1"
       ],
       "expected_fingerprint": null
     },
@@ -6200,7 +6176,7 @@
       "expected_fingerprint": "864c62c438d40931b05be034a6ea143b6d914c31a3027c8d7b0421184495bac9"
     },
     {
-      "id": "v2_dotted_projection",
+      "id": "v2_inherited_parameter_segments",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6217,126 +6193,43 @@
               "description": "Name"
             }
           },
-          "associations": {
-            "par": {
-              "queryable": "parents",
-              "owner_key": "id",
-              "related_key": "id"
-            }
-          }
+          "associations": {}
         },
-        "schemas": {
-          "parents": {
-            "source_table": "parents",
-            "primary_key": "id",
-            "columns": {
-              "id": {
-                "type": "integer",
-                "description": "Identifier"
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
               },
-              "title": {
-                "type": "string",
-                "description": "Title"
-              }
-            }
-          }
-        },
-        "joins": {},
-        "query_library": {
-          "projections": {
-            "p": {
-              "fields": [
-                "par.title"
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [],
-      "expected_domain": "Items",
-      "expected_schema_version": 2,
-      "sources": [
-        "FIX-BRIEF.md#B4"
-      ],
-      "expected_fingerprint": "a6daf97e4e52f1c3e6824f79854a149ffa7dbcad0c45b371d0fa1920547ed90a"
-    },
-    {
-      "id": "v2_operator_starts_with",
-      "document": {
-        "schema_version": 2,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {}
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
               "filters": [
                 [
-                  "starts_with",
-                  "name",
-                  "x"
-                ]
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [],
-      "expected_domain": "Items",
-      "expected_schema_version": 2,
-      "sources": [
-        "FIX-BRIEF.md#B2"
-      ],
-      "expected_fingerprint": "a577e1e996e88474c8fc5bdfe9f270618ca55254d7ceef059879240bfd4e4b63"
-    },
-    {
-      "id": "v2_operator_csv_in",
-      "document": {
-        "schema_version": 2,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {}
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
-              "filters": [
-                [
-                  "csv_in",
+                  "eq",
                   "id",
-                  "1,2"
+                  [
+                    "param",
+                    "p"
+                  ]
                 ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segments": [
+                "a"
               ]
             }
           }
@@ -6347,9 +6240,83 @@
       "expected_domain": "Items",
       "expected_schema_version": 2,
       "sources": [
-        "FIX-BRIEF.md#B2"
+        "FIX2-BRIEF.md#H1"
       ],
-      "expected_fingerprint": "ec78b9773c8deb5ea6bbcaabd8d2bfce7126d1d3aa197ea55fcbe8f9286fba26"
+      "expected_fingerprint": "d58ca02ddf7fbffa8f1e927b000b3f5134eafd99baf3b18b466252dce45e8eda"
+    },
+    {
+      "id": "v2_inherited_parameter_segment_groups",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
+              },
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segment_groups": [
+                {
+                  "operator": "and",
+                  "segments": [
+                    "a"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX2-BRIEF.md#H1"
+      ],
+      "expected_fingerprint": "918570e98976e4fa8a453e51f5024cbe9853830d069a6e137c2b854571a2c66a"
     }
   ]
 }

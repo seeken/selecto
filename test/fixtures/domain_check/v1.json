@@ -3679,7 +3679,15 @@
                 }
               }
             },
-            "other": {},
+            "other": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  2
+                ]
+              ]
+            },
             "composed": {
               "segments": [
                 "active"
@@ -3754,106 +3762,10 @@
       ],
       "expected_domain": "SchemaConformance",
       "expected_schema_version": 2,
-      "expected_fingerprint": "64d466e3a053b4a5ca9bcc8a13241a6729ccd36967279efd41ddbc382cf91ae2"
+      "expected_fingerprint": "c018949332e73e8489647a5e9b2270a3bb38e71ce740635fb967d07678fcdf97"
     },
     {
       "id": "document-044",
-      "document": {
-        "schema_version": 2,
-        "name": "SchemaConformance",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer"
-            },
-            "name": {
-              "type": "string"
-            }
-          },
-          "associations": {
-            "child": {
-              "queryable": "children",
-              "owner_key": "id",
-              "related_key": "id"
-            }
-          }
-        },
-        "schemas": {
-          "children": {
-            "source_table": "children",
-            "primary_key": "id",
-            "columns": {
-              "id": {
-                "type": "integer"
-              }
-            },
-            "associations": {}
-          }
-        },
-        "joins": {
-          "child": {}
-        },
-        "query_library": {
-          "projections": {
-            "tree": {
-              "associations": [
-                {
-                  "name": "child",
-                  "fields": [
-                    "id"
-                  ]
-                }
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [
-        {
-          "code": "unused_join",
-          "path": [
-            "joins",
-            "child"
-          ]
-        },
-        {
-          "code": "missing_field_description",
-          "path": [
-            "schemas",
-            "children",
-            "columns",
-            "id",
-            "description"
-          ]
-        },
-        {
-          "code": "missing_field_description",
-          "path": [
-            "source",
-            "columns",
-            "id",
-            "description"
-          ]
-        },
-        {
-          "code": "missing_field_description",
-          "path": [
-            "source",
-            "columns",
-            "name",
-            "description"
-          ]
-        }
-      ],
-      "expected_domain": "SchemaConformance",
-      "expected_schema_version": 2,
-      "expected_fingerprint": "ffa327a7f6b8fe21be7bbf221f94306de3405ef37a36ccde471569ee8bd12b69"
-    },
-    {
-      "id": "document-045",
       "document": {
         "schema_version": 2,
         "name": "SchemaConformance",
@@ -3901,7 +3813,7 @@
       "expected_fingerprint": "068d519d7e35acc78013629797fbedd536d497430eea3ed094214945aafd2d8f"
     },
     {
-      "id": "document-046",
+      "id": "document-045",
       "document": {
         "schema_version": 2,
         "name": "SchemaConformance",
@@ -3949,7 +3861,7 @@
       "expected_fingerprint": "cd9d2f32b7bbae7837c411d3bed2cf7fab3486782cdde98b735e26cdf4a81d32"
     },
     {
-      "id": "document-047",
+      "id": "document-046",
       "document": {
         "schema_version": 2,
         "name": "SchemaConformance",
@@ -3997,7 +3909,7 @@
       "expected_fingerprint": "12e04610cb1d415ecb3fc2ebcb05c42e73d042520bc01ca9db045e4590e24e0a"
     },
     {
-      "id": "document-048",
+      "id": "document-047",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4030,7 +3942,7 @@
       "expected_fingerprint": "9ea3aeef9e861f789b2966a6956f42dfde7ddf1eb7c2d41c6b950559ffb0df38"
     },
     {
-      "id": "document-049",
+      "id": "document-048",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4063,7 +3975,7 @@
       "expected_fingerprint": "b78515b60574a32a1e1c82e5179cf9c4c4454484a124ebb3de63e30202030816"
     },
     {
-      "id": "document-050",
+      "id": "document-049",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4096,7 +4008,7 @@
       "expected_fingerprint": "42115792970a203c5b05a308e95e23efac0a95029debc29fe96994f9ee87989a"
     },
     {
-      "id": "document-051",
+      "id": "document-050",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4129,7 +4041,7 @@
       "expected_fingerprint": "2ba652fdb16cfb0ac22063cc8b27fd78fe7ae1ad614749eeb36164f6b35566b9"
     },
     {
-      "id": "document-052",
+      "id": "document-051",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4170,7 +4082,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-053",
+      "id": "document-052",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4211,7 +4123,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-054",
+      "id": "document-053",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4251,7 +4163,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-055",
+      "id": "document-054",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4303,7 +4215,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-056",
+      "id": "document-055",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4347,7 +4259,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-057",
+      "id": "document-056",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4394,7 +4306,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-058",
+      "id": "document-057",
       "document": {
         "schema_version": 3,
         "name": "Items",
@@ -4438,7 +4350,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-059",
+      "id": "document-058",
       "document": {
         "schema_version": 1.5,
         "name": "Items",
@@ -4482,7 +4394,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-060",
+      "id": "document-059",
       "document": {
         "schema_version": "2",
         "name": "Items",
@@ -4526,7 +4438,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-061",
+      "id": "document-060",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4574,7 +4486,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-062",
+      "id": "document-061",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4634,7 +4546,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-063",
+      "id": "document-062",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4695,7 +4607,7 @@
       "expected_fingerprint": "8d1e7178b937e0234995d0a027ec511ac807bae156d0cfa54ec5fba14472fd5c"
     },
     {
-      "id": "document-064",
+      "id": "document-063",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4744,7 +4656,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-065",
+      "id": "document-064",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4793,7 +4705,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-066",
+      "id": "document-065",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4842,7 +4754,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-067",
+      "id": "document-066",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4890,7 +4802,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-068",
+      "id": "document-067",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -4973,7 +4885,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-069",
+      "id": "document-068",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5045,7 +4957,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-070",
+      "id": "document-069",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5121,7 +5033,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-071",
+      "id": "document-070",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5199,7 +5111,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-072",
+      "id": "document-071",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5324,7 +5236,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-073",
+      "id": "document-072",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5414,7 +5326,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-074",
+      "id": "document-073",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5481,7 +5393,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-075",
+      "id": "document-074",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5553,7 +5465,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-076",
+      "id": "document-075",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5635,7 +5547,7 @@
       "expected_fingerprint": "db8d059b90b4c67e583718c8430946419c3d5d859f93637e02e57fdcd3150566"
     },
     {
-      "id": "document-077",
+      "id": "document-076",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5716,7 +5628,7 @@
       "expected_fingerprint": "484d793d3d568dd542f1a6de310a36a02a9035a8722ff57798c393f81ff3029b"
     },
     {
-      "id": "document-078",
+      "id": "document-077",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5797,7 +5709,7 @@
       "expected_fingerprint": "596d08e8c00af05c44b6fec03317ca6b7220fbfb203ec31b029d83cfc9b4160d"
     },
     {
-      "id": "document-079",
+      "id": "document-078",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5862,7 +5774,7 @@
       "expected_fingerprint": "5b9277369f50e2f710fe685d8d2f8887ef2011f15a58a5b4a47d1dac9ec3ab23"
     },
     {
-      "id": "document-080",
+      "id": "document-079",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5916,7 +5828,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-081",
+      "id": "document-080",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -5964,7 +5876,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-082",
+      "id": "document-081",
       "document": {
         "schema_version": 1,
         "name": "Items",
@@ -6009,7 +5921,7 @@
       "expected_fingerprint": null
     },
     {
-      "id": "document-083",
+      "id": "document-082",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6051,7 +5963,7 @@
       "expected_fingerprint": "72e82ee2ef4762842697b342efe35ff4ff98c099d9d462d429f34c2d291e1e53"
     },
     {
-      "id": "document-084",
+      "id": "document-083",
       "document": null,
       "expected_errors": [],
       "input_recipe": {
@@ -6064,7 +5976,7 @@
       "expected_fingerprint": "9ea3aeef9e861f789b2966a6956f42dfde7ddf1eb7c2d41c6b950559ffb0df38"
     },
     {
-      "id": "document-085",
+      "id": "document-084",
       "document": null,
       "expected_errors": [
         {
@@ -6081,7 +5993,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-086",
+      "id": "document-085",
       "document": null,
       "expected_errors": [],
       "input_recipe": {
@@ -6094,7 +6006,7 @@
       "expected_fingerprint": "3ab71e96a090989ebfe4e682d4dcf28e816e4a5ed0be7887de42889d06b24bc8"
     },
     {
-      "id": "document-087",
+      "id": "document-086",
       "document": null,
       "expected_errors": [
         {
@@ -6111,7 +6023,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-088",
+      "id": "document-087",
       "document": null,
       "expected_errors": [],
       "input_recipe": {
@@ -6124,7 +6036,7 @@
       "expected_fingerprint": "00f3f54e3af95ec08362de78cfca8f9f4e8e6fa1e602adf5361f15a55fbfbcb0"
     },
     {
-      "id": "document-089",
+      "id": "document-088",
       "document": null,
       "expected_errors": [
         {
@@ -6141,7 +6053,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-090",
+      "id": "document-089",
       "document": null,
       "expected_errors": [],
       "input_recipe": {
@@ -6154,7 +6066,7 @@
       "expected_fingerprint": "b88d144a65178b1b204dddd58e57d09a61cddcdd1517052ba6d4080116b6f0e4"
     },
     {
-      "id": "document-091",
+      "id": "document-090",
       "document": null,
       "expected_errors": [
         {
@@ -6171,7 +6083,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-092",
+      "id": "document-091",
       "document": null,
       "expected_errors": [
         {
@@ -6189,7 +6101,7 @@
       "expected_schema_version": null
     },
     {
-      "id": "document-093",
+      "id": "document-092",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6371,7 +6283,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-094",
+      "id": "document-093",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6414,7 +6326,7 @@
       "expected_fingerprint": "f088d643ce570de4d33570f65b69d7ab1e1a7cc1311a3dbdb343b6137fbb9886"
     },
     {
-      "id": "document-095",
+      "id": "document-094",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6456,7 +6368,7 @@
       "expected_fingerprint": "ebd924d0a503fa69855549e35d5a307b6e243a8b4adb890c7602e8fd6b2eb6a1"
     },
     {
-      "id": "document-096",
+      "id": "document-095",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6506,7 +6418,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-097",
+      "id": "document-096",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6565,7 +6477,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-098",
+      "id": "document-097",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6616,7 +6528,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-099",
+      "id": "document-098",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6667,7 +6579,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-100",
+      "id": "document-099",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6708,7 +6620,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-101",
+      "id": "document-100",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6749,7 +6661,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-102",
+      "id": "document-101",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6790,7 +6702,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-103",
+      "id": "document-102",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6826,7 +6738,7 @@
       "expected_fingerprint": "75379a133f3e5d1bc3fea2109563c91c8b9d66897a47f43c8dcd63bc83570900"
     },
     {
-      "id": "document-104",
+      "id": "document-103",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6866,7 +6778,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-105",
+      "id": "document-104",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6914,7 +6826,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-106",
+      "id": "document-105",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -6975,7 +6887,7 @@
       "expected_fingerprint": "0206cf7d7811f8a6694f1229ef90297cbaf6d8e6189b7b12ce7749e03d2cfb39"
     },
     {
-      "id": "document-107",
+      "id": "document-106",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -7025,7 +6937,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-108",
+      "id": "document-107",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -7099,7 +7011,7 @@
       "expected_fingerprint": "a27cd14b5d970202cac96c888ddac8d639406f63eaeac5a0f115ff439815b2ab"
     },
     {
-      "id": "document-109",
+      "id": "document-108",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -7169,7 +7081,7 @@
       "expected_schema_version": 2
     },
     {
-      "id": "document-110",
+      "id": "document-109",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7229,7 +7141,7 @@
       ]
     },
     {
-      "id": "document-111",
+      "id": "document-110",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7288,7 +7200,7 @@
       ]
     },
     {
-      "id": "document-112",
+      "id": "document-111",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7348,7 +7260,7 @@
       ]
     },
     {
-      "id": "document-113",
+      "id": "document-112",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7431,7 +7343,7 @@
       ]
     },
     {
-      "id": "document-114",
+      "id": "document-113",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7491,7 +7403,7 @@
       ]
     },
     {
-      "id": "document-115",
+      "id": "document-114",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7539,7 +7451,7 @@
       ]
     },
     {
-      "id": "document-116",
+      "id": "document-115",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7601,7 +7513,7 @@
       ]
     },
     {
-      "id": "document-117",
+      "id": "document-116",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7644,7 +7556,7 @@
       ]
     },
     {
-      "id": "document-118",
+      "id": "document-117",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -7705,7 +7617,7 @@
       ]
     },
     {
-      "id": "document-119",
+      "id": "document-118",
       "document": {
         "joins": {},
         "name": "Items",
@@ -7774,7 +7686,7 @@
       ]
     },
     {
-      "id": "document-120",
+      "id": "document-119",
       "document": {
         "joins": {},
         "name": "Items",
@@ -7843,7 +7755,7 @@
       ]
     },
     {
-      "id": "document-121",
+      "id": "document-120",
       "document": {
         "joins": {},
         "name": "Items",
@@ -7913,7 +7825,7 @@
       ]
     },
     {
-      "id": "document-122",
+      "id": "document-121",
       "document": {
         "joins": {},
         "name": "Items",
@@ -7986,7 +7898,7 @@
       ]
     },
     {
-      "id": "document-123",
+      "id": "document-122",
       "document": {
         "joins": {},
         "name": "Items",
@@ -8056,7 +7968,7 @@
       ]
     },
     {
-      "id": "document-124",
+      "id": "document-123",
       "document": {
         "joins": {},
         "name": "Items",
@@ -8126,7 +8038,7 @@
       ]
     },
     {
-      "id": "document-125",
+      "id": "document-124",
       "document": {
         "joins": {},
         "name": "Items",
@@ -8196,7 +8108,7 @@
       ]
     },
     {
-      "id": "document-126",
+      "id": "document-125",
       "document": {
         "joins": {},
         "name": "Items",
@@ -8268,7 +8180,7 @@
       ]
     },
     {
-      "id": "document-127",
+      "id": "document-126",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8339,7 +8251,7 @@
       ]
     },
     {
-      "id": "document-128",
+      "id": "document-127",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8413,7 +8325,7 @@
       ]
     },
     {
-      "id": "document-129",
+      "id": "document-128",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8498,7 +8410,7 @@
       ]
     },
     {
-      "id": "document-130",
+      "id": "document-129",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8598,7 +8510,7 @@
       ]
     },
     {
-      "id": "document-131",
+      "id": "document-130",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8698,7 +8610,7 @@
       ]
     },
     {
-      "id": "document-132",
+      "id": "document-131",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8755,7 +8667,7 @@
       ]
     },
     {
-      "id": "document-133",
+      "id": "document-132",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8815,7 +8727,7 @@
       ]
     },
     {
-      "id": "document-134",
+      "id": "document-133",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8887,7 +8799,7 @@
       ]
     },
     {
-      "id": "document-135",
+      "id": "document-134",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -8971,7 +8883,7 @@
       ]
     },
     {
-      "id": "document-136",
+      "id": "document-135",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -9055,7 +8967,7 @@
       ]
     },
     {
-      "id": "document-137",
+      "id": "document-136",
       "document": {
         "joins": {},
         "name": "Items",
@@ -9113,7 +9025,7 @@
       ]
     },
     {
-      "id": "document-138",
+      "id": "document-137",
       "document": {
         "joins": {},
         "name": "Items",
@@ -9172,7 +9084,7 @@
       ]
     },
     {
-      "id": "document-139",
+      "id": "document-138",
       "document": {
         "joins": {},
         "name": "Items",
@@ -9231,7 +9143,7 @@
       ]
     },
     {
-      "id": "document-140",
+      "id": "document-139",
       "document": {
         "joins": {},
         "name": "Items",
@@ -9300,7 +9212,7 @@
       ]
     },
     {
-      "id": "document-141",
+      "id": "document-140",
       "document": {
         "joins": {},
         "name": "Items",
@@ -9370,7 +9282,7 @@
       ]
     },
     {
-      "id": "document-142",
+      "id": "document-141",
       "document": {
         "joins": {},
         "name": "Items",
@@ -9467,7 +9379,7 @@
       ]
     },
     {
-      "id": "document-143",
+      "id": "document-142",
       "document": {
         "schema_version": 1,
         "name": "Parents",
@@ -9538,7 +9450,7 @@
       ]
     },
     {
-      "id": "document-144",
+      "id": "document-143",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -9603,7 +9515,7 @@
       ]
     },
     {
-      "id": "document-145",
+      "id": "document-144",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -9675,7 +9587,7 @@
       ]
     },
     {
-      "id": "document-146",
+      "id": "document-145",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -9747,7 +9659,7 @@
       ]
     },
     {
-      "id": "document-147",
+      "id": "document-146",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -9820,7 +9732,7 @@
       ]
     },
     {
-      "id": "document-148",
+      "id": "document-147",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -9893,7 +9805,7 @@
       ]
     },
     {
-      "id": "document-149",
+      "id": "document-148",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -9951,7 +9863,7 @@
       ]
     },
     {
-      "id": "document-150",
+      "id": "document-149",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -10009,7 +9921,7 @@
       ]
     },
     {
-      "id": "document-151",
+      "id": "document-150",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -10068,7 +9980,7 @@
       ]
     },
     {
-      "id": "document-152",
+      "id": "document-151",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -10127,7 +10039,7 @@
       ]
     },
     {
-      "id": "document-153",
+      "id": "document-152",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -10170,7 +10082,7 @@
       ]
     },
     {
-      "id": "document-154",
+      "id": "document-153",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -10213,7 +10125,7 @@
       ]
     },
     {
-      "id": "document-155",
+      "id": "document-154",
       "document": {
         "schema_version": 2,
         "name": "Parents",
@@ -10256,7 +10168,7 @@
       ]
     },
     {
-      "id": "document-156",
+      "id": "document-155",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -10381,7 +10293,7 @@
       ]
     },
     {
-      "id": "document-157",
+      "id": "document-156",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -10506,7 +10418,7 @@
       ]
     },
     {
-      "id": "document-158",
+      "id": "document-157",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -10633,7 +10545,7 @@
       ]
     },
     {
-      "id": "document-159",
+      "id": "document-158",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -10760,7 +10672,7 @@
       ]
     },
     {
-      "id": "document-160",
+      "id": "document-159",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -10885,7 +10797,7 @@
       ]
     },
     {
-      "id": "document-161",
+      "id": "document-160",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -11006,7 +10918,7 @@
       ]
     },
     {
-      "id": "document-162",
+      "id": "document-161",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -11129,7 +11041,7 @@
       ]
     },
     {
-      "id": "document-163",
+      "id": "document-162",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -11255,7 +11167,7 @@
       ]
     },
     {
-      "id": "document-164",
+      "id": "document-163",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -11380,7 +11292,7 @@
       ]
     },
     {
-      "id": "document-165",
+      "id": "document-164",
       "document": {
         "joins": {},
         "name": "SchemaConformance",
@@ -11505,7 +11417,7 @@
       ]
     },
     {
-      "id": "document-166",
+      "id": "document-165",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -11609,7 +11521,7 @@
       ]
     },
     {
-      "id": "document-167",
+      "id": "document-166",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -11713,7 +11625,7 @@
       ]
     },
     {
-      "id": "document-168",
+      "id": "document-167",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -11810,7 +11722,7 @@
       ]
     },
     {
-      "id": "document-169",
+      "id": "document-168",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -11907,7 +11819,7 @@
       ]
     },
     {
-      "id": "document-170",
+      "id": "document-169",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -12016,7 +11928,7 @@
       ]
     },
     {
-      "id": "document-171",
+      "id": "document-170",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -12122,7 +12034,7 @@
       ]
     },
     {
-      "id": "document-172",
+      "id": "document-171",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -12220,7 +12132,7 @@
       ]
     },
     {
-      "id": "document-173",
+      "id": "document-172",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -12315,7 +12227,7 @@
       ]
     },
     {
-      "id": "document-174",
+      "id": "document-173",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -12413,7 +12325,7 @@
       ]
     },
     {
-      "id": "document-175",
+      "id": "document-174",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -12508,7 +12420,7 @@
       ]
     },
     {
-      "id": "document-176",
+      "id": "document-175",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -12602,7 +12514,7 @@
       ]
     },
     {
-      "id": "document-177",
+      "id": "document-176",
       "document": {
         "schema_version": 1,
         "name": "Items",
@@ -12649,7 +12561,7 @@
       ]
     },
     {
-      "id": "document-178",
+      "id": "document-177",
       "document": {
         "schema_version": 1,
         "name": "Items",
@@ -12674,6 +12586,54 @@
         },
         "schemas": {},
         "joins": null
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_domain",
+          "path": []
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#A3"
+      ]
+    },
+    {
+      "id": "document-178",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": null
       },
       "expected_errors": [
         {
@@ -12721,7 +12681,7 @@
         },
         "schemas": {},
         "joins": {},
-        "writes": null
+        "actions": null
       },
       "expected_errors": [
         {
@@ -12769,54 +12729,6 @@
         },
         "schemas": {},
         "joins": {},
-        "actions": null
-      },
-      "expected_errors": [
-        {
-          "code": "invalid_domain",
-          "path": []
-        }
-      ],
-      "expected_warnings": [
-        {
-          "code": "domain_schema_deprecated",
-          "path": [
-            "schema_version"
-          ]
-        }
-      ],
-      "expected_domain": "Items",
-      "expected_schema_version": 1,
-      "sources": [
-        "FIX-BRIEF.md#A3"
-      ]
-    },
-    {
-      "id": "document-181",
-      "document": {
-        "schema_version": 1,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {},
-          "fields": [
-            "id",
-            "name"
-          ]
-        },
-        "schemas": {},
-        "joins": {},
         "query_library": {
           "segments": {
             "s": {
@@ -12857,7 +12769,7 @@
       ]
     },
     {
-      "id": "document-182",
+      "id": "document-181",
       "document": {
         "schema_version": 1,
         "name": "Items",
@@ -12902,6 +12814,74 @@
       "expected_errors": [
         {
           "code": "query_field_not_found",
+          "path": [
+            "query_library",
+            "segments",
+            "s",
+            "filters"
+          ]
+        }
+      ],
+      "expected_warnings": [
+        {
+          "code": "domain_schema_deprecated",
+          "path": [
+            "schema_version"
+          ]
+        }
+      ],
+      "expected_domain": "Items",
+      "expected_schema_version": 1,
+      "sources": [
+        "FIX-BRIEF.md#B3"
+      ]
+    },
+    {
+      "id": "document-182",
+      "document": {
+        "schema_version": 1,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {},
+          "fields": [
+            "id",
+            "name"
+          ]
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "s": {
+              "filters": [
+                [
+                  "eq",
+                  "name",
+                  [
+                    "param",
+                    "zz"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [
+        {
+          "code": "invalid_segment_parameter",
           "path": [
             "query_library",
             "segments",
@@ -12948,36 +12928,9 @@
             "name"
           ]
         },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
-              "filters": [
-                [
-                  "eq",
-                  "name",
-                  [
-                    "param",
-                    "zz"
-                  ]
-                ]
-              ]
-            }
-          }
-        }
+        "joins": {}
       },
-      "expected_errors": [
-        {
-          "code": "invalid_segment_parameter",
-          "path": [
-            "query_library",
-            "segments",
-            "s",
-            "filters"
-          ]
-        }
-      ],
+      "expected_errors": [],
       "expected_warnings": [
         {
           "code": "domain_schema_deprecated",
@@ -12989,8 +12942,9 @@
       "expected_domain": "Items",
       "expected_schema_version": 1,
       "sources": [
-        "FIX-BRIEF.md#B3"
-      ]
+        "FIX-BRIEF.md#B4"
+      ],
+      "expected_fingerprint": null
     },
     {
       "id": "document-184",
@@ -13016,7 +12970,45 @@
             "name"
           ]
         },
-        "joins": {}
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
+              },
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segments": [
+                "a"
+              ]
+            }
+          }
+        }
       },
       "expected_errors": [],
       "expected_warnings": [
@@ -13030,7 +13022,7 @@
       "expected_domain": "Items",
       "expected_schema_version": 1,
       "sources": [
-        "FIX-BRIEF.md#B4"
+        "FIX2-BRIEF.md#H1"
       ],
       "expected_fingerprint": null
     },
@@ -13052,44 +13044,52 @@
               "description": "Name"
             }
           },
-          "associations": {
-            "par": {
-              "queryable": "parents",
-              "owner_key": "id",
-              "related_key": "id"
-            }
-          },
+          "associations": {},
           "fields": [
             "id",
             "name"
           ]
         },
-        "schemas": {
-          "parents": {
-            "source_table": "parents",
-            "primary_key": "id",
-            "columns": {
-              "id": {
-                "type": "integer",
-                "description": "Identifier"
-              },
-              "title": {
-                "type": "string",
-                "description": "Title"
-              }
-            },
-            "fields": [
-              "id",
-              "title"
-            ]
-          }
-        },
+        "schemas": {},
         "joins": {},
         "query_library": {
-          "projections": {
-            "p": {
-              "fields": [
-                "par.title"
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
+              },
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segment_groups": [
+                {
+                  "operator": "and",
+                  "segments": [
+                    "a"
+                  ]
+                }
               ]
             }
           }
@@ -13107,124 +13107,12 @@
       "expected_domain": "Items",
       "expected_schema_version": 1,
       "sources": [
-        "FIX-BRIEF.md#B4"
+        "FIX2-BRIEF.md#H1"
       ],
       "expected_fingerprint": null
     },
     {
       "id": "document-186",
-      "document": {
-        "schema_version": 1,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {},
-          "fields": [
-            "id",
-            "name"
-          ]
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
-              "filters": [
-                [
-                  "starts_with",
-                  "name",
-                  "x"
-                ]
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [
-        {
-          "code": "domain_schema_deprecated",
-          "path": [
-            "schema_version"
-          ]
-        }
-      ],
-      "expected_domain": "Items",
-      "expected_schema_version": 1,
-      "sources": [
-        "FIX-BRIEF.md#B2"
-      ],
-      "expected_fingerprint": null
-    },
-    {
-      "id": "document-187",
-      "document": {
-        "schema_version": 1,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {},
-          "fields": [
-            "id",
-            "name"
-          ]
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
-              "filters": [
-                [
-                  "csv_in",
-                  "id",
-                  "1,2"
-                ]
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [
-        {
-          "code": "domain_schema_deprecated",
-          "path": [
-            "schema_version"
-          ]
-        }
-      ],
-      "expected_domain": "Items",
-      "expected_schema_version": 1,
-      "sources": [
-        "FIX-BRIEF.md#B2"
-      ],
-      "expected_fingerprint": null
-    },
-    {
-      "id": "document-188",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13260,7 +13148,7 @@
       ]
     },
     {
-      "id": "document-189",
+      "id": "document-187",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13296,7 +13184,7 @@
       ]
     },
     {
-      "id": "document-190",
+      "id": "document-188",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13333,7 +13221,7 @@
       ]
     },
     {
-      "id": "document-191",
+      "id": "document-189",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13370,7 +13258,7 @@
       ]
     },
     {
-      "id": "document-192",
+      "id": "document-190",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13424,7 +13312,7 @@
       ]
     },
     {
-      "id": "document-193",
+      "id": "document-191",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13481,7 +13369,7 @@
       ]
     },
     {
-      "id": "document-194",
+      "id": "document-192",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13538,7 +13426,7 @@
       ]
     },
     {
-      "id": "document-195",
+      "id": "document-193",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13569,7 +13457,7 @@
       "expected_fingerprint": "864c62c438d40931b05be034a6ea143b6d914c31a3027c8d7b0421184495bac9"
     },
     {
-      "id": "document-196",
+      "id": "document-194",
       "document": {
         "schema_version": 2,
         "name": "Items",
@@ -13586,126 +13474,43 @@
               "description": "Name"
             }
           },
-          "associations": {
-            "par": {
-              "queryable": "parents",
-              "owner_key": "id",
-              "related_key": "id"
-            }
-          }
+          "associations": {}
         },
-        "schemas": {
-          "parents": {
-            "source_table": "parents",
-            "primary_key": "id",
-            "columns": {
-              "id": {
-                "type": "integer",
-                "description": "Identifier"
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
               },
-              "title": {
-                "type": "string",
-                "description": "Title"
-              }
-            }
-          }
-        },
-        "joins": {},
-        "query_library": {
-          "projections": {
-            "p": {
-              "fields": [
-                "par.title"
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [],
-      "expected_domain": "Items",
-      "expected_schema_version": 2,
-      "sources": [
-        "FIX-BRIEF.md#B4"
-      ],
-      "expected_fingerprint": "a6daf97e4e52f1c3e6824f79854a149ffa7dbcad0c45b371d0fa1920547ed90a"
-    },
-    {
-      "id": "document-197",
-      "document": {
-        "schema_version": 2,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {}
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
               "filters": [
                 [
-                  "starts_with",
-                  "name",
-                  "x"
-                ]
-              ]
-            }
-          }
-        }
-      },
-      "expected_errors": [],
-      "expected_warnings": [],
-      "expected_domain": "Items",
-      "expected_schema_version": 2,
-      "sources": [
-        "FIX-BRIEF.md#B2"
-      ],
-      "expected_fingerprint": "a577e1e996e88474c8fc5bdfe9f270618ca55254d7ceef059879240bfd4e4b63"
-    },
-    {
-      "id": "document-198",
-      "document": {
-        "schema_version": 2,
-        "name": "Items",
-        "source": {
-          "source_table": "items",
-          "primary_key": "id",
-          "columns": {
-            "id": {
-              "type": "integer",
-              "description": "Identifier"
-            },
-            "name": {
-              "type": "string",
-              "description": "Name"
-            }
-          },
-          "associations": {}
-        },
-        "schemas": {},
-        "joins": {},
-        "query_library": {
-          "segments": {
-            "s": {
-              "filters": [
-                [
-                  "csv_in",
+                  "eq",
                   "id",
-                  "1,2"
+                  [
+                    "param",
+                    "p"
+                  ]
                 ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segments": [
+                "a"
               ]
             }
           }
@@ -13716,9 +13521,83 @@
       "expected_domain": "Items",
       "expected_schema_version": 2,
       "sources": [
-        "FIX-BRIEF.md#B2"
+        "FIX2-BRIEF.md#H1"
       ],
-      "expected_fingerprint": "ec78b9773c8deb5ea6bbcaabd8d2bfce7126d1d3aa197ea55fcbe8f9286fba26"
+      "expected_fingerprint": "d58ca02ddf7fbffa8f1e927b000b3f5134eafd99baf3b18b466252dce45e8eda"
+    },
+    {
+      "id": "document-195",
+      "document": {
+        "schema_version": 2,
+        "name": "Items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer",
+              "description": "Identifier"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "query_library": {
+          "segments": {
+            "a": {
+              "parameters": {
+                "p": {
+                  "type": "integer",
+                  "default": 1
+                }
+              },
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ]
+            },
+            "b": {
+              "filters": [
+                [
+                  "eq",
+                  "id",
+                  [
+                    "param",
+                    "p"
+                  ]
+                ]
+              ],
+              "segment_groups": [
+                {
+                  "operator": "and",
+                  "segments": [
+                    "a"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected_errors": [],
+      "expected_warnings": [],
+      "expected_domain": "Items",
+      "expected_schema_version": 2,
+      "sources": [
+        "FIX2-BRIEF.md#H1"
+      ],
+      "expected_fingerprint": "918570e98976e4fa8a453e51f5024cbe9853830d069a6e137c2b854571a2c66a"
     }
   ],
   "cli_cases": [

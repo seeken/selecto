@@ -24,7 +24,11 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
 
     errors
     |> validate_segment_fields(normalized.segments, field_index, json_admission)
-    |> validate_projection_fields(normalized.projections, field_index, functions)
+    |> validate_projection_fields(
+      normalized.projections,
+      ordering_field_index(field_index),
+      functions
+    )
     |> validate_ordering_fields(
       normalized.orderings,
       ordering_field_index(field_index),
@@ -72,7 +76,7 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
                 filter,
                 path,
                 field_index,
-                Core.map_value(spec, :parameters) || %{}
+                segment_parameters(segments, [segment_id], %{}, %{})
               )
             else
               Filters.validate_filter_expression(filter_errors, filter, path, field_index)
@@ -85,8 +89,49 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
     end)
   end
 
+  defp segment_parameters(_segments, [], _seen, parameters), do: parameters
+
+  defp segment_parameters(segments, [id | rest], seen, parameters) do
+    key = Core.field_id(id)
+
+    if Map.has_key?(seen, key) do
+      segment_parameters(segments, rest, seen, parameters)
+    else
+      spec =
+        case Core.fetch_key(segments, id) do
+          {:ok, spec} when is_map(spec) -> spec
+          _ -> %{}
+        end
+
+      own = Core.map_value(spec, :parameters)
+      parameters = if is_map(own), do: Map.merge(parameters, own), else: parameters
+      included = Core.map_value(spec, :segments) |> List.wrap()
+      groups = Core.map_value(spec, :segment_groups) |> List.wrap()
+      grouped = Enum.flat_map(groups, &(Core.map_value(&1, :segments) |> List.wrap()))
+
+      segment_parameters(
+        segments,
+        included ++ grouped ++ rest,
+        Map.put(seen, key, true),
+        parameters
+      )
+    end
+  end
+
   # Portable filters are JSON arrays; native tuple filters retain their own validator.
   defp validate_portable_filter_fields(errors, filter, path, fields, parameters, prefix \\ "")
+
+  defp validate_portable_filter_fields(errors, [op | _], path, _fields, _parameters, _prefix)
+       when op in ["starts_with", "csv_in", :starts_with, :csv_in] do
+    [
+      Core.error(
+        :invalid_query_library,
+        Enum.take(path, 4),
+        "unsupported segment filter operator #{op}"
+      )
+      | errors
+    ]
+  end
 
   defp validate_portable_filter_fields(errors, [op | children], path, fields, parameters, prefix)
        when op in ["and", "or", :and, :or] do
@@ -115,16 +160,20 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
          parameters,
          prefix
        )
-       when op in ["exists", :exists] and is_binary(association),
-       do:
-         validate_portable_filter_fields(
-           errors,
-           child,
-           path,
-           fields,
-           parameters,
-           prefix <> association <> "."
-         )
+       when op in ["exists", :exists] and is_binary(association) do
+    if known_association?(fields, prefix <> association) do
+      validate_portable_filter_fields(
+        errors,
+        child,
+        path,
+        fields,
+        parameters,
+        prefix <> association <> "."
+      )
+    else
+      errors
+    end
+  end
 
   defp validate_portable_filter_fields(
          errors,
@@ -163,6 +212,25 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
   defp validate_portable_filter_fields(errors, _filter, _path, _fields, _parameters, _prefix),
     do: errors
 
+  defp known_association?(%{source: source, schemas: schemas}, path),
+    do: association_path?(source, source, schemas, String.split(path, "."))
+
+  defp association_path?(_relation, _source, _schemas, []), do: true
+
+  defp association_path?(relation, source, schemas, [id | rest]) do
+    with {:ok, spec} <- Core.fetch_key(Core.map_value(relation, :associations), id),
+         target <- Core.map_value(spec, :queryable),
+         {:ok, next} <-
+           if(target in [:source, "source"],
+             do: {:ok, source},
+             else: Core.fetch_key(schemas, target)
+           ) do
+      association_path?(next, source, schemas, rest)
+    else
+      _ -> false
+    end
+  end
+
   defp validate_portable_operand(errors, [tag, field], path, fields, _parameters, prefix)
        when tag in ["field", :field],
        do:
@@ -177,7 +245,7 @@ defmodule Selecto.Domain.Contract.QueryLibrary do
   defp validate_portable_operand(errors, [tag, name], path, _fields, parameters, _prefix)
        when tag in ["param", :param] do
     if (is_atom(name) or is_binary(name)) and is_map(parameters) and
-         Core.has_key?(parameters, name),
+         match?({:ok, _}, Core.fetch_key(parameters, name)),
        do: errors,
        else: [
          Core.error(

@@ -69,6 +69,7 @@ defmodule Selecto.Domain.JsonRuntime do
       {name, value} ->
         {key(name), value}
     end)
+    |> Map.put_new(:schemas, %{})
   end
 
   defp relation(value) when is_map(value) do

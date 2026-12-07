@@ -98,7 +98,7 @@ defmodule Selecto.DomainCheckQueryLibraryTest do
     end
   end
 
-  test "missing schemas and dotted association projections share loader admission" do
+  test "missing schemas load and projections require an executable declared join" do
     for version <- [1, 2] do
       bare = Map.delete(document(version), "schemas")
       assert Domain.check(bare)["valid"]
@@ -116,6 +116,9 @@ defmodule Selecto.DomainCheckQueryLibraryTest do
           "segments" => %{"s" => %{"filters" => [["exists", "par", ["eq", "id", 1]]]}}
         })
 
+      assert_refusal(doc, "query_field_not_found", ["query_library", "projections", "p", "fields"])
+
+      doc = put_in(doc, ["joins"], %{"par" => %{"type" => "left"}})
       assert Domain.check(doc)["valid"]
       assert {:ok, _} = Domain.load_json(Jason.encode!(doc))
       invalid = put_in(doc, ["query_library", "projections", "p", "fields"], ["par.missing"])

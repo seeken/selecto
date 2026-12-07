@@ -2,7 +2,9 @@
 
 ## V 0.6.0 - 2026-12-14
 
-- Admit omitted `schemas` and resolve query-library dotted fields through declared associations without requiring a join entry; keep unresolved paths refused.
+- Default omitted authored `schemas` to an empty registry on the returned runtime domain, through configure and query execution. Query-library dotted projection fields require a declared join; unsupported portable `starts_with` and `csv_in` segment arrays refuse at load with `invalid_query_library`. Native tuple text predicates retain their existing behavior.
+
+- Resolve parameters transitively through segment includes and groups, accept native atom parameter keys with portable string operands, and suppress redundant field findings under unknown `exists` associations.
 
 - Refuse undeclared portable `field` and segment-local `param` operands through shared load validation, including boolean and related filters.
 
