@@ -105,14 +105,15 @@ defmodule Selecto.Domain.Synonyms do
         end)
       end)
 
-    names =
-      Enum.map(field_paths(domain), fn {path, _, _, _} -> path end) ++
-        Enum.map(entries(value(source, :associations)), fn {name, _} -> Maps.field_id(name) end)
+    declarations = declarations ++ associations
+
+    # Only a declared field or association synonym can collide with a name.
+    names = if declarations == [], do: MapSet.new(), else: name_keys(domain)
 
     {_seen, errors} =
       Enum.reduce(
-        declarations ++ associations,
-        {MapSet.new(Enum.map(names, &match_key/1)), nested_errors},
+        declarations,
+        {names, nested_errors},
         fn {path, list}, {seen, errors} ->
           if valid?(list) do
             Enum.reduce(list, {seen, errors}, fn text, {seen, errors} ->
@@ -156,6 +157,17 @@ defmodule Selecto.Domain.Synonyms do
   end
 
   defp form(_), do: %{}
+
+  # The match key of every field path, hidden ones included, and root association.
+  defp name_keys(domain) do
+    fields = for {path, _, _, _} <- field_paths(domain), do: match_key(path)
+
+    associations =
+      for {name, _} <- entries(domain |> value(:source) |> value(:associations)),
+          do: match_key(Maps.field_id(name))
+
+    MapSet.new(fields ++ associations)
+  end
 
   defp field_paths(domain) do
     source = value(domain, :source)

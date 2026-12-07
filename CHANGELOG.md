@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Loading a domain that declares no field or association synonyms is faster. The synonym checks and their messages are unchanged.
+
 - PostgreSQL reads that set no time zone no longer ask the session for its zone and date when nothing in the read uses them. Such a read is one statement again, with no transaction of its own. Reads that use a zone or today, contain host SQL or a CTE or LATERAL builder function, or report `timezone` in their response still ask once. The time a read may take is the same either way: 30 seconds or its `timeout:`. DuckDB reads still always ask. An adapter that wraps the PostgreSQL adapter keeps asking too, unless it declares `read_clock_independence/0` itself (see `Selecto.DB.Adapter`).
 
 - A PostgreSQL read with a date filter inside a CTE no longer asks another pool connection for its time zone. With every connection in use, such reads could wait on their own pool.

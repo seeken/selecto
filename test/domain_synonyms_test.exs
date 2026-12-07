@@ -73,6 +73,36 @@ defmodule Selecto.DomainSynonymsTest do
     assert json(actual) == @expected["SY003"]
   end
 
+  test "a lone declaration is checked against every name, and other checks need none" do
+    bare = undeclared(@fixture["domain"])
+    total = ["source", "columns", "total", "synonyms"]
+    customer = ["source", "associations", "customer", "synonyms"]
+    nested = ["schemas", "customers", "associations", "home_region", "synonyms"]
+
+    for {path, synonyms, reasons} <- [
+          {total, ["Gross"], []},
+          {total, [], [:invalid_list]},
+          {total, nil, [:invalid_list]},
+          {total, ["ID"], [:duplicate_match_key]},
+          {total, ["Hidden_True"], [:duplicate_match_key]},
+          {total, ["customer.hidden_true"], [:duplicate_match_key]},
+          {total, ["Billing_Customer"], [:duplicate_match_key]},
+          {customer, ["SECRET"], [:duplicate_match_key]},
+          {nested, ["Area"], [:association_not_root]},
+          {["synonyms"], ["total"], []},
+          {["synonyms"], [], [:invalid_list]},
+          {["synonyms"], ["ORDERS"], [:domain_name_collision]}
+        ] do
+      domain = put_in(bare, path, synonyms)
+
+      for input <- [domain, Domain.SchemaV2.to_version_1(domain)] do
+        actual = Enum.map(Domain.Synonyms.errors(input), & &1.reason)
+        assert {path, synonyms, actual} == {path, synonyms, reasons}
+        assert match?({:ok, _, _}, Domain.validate_json(input)) == (reasons == [])
+      end
+    end
+  end
+
   test "native runtime validation, export, key admission and fingerprint retain synonyms" do
     {:ok, native} = Domain.load_json(Jason.encode!(@fixture["domain"]))
     assert native.synonyms == ["Sales", "Purchases"]
@@ -163,6 +193,11 @@ defmodule Selecto.DomainSynonymsTest do
     assert Domain.Synonyms.valid?(["Café", "CAFÉ", "Cafe\u0301", "\u00A0"])
     refute Domain.Synonyms.valid?(["Revenue", "REVENUE"])
   end
+
+  defp undeclared(map) when is_map(map),
+    do: for({key, value} <- map, key != "synonyms", into: %{}, do: {key, undeclared(value)})
+
+  defp undeclared(value), do: value
 
   defp redacted(domain, entry) do
     Enum.reduce(entry["redact_fields"], domain, fn {relation, fields}, domain ->
