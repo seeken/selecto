@@ -110,6 +110,17 @@ defmodule SelectoUpdato.WriteContractReuseTest do
     end
   end
 
+  test "a normalized domain whose columns are not a map is not written" do
+    {:ok, normalized, _warnings} = Selecto.Domain.validate(domain())
+    broken = put_in(normalized, [:source, :columns], nil)
+
+    for operation <- [insert(normalized, %{name: "new"}), update(normalized, %{name: "renamed"})] do
+      operation = %{operation | domain: broken}
+      assert_raise BadMapError, fn -> SelectoUpdato.execute(operation, @engine) end
+      refute_received {:written, _write}
+    end
+  end
+
   test "a nested write fetches the parent's and the child's contract once each" do
     children = for n <- 1..20, do: %{name: "child #{n}"}
     operation = insert(family(), %{name: "parent", children: children})

@@ -740,17 +740,19 @@ defmodule SelectoUpdato.RuleValidation do
     Map.new(values, fn {key, value} -> {to_string(key), value} end)
   end
 
-  defp rules_for_fields(%WriteContract{rules: %Contract{bindings: bindings} = rules})
-       when map_size(bindings) == 0, do: rules
-
   defp rules_for_fields(%WriteContract{rules: rules, source: source}) do
-    ids =
-      source
-      |> Map.get(:columns, Map.get(source, "columns", %{}))
-      |> Map.keys()
-      |> MapSet.new(&to_string/1)
+    columns = Map.get(source, :columns, Map.get(source, "columns", %{}))
 
-    select_rule_bindings(rules, &MapSet.member?(ids, first_subject_segment(&1)))
+    case rules do
+      # No binding to select. Columns that are not a map fail below, as they
+      # do when there are bindings.
+      %Contract{bindings: bindings} when map_size(bindings) == 0 and is_map(columns) ->
+        rules
+
+      _rules ->
+        ids = columns |> Map.keys() |> MapSet.new(&to_string/1)
+        select_rule_bindings(rules, &MapSet.member?(ids, first_subject_segment(&1)))
+    end
   end
 
   defp native_constraint_category("unique_violation"), do: :unique_violation
