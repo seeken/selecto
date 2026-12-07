@@ -504,11 +504,11 @@ defmodule Selecto.Rule.Contract do
       ready =
         Map.reject(bindings, fn {_, binding} ->
           (de != [] and map_size(definitions) == 0) or
-            (MapSet.member?(declared_definitions, binding.rule.id) and
+            (Map.has_key?(declared_definitions, binding.rule.id) and
                not Map.has_key?(definitions, binding.rule.id)) or
             (not is_nil(binding.normalizer) and
                ((ne != [] and map_size(normalizers) == 0) or
-                  (MapSet.member?(declared_normalizers, binding.normalizer.id) and
+                  (Map.has_key?(declared_normalizers, binding.normalizer.id) and
                      not Map.has_key?(normalizers, binding.normalizer.id))))
         end)
 
@@ -547,10 +547,11 @@ defmodule Selecto.Rule.Contract do
      [error(:invalid_rules_section, [:rules], "rules must be a map", actual: kind(other))]}
   end
 
+  # A plain map (not MapSet) keeps Dialyzer's opaque-type check quiet.
   defp declared_rule_ids(registry) when is_map(registry),
-    do: MapSet.new(Map.keys(registry), &maybe_id/1)
+    do: Map.new(Map.keys(registry), &{maybe_id(&1), true})
 
-  defp declared_rule_ids(_), do: MapSet.new()
+  defp declared_rule_ids(_), do: %{}
 
   defp require_schema(rules) do
     case value(rules, :schema) do
