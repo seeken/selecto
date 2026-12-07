@@ -240,9 +240,11 @@ defmodule Selecto.Domain.Check do
   defp collect_local(document) do
     version = JsonAdmission.version(document)
 
+    key_errors = JsonV1.errors(document, version)
+
     errors =
       JsonAdmission.errors(document) ++
-        JsonV1.errors(document, version) ++
+        key_errors ++
         Selecto.Domain.Contract.Relations.raw_json_errors(document)
 
     warnings = JsonAdmission.warnings(document)
@@ -259,7 +261,7 @@ defmodule Selecto.Domain.Check do
 
       case Domain.validate_json_contract(validation_form(execution, version)) do
         {:ok, normalized, diagnostics} ->
-          errors = errors ++ contract_errors(diagnostics.errors, document)
+          errors = errors ++ contract_errors(diagnostics.errors, document, key_errors)
 
           if errors == [] do
             runtime_errors = runtime_errors(document)
@@ -272,7 +274,8 @@ defmodule Selecto.Domain.Check do
           end
 
         {:error, diagnostics} ->
-          {:error, errors ++ contract_errors(diagnostics.errors, document), document, warnings}
+          {:error, errors ++ contract_errors(diagnostics.errors, document, key_errors), document,
+           warnings}
       end
     else
       independent = independent_errors(document)
@@ -388,10 +391,9 @@ defmodule Selecto.Domain.Check do
 
   # A refused relation's unknown keys already prevent its construction. Do
   # not add a constructor-only missing primary-key error for that relation.
-  defp contract_errors(errors, document) do
+  defp contract_errors(errors, document, key_errors) do
     unknown =
-      document
-      |> JsonV1.errors(JsonAdmission.version(document))
+      key_errors
       |> Enum.filter(&(&1.reason == :unknown_domain_key))
       |> MapSet.new(& &1.path)
 
