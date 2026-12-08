@@ -37,6 +37,12 @@ boundary and JSON artifact support.
 
 `selecto` is the core query engine in the Selecto ecosystem.
 
+You describe your data as *domains*. A domain is one window onto the database:
+a root table, the joins that can be followed from it, the fields it publishes
+and what may be written through it. An application usually has several domains
+over the same tables, often one for each thing that reads them: a LiveView
+screen, an HTTP API, an AI agent.
+
 It gives you:
 
 - domain-driven query configuration
