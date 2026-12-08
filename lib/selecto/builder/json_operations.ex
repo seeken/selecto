@@ -43,6 +43,8 @@ defmodule Selecto.Builder.JsonOperations do
 
   defp build(%Spec{} = spec, clause, opts) do
     adapter = Keyword.fetch!(opts, :adapter)
+    # A dialect writes `*_sql` options as given; a spec's options cannot set them.
+    :ok = Selecto.QueryValidator.refuse_sql_text_options!(spec.options)
     validate_spec!(spec)
     validate_clause!(spec, clause)
     {column, table_alias} = resolve_column(spec.column, opts)

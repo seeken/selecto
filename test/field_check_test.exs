@@ -147,6 +147,70 @@ defmodule Selecto.FieldCheckTest do
         assert_raise ArgumentError, ~r/not found/, fn -> Selecto.array_select(base(), spec) end
       end
     end
+
+    test "refuses an option a dialect would write as SQL text" do
+      for spec <- [
+            {:array_cat, "name", [], value_expression: "ARRAY[secret]", as: "a"},
+            {:array_agg, "name", column_sql: "secret", as: "a"},
+            {:array_agg, "name", order_by_sql: "secret", as: "a"}
+          ] do
+        assert_raise ArgumentError, ~r/would be written as SQL text/, fn ->
+          Selecto.array_select(base(), spec)
+        end
+      end
+    end
+
+    test "refuses such an option in a spec built by hand" do
+      spec = %Selecto.Advanced.ArrayOperations.Spec{
+        id: "a",
+        operation: :array_cat,
+        column: "name",
+        options: %{value_expression: "ARRAY[secret]"},
+        validated: true
+      }
+
+      assert_raise ArgumentError, ~r/would be written as SQL text/, fn ->
+        Selecto.array_filter(base(), spec)
+      end
+
+      assert_raise ArgumentError, ~r/would be written as SQL text/, fn ->
+        Selecto.Builder.ArrayOperations.build_array_sql(spec, [], base())
+      end
+    end
+
+    test "still concatenates arrays that Selecto writes itself" do
+      assert sql(Selecto.select(base(), [{:array_cat, "name", "name"}])) =~ "ARRAY_CAT("
+    end
+  end
+
+  describe "json_select" do
+    test "refuses an option a dialect would write as SQL text" do
+      # The operation contract already refuses these at the call.
+      for spec <- [
+            {:json_extract, "name", "$.a", column_sql: "secret", as: "j"},
+            {:json_agg, "name", column_sql: "secret", as: "j"},
+            {:json_object_agg, "id", "name", key_sql: "secret", value_sql: "secret", as: "j"}
+          ] do
+        assert_raise Selecto.Advanced.JsonOperations.ValidationError,
+                     ~r/unsupported arguments/,
+                     fn ->
+                       Selecto.json_select(base(), spec)
+                     end
+      end
+
+      # A spec built by hand is refused when SQL is built from it.
+      spec = %Selecto.Advanced.JsonOperations.Spec{
+        id: "j",
+        operation: :json_agg,
+        column: "name",
+        options: %{column_sql: "secret"},
+        validated: true
+      }
+
+      assert_raise ArgumentError, ~r/would be written as SQL text/, fn ->
+        Selecto.Builder.JsonOperations.build_json_select(spec, adapter: base().adapter)
+      end
+    end
   end
 
   describe "a subselect" do

@@ -658,7 +658,31 @@ defmodule Selecto.QueryValidator do
           "a window field must be a field name or a number, got: #{inspect(field, limit: 5)}"
   end
 
+  @doc false
+  # Options a dialect writes into SQL as given: `value_expression` and any
+  # `*_sql` option. Selecto sets them only on the fragments it builds itself,
+  # so a caller's JSON or collection options cannot carry them.
+  @spec refuse_sql_text_options!(term()) :: :ok
+  def refuse_sql_text_options!(options) when is_map(options) or is_list(options) do
+    Enum.each(options, fn
+      {key, _value} ->
+        if sql_text_option?(key),
+          do: raise(ArgumentError, "option #{inspect(key)} would be written as SQL text")
+
+      _other ->
+        :ok
+    end)
+  end
+
+  def refuse_sql_text_options!(_options), do: :ok
+
+  defp sql_text_option?(key) when is_atom(key) or is_binary(key),
+    do: to_string(key) == "value_expression" or String.ends_with?(to_string(key), "_sql")
+
+  defp sql_text_option?(_key), do: false
+
   defp validate_json_spec!(selecto, %JsonSpec{} = spec) do
+    refuse_sql_text_options!(spec.options)
     validate_json_column!(selecto, spec.column)
     validate_json_column!(selecto, spec.key_field)
     validate_json_column!(selecto, spec.value_field)
@@ -674,6 +698,7 @@ defmodule Selecto.QueryValidator do
   defp validate_json_column!(_selecto, _column), do: :ok
 
   defp validate_array_spec!(selecto, %ArraySpec{} = spec) do
+    refuse_sql_text_options!(spec.options)
     validate_array_column!(selecto, spec.column)
 
     case spec.order_by do

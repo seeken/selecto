@@ -72,11 +72,13 @@ defmodule Selecto.Builder.ArrayOperations do
     }
   end
 
-  # A value_expression is SQL text the dialect emits as given.
+  # A dialect writes `value_expression` and `*_sql` options as given. Only
+  # Selecto's own fragments set them (Selecto.SQL.Functions builds its
+  # collection fragment directly), so a spec's options cannot.
   defp options(nil), do: %{}
 
   defp options(options) do
-    if Access.get(options, :value_expression) != nil, do: Provenance.mark()
+    :ok = Selecto.QueryValidator.refuse_sql_text_options!(options)
     options
   end
 
