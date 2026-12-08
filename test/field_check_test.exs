@@ -68,6 +68,7 @@ defmodule Selecto.FieldCheckTest do
       assert sql(window(:first_value, ["orders.product"])) =~ "FIRST_VALUE(orders.product)"
       assert sql(window(:sum, [5])) =~ "SUM(5)"
       assert sql(window(:count, ["*"])) =~ "COUNT(*)"
+      assert sql(window(:count, [:*])) =~ "COUNT(*)"
     end
 
     test "refuses another select's alias in its field, PARTITION BY and ORDER BY" do

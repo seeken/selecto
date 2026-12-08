@@ -160,7 +160,7 @@ defmodule Selecto.Builder.Window do
     field = get_first_argument(arguments)
 
     case {function, field} do
-      {:count, "*"} ->
+      {:count, star} when star in ["*", :*] ->
         {["COUNT(*)"], [], []}
 
       {:count, nil} ->
