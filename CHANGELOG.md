@@ -2,6 +2,8 @@
 
 ## V 0.6.0 - 2026-12-14
 
+- Generated SQL for PostgreSQL writes a name bare when it is lower-case letters, digits and underscores, does not start with a digit, and is not a keyword of PostgreSQL, DuckDB or SQLite; every other name is quoted. Before, some names were always quoted and some keywords were not, so a table named `desc`, `window`, `analyse` or `current_user` failed on PostgreSQL. Rows, columns and refusals are unchanged. SQLite, MySQL, MariaDB, SQL Server and DuckDB write names as before, and `quote_identifier/1` still always quotes. An adapter opts in with `bare_sql_names/0` (see `Selecto.DB.Adapter`).
+
 - `Selecto.case_select/4` now treats its column as a field of the query, as `Selecto.select/2` does. A column whose name is an SQL keyword, such as `user`, is read correctly; it could return the wrong label without an error. Joined and computed fields work, and tenant scope and association policy apply to a joined one. `Selecto.case_when_select/3` now adds the joins that its conditions need. Breaking refusal: a column that the domain does not declare, or withholds, raises `ArgumentError`.
 
 - Previewing or executing one governed write is faster: the domain's write contract is looked up once and passed along, instead of at every step. It is reused only for the exact domain it was compiled from. The checks, refusals and SQL are unchanged.

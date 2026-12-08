@@ -146,8 +146,8 @@ renders
 
 ```sql
 left join prices price on price.product_id = selecto_root.product_id
-  and selecto_root."ordered_on" >= price."valid_from"
-  and (price."valid_to" IS NULL OR selecto_root."ordered_on" < price."valid_to")
+  and selecto_root.ordered_on >= price.valid_from
+  and (price.valid_to IS NULL OR selecto_root.ordered_on < price.valid_to)
   and selecto_root.tenant_id = price.tenant_id
 ```
 
