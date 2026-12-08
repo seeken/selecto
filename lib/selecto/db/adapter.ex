@@ -51,7 +51,7 @@ defmodule Selecto.DB.Adapter do
     adapter that declares it: `bare_sql_names/0` returns the adapter's own
     module (`def bare_sql_names, do: __MODULE__`). Such a name is lower-case
     ASCII letters, digits and underscores, does not start with a digit, and is
-    not a keyword of PostgreSQL, DuckDB or SQLite (`Selecto.SqlName`). Every
+    not a keyword of PostgreSQL, DuckDB or SQLite. Every
     other name is quoted with `quote_identifier/1`.
   - Without the declaration, or with any other answer, generated SQL quotes
     names as it did before. An adapter that wraps another must declare this
