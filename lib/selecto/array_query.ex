@@ -9,7 +9,10 @@ defmodule Selecto.ArrayQuery do
   def select(selecto, array_operations, _opts) when is_list(array_operations) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :array_select)
     array_specs = Enum.map(array_operations, &build_select_spec/1)
-    append_specs(selecto, :array_operations, array_specs)
+
+    selecto
+    |> validate_specs!(array_specs)
+    |> append_specs(:array_operations, array_specs)
   end
 
   def select(selecto, array_operation, opts) do

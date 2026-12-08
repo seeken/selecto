@@ -621,12 +621,25 @@ defmodule Selecto.QueryValidator do
              :stddev,
              :variance
            ] ->
-        validate_function_arg!(selecto, field)
+        validate_window_field!(selecto, field)
 
       {_function, args} ->
         Enum.each(args, &validate_function_arg!(selecto, &1))
     end
   end
+
+  # The field a window function reads is written into its SQL as a column, so
+  # it must name a field of the query, as in `select`. Text that is not a
+  # field name (an SQL expression) is refused. A number is rendered as itself.
+  defp validate_window_field!(selecto, field) when is_binary(field) or is_atom(field) do
+    if field_validation_enabled?(selecto) and not field_reference_like?(field) do
+      raise_field_error!(selecto, field)
+    end
+
+    validate_field_reference!(selecto, field)
+  end
+
+  defp validate_window_field!(selecto, field), do: validate_function_arg!(selecto, field)
 
   defp validate_json_spec!(selecto, %JsonSpec{} = spec) do
     validate_json_column!(selecto, spec.column)

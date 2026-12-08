@@ -6,6 +6,12 @@
 
 - `Selecto.case_select/4` now treats its column as a field of the query, as `Selecto.select/2` does. A column whose name is an SQL keyword, such as `user`, is read correctly; it could return the wrong label without an error. Joined and computed fields work, and tenant scope and association policy apply to a joined one. `Selecto.case_when_select/3` now adds the joins that its conditions need. Breaking refusal: a column that the domain does not declare, or withholds, raises `ArgumentError`. So does anything that is not a declared field name: SQL text (`upper(name)`, `name OR 1=1`), a quoted or differently cased name, and `selecto_root.name`; these used to be written into the SQL as given.
 
+- Breaking refusal: `Selecto.window_function/4`, `Selecto.array_select/3` and `Selecto.subselect/3` now accept only fields of the query, as `Selecto.select/2` does, and raise `ArgumentError` for anything else. These calls ran before and could read columns the domain withholds. Now refused, with what to write instead:
+  - SQL text as the field a window function reads, such as `"amount + 1"` or `"upper(name)"`. Declare the expression as a computed field of the domain and name that field. A field name, a number, or `"*"` for a count still work.
+  - A name written in quotes as a window function's field, such as `~s|"amount"|`. Write the declared name, `"amount"`.
+  - A column the domain withholds or does not declare in `array_select`, as the column or in its `order_by`, and a column qualified as `selecto_root.name`. Write the declared name, `"name"`, or `"join.field"` for a joined field.
+  - A field or filter that a subselect's target withholds, and a subselect `order_by` on a field the subselect could not select. A subselect orders by a field it could select, or by the target's primary key.
+
 - Previewing or executing one governed write is faster: the domain's write contract is looked up once and passed along, instead of at every step. It is reused only for the exact domain it was compiled from. The checks, refusals and SQL are unchanged.
 
 - Compiling many governed writes is faster, one by one or in a `SelectoUpdato` batch. Work whose result could not affect a command is no longer repeated. Each command still has its own tenant scope, policy checks, typed values, refusal and position.

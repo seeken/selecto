@@ -109,6 +109,7 @@ defmodule Selecto.Subselect do
     with :ok <- validate_target_schema(selecto, subselect_config.target_schema),
          :ok <- validate_fields_exist(selecto, subselect_config),
          :ok <- validate_filters_exist(selecto, subselect_config),
+         :ok <- validate_order_fields(selecto, subselect_config),
          :ok <- validate_sum_config(selecto, subselect_config),
          :ok <- validate_collection_limit(subselect_config),
          :ok <- validate_collection_guard(subselect_config),
@@ -391,18 +392,15 @@ defmodule Selecto.Subselect do
     target_schema_config =
       fetch_schema_config(selecto.domain.schemas, subselect_config.target_schema)
 
+    exposed = exposed_fields(target_schema_config)
+
     invalid_fields =
       Enum.filter(subselect_config.fields, fn field_name ->
         field_name_string = to_string(field_name)
 
         case Selecto.Json.parse_field_reference(field_name_string, target_schema_config) do
-          {:json_path, _column, _path} ->
-            false
-
-          {:regular, _} ->
-            not Enum.any?(target_schema_config.fields, fn existing_field ->
-              to_string(existing_field) == field_name_string
-            end)
+          {:json_path, column, _path} -> not MapSet.member?(exposed, to_string(column))
+          {:regular, _} -> not MapSet.member?(exposed, field_name_string)
         end
       end)
 
@@ -421,13 +419,13 @@ defmodule Selecto.Subselect do
       fetch_schema_config(selecto.domain.schemas, subselect_config.target_schema)
 
     filters = Map.get(subselect_config, :filters, [])
+    exposed = exposed_fields(target_schema_config)
 
     invalid? =
       not is_list(filters) or
         Enum.any?(filters, fn
           {field, _value} when is_binary(field) or is_atom(field) ->
-            field = to_string(field)
-            not Enum.any?(target_schema_config.fields, &(to_string(&1) == field))
+            not MapSet.member?(exposed, to_string(field))
 
           _ ->
             true
@@ -435,6 +433,58 @@ defmodule Selecto.Subselect do
 
     if invalid?, do: {:error, "Subselect filters are invalid"}, else: :ok
   end
+
+  # A collection may be ordered by a field it could select, or by the target's
+  # primary key, which a limited collection orders by anyway, withheld or not.
+  defp validate_order_fields(selecto, subselect_config) do
+    target_schema_config =
+      fetch_schema_config(selecto.domain.schemas, subselect_config.target_schema)
+
+    exposed = exposed_fields(target_schema_config)
+    primary_key = Map.get(target_schema_config, :primary_key)
+
+    orderable? = fn field ->
+      name = to_string(field)
+
+      MapSet.member?(exposed, name) or
+        (not is_nil(primary_key) and name == to_string(primary_key))
+    end
+
+    valid? =
+      case Map.get(subselect_config, :order_by, []) do
+        orders when is_list(orders) ->
+          Enum.all?(orders, fn
+            {_direction, field} when is_atom(field) or is_binary(field) ->
+              orderable?.(field)
+
+            field when is_atom(field) or is_binary(field) ->
+              orderable?.(field)
+
+            _ ->
+              false
+          end)
+
+        _ ->
+          false
+      end
+
+    if valid?, do: :ok, else: {:error, "Subselect order is invalid"}
+  end
+
+  # The target's declared fields less the ones its domain withholds: what a
+  # query of the target could select.
+  defp exposed_fields(schema_config) do
+    withheld = withheld_fields(schema_config)
+
+    schema_config
+    |> Map.get(:fields, [])
+    |> Enum.map(&to_string/1)
+    |> Enum.reject(&(&1 in withheld))
+    |> MapSet.new()
+  end
+
+  defp withheld_fields(schema_config),
+    do: schema_config |> Selecto.Domain.redacted_fields() |> Enum.map(&to_string/1)
 
   defp validate_relationship_path(selecto, subselect_config) do
     case Map.get(subselect_config, :join_path) do
