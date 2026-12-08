@@ -492,7 +492,7 @@ defmodule Selecto.Builder.Window do
     adapter = Map.get(selecto, :adapter, AdapterSupport.default_adapter())
 
     if AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
-      adapter.quote_identifier(alias_name)
+      Selecto.SqlName.name(adapter, alias_name)
     else
       Provenance.reference(alias_name)
     end

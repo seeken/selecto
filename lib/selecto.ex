@@ -1605,8 +1605,8 @@ defmodule Selecto do
 
   defp sqlite_unnest_ordinality(selecto, alias_name) do
     if Selecto.AdapterSupport.adapter_name(selecto.adapter) == :sqlite do
-      alias_sql = selecto.adapter.quote_identifier(to_string(alias_name))
-      key_sql = selecto.adapter.quote_identifier("key")
+      alias_sql = Selecto.SqlName.name(selecto.adapter, to_string(alias_name))
+      key_sql = Selecto.SqlName.name(selecto.adapter, "key")
       "(#{alias_sql}.#{key_sql} + 1)"
     end
   end

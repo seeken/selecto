@@ -81,7 +81,7 @@ defmodule Selecto.Builder.OwnerKey do
       [
         to_string(alias_name),
         ".",
-        query.adapter.quote_identifier(to_string(key))
+        Selecto.SqlName.name(query.adapter, to_string(key))
       ]
     end
   end

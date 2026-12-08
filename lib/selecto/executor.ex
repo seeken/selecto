@@ -1924,7 +1924,7 @@ defmodule Selecto.Executor do
             end
 
           if source_column do
-            quoted_column = adapter.quote_identifier(source_column)
+            quoted_column = Selecto.SqlName.name(adapter, source_column)
 
             sum_query =
               "SELECT COALESCE(SUM(selecto_projection_source.#{quoted_column}), 0) " <>

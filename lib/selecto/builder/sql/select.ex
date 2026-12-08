@@ -1145,9 +1145,9 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp prep_internal_selector(selecto, {:revision_storage, field}, _aliases) do
     {[
-       selecto.adapter.quote_identifier("selecto_root"),
+       Selecto.SqlName.name(selecto.adapter, "selecto_root"),
        ".",
-       selecto.adapter.quote_identifier(field)
+       Selecto.SqlName.name(selecto.adapter, field)
      ], [:selecto_root], []}
   end
 
@@ -1947,9 +1947,9 @@ defmodule Selecto.Builder.Sql.Select do
           Enum.any?(Map.get(selecto.set, :lateral_joins, []), &(to_string(&1.alias) == prefix)) and
               Enum.all?([prefix, field_name], &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, &1)) ->
             [
-              selecto.adapter.quote_identifier(prefix),
+              Selecto.SqlName.name(selecto.adapter, prefix),
               ".",
-              selecto.adapter.quote_identifier(field_name)
+              Selecto.SqlName.name(selecto.adapter, field_name)
             ]
 
           true ->

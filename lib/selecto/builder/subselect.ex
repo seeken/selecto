@@ -1624,7 +1624,7 @@ defmodule Selecto.Builder.Subselect do
     adapter = Map.fetch!(selecto, :adapter)
 
     if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
-      adapter.quote_identifier(to_string(identifier))
+      Selecto.SqlName.name(adapter, to_string(identifier))
     else
       quote_identifier(selecto, identifier)
     end

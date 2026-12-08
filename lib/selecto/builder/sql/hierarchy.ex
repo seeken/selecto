@@ -54,7 +54,7 @@ defmodule Selecto.Builder.Sql.Hierarchy do
   Build the recursive CTE of an adjacency-list join: `{cte_iodata, params}`.
   """
   def build_adjacency_list_cte(selecto, join, config) do
-    quote_column = &selecto_adapter(selecto).quote_identifier(to_string(&1))
+    quote_column = &Selecto.SqlName.name(selecto_adapter(selecto), to_string(&1))
 
     filter =
       case Map.get(config, :hierarchy_where) do

@@ -1031,7 +1031,7 @@ defmodule Selecto.Builder.Sql do
 
         [
           ExactCompare.eq(
-            [target_alias, ".", selecto.adapter.quote_identifier(to_string(target_tenant))],
+            [target_alias, ".", Selecto.SqlName.name(selecto.adapter, to_string(target_tenant))],
             {:param, Where.typed_value(type, tenant_id)},
             ExactCompare.column?(selecto, target_tenant)
           )

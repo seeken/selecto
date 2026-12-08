@@ -149,7 +149,7 @@ defmodule Selecto.Builder.ArrayOperations do
   defp add_alias(sql, nil, _adapter), do: sql
 
   defp add_alias(sql, alias_name, adapter),
-    do: [sql, " AS ", adapter.quote_identifier(to_string(alias_name))]
+    do: [sql, " AS ", Selecto.SqlName.name(adapter, to_string(alias_name))]
 
   defp render_error(selecto, operation, reason) do
     Error.validation_error("Adapter could not render the requested collection operation", %{

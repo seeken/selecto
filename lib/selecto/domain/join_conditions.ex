@@ -274,7 +274,7 @@ defmodule Selecto.Domain.JoinConditions do
     do: [
       Helpers.quote_identifier(selecto, to_string(alias_name)),
       ".",
-      selecto.adapter.quote_identifier(field)
+      Selecto.SqlName.name(selecto.adapter, field)
     ]
 
   @doc false

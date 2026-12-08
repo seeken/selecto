@@ -285,5 +285,5 @@ defmodule Selecto.Builder.Sql.RollupTotal do
     end
   end
 
-  defp qid(selecto, identifier), do: selecto.adapter.quote_identifier(identifier)
+  defp qid(selecto, identifier), do: Selecto.SqlName.name(selecto.adapter, identifier)
 end

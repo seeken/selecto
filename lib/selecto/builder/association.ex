@@ -139,7 +139,7 @@ defmodule Selecto.Builder.Association do
 
     [
       "EXISTS (SELECT 1 FROM ",
-      selecto.adapter.quote_identifier(table),
+      Selecto.SqlName.name(selecto.adapter, table),
       " ",
       bridge_alias,
       " WHERE ",
@@ -460,7 +460,7 @@ defmodule Selecto.Builder.Association do
   defp key_atom(_key), do: nil
 
   defp column(selecto, alias_name, field) when is_atom(field) or is_binary(field),
-    do: [to_string(alias_name), ".", selecto.adapter.quote_identifier(to_string(field))]
+    do: [to_string(alias_name), ".", Selecto.SqlName.name(selecto.adapter, to_string(field))]
 
   defp column(_selecto, _alias_name, _field),
     do: raise(ArgumentError, "association keys must name declared fields")

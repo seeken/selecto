@@ -145,7 +145,7 @@ defmodule Selecto.Builder.JsonOperations do
   defp add_alias(sql, _alias_name, _adapter, clause) when clause != :select, do: sql
 
   defp add_alias(sql, alias_name, adapter, :select) do
-    [sql, " AS ", adapter.quote_identifier(to_string(alias_name))]
+    [sql, " AS ", Selecto.SqlName.name(adapter, to_string(alias_name))]
   end
 
   defp render_error(adapter, operation, reason) do
