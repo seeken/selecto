@@ -40,7 +40,12 @@ defmodule Selecto.Domain.WriteContract do
           fields_declared?: boolean()
         }
 
-  @typedoc false
+  @typedoc """
+  A domain paired with the write contract compiled from it.
+
+  Selecto builds this pair itself and passes it along within one write, so the
+  contract is looked up once. Callers pass `nil`, the default.
+  """
   @type known :: {term(), t()}
 
   @enforce_keys [:source, :operations, :fields]
