@@ -122,8 +122,9 @@ defmodule Selecto.Window do
   - `function` - Window function type (atom)
   - `arguments` - Arguments for the function (optional for ranking functions).
     The field an aggregate, value or offset function reads must be a field of
-    the query, as in `Selecto.select/2`, a number, or `"*"` for `:count`. SQL
-    text is refused.
+    the query, as in `Selecto.select/2`, a number, or `"*"` for `:count`. Give
+    a declared name as it is, without quotes, whatever its case or characters.
+    SQL text is refused.
   - `options` - Window function options
 
   ## Options

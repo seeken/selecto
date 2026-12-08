@@ -12,6 +12,7 @@ defmodule Selecto.Builder.Window do
   alias Selecto.AdapterSupport
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.Sql.{Helpers, Select}
   alias Selecto.Dialect.Window.FrameBoundary
   alias Selecto.Error
   alias Selecto.Window.{Frame, Spec}
@@ -50,8 +51,8 @@ defmodule Selecto.Builder.Window do
 
   # Build SQL for a single window function
   defp build_single_window_function(selecto, %Spec{} = window_spec) do
-    {function_iodata, function_params} = build_function_call(selecto, window_spec)
-    {over_iodata, over_params} = build_over_clause(selecto, window_spec)
+    {function_iodata, function_joins, function_params} = build_function_call(selecto, window_spec)
+    {over_iodata, over_joins, over_params} = build_over_clause(selecto, window_spec)
 
     alias_part =
       if window_spec.alias do
@@ -63,8 +64,9 @@ defmodule Selecto.Builder.Window do
     iodata = [function_iodata, " OVER (", over_iodata, ")", alias_part]
     params = function_params ++ over_params
 
-    # Window functions might require joins if they reference related fields
-    joins = extract_required_joins(selecto, window_spec)
+    # The joins the fields' selectors need, and any a related field names
+    joins =
+      Enum.uniq(function_joins ++ over_joins ++ extract_required_joins(selecto, window_spec))
 
     {joins, iodata, params}
   end
@@ -74,16 +76,16 @@ defmodule Selecto.Builder.Window do
     case function do
       # Ranking functions - no arguments
       func when func in [:row_number, :rank, :dense_rank, :percent_rank] ->
-        {[String.upcase(to_string(func)), "()"], []}
+        {[String.upcase(to_string(func)), "()"], [], []}
 
       # NTILE function - takes bucket count
       :ntile ->
         bucket_count = get_ntile_bucket_count(arguments)
-        {["NTILE(", {:param, bucket_count}, ")"], [bucket_count]}
+        {["NTILE(", {:param, bucket_count}, ")"], [], [bucket_count]}
 
       # Cumulative distribution
       :cume_dist ->
-        {["CUME_DIST()"], []}
+        {["CUME_DIST()"], [], []}
 
       # Offset functions - field and optional offset
       func when func in [:lag, :lead] ->
@@ -109,16 +111,16 @@ defmodule Selecto.Builder.Window do
   # Build offset functions (LAG, LEAD)
   defp build_offset_function(selecto, function, arguments) do
     {field, offset} = parse_offset_arguments(arguments)
-    resolved_field = resolve_field_reference(selecto, field)
+    {resolved_field, joins, params} = resolve_field_reference(selecto, field)
 
     func_name = String.upcase(to_string(function))
 
     case offset do
       1 ->
-        {[func_name, "(", resolved_field, ")"], []}
+        {[func_name, "(", resolved_field, ")"], joins, params}
 
       offset when is_integer(offset) ->
-        {[func_name, "(", resolved_field, ", ", {:param, offset}, ")"], [offset]}
+        {[func_name, "(", resolved_field, ", ", {:param, offset}, ")"], joins, params ++ [offset]}
     end
   end
 
@@ -137,8 +139,8 @@ defmodule Selecto.Builder.Window do
         # NTH_VALUE takes field and position
         case arguments do
           [field, n] when is_integer(n) ->
-            resolved_field = resolve_field_reference(selecto, field)
-            {["NTH_VALUE(", resolved_field, ", ", {:param, n}, ")"], [n]}
+            {resolved_field, joins, params} = resolve_field_reference(selecto, field)
+            {["NTH_VALUE(", resolved_field, ", ", {:param, n}, ")"], joins, params ++ [n]}
 
           _ ->
             raise ArgumentError, "NTH_VALUE requires field and position arguments"
@@ -147,9 +149,9 @@ defmodule Selecto.Builder.Window do
       func ->
         # FIRST_VALUE and LAST_VALUE take only field
         field = get_first_argument(arguments)
-        resolved_field = resolve_field_reference(selecto, field)
+        {resolved_field, joins, params} = resolve_field_reference(selecto, field)
         func_name = String.upcase(to_string(func))
-        {[func_name, "(", resolved_field, ")"], []}
+        {[func_name, "(", resolved_field, ")"], joins, params}
     end
   end
 
@@ -159,15 +161,15 @@ defmodule Selecto.Builder.Window do
 
     case {function, field} do
       {:count, "*"} ->
-        {["COUNT(*)"], []}
+        {["COUNT(*)"], [], []}
 
       {:count, nil} ->
-        {["COUNT(*)"], []}
+        {["COUNT(*)"], [], []}
 
       {func, field} when not is_nil(field) ->
-        resolved_field = resolve_field_reference(selecto, field)
+        {resolved_field, joins, params} = resolve_field_reference(selecto, field)
         func_name = aggregate_function_name(selecto, func)
-        {[func_name, "(", resolved_field, ")"], []}
+        {[func_name, "(", resolved_field, ")"], joins, params}
     end
   end
 
@@ -182,8 +184,10 @@ defmodule Selecto.Builder.Window do
          order_by: order_by,
          frame: frame
        }) do
-    {partition_iodata, partition_params} = build_partition_by(selecto, partition_by)
-    {order_iodata, order_params} = build_order_by(selecto, order_by)
+    {partition_iodata, partition_joins, partition_params} =
+      build_partition_by(selecto, partition_by)
+
+    {order_iodata, order_joins, order_params} = build_order_by(selecto, order_by)
     {frame_iodata, frame_params} = build_frame_clause(selecto, frame)
 
     # Combine clauses with appropriate spacing
@@ -194,49 +198,52 @@ defmodule Selecto.Builder.Window do
 
     params = partition_params ++ order_params ++ frame_params
 
-    {clauses, params}
+    {clauses, partition_joins ++ order_joins, params}
   end
 
   # Build PARTITION BY clause
-  defp build_partition_by(_selecto, nil), do: {[], []}
-  defp build_partition_by(_selecto, []), do: {[], []}
+  defp build_partition_by(_selecto, nil), do: {[], [], []}
+  defp build_partition_by(_selecto, []), do: {[], [], []}
 
   defp build_partition_by(selecto, fields) do
-    resolved_fields =
-      fields
-      |> Enum.map(&resolve_field_reference(selecto, &1))
-      |> Enum.intersperse(", ")
+    resolved = Enum.map(fields, &resolve_field_reference(selecto, &1))
+    resolved_fields = resolved |> Enum.map(&elem(&1, 0)) |> Enum.intersperse(", ")
 
-    {["PARTITION BY ", resolved_fields], []}
+    {["PARTITION BY ", resolved_fields], Enum.flat_map(resolved, &elem(&1, 1)),
+     Enum.flat_map(resolved, &elem(&1, 2))}
   end
 
   # Build ORDER BY clause for window
-  defp build_order_by(_selecto, nil), do: {[], []}
-  defp build_order_by(_selecto, []), do: {[], []}
+  defp build_order_by(_selecto, nil), do: {[], [], []}
+  defp build_order_by(_selecto, []), do: {[], [], []}
 
   defp build_order_by(selecto, order_specs) do
     postgresql_nulls? =
       Selecto.AdapterSupport.supports_feature?(selecto.adapter, :postgresql_null_order)
 
-    order_items =
-      order_specs
-      |> Enum.map(fn {field, direction} ->
-        resolved_field = resolve_field_reference(selecto, field)
+    resolved =
+      Enum.map(order_specs, fn {field, direction} ->
+        {resolved_field, joins, params} = resolve_field_reference(selecto, field)
 
-        cond do
-          AdapterSupport.adapter_name(selecto.adapter) == :sqlite ->
-            null_placed_order(resolved_field, sqlite_order_direction(direction))
+        item =
+          cond do
+            AdapterSupport.adapter_name(selecto.adapter) == :sqlite ->
+              null_placed_order(resolved_field, sqlite_order_direction(direction))
 
-          postgresql_nulls? ->
-            null_placed_order(resolved_field, direction)
+            postgresql_nulls? ->
+              null_placed_order(resolved_field, direction)
 
-          true ->
-            [resolved_field, " ", String.upcase(to_string(direction))]
-        end
+            true ->
+              [resolved_field, " ", String.upcase(to_string(direction))]
+          end
+
+        {item, joins, params}
       end)
-      |> Enum.intersperse(", ")
 
-    {["ORDER BY ", order_items], []}
+    order_items = resolved |> Enum.map(&elem(&1, 0)) |> Enum.intersperse(", ")
+
+    {["ORDER BY ", order_items], Enum.flat_map(resolved, &elem(&1, 1)),
+     Enum.flat_map(resolved, &elem(&1, 2))}
   end
 
   # The bounded SQLite lateral lowering passes these known string directions
@@ -328,28 +335,87 @@ defmodule Selecto.Builder.Window do
     raise Error.normalize(error)
   end
 
-  # Resolve field references (handle joins if needed)
-  defp resolve_field_reference(selecto, field), do: resolve_field_reference(selecto, field, [])
-
-  defp resolve_field_reference(selecto, field, seen) when is_binary(field) or is_atom(field) do
-    name = to_string(field)
-    if name in seen, do: raise(ArgumentError, "Cyclic window field alias: #{name}")
-
-    field_info = if is_map(selecto.config), do: Selecto.field(selecto, field), else: nil
-
-    case field_info do
-      %{select: source} when is_binary(source) and source != name ->
-        resolve_field_reference(selecto, source, [name | seen])
-
-      _ ->
-        Provenance.reference(name)
-        if String.contains?(name, "."), do: name, else: "selecto_root.#{name}"
+  # A field a window reads is a field of the query, written as `select/2`
+  # writes it: through its selector, so its name and its join's are quoted by
+  # the adapter's rule and computed and joined fields resolve. Without a
+  # domain there is nothing to resolve against, so each part of the name is
+  # quoted, and text that is no name is refused. Caller text is never written
+  # as given.
+  #
+  # An adapter that builds a window itself, as SQLite's LATERAL lowering does,
+  # may give a reference it has already quoted, such as
+  # `"selecto_root"."person_id"`. That is written as it is when every part is
+  # exactly the adapter's own quoting of a name. The public check refuses a
+  # quoted name, so no caller reaches this.
+  defp resolve_field_reference(selecto, field) when is_binary(field) or is_atom(field) do
+    if is_binary(field) and adapter_quoted_reference?(selecto, field) do
+      {field, [], []}
+    else
+      resolve_name(selecto, field)
     end
   end
 
-  defp resolve_field_reference(_selecto, field, _seen) do
-    Provenance.mark()
-    to_string(field)
+  # A number is written as itself, as `SUM(5)`.
+  defp resolve_field_reference(_selecto, number) when is_integer(number) or is_float(number),
+    do: {to_string(number), [], []}
+
+  defp resolve_field_reference(_selecto, field) do
+    raise ArgumentError, "a window field must be a field name or a number, got: #{inspect(field)}"
+  end
+
+  @quoted_part ~r/\A"(?:[^"]|"")+"(?:\.|\z)/
+
+  defp adapter_quoted_reference?(selecto, field) do
+    adapter = Map.get(selecto, :adapter) || AdapterSupport.default_adapter()
+
+    String.starts_with?(field, "\"") and
+      AdapterSupport.callback_available?(adapter, :quote_identifier, 1) and
+      quoted_parts(field, []) |> adapter_quoted_parts?(adapter)
+  end
+
+  # Splits `"a"."b"` into `["\"a\"", "\"b\""]`, or :error if it is not only
+  # quoted names joined by dots.
+  defp quoted_parts("", parts), do: Enum.reverse(parts)
+
+  defp quoted_parts(text, parts) do
+    case Regex.run(@quoted_part, text) do
+      [match] ->
+        part = String.trim_trailing(match, ".")
+        rest = binary_part(text, byte_size(match), byte_size(text) - byte_size(match))
+
+        if String.ends_with?(match, ".") and rest == "",
+          do: :error,
+          else: quoted_parts(rest, [part | parts])
+
+      nil ->
+        :error
+    end
+  end
+
+  defp adapter_quoted_parts?(:error, _adapter), do: false
+
+  defp adapter_quoted_parts?(parts, adapter) do
+    Enum.all?(parts, fn part ->
+      name = part |> binary_part(1, byte_size(part) - 2) |> String.replace(~s|""|, ~s|"|)
+      adapter.quote_identifier(name) == part
+    end)
+  end
+
+  defp resolve_name(selecto, field) do
+    if is_map(selecto.config) and map_size(selecto.config) > 0 do
+      {sql, joins, params} = Select.prep_selector(selecto, field)
+      {sql, List.wrap(joins), params}
+    else
+      name = to_string(field)
+
+      sql =
+        case String.split(name, ".", parts: 2) do
+          [join, column] -> Helpers.build_selector_string(selecto, join, column)
+          [column] -> Helpers.build_selector_string(selecto, "selecto_root", column)
+        end
+
+      {sql, [], []}
+    end
   end
 
   # Extract joins required for window function fields

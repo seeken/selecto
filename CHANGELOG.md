@@ -11,6 +11,7 @@
   - A name written in quotes as a window function's field, such as `~s|"amount"|`. Write the declared name, `"amount"`.
   - A column the domain withholds or does not declare in `array_select`, as the column or in its `order_by`, and a column qualified as `selecto_root.name`. Write the declared name, `"name"`, or `"join.field"` for a joined field.
   - A field or filter that a subselect's target withholds, and a subselect `order_by` on a field the subselect could not select. A subselect orders by a field it could select, or by the target's primary key.
+  - A window function writes its field, `partition_by` and `order_by` fields as `select/2` does, so a mixed-case field, a field with a space and other names that need quotes now work in a window without writing quotes: give the declared name, such as `"Mixed Case"`. Writing the quoted form yourself is refused. Computed fields now work in a window too.
 
 - Previewing or executing one governed write is faster: the domain's write contract is looked up once and passed along, instead of at every step. It is reused only for the exact domain it was compiled from. The checks, refusals and SQL are unchanged.
 

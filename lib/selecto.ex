@@ -1509,8 +1509,10 @@ defmodule Selecto do
   Add a window function to the query.
 
   Window functions provide analytical capabilities over a set of rows related to
-  the current row, without grouping rows into a single result. The field a
-  function reads is a field of the query, as in `select/2`; SQL text is refused.
+  the current row, without grouping rows into a single result. The fields a
+  window reads, in its function, `partition_by` and `order_by`, are fields of
+  the query, written as `select/2` writes them; give a declared name as it is,
+  without quotes. SQL text is refused.
 
   ## Examples
 
