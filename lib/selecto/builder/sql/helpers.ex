@@ -18,7 +18,7 @@ defmodule Selecto.Builder.Sql.Helpers do
   Get the quote character exposed by the configured database adapter.
   """
   def get_quote_char(selecto) do
-    adapter = Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+    adapter = adapter_of(selecto)
 
     if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
       case adapter.quote_identifier("selecto_probe") do
@@ -297,11 +297,11 @@ defmodule Selecto.Builder.Sql.Helpers do
   end
 
   def force_quote_identifier(selecto, str) when is_binary(str) do
-    adapter = Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+    adapter = adapter_of(selecto)
 
     cond do
       Selecto.SqlName.bare_names?(adapter) ->
-        Selecto.SqlName.name(adapter, str)
+        Selecto.SqlName.write(adapter, str)
 
       Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) ->
         adapter.quote_identifier(str)
@@ -400,18 +400,24 @@ defmodule Selecto.Builder.Sql.Helpers do
   end
 
   def quote_identifier(selecto, str) when is_binary(str) do
-    unless identifier_chars?(str) do
-      raise RuntimeError, message: "Invalid Table/Column/Alias Name #{str}"
-    end
-
-    adapter = Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+    adapter = adapter_of(selecto)
+    bare_names? = Selecto.SqlName.bare_names?(adapter)
 
     # Only quote if necessary: by Selecto.SqlName's rule for an adapter that
-    # opts in, by needs_quoting?/1 otherwise.
-    if Selecto.SqlName.bare_names?(adapter) do
-      Selecto.SqlName.name(adapter, str)
-    else
-      quote_when_needed(selecto, adapter, str)
+    # opts in, by needs_quoting?/1 otherwise. A name the rule leaves bare has
+    # only characters identifier_chars?/1 accepts, so it skips that scan.
+    cond do
+      bare_names? and Selecto.SqlName.bare?(str) ->
+        str
+
+      not identifier_chars?(str) ->
+        raise RuntimeError, message: "Invalid Table/Column/Alias Name #{str}"
+
+      bare_names? ->
+        adapter.quote_identifier(str)
+
+      true ->
+        quote_when_needed(selecto, adapter, str)
     end
   end
 
@@ -432,6 +438,11 @@ defmodule Selecto.Builder.Sql.Helpers do
                 __STACKTRACE__
     end
   end
+
+  # The query's adapter, looking up the default only when it has none: this
+  # runs for every name of every compile.
+  defp adapter_of(%{adapter: adapter}), do: adapter
+  defp adapter_of(_selecto), do: Selecto.AdapterSupport.default_adapter()
 
   defp quote_when_needed(selecto, adapter, str) do
     if needs_quoting?(str) do

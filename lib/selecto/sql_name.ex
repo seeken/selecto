@@ -73,7 +73,11 @@ defmodule Selecto.SqlName do
 
   @doc "Whether `adapter` writes names bare where the rule allows."
   def bare_names?(adapter) when is_atom(adapter) and not is_nil(adapter) do
-    Selecto.AdapterSupport.callback_available?(adapter, :bare_sql_names, 0) and
+    # function_exported?/3 first: an adapter in use is loaded, and this runs
+    # for every name of every compile.
+    (function_exported?(adapter, :bare_sql_names, 0) or
+       (not :erlang.module_loaded(adapter) and
+          Selecto.AdapterSupport.callback_available?(adapter, :bare_sql_names, 0))) and
       adapter.bare_sql_names() == adapter
   end
 
@@ -91,10 +95,19 @@ defmodule Selecto.SqlName do
   in and the rule allows, otherwise quoted by the adapter.
   """
   def name(adapter, name) when is_binary(name) do
-    if bare_names?(adapter) and bare?(name), do: name, else: quote_name(adapter, name)
+    if bare_names?(adapter), do: write(adapter, name), else: quote_name(adapter, name)
   end
 
   def name(adapter, name), do: name(adapter, to_string(name))
+
+  @doc """
+  `name` as generated SQL writes it for `adapter`, which opts in (see
+  `bare_names?/1`): bare when the rule allows, otherwise quoted by the
+  adapter's `quote_identifier/1`, a required callback.
+  """
+  def write(adapter, name) when is_binary(name) do
+    if bare?(name), do: name, else: adapter.quote_identifier(name)
+  end
 
   @doc "`name` quoted by `adapter`, or in double quotes when it has no quoting."
   def quote_name(adapter, name) when is_binary(name) do
