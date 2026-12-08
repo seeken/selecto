@@ -88,9 +88,19 @@ defmodule Selecto.QueryValidator do
 
   @spec validate_window_spec!(Selecto.Types.t(), WindowSpec.t()) :: :ok
   def validate_window_spec!(selecto, %WindowSpec{} = window_spec) do
+    partition_by = List.wrap(window_spec.partition_by)
+    order_by = List.wrap(window_spec.order_by)
+
     validate_window_arguments!(selecto, window_spec.function, window_spec.arguments)
-    validate_group_specs!(selecto, window_spec.partition_by || [])
-    validate_order_specs!(selecto, window_spec.order_by || [])
+    Enum.each(partition_by, &validate_window_name!(selecto, &1))
+
+    Enum.each(order_by, fn
+      {field, _direction} -> validate_window_name!(selecto, field)
+      field -> validate_window_name!(selecto, field)
+    end)
+
+    Selecto.Policy.ensure_query_term_allowed!(selecto, partition_by, [:group_by])
+    Selecto.Policy.ensure_query_term_allowed!(selecto, order_by, [:order_by])
   end
 
   @spec validate_json_specs!(Selecto.Types.t(), [JsonSpec.t()] | JsonSpec.t()) :: :ok
@@ -632,10 +642,21 @@ defmodule Selecto.QueryValidator do
   # field is, so it must name a field of the query, as in `select`: SQL text,
   # a quoted name and a withheld field are refused. A number is rendered as
   # itself.
-  defp validate_window_field!(selecto, field) when is_binary(field) or is_atom(field),
-    do: validate_field_reference!(selecto, field)
+  defp validate_window_field!(selecto, field), do: validate_window_name!(selecto, field)
 
-  defp validate_window_field!(selecto, field), do: validate_function_arg!(selecto, field)
+  # A window's field, PARTITION BY and ORDER BY name fields of the query, or
+  # are numbers. They cannot name another select's `as:` alias: SQL does not
+  # allow one inside OVER, and the builder could only write it as given.
+  defp validate_window_name!(selecto, field) when is_binary(field) or is_atom(field),
+    do: validate_field_reference!(selecto, field, false)
+
+  defp validate_window_name!(_selecto, number) when is_integer(number) or is_float(number),
+    do: :ok
+
+  defp validate_window_name!(_selecto, field) do
+    raise ArgumentError,
+          "a window field must be a field name or a number, got: #{inspect(field, limit: 5)}"
+  end
 
   defp validate_json_spec!(selecto, %JsonSpec{} = spec) do
     validate_json_column!(selecto, spec.column)
@@ -676,7 +697,11 @@ defmodule Selecto.QueryValidator do
   defp validate_field_selector!(_selecto, {:raw_sql, _sql}), do: :ok
   defp validate_field_selector!(selecto, selector), do: validate_selector!(selecto, selector)
 
-  defp validate_field_reference!(selecto, field_ref)
+  # `aliases?` admits the `as:` alias of a JSON, array or window select in
+  # the query, where a clause can name one.
+  defp validate_field_reference!(selecto, field_ref, aliases? \\ true)
+
+  defp validate_field_reference!(selecto, field_ref, aliases?)
        when is_binary(field_ref) or is_atom(field_ref) do
     json_field_ref = if is_atom(field_ref), do: Atom.to_string(field_ref), else: field_ref
 
@@ -687,7 +712,7 @@ defmodule Selecto.QueryValidator do
       dynamic_field?(selecto, field_ref) ->
         :ok
 
-      computed_alias?(selecto, field_ref) ->
+      aliases? and computed_alias?(selecto, field_ref) ->
         :ok
 
       match?(
@@ -704,7 +729,7 @@ defmodule Selecto.QueryValidator do
     end
   end
 
-  defp validate_field_reference!(selecto, field_ref) when is_tuple(field_ref) do
+  defp validate_field_reference!(selecto, field_ref, _aliases?) when is_tuple(field_ref) do
     raise_field_error!(selecto, field_ref)
   end
 

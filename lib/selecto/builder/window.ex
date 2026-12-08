@@ -341,18 +341,21 @@ defmodule Selecto.Builder.Window do
   # domain there is nothing to resolve against, so each part of the name is
   # quoted, and text that is no name is refused. Caller text is never written
   # as given.
-  #
-  # An adapter that builds a window itself, as SQLite's LATERAL lowering does,
-  # may give a reference it has already quoted, such as
-  # `"selecto_root"."person_id"`. That is written as it is when every part is
-  # exactly the adapter's own quoting of a name. The public check refuses a
-  # quoted name, so no caller reaches this.
-  defp resolve_field_reference(selecto, field) when is_binary(field) or is_atom(field) do
-    if is_binary(field) and adapter_quoted_reference?(selecto, field) do
-      {field, [], []}
-    else
-      resolve_name(selecto, field)
-    end
+  defp resolve_field_reference(selecto, field) when is_binary(field) or is_atom(field),
+    do: resolve_name(selecto, field)
+
+  # A column an adapter's own lowering names, as SQLite's LATERAL does: its
+  # table alias and column, each quoted here. It carries Selecto's internal
+  # mark, which data reaching the public API cannot carry.
+  defp resolve_field_reference(selecto, {:selecto_internal, tag, {:column, table, column}}) do
+    unless Provenance.generated_tag?(tag),
+      do: raise(ArgumentError, "invalid internal selector provenance")
+
+    {[
+       Helpers.force_quote_identifier(selecto, table),
+       ".",
+       Helpers.force_quote_identifier(selecto, column)
+     ], [], []}
   end
 
   # A number is written as itself, as `SUM(5)`.
@@ -361,44 +364,6 @@ defmodule Selecto.Builder.Window do
 
   defp resolve_field_reference(_selecto, field) do
     raise ArgumentError, "a window field must be a field name or a number, got: #{inspect(field)}"
-  end
-
-  @quoted_part ~r/\A"(?:[^"]|"")+"(?:\.|\z)/
-
-  defp adapter_quoted_reference?(selecto, field) do
-    adapter = Map.get(selecto, :adapter) || AdapterSupport.default_adapter()
-
-    String.starts_with?(field, "\"") and
-      AdapterSupport.callback_available?(adapter, :quote_identifier, 1) and
-      quoted_parts(field, []) |> adapter_quoted_parts?(adapter)
-  end
-
-  # Splits `"a"."b"` into `["\"a\"", "\"b\""]`, or :error if it is not only
-  # quoted names joined by dots.
-  defp quoted_parts("", parts), do: Enum.reverse(parts)
-
-  defp quoted_parts(text, parts) do
-    case Regex.run(@quoted_part, text) do
-      [match] ->
-        part = String.trim_trailing(match, ".")
-        rest = binary_part(text, byte_size(match), byte_size(text) - byte_size(match))
-
-        if String.ends_with?(match, ".") and rest == "",
-          do: :error,
-          else: quoted_parts(rest, [part | parts])
-
-      nil ->
-        :error
-    end
-  end
-
-  defp adapter_quoted_parts?(:error, _adapter), do: false
-
-  defp adapter_quoted_parts?(parts, adapter) do
-    Enum.all?(parts, fn part ->
-      name = part |> binary_part(1, byte_size(part) - 2) |> String.replace(~s|""|, ~s|"|)
-      adapter.quote_identifier(name) == part
-    end)
   end
 
   defp resolve_name(selecto, field) do

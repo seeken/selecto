@@ -42,7 +42,17 @@ defmodule Selecto.FieldCheckTest do
     }
   end
 
-  defp base, do: domain() |> Selecto.configure!(:mock_connection) |> Selecto.select(["id"])
+  defp base(opts \\ []),
+    do: domain() |> Selecto.configure!(:mock_connection, opts) |> Selecto.select(["id"])
+
+  # Three ways a query gets an `as:` alias of the caller's choosing.
+  defp alias_sources(name) do
+    [
+      &Selecto.window_function(&1, :row_number, [], over: [order_by: ["id"]], as: name),
+      &Selecto.array_select(&1, {:array_agg, "amount", as: name}),
+      &Selecto.json_select(&1, {:json_extract, "name", "$.a", as: name})
+    ]
+  end
 
   defp window(function, arguments) do
     Selecto.window_function(base(), function, arguments, over: [order_by: ["id"]], as: "w")
@@ -58,6 +68,47 @@ defmodule Selecto.FieldCheckTest do
       assert sql(window(:first_value, ["orders.product"])) =~ "FIRST_VALUE(orders.product)"
       assert sql(window(:sum, [5])) =~ "SUM(5)"
       assert sql(window(:count, ["*"])) =~ "COUNT(*)"
+    end
+
+    test "refuses another select's alias in its field, PARTITION BY and ORDER BY" do
+      for opts <- [[], [mode: :strict]],
+          name <- [~s|"selecto_root"."secret"|, "selecto_root.secret", ~s|"selecto_root"|, "w0"],
+          source <- alias_sources(name),
+          use <- [
+            &Selecto.window_function(&1, :max, [name], over: [order_by: ["id"]], as: "w"),
+            &Selecto.window_function(&1, :lag, [name, 1], over: [order_by: ["id"]], as: "w"),
+            &Selecto.window_function(&1, :row_number, [], over: [partition_by: [name]], as: "w"),
+            &Selecto.window_function(&1, :row_number, [], over: [order_by: [name]], as: "w"),
+            &Selecto.window_function(&1, :row_number, [],
+              over: [order_by: [{name, :desc}]],
+              as: "w"
+            )
+          ] do
+        query = source.(base(opts))
+        assert_raise ArgumentError, ~r/not found/, fn -> use.(query) end
+      end
+    end
+
+    test "refuses anything but a field name or a number, with ArgumentError" do
+      for opts <- [[], [mode: :strict]],
+          term <- [{:raw_sql, "secret"}, {:field, "secret"}, {:subquery, "select 1", []}],
+          over <- [
+            [order_by: ["id"]],
+            [partition_by: [term]],
+            [order_by: [{term, :asc}]]
+          ] do
+        args = if over == [order_by: ["id"]], do: [term], else: ["amount"]
+
+        assert_raise ArgumentError, fn ->
+          Selecto.window_function(base(opts), :sum, args, over: over, as: "w")
+        end
+      end
+
+      for function <- [:ntile, :row_number] do
+        assert_raise ArgumentError, fn ->
+          window(function, [{:raw_sql, "secret"}])
+        end
+      end
     end
 
     test "refuses SQL in place of a field" do

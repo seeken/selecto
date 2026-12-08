@@ -157,6 +157,76 @@ defmodule Selecto.WindowFieldNamesTest do
     end
   end
 
+  # Another select's `as:` alias names no field, so a window's field,
+  # PARTITION BY and ORDER BY refuse it, however it is written. It could
+  # otherwise stand for a withheld column, a joined table's withheld column
+  # (that join is in FROM here) or the whole root row.
+  @aliases [
+    ~s|"selecto_root"."secret"|,
+    "selecto_root.secret",
+    ~s|"selecto_root"|,
+    ~s|"account"."secret"|,
+    "account.secret",
+    ~s|"win_orders"."extra"|,
+    "w0"
+  ]
+
+  defp alias_sources(name) do
+    [
+      &Selecto.window_function(&1, :row_number, [], over: [order_by: ["id"]], as: name),
+      &Selecto.array_select(&1, {:array_agg, "amount", as: name}),
+      &Selecto.json_select(&1, {:json_extract, "user", "$.a", as: name})
+    ]
+  end
+
+  defp alias_uses(name) do
+    [
+      &Selecto.window_function(&1, :max, [name], over: [order_by: ["id"]], as: "w"),
+      &Selecto.window_function(&1, :first_value, [name], over: [order_by: ["id"]], as: "w"),
+      &Selecto.window_function(&1, :lag, [name], over: [order_by: ["id"]], as: "w"),
+      &Selecto.window_function(&1, :row_number, [], over: [partition_by: [name]], as: "w"),
+      &Selecto.window_function(&1, :row_number, [], over: [order_by: [name]], as: "w"),
+      &Selecto.window_function(&1, :row_number, [], over: [order_by: [{name, :desc}]], as: "w")
+    ]
+  end
+
+  defp check_alias_refusals(adapter, db) do
+    for opts <- [[], [mode: :strict]],
+        name <- @aliases,
+        source <- alias_sources(name),
+        use <- alias_uses(name) do
+      query = adapter |> query(db, opts) |> Selecto.select(["account.user"]) |> source.()
+      assert_raise ArgumentError, ~r/not found/, fn -> use.(query) end
+    end
+
+    # The tenant's rows, and no withheld value, come back from the query the
+    # refused calls were made on.
+    query =
+      adapter
+      |> query(db, [])
+      |> Selecto.window_function(:row_number, [], over: [order_by: ["id"]], as: "selecto_root")
+
+    assert {:ok, {rows, _columns, _aliases}} = Selecto.execute(query)
+    assert Enum.map(rows, &hd/1) == [1, 2, 3]
+  end
+
+  # The root table's own alias, given as another select's `as:`, would read
+  # the whole root row, withheld columns included, through first_value or lag.
+  defp check_whole_row_refusal(adapter, db) do
+    for opts <- [[], [mode: :strict]],
+        name <- [~s|"selecto_root"|, "selecto_root"],
+        function <- [:first_value, :last_value, :lag, :lead, :max] do
+      query =
+        adapter
+        |> query(db, opts)
+        |> Selecto.window_function(:row_number, [], over: [order_by: ["id"]], as: name)
+
+      assert_raise ArgumentError, ~r/not found/, fn ->
+        Selecto.window_function(query, function, [name], over: [order_by: ["id"]], as: "w")
+      end
+    end
+  end
+
   describe "on SQLite" do
     setup do
       {:ok, db} = SelectoDBSQLite.Adapter.connect(database: ":memory:")
@@ -171,6 +241,14 @@ defmodule Selecto.WindowFieldNamesTest do
 
     test("refuses quoted names, SQL text and withheld fields", %{db: db},
       do: check_refusals(SelectoDBSQLite.Adapter, db)
+    )
+
+    test("refuses another select's alias", %{db: db},
+      do: check_alias_refusals(SelectoDBSQLite.Adapter, db)
+    )
+
+    test("refuses the root alias, so a window reads no whole row", %{db: db},
+      do: check_whole_row_refusal(SelectoDBSQLite.Adapter, db)
     )
   end
 
@@ -203,6 +281,14 @@ defmodule Selecto.WindowFieldNamesTest do
     test("refuses quoted names, SQL text and withheld fields", %{db: db},
       do: check_refusals(SelectoDBPostgreSQL.Adapter, db)
     )
+
+    test("refuses another select's alias", %{db: db},
+      do: check_alias_refusals(SelectoDBPostgreSQL.Adapter, db)
+    )
+
+    test("refuses the root alias, so a window reads no whole row", %{db: db},
+      do: check_whole_row_refusal(SelectoDBPostgreSQL.Adapter, db)
+    )
   end
 
   test "without a domain, each part of a window field name is quoted, never written as given" do
@@ -227,7 +313,7 @@ defmodule Selecto.WindowFieldNamesTest do
     end
   end
 
-  test "a reference an adapter has already quoted is written as it is, and nothing else is" do
+  test "a column an adapter's own lowering names is quoted part by part; caller text is not" do
     selecto = %Selecto{domain: %{}, config: %{}, connection: [], set: %{}}
 
     sql = fn field ->
@@ -239,15 +325,21 @@ defmodule Selecto.WindowFieldNamesTest do
       |> IO.iodata_to_binary()
     end
 
-    assert sql.(~s|"selecto_root"."Mixed Case"|) =~
-             ~s|PARTITION BY "selecto_root"."Mixed Case"|
+    assert sql.(Selecto.Window.column_reference("selecto_root", "Mixed Case")) =~
+             ~s|PARTITION BY selecto_root."Mixed Case"|
 
-    assert sql.(~s|"selecto_root"."quo""te"|) =~ ~s|PARTITION BY "selecto_root"."quo""te"|
+    assert sql.(Selecto.Window.column_reference("selecto_root", ~s|quo"te|)) =~
+             ~s|PARTITION BY selecto_root."quo""te"|
+
+    assert_raise ArgumentError, ~r/invalid internal selector provenance/, fn ->
+      sql.({:selecto_internal, :forged, {:column, "selecto_root", "secret"}})
+    end
 
     for text <- [
+          ~s|"selecto_root"."Mixed Case"|,
+          ~s|"selecto_root"|,
           ~s|"selecto_root"."a" OR 1=1|,
           ~s|"selecto_root".a|,
-          ~s|"selecto_root".|,
           ~s|"a"b"|,
           ~s|"a" ; DROP TABLE t|
         ] do

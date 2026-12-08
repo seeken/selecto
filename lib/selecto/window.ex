@@ -170,7 +170,7 @@ defmodule Selecto.Window do
       id: generate_window_id(function, arguments),
       function: function,
       arguments: normalize_arguments(arguments),
-      partition_by: Keyword.get(over_options, :partition_by),
+      partition_by: normalize_partition_by(Keyword.get(over_options, :partition_by)),
       order_by: normalize_order_by(Keyword.get(over_options, :order_by)),
       frame: parse_frame(Keyword.get(over_options, :frame)),
       alias: Keyword.get(options, :as),
@@ -178,22 +178,44 @@ defmodule Selecto.Window do
     }
   end
 
-  # Generate unique ID for window function
+  @doc false
+  # A column that an adapter's own window lowering names by table alias and
+  # column, as SQLite's LATERAL does. The window builder quotes each part. It
+  # carries Selecto's internal mark, so a caller's data cannot stand for it.
+  def column_reference(table, column) do
+    Selecto.Builder.Provenance.internal_selector({:column, to_string(table), to_string(column)})
+  end
+
+  # Generate unique ID for window function. An argument that has no text form,
+  # such as a tuple, could never be one, so it is refused here as the check
+  # would refuse it.
   defp generate_window_id(function, arguments) do
     args_part =
       case arguments do
         [] -> ""
-        args when is_list(args) -> "_#{Enum.join(args, "_")}"
+        args when is_list(args) -> "_" <> Enum.map_join(args, "_", &id_part/1)
         _ -> "_args"
       end
 
     "#{function}#{args_part}_#{:erlang.unique_integer([:positive])}"
   end
 
+  defp id_part(part) do
+    to_string(part)
+  rescue
+    Protocol.UndefinedError ->
+      reraise ArgumentError,
+              "a window field must be a field name or a number, got: #{inspect(part, limit: 5)}",
+              __STACKTRACE__
+  end
+
   # Normalize arguments to list format
   defp normalize_arguments([]), do: nil
   defp normalize_arguments(args) when is_list(args), do: args
   defp normalize_arguments(arg), do: [arg]
+
+  defp normalize_partition_by(nil), do: nil
+  defp normalize_partition_by(fields), do: List.wrap(fields)
 
   # Normalize order by specifications
   defp normalize_order_by(nil), do: nil
