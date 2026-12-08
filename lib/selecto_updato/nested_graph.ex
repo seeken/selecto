@@ -62,6 +62,9 @@ defmodule SelectoUpdato.NestedGraph do
          operation = %{operation | domain: domain},
          :ok <- SelectoUpdato.WriteContract.validate_writes_shape(domain),
          {:ok, contract} <- compile_contract(operation.domain, known),
+         # A graph rooted in a read-only source writes nothing, even one that
+         # only anchors on an existing parent to add owned children.
+         :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
          known = {operation.domain, contract},
          {:ok, flat_payload, nested_payload} <- split_payload(payload(operation), contract),
          :ok <- ensure_root_changes(operation, flat_payload),
@@ -334,6 +337,7 @@ defmodule SelectoUpdato.NestedGraph do
            ),
          {:ok, child_domain} <- child_domain(spec, path),
          {:ok, child_contract} <- compile_contract(child_domain),
+         :ok <- readonly_child(child_contract, relationship, parent_operation, path),
          {:ok, child_required} <-
            QueryEnforcement.compile(%Operation{domain: child_domain}, child_contract),
          {:ok, child_key} <- child_key(spec, path),
@@ -1112,6 +1116,19 @@ defmodule SelectoUpdato.NestedGraph do
          :write_operation_not_enabled
        )}
     end
+  end
+
+  # A read-only child source is refused before its rows are read, compiled or
+  # cleaned up; the relationship policy has already answered first.
+  defp readonly_child(child_contract, relationship, operation, path) do
+    if SelectoUpdato.ReadOnlySource.readonly?(child_contract),
+      do:
+        {:error,
+         SelectoUpdato.ReadOnlySource.error(child_contract.source, operation, %{
+           relationship: relationship,
+           path: path
+         })},
+      else: :ok
   end
 
   defp child_domain(spec, path) do

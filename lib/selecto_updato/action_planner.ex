@@ -67,6 +67,38 @@ defmodule SelectoUpdato.ActionPlanner do
   end
 
   defp plan_runtime(input, contract, action, runtime, intent, diagnostics, opts) do
+    with :ok <- readonly_source(contract, action, runtime) do
+      plan_executor(input, contract, action, runtime, intent, diagnostics, opts)
+    end
+  end
+
+  # Every action of a read-only source is refused when it is planned, so no
+  # host execution adapter is ever called for it.
+  defp readonly_source(contract, action, runtime) do
+    source = map_get(contract, :source)
+
+    if SelectoUpdato.ReadOnlySource.readonly?(source) do
+      relation = SelectoUpdato.ReadOnlySource.relation(source)
+      operation = map_get(Map.fetch!(runtime, :execution), :operation)
+
+      {:error,
+       error(
+         :write_operation_not_enabled,
+         [:source, :readonly],
+         "the #{relation} source is read-only",
+         details: %{
+           relation: relation,
+           operation: operation || :action,
+           action: id(map_get(action, :id)),
+           readonly: true
+         }
+       )}
+    else
+      :ok
+    end
+  end
+
+  defp plan_executor(input, contract, action, runtime, intent, diagnostics, opts) do
     case execution_kind(Map.fetch!(runtime, :execution)) do
       "updato" ->
         plan_updato_action(input, contract, action, runtime, intent, diagnostics, opts)

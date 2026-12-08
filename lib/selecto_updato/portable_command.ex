@@ -98,6 +98,7 @@ defmodule SelectoUpdato.PortableCommand do
   def compile_flat(%Operation{} = operation, opts \\ []) when is_list(opts) do
     result =
       with {:ok, contract} <- compile_contract(operation.domain),
+           :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
            :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
         compile_flat_internal(operation, public_options(opts), {operation.domain, contract})
       end
@@ -152,7 +153,10 @@ defmodule SelectoUpdato.PortableCommand do
     contract = SelectoUpdato.DeclaredFlags.bound_contract(contract, opts)
     native_constraints = RuleValidation.native_constraints(operation.type, contract)
 
-    with :ok <-
+    # Every flat write, a nested graph's root and children included, compiles
+    # here: a read-only source is refused before any other step.
+    with :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
+         :ok <-
            SharedContract.preflight(operation, Keyword.get(opts, :storage_backend)),
          :ok <- ensure_trusted_filters_applied(operation, opts),
          :ok <- ensure_write_policy(contract, operation.type),
@@ -3241,7 +3245,8 @@ defmodule SelectoUpdato.PortableCommand do
         # The contract was compiled from this operation's own domain, so it is
         # safe to reuse; the shared pipeline stays private so callers can never
         # inject a foreign contract.
-        with :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
+        with :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
+             :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
           do_compile_flat(operation, contract, opts)
         end
 

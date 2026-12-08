@@ -75,7 +75,8 @@ defmodule SelectoUpdato.Executor do
   defp execute_scoped(%Operation{} = operation, %Selecto{} = selecto, opts) do
     opts = PortableCommand.public_options(opts)
 
-    with :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
+    with :ok <- readonly_source(operation),
+         :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
          {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          :ok <-
            SharedContract.preflight(
@@ -88,6 +89,11 @@ defmodule SelectoUpdato.Executor do
       end
     end
   end
+
+  # Refused before a prepared write reads protected state: a read-only source
+  # reaches no SQL at all. The compiler refuses it again for every other route.
+  defp readonly_source(%Operation{} = operation),
+    do: SelectoUpdato.ReadOnlySource.check_operation(operation)
 
   defp inject_engine_tenant(context, tenant_id, declared, operation) do
     field =
@@ -308,7 +314,8 @@ defmodule SelectoUpdato.Executor do
   def preview(%Operation{} = operation, %Selecto{} = selecto, opts \\ []) do
     opts = PortableCommand.public_options(opts)
 
-    with :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
+    with :ok <- readonly_source(operation),
+         :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
          {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
          known = DomainWriteContract.known(operation.domain),
@@ -409,7 +416,8 @@ defmodule SelectoUpdato.Executor do
   def build_write_plan(%Operation{} = operation, %Selecto{} = selecto) do
     # Inspection follows execution: the target's engine tenant and the trusted
     # execution scope apply.
-    with {:ok, opts} <- engine_tenant_opts(operation, selecto, []),
+    with :ok <- readonly_source(operation),
+         {:ok, opts} <- engine_tenant_opts(operation, selecto, []),
          operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts),
          {:ok, command, _context} <- PortableCommand.compile_internal(operation, opts),
          do: {:ok, command}

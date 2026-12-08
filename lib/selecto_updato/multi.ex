@@ -48,6 +48,7 @@ defmodule SelectoUpdato.Multi do
            :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
            {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
            :ok <- validate_operation_names(operations),
+           :ok <- readonly_sources(operations),
            {:ok, results} <- execute_operations(operations, selecto, compile_opts, opts),
            {:ok, named_results} <- map_results(operations, results) do
         {:ok, named_results}
@@ -60,6 +61,16 @@ defmodule SelectoUpdato.Multi do
 
         {:error, %Error{} = error} ->
           {:error, error}
+      end
+    end)
+  end
+
+  # Every member is refused before the batch opens its transaction.
+  defp readonly_sources(operations) do
+    Enum.reduce_while(operations, :ok, fn {_name, op}, :ok ->
+      case SelectoUpdato.ReadOnlySource.check_operation(op) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
       end
     end)
   end

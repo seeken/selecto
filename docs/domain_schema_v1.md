@@ -297,8 +297,14 @@ Validation checks:
 - Every listed field must have a matching column definition.
 
 Optional `source_kind` is `:table`, `:view`, or `:materialized_view`; optional
-`readonly` is boolean. These properties describe the relation source but do not
-grant or revoke write authority: only the explicit `writes` contract does that.
+`readonly` is boolean. These properties describe the relation source and do not
+grant write authority: only the explicit `writes` contract does that. A root
+`source.readonly: true` does revoke it: every write, preview, dry run, batch,
+nested write and named action against the domain is refused before any SQL with
+`:write_operation_not_enabled` ("the <relation> source is read-only", details
+`relation`, `operation`, `readonly: true`), and a nested write into a child domain
+whose root source is read-only is refused the same way. `readonly` on a related
+schema is descriptive only.
 
 Column definitions are open metadata maps. Query consumers commonly use
 `type`, labels, formatting, aggregate, filter, sort, capability, choice,

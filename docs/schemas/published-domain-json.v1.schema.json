@@ -174,7 +174,7 @@
           ]
         },
         "readonly": {
-          "description": "Whether the relation source is read-only. Descriptive only; write authority comes solely from an explicit `writes` contract.",
+          "description": "Whether the relation source is read-only. Write authority comes solely from an explicit `writes` contract; a root `source.readonly: true` refuses every write and action whatever that contract says, and on a related schema the flag is descriptive only.",
           "type": "boolean"
         },
         "primary_key": {

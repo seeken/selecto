@@ -519,7 +519,7 @@
           "additionalProperties": {"$ref": "#/$defs/association"}
         },
         "source_kind": {"description": "'Optional source_kind is :table, :view, or :materialized_view'; describes the source but does not grant or revoke write authority.", "enum": ["table", "view", "materialized_view"]},
-        "readonly": {"description": "'Optional readonly is boolean.' Descriptive only; only the explicit writes contract grants write authority.", "type": "boolean"},
+        "readonly": {"description": "'Optional readonly is boolean.' Only the explicit writes contract grants write authority; a root source.readonly true refuses every write and action, and on a related schema the flag is descriptive only.", "type": "boolean"},
         "tenant_field": {"description": "Tenant field of the relation. Used for tenant-aware joins and to derive foreign-key tenant guards (see writes.constraints.foreign_keys).", "$ref": "#/$defs/identifier"},
         "redact_fields": {"description": "Fields of this relation redacted from results; overlays union into it.", "type": "array", "items": {"$ref": "#/$defs/identifier"}}
       }

@@ -61,6 +61,8 @@ defmodule SelectoUpdato.DirectWrite do
          true <- Keyword.keyword?(opts),
          true <- is_nil(Keyword.get(opts, :query)),
          domain = native_domain(domain),
+         # Refused before the adapter reads the catalog to infer the graph.
+         :ok <- SelectoUpdato.ReadOnlySource.check_graph(domain, values),
          {:ok, domain} <- infer_query_tenant(domain, opts),
          {:ok, _count} <- payload_bound(values, 0, 0),
          :ok <- graph_values(domain, values, 0),
