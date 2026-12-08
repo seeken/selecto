@@ -312,7 +312,9 @@ read-only is refused the same way, with `relationship` and `path` in the details
 before any SQL, up to the graph's nesting limit of 32 levels. A read-only child
 with no write contract, behind a relationship that declares no writes or is not
 writable, or given a value that is not a list or map, keeps the graph compiler's
-answer for that case.
+answer for that case. Where the compiler would first refuse the value or edge for
+another reason (cardinality, representation, ownership or `allowed_ops`), the
+early check answers read-only instead.
 
 Every named action of a read-only source is refused when it is planned,
 `event_stream` actions included (details `operation: :action`); an `updato`
