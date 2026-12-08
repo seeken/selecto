@@ -1,0 +1,118 @@
+defmodule Selecto.SqlName do
+  @moduledoc false
+  # How generated SQL writes a table, column, alias or CTE name.
+  #
+  # An adapter opts in by defining `bare_sql_names/0` to return its own module
+  # (a wrapper that only delegates the call does not inherit it). For such an
+  # adapter a name is written bare when it is lower-case ASCII letters, digits
+  # and underscores, does not start with a digit, and is not a keyword of
+  # PostgreSQL 18, DuckDB 2.0.1 or SQLite 3.54; any other name is quoted by the
+  # adapter's `quote_identifier/1`. Every other adapter quotes every name, as
+  # before. The public `quote_identifier/1` of an adapter always quotes.
+  #
+  # Each name is checked on every compile: a byte scan and a compiled match on
+  # the keyword list, with no memo.
+
+  # Every keyword, reserved or not, of PostgreSQL 18, DuckDB 2.0.1 and
+  # SQLite 3.54, one list for all three so a name looks the same on each.
+  @keywords ~w(
+    abort absent absolute access action add admin after aggregate all also alter always analyse
+    analyze and anti any approx array as asc asensitive asof assertion assignment asymmetric at
+    atomic attach attribute authorization autoincrement backward before begin between bigint
+    binary bit boolean both breadth by cache call called cascade cascaded case cast catalog
+    centuries century chain char character characteristics check checkpoint class close cluster
+    coalesce collate collation column columns comment comments commit committed compression
+    concurrently conditional configuration conflict connect connection constraint constraints
+    content continue conversion copy cost create cross csv cube current current_catalog
+    current_date current_role current_schema current_time current_timestamp current_user cursor
+    cycle data database day days deallocate dec decade decades decimal declare default defaults
+    deferrable deferred definer delete delimiter delimiters depends depth desc describe destroy
+    detach dictionary disable discard disconnect distance distinct do document domain double
+    drop each else empty enable encoding encrypted end enforced enum error escape event exact
+    except exclude excluding exclusive execute exists explain export export_state expression
+    extension extensions external extract fail false family fetch filter finalize first float
+    following for force foreign format forward freeze from full function functions generated
+    glob global grant granted greatest group grouping grouping_id groups handler having header
+    hold hour hours identity if ignore ilike immediate immutable implicit import in include
+    including increment indent index indexed indexes inherit inherits initially inline inner
+    inout input insensitive insert install instead int integer intersect interval into invoker
+    is isnull isolation join json json_array json_arrayagg json_exists json_object
+    json_objectagg json_query json_scalar json_serialize json_table json_value keep key keys
+    label lambda language large last lateral leading leakproof least left level like limit
+    listen load local localtime localtimestamp location lock locked logged macro map mapping
+    match matched materialized maxvalue merge merge_action method microsecond microseconds
+    millennia millennium millisecond milliseconds minute minutes minvalue mode month months move
+    name names national natural nchar nearest nested new next nfc nfd nfkc nfkd no none
+    normalize normalized not nothing notify notnull nowait null nullif nulls numeric object
+    objects of off offset oids old omit on only operator option options or order ordinality
+    others out outer over overlaps overlay overriding owned owner parallel parameter parser
+    partial partition partitioned passing password path percent period persistent pivot
+    pivot_longer pivot_wider placing plan plans policy position positional pragma preceding
+    precision prepare prepared preserve primary prior privileges procedural procedure procedures
+    program publication qualify quarter quarters query quote quotes raise range read real
+    reassign recheck recursive ref references referencing refresh regexp register reindex
+    relative release rename repeatable replace replica reset resource resources respect restart
+    restrict return returning returns revoke right role rollback rollup routine routines row
+    rows rule sample savepoint scalar schema schemas scope scroll search second seconds secret
+    secure security select semi sequence sequences serializable server session session_user set
+    setof sets share show similar similarity simple skip smallint snapshot some sorted source
+    sql stable standalone start statement statistics stdin stdout storage stored strict string
+    strip struct subscription substring summarize support symmetric sysid system system_user
+    table tables tablesample tablespace target temp template temporary text then ties time
+    timestamp to trailing transaction transform treat trigger trim true truncate trusted
+    try_cast tuple type types uescape unbounded uncommitted unconditional unencrypted union
+    unique unknown unlisten unlogged unpack unpivot until update use user using vacuum valid
+    validate validator value values varchar variable variadic varying verbose version view views
+    virtual volatile week weeks when where whitespace window with within without work wrapper
+    write xml xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces xmlparse
+    xmlpi xmlroot xmlserialize xmltable year years yes zone
+  )
+
+  @doc false
+  def keywords, do: @keywords
+
+  @doc "Whether `adapter` writes names bare where the rule allows."
+  def bare_names?(adapter) when is_atom(adapter) and not is_nil(adapter) do
+    Selecto.AdapterSupport.callback_available?(adapter, :bare_sql_names, 0) and
+      adapter.bare_sql_names() == adapter
+  end
+
+  def bare_names?(_adapter), do: false
+
+  @doc "Whether `name` may stand bare in SQL for an adapter that opts in."
+  def bare?(<<first, rest::binary>> = name) when first in ?a..?z or first == ?_ do
+    tail?(rest) and not keyword?(name)
+  end
+
+  def bare?(_name), do: false
+
+  @doc """
+  `name` as generated SQL writes it for `adapter`: bare when the adapter opts
+  in and the rule allows, otherwise quoted by the adapter.
+  """
+  def name(adapter, name) when is_binary(name) do
+    if bare_names?(adapter) and bare?(name), do: name, else: quote_name(adapter, name)
+  end
+
+  def name(adapter, name), do: name(adapter, to_string(name))
+
+  @doc "`name` quoted by `adapter`, or in double quotes when it has no quoting."
+  def quote_name(adapter, name) when is_binary(name) do
+    if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1),
+      do: adapter.quote_identifier(name),
+      else: "\"" <> String.replace(name, "\"", "\"\"") <> "\""
+  end
+
+  defp tail?(<<char, rest::binary>>)
+       when char in ?a..?z or char in ?0..?9 or char == ?_,
+       do: tail?(rest)
+
+  defp tail?(<<>>), do: true
+  defp tail?(_rest), do: false
+
+  for word <- @keywords do
+    defp keyword?(unquote(word)), do: true
+  end
+
+  defp keyword?(_name), do: false
+end

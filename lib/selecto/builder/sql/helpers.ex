@@ -299,10 +299,15 @@ defmodule Selecto.Builder.Sql.Helpers do
   def force_quote_identifier(selecto, str) when is_binary(str) do
     adapter = Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
 
-    if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
-      adapter.quote_identifier(str)
-    else
-      maybe_quote_identifier(str)
+    cond do
+      Selecto.SqlName.bare_names?(adapter) ->
+        Selecto.SqlName.name(adapter, str)
+
+      Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) ->
+        adapter.quote_identifier(str)
+
+      true ->
+        maybe_quote_identifier(str)
     end
   end
 
@@ -399,19 +404,14 @@ defmodule Selecto.Builder.Sql.Helpers do
       raise RuntimeError, message: "Invalid Table/Column/Alias Name #{str}"
     end
 
-    # Only quote if necessary
-    if needs_quoting?(str) do
-      adapter = Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
+    adapter = Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
 
-      if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
-        adapter.quote_identifier(str)
-      else
-        quote = get_quote_char(selecto)
-        escaped = String.replace(str, quote, quote <> quote)
-        "#{quote}#{escaped}#{quote}"
-      end
+    # Only quote if necessary: by Selecto.SqlName's rule for an adapter that
+    # opts in, by needs_quoting?/1 otherwise.
+    if Selecto.SqlName.bare_names?(adapter) do
+      Selecto.SqlName.name(adapter, str)
     else
-      str
+      quote_when_needed(selecto, adapter, str)
     end
   end
 
@@ -430,6 +430,20 @@ defmodule Selecto.Builder.Sql.Helpers do
         reraise ArgumentError,
                 "Cannot convert #{inspect(other, limit: 3)} to string in quote_identifier",
                 __STACKTRACE__
+    end
+  end
+
+  defp quote_when_needed(selecto, adapter, str) do
+    if needs_quoting?(str) do
+      if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
+        adapter.quote_identifier(str)
+      else
+        quote = get_quote_char(selecto)
+        escaped = String.replace(str, quote, quote <> quote)
+        "#{quote}#{escaped}#{quote}"
+      end
+    else
+      str
     end
   end
 

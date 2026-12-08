@@ -43,6 +43,21 @@ defmodule Selecto.DB.Adapter do
     the time that transaction would have allowed. Where the driver limits a
     checkout, use this limit for it, not the driver's default or configured one.
 
+  Generated names contract:
+
+  - `quote_identifier/1` always quotes. Hosts and other packages call it and
+    rely on that.
+  - Generated SQL writes a table, column, alias or CTE name bare only for an
+    adapter that declares it: `bare_sql_names/0` returns the adapter's own
+    module (`def bare_sql_names, do: __MODULE__`). Such a name is lower-case
+    ASCII letters, digits and underscores, does not start with a digit, and is
+    not a keyword of PostgreSQL, DuckDB or SQLite (`Selecto.SqlName`). Every
+    other name is quoted with `quote_identifier/1`.
+  - Without the declaration, or with any other answer, generated SQL quotes
+    names as it did before. An adapter that wraps another must declare this
+    itself; delegating the callback returns the wrapped module, which does not
+    count.
+
   Streaming contract:
 
   - `supports?(:stream)` should return `true` only when `stream/4` is
@@ -265,8 +280,15 @@ defmodule Selecto.DB.Adapter do
   """
   @callback read_clock_independence() :: module()
 
+  @doc """
+  Return the adapter's own module to let generated SQL write plain names bare:
+  see "Generated names contract".
+  """
+  @callback bare_sql_names() :: module()
+
   @optional_callbacks qualify_tenant_prefix: 2,
                       read_clock_independence: 0,
+                      bare_sql_names: 0,
                       adapter_contract_version: 0,
                       execute_query: 4,
                       parameter_placeholder: 2,
