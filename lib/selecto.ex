@@ -1907,7 +1907,8 @@ defmodule Selecto do
   ## Parameters
 
   - `join_type` - Type of join (:left, :inner, :right, :full)
-  - `subquery_builder_or_function` - Function that builds correlated subquery or table function tuple
+  - `subquery_builder_or_function` - Function that builds correlated subquery or table function tuple.
+    A read that the function runs takes the outer read's clock and ignores its own `timezone`.
   - `alias_name` - Alias for the LATERAL join results
   - `opts` - Additional options. `preserve_projection_aliases: true` publishes
     authored projection aliases and stable names for anonymous expressions in
@@ -2705,7 +2706,8 @@ defmodule Selecto do
   - `name` - CTE name (must be valid SQL identifier)
   - `query_builder` - Function that returns a Selecto query for the CTE. It runs
     several times while one read is checked and compiled, so it should return the
-    same query each time and have no side effects.
+    same query each time and have no side effects. A read that the builder runs
+    takes the outer read's clock and ignores its own `timezone`.
   - `opts` - Options including :columns, :dependencies, and optional :join
 
   Join shortcut options (`:join`):
