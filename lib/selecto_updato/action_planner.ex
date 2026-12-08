@@ -78,24 +78,42 @@ defmodule SelectoUpdato.ActionPlanner do
     source = map_get(contract, :source)
 
     if SelectoUpdato.ReadOnlySource.readonly?(source) do
-      relation = SelectoUpdato.ReadOnlySource.relation(source)
-      operation = map_get(Map.fetch!(runtime, :execution), :operation)
-
-      {:error,
-       error(
-         :write_operation_not_enabled,
-         [:source, :readonly],
-         "the #{relation} source is read-only",
-         details: %{
-           relation: relation,
-           operation: operation || :action,
-           action: id(map_get(action, :id)),
-           readonly: true
-         }
-       )}
+      with :ok <- operation_answer(contract, Map.fetch!(runtime, :execution)) do
+        readonly_error(source, action, runtime)
+      end
     else
       :ok
     end
+  end
+
+  # An updato action whose operation the contract does not enable keeps the
+  # planner's own answer, as a write keeps its not-enabled answer.
+  defp operation_answer(contract, execution) do
+    if execution_kind(execution) == "updato" do
+      with {:ok, operation_id} <- execution_operation(execution),
+           {:ok, _spec} <- operation_spec(contract, operation_id),
+           do: :ok
+    else
+      :ok
+    end
+  end
+
+  defp readonly_error(source, action, runtime) do
+    relation = SelectoUpdato.ReadOnlySource.relation(source)
+    operation = map_get(Map.fetch!(runtime, :execution), :operation)
+
+    {:error,
+     error(
+       :write_operation_not_enabled,
+       [:source, :readonly],
+       "the #{relation} source is read-only",
+       details: %{
+         relation: relation,
+         operation: operation || :action,
+         action: id(map_get(action, :id)),
+         readonly: true
+       }
+     )}
   end
 
   defp plan_executor(input, contract, action, runtime, intent, diagnostics, opts) do

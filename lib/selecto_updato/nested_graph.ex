@@ -2166,6 +2166,20 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp normalize_path_segment(segment) when is_atom(segment) or is_binary(segment), do: segment
 
+  @doc false
+  # The deepest relationship level a nested write may reach.
+  @spec max_nesting_depth() :: pos_integer()
+  def max_nesting_depth, do: @max_nesting_depth
+
+  @doc false
+  # Whether an edge passes the first two relationship-policy checks: it
+  # declares its operations and is writable.
+  @spec relationship_admits_writes?(term()) :: boolean()
+  def relationship_admits_writes?(spec) when is_map(spec),
+    do: relationship_operations_declared?(spec) and relationship_writable?(spec)
+
+  def relationship_admits_writes?(_spec), do: false
+
   # An edge's operations come from its explicit `write` policy or its
   # `allowed_ops`; an edge that declares neither has no write policy.
   defp relationship_operations_declared?(spec) do

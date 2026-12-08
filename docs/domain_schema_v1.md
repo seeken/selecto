@@ -299,12 +299,30 @@ Validation checks:
 Optional `source_kind` is `:table`, `:view`, or `:materialized_view`; optional
 `readonly` is boolean. These properties describe the relation source and do not
 grant write authority: only the explicit `writes` contract does that. A root
-`source.readonly: true` does revoke it: every write, preview, dry run, batch,
-nested write and named action against the domain is refused before any SQL with
-`:write_operation_not_enabled` ("the <relation> source is read-only", details
-`relation`, `operation`, `readonly: true`), and a nested write into a child domain
-whose root source is read-only is refused the same way. `readonly` on a related
-schema is descriptive only.
+`source.readonly: true` does revoke it. Every write, preview, dry run, write plan,
+batch and `DirectWrite` call against the domain, creation graphs included, is
+refused before any SQL or transaction with `:write_operation_not_enabled`
+(message `the <relation> source is read-only`, details `relation`, `operation`,
+`readonly: true`). A domain with no write policy, or an operation the contract
+does not enable, keeps that answer instead. `Multi` and `DirectWrite` check a
+`prefix:` option before the flag; neither check runs SQL.
+
+A nested write or creation graph that reaches a child domain whose root source is
+read-only is refused the same way, with `relationship` and `path` in the details,
+before any SQL, up to the graph's nesting limit of 32 levels. A read-only child
+with no write contract, behind a relationship that declares no writes or is not
+writable, or given a value that is not a list or map, keeps the graph compiler's
+answer for that case.
+
+Every named action of a read-only source is refused when it is planned,
+`event_stream` actions included (details `operation: :action`); an `updato`
+action whose operation is disabled keeps `:disabled_operation`.
+`SelectoUpdato.plan_domain_action/2` returns the refusal as a map with
+`code: :write_operation_not_enabled` and the message above. The native action
+route returns it as it returns every planner refusal: a `Selecto.Error` of type
+`:query_error`, message "Adapter refused the operation", with
+`code: :write_operation_not_enabled` and the same details; `Selecto.Error.to_map/1`
+omits the code. `readonly` on a related schema is descriptive only.
 
 Column definitions are open metadata maps. Query consumers commonly use
 `type`, labels, formatting, aggregate, filter, sort, capability, choice,
