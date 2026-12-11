@@ -35,20 +35,25 @@ defmodule SelectoUpdato.RuleValidation do
   @doc false
   def validate_input(operation, %WriteContract{} = contract, values) do
     rules = rules_for_fields(contract)
-    expressions? = Enum.any?(values, fn {_field, value} -> Mutation.expression?(value) end)
 
-    input_rules? =
-      Enum.any?(rules.bindings, fn {_id, binding} ->
-        binding.stage == "input" and
-          (binding.operations == [] or Atom.to_string(operation) in binding.operations)
-      end)
-
-    if expressions? and input_rules? do
-      mutation_pending("Submitted-input rules cannot consume mutation expressions")
+    if map_size(rules.bindings) == 0 do
+      {:ok, stringify_keys(values)}
     else
-      rules
-      |> Evaluator.evaluate(:input, stringify_keys(values), operation: operation)
-      |> accept()
+      expressions? = Enum.any?(values, fn {_field, value} -> Mutation.expression?(value) end)
+
+      input_rules? =
+        Enum.any?(rules.bindings, fn {_id, binding} ->
+          binding.stage == "input" and
+            (binding.operations == [] or Atom.to_string(operation) in binding.operations)
+        end)
+
+      if expressions? and input_rules? do
+        mutation_pending("Submitted-input rules cannot consume mutation expressions")
+      else
+        rules
+        |> Evaluator.evaluate(:input, stringify_keys(values), operation: operation)
+        |> accept()
+      end
     end
   end
 
@@ -64,37 +69,57 @@ defmodule SelectoUpdato.RuleValidation do
   end
 
   defp do_validate_storage_candidate(operation, contract, assignments, opts) do
-    opts = storage_options(operation, contract, opts)
-    values = Map.new(assignments, &{&1.field, literal(&1.value)})
     rules = rules_for_fields(contract)
 
-    with {:ok, candidate_values} <- candidate_values(operation, values, opts),
-         candidate_result <-
-           Evaluator.evaluate(rules, :candidate, candidate_values, operation: operation),
-         {:ok, normalized} <- accept(candidate_result),
-         {:ok, stored_normalized} <- project_values(operation, normalized, opts),
-         :ok <- stable_normalization(normalized, stored_normalized),
-         :ok <- stable_mutations(assignments, candidate_values, normalized) do
-      assigned = MapSet.new(assignments, &to_string(&1.field))
+    if map_size(rules.bindings) == 0 do
+      if needs_record_state_check?(operation, opts) do
+        values = Map.new(assignments, &{&1.field, literal(&1.value)})
 
-      additional =
-        normalized
-        |> Enum.filter(fn {field, value} ->
-          not MapSet.member?(assigned, to_string(field)) and
-            Map.has_key?(candidate_values, field) and value != Map.get(candidate_values, field)
-        end)
-        |> Enum.sort()
-        |> Enum.map(fn {field, value} -> %{field: to_string(field), value: {:literal, value}} end)
+        with {:ok, _} <- raw_candidate_values(operation, values, opts) do
+          {:ok, assignments}
+        end
+      else
+        {:ok, assignments}
+      end
+    else
+      opts = storage_options(operation, contract, opts)
+      values = Map.new(assignments, &{&1.field, literal(&1.value)})
 
-      {:ok,
-       Enum.map(assignments, fn assignment ->
-         case assignment.value do
-           {:mutation, _} -> assignment
-           _ -> %{assignment | value: {:literal, Map.fetch!(normalized, assignment.field)}}
-         end
-       end) ++ additional}
+      with {:ok, candidate_values} <- candidate_values(operation, values, opts),
+           candidate_result <-
+             Evaluator.evaluate(rules, :candidate, candidate_values, operation: operation),
+           {:ok, normalized} <- accept(candidate_result),
+           {:ok, stored_normalized} <- project_values(operation, normalized, opts),
+           :ok <- stable_normalization(normalized, stored_normalized),
+           :ok <- stable_mutations(assignments, candidate_values, normalized) do
+        assigned = MapSet.new(assignments, &to_string(&1.field))
+
+        additional =
+          normalized
+          |> Enum.filter(fn {field, value} ->
+            not MapSet.member?(assigned, to_string(field)) and
+              Map.has_key?(candidate_values, field) and value != Map.get(candidate_values, field)
+          end)
+          |> Enum.sort()
+          |> Enum.map(fn {field, value} -> %{field: to_string(field), value: {:literal, value}} end)
+
+        {:ok,
+         Enum.map(assignments, fn assignment ->
+           case assignment.value do
+             {:mutation, _} -> assignment
+             _ -> %{assignment | value: {:literal, Map.fetch!(normalized, assignment.field)}}
+           end
+         end) ++ additional}
+      end
     end
   end
+
+  defp needs_record_state_check?(operation, opts) when operation in [:update, :upsert] do
+    Keyword.get(opts, :require_protected_record_state, false) or
+      not is_nil(Keyword.get(opts, :record_state_request))
+  end
+
+  defp needs_record_state_check?(_operation, _opts), do: false
 
   # Unlike an update, an upsert candidate cannot be formed by merging all
   # submitted attributes into one selected row. The native arbiter and the
@@ -419,11 +444,25 @@ defmodule SelectoUpdato.RuleValidation do
   @spec reject_pending_obligations(atom(), WriteContract.t(), [map()], keyword()) ::
           :ok | {:error, Error.t()}
   def reject_pending_obligations(operation, %WriteContract{} = contract, assignments, opts) do
-    opts = storage_options(operation, contract, opts)
-    values = Map.new(assignments, &{&1.field, literal(&1.value)})
+    rules = rules_for_fields(contract)
 
-    with {:ok, values} <- candidate_values(operation, values, opts) do
-      reject_obligations_values(operation, contract, values, opts)
+    if map_size(rules.bindings) == 0 do
+      if needs_record_state_check?(operation, opts) do
+        values = Map.new(assignments, &{&1.field, literal(&1.value)})
+
+        with {:ok, _} <- raw_candidate_values(operation, values, opts) do
+          :ok
+        end
+      else
+        :ok
+      end
+    else
+      opts = storage_options(operation, contract, opts)
+      values = Map.new(assignments, &{&1.field, literal(&1.value)})
+
+      with {:ok, values} <- candidate_values(operation, values, opts) do
+        reject_obligations_values(operation, contract, values, opts)
+      end
     end
   end
 
@@ -560,9 +599,16 @@ defmodule SelectoUpdato.RuleValidation do
     end
   end
 
-  @spec validate_action_inputs(Contract.t(), atom() | String.t(), map()) ::
+  @spec validate_action_inputs(Contract.t(), atom() | String.t(), map(), atom() | String.t() | nil) ::
           {:ok, map()} | {:error, map()}
-  def validate_action_inputs(%Contract{} = contract, action, values, operation \\ nil) do
+  def validate_action_inputs(contract, action, values, operation \\ nil)
+
+  def validate_action_inputs(%Contract{bindings: bindings}, _action, values, _operation)
+      when map_size(bindings) == 0 do
+    {:ok, values}
+  end
+
+  def validate_action_inputs(%Contract{} = contract, action, values, operation) do
     contract
     |> Evaluator.evaluate(:action_input, values, action: action, operation: operation)
     |> case do

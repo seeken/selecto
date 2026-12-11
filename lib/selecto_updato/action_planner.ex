@@ -12,6 +12,7 @@ defmodule SelectoUpdato.ActionPlanner do
   alias Selecto.Document.ObjectId
   alias Selecto.Domain
   alias Selecto.Domain.ActionPreconditions
+  alias Selecto.Domain.WriteContract.Cache, as: ContractCache
   alias Selecto.Rule.Contract, as: RuleContract
   alias SelectoUpdato.{ActionInputCoercion, CollectionPatch, RuleValidation}
   alias SelectoUpdato.{ActionPlan, ActionTemplate, DomainContract, Operation, PlannedOperation}
@@ -59,9 +60,9 @@ defmodule SelectoUpdato.ActionPlanner do
   end
 
   defp plan_scoped(input, intent, opts) do
-    with {:ok, contract, diagnostics} <- contract(input),
+    with {:ok, contract, diagnostics, compiled_rules} <- contract_and_rules(input),
          {:ok, action} <- validate_and_fetch_action(contract, intent, opts),
-         {:ok, runtime} <- action_runtime(contract, action, intent) do
+         {:ok, runtime} <- action_runtime(contract, action, intent, compiled_rules) do
       plan_runtime(input, contract, action, runtime, intent, diagnostics, opts)
     end
   end
@@ -313,11 +314,24 @@ defmodule SelectoUpdato.ActionPlanner do
       %{code: :action_authorization_unavailable}}}
   end
 
-  defp contract(input) do
-    if contract_document?(input) do
-      {:ok, input, %{errors: [], warnings: []}}
-    else
-      DomainContract.build(input)
+  defp contract_and_rules(input) do
+    cond do
+      contract_document?(input) ->
+        {:ok, input, %{errors: [], warnings: []}, nil}
+
+      is_map(input) ->
+        case ContractCache.fetch_tagged(:action_domain_contract, input, fn domain ->
+               case DomainContract.build_with_rules(domain) do
+                 {:ok, contract, diagnostics, rules} -> {:ok, {contract, diagnostics, rules}}
+                 error -> error
+               end
+             end) do
+          {:ok, {contract, diagnostics, rules}} -> {:ok, contract, diagnostics, rules}
+          error -> error
+        end
+
+      true ->
+        DomainContract.build_with_rules(input)
     end
   end
 
@@ -357,7 +371,7 @@ defmodule SelectoUpdato.ActionPlanner do
     end
   end
 
-  defp action_runtime(contract, action, intent) do
+  defp action_runtime(contract, action, intent, compiled_rules) do
     submitted_inputs = submitted_action_inputs(action, intent)
     base_input_specs = list_value(action, :inputs)
 
@@ -377,7 +391,7 @@ defmodule SelectoUpdato.ActionPlanner do
          input_specs = base_input_specs ++ list_value(selected_variant || %{}, :inputs),
          inputs = Map.merge(base_inputs, variant_inputs),
          {:ok, execution} <- selected_execution(action, selected_variant),
-         {:ok, rule_contract} <- compile_action_rules(contract),
+         {:ok, rule_contract} <- resolve_action_rules(contract, compiled_rules),
          {:ok, inputs} <-
            RuleValidation.validate_action_inputs(
              rule_contract,
@@ -399,6 +413,15 @@ defmodule SelectoUpdato.ActionPlanner do
        }}
     end
   end
+
+  defp resolve_action_rules(_contract, %RuleContract{} = compiled_rules),
+    do: {:ok, compiled_rules}
+
+  defp resolve_action_rules(contract, nil) when is_map(contract) do
+    ContractCache.fetch_tagged(:action_contract_rules, contract, &compile_action_rules/1)
+  end
+
+  defp resolve_action_rules(contract, nil), do: compile_action_rules(contract)
 
   defp compile_action_rules(contract) do
     rules =

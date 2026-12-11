@@ -50,6 +50,25 @@ defmodule Selecto.Domain.WriteContract.Cache do
   end
 
   @doc false
+  @spec fetch_tagged(atom(), map(), (map() -> {:ok, term()} | {:error, term()})) ::
+          {:ok, term()} | {:error, term()}
+  def fetch_tagged(tag, domain, compile)
+      when is_atom(tag) and is_map(domain) and is_function(compile, 1) do
+    key = {tag, :erlang.phash2(domain, 4_294_967_296)}
+
+    case lookup(key, domain) do
+      {:ok, value} ->
+        {:ok, value}
+
+      :miss ->
+        with {:ok, value} <- compile.(domain) do
+          store(key, domain, value)
+          {:ok, value}
+        end
+    end
+  end
+
+  @doc false
   def clear do
     :ets.delete_all_objects(@table)
     :ok

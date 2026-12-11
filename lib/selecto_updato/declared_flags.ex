@@ -24,19 +24,25 @@ defmodule SelectoUpdato.DeclaredFlags do
   def flat(_, _), do: :ok
 
   def bound_contract(contract, opts) do
-    fields = Keyword.get(opts, :graph_bound_fields, []) |> Enum.map(&to_string/1)
+    case Keyword.get(opts, :graph_bound_fields, []) do
+      [] ->
+        contract
 
-    %{
-      contract
-      | fields:
-          Map.new(contract.fields, fn {field, spec} ->
-            {field,
-             if(field in fields,
-               do: spec |> Map.put(:required, false) |> Map.put(:required_on, []),
-               else: spec
-             )}
-          end)
-    }
+      raw_fields ->
+        fields = Enum.map(raw_fields, &to_string/1)
+
+        %{
+          contract
+          | fields:
+              Map.new(contract.fields, fn {field, spec} ->
+                {field,
+                 if(field in fields,
+                   do: spec |> Map.put(:required, false) |> Map.put(:required_on, []),
+                   else: spec
+                 )}
+              end)
+        }
+    end
   end
 
   def validate(

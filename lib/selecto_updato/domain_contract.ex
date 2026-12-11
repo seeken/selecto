@@ -38,13 +38,21 @@ defmodule SelectoUpdato.DomainContract do
   """
   @spec build(term()) :: result()
   def build(input) do
+    with {:ok, contract, diagnostics, _rules} <- build_with_rules(input) do
+      {:ok, contract, diagnostics}
+    end
+  end
+
+  @doc false
+  def build_with_rules(input) do
     with {:ok, normalized, diagnostics} <- normalize_input(input),
          {:ok, rules} <- RuleContract.compile_normalized(normalized) do
       projection = Domain.project(normalized, :write)
       write_warnings = write_section_warnings(projection)
       diagnostics = append_warnings(diagnostics, write_warnings)
 
-      {:ok, contract_document(projection, diagnostics, RuleContract.project(rules)), diagnostics}
+      {:ok, contract_document(projection, diagnostics, RuleContract.project(rules)), diagnostics,
+       rules}
     end
   end
 

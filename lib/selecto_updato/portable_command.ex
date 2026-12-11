@@ -149,15 +149,23 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp invalidate_rejected_action(%Operation{}, result), do: result
 
-  defp do_compile_flat(%Operation{} = operation, contract, opts) when is_list(opts) do
+  defp do_compile_flat(%Operation{} = operation, contract, opts, preflight_done? \\ false)
+       when is_list(opts) do
     contract = SelectoUpdato.DeclaredFlags.bound_contract(contract, opts)
     native_constraints = RuleValidation.native_constraints(operation.type, contract)
 
     # Every flat write, a nested graph's root and children included, compiles
     # here: a read-only source is refused before any other step.
-    with :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
+    with :ok <-
+           if(preflight_done?,
+             do: :ok,
+             else: SelectoUpdato.ReadOnlySource.check(contract, operation.type)
+           ),
          :ok <-
-           SharedContract.preflight(operation, Keyword.get(opts, :storage_backend)),
+           if(preflight_done?,
+             do: :ok,
+             else: SharedContract.preflight(operation, Keyword.get(opts, :storage_backend))
+           ),
          :ok <- ensure_trusted_filters_applied(operation, opts),
          :ok <- ensure_write_policy(contract, operation.type),
          :ok <- ensure_supported_operation(contract, operation.type),
@@ -3247,7 +3255,7 @@ defmodule SelectoUpdato.PortableCommand do
         # inject a foreign contract.
         with :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
              :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
-          do_compile_flat(operation, contract, opts)
+          do_compile_flat(operation, contract, opts, true)
         end
 
       :error ->

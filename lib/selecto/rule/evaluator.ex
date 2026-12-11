@@ -44,6 +44,11 @@ defmodule Selecto.Rule.Evaluator do
   @spec evaluate(Contract.t(), atom() | String.t(), term(), keyword()) :: Result.t()
   def evaluate(contract, scope, values, opts \\ [])
 
+  def evaluate(%Contract{bindings: bindings}, _scope, values, _opts)
+      when map_size(bindings) == 0 do
+    %Result{values: values, disposition: :passed, outcomes: [], obligations: []}
+  end
+
   def evaluate(%Contract{bindings: bindings} = contract, scope, _values, opts)
       when map_size(bindings) > 1000 do
     binding =
