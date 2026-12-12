@@ -1024,8 +1024,9 @@ link/error contracts remain future work. No new domain registry or portable
 page-publication support is implied by the native implementation.
 
 See [the Elixir core authoring guide](../guides/canned_pages.md), the sibling
-`selecto_views/docs/canned-pages.md` integration guide, and the canned-page
-section of `selecto-perl/README.md` for executable native authoring examples.
+`selecto_views/docs/canned-pages.md` integration guide, and the
+`Selecto::CannedPage` documentation in `selecto-perl`
+(`lib/Selecto/CannedPage.pm`) for executable native authoring examples.
 
 ## Portable Data Rules
 
