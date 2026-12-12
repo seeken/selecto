@@ -1,7 +1,9 @@
 #include <erl_nif.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define KIND_NIL   0
 #define KIND_INT   1
@@ -23,8 +25,14 @@ extern int32_t selecto_rust_analytics_run(
     const op_spec_t *ops_ptr
 );
 
+extern uint8_t selecto_rust_delimited_scan(const uint8_t *ptr, size_t len, uint8_t sep);
+extern size_t selecto_rust_format_i64(int64_t val, uint8_t *out);
+extern ptrdiff_t selecto_rust_json_escape_string(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_cap);
+
 static ERL_NIF_TERM ATOM_OK;
 static ERL_NIF_TERM ATOM_NIL;
+static ERL_NIF_TERM ATOM_TRUE;
+static ERL_NIF_TERM ATOM_FALSE;
 static ERL_NIF_TERM ATOM_FALLBACK;
 static ERL_NIF_TERM ATOM_STRUCT;
 static ERL_NIF_TERM ATOM_DECIMAL;
@@ -43,6 +51,8 @@ static int load_nif(ErlNifEnv *env, void **priv_data, ERL_NIF_TERM load_info) {
     (void)load_info;
     ATOM_OK       = enif_make_atom(env, "ok");
     ATOM_NIL      = enif_make_atom(env, "nil");
+    ATOM_TRUE     = enif_make_atom(env, "true");
+    ATOM_FALSE    = enif_make_atom(env, "false");
     ATOM_FALLBACK = enif_make_atom(env, "fallback");
     ATOM_STRUCT   = enif_make_atom(env, "__struct__");
     ATOM_DECIMAL  = enif_make_atom(env, "Elixir.Decimal");
@@ -311,11 +321,417 @@ fallback:
     return ATOM_FALLBACK;
 }
 
+#define FLAG_NEEDS_QUOTE  1
+#define FLAG_HAS_QUOTE    2
+#define FLAG_FORMULA_LEAD 4
+#define FLAG_FALLBACK     0x80
+
+typedef struct {
+    ErlNifBinary bin;
+    size_t len;
+    int allocated;
+} bin_writer_t;
+
+typedef struct {
+    uint8_t *data;
+    size_t len;
+    size_t cap;
+} scratch_buf_t;
+
+static int bw_init(bin_writer_t *w, size_t initial_cap) {
+    if (initial_cap < 256) initial_cap = 256;
+    if (!enif_alloc_binary(initial_cap, &w->bin)) {
+        w->allocated = 0;
+        return 0;
+    }
+    w->len = 0;
+    w->allocated = 1;
+    return 1;
+}
+
+static void bw_free(bin_writer_t *w) {
+    if (w->allocated) {
+        enif_release_binary(&w->bin);
+        w->allocated = 0;
+    }
+}
+
+static int bw_ensure(bin_writer_t *w, size_t extra) {
+    size_t needed = w->len + extra;
+    size_t next_cap;
+    if (needed <= w->bin.size) return 1;
+    next_cap = w->bin.size * 2;
+    if (next_cap < needed) next_cap = needed;
+    return enif_realloc_binary(&w->bin, next_cap);
+}
+
+static inline int bw_byte(bin_writer_t *w, uint8_t b) {
+    if (w->len >= w->bin.size && !bw_ensure(w, 1)) return 0;
+    w->bin.data[w->len++] = b;
+    return 1;
+}
+
+static inline int bw_bytes(bin_writer_t *w, const uint8_t *src, size_t n) {
+    if (n == 0) return 1;
+    if (w->len + n > w->bin.size && !bw_ensure(w, n)) return 0;
+    memcpy(w->bin.data + w->len, src, n);
+    w->len += n;
+    return 1;
+}
+
+static int sb_ensure(scratch_buf_t *s, size_t extra) {
+    size_t needed = s->len + extra;
+    size_t next_cap;
+    uint8_t *next;
+    if (needed <= s->cap) return 1;
+    next_cap = s->cap ? s->cap * 2 : 256;
+    if (next_cap < needed) next_cap = needed;
+    next = (uint8_t *)enif_realloc(s->data, next_cap);
+    if (!next) return 0;
+    s->data = next;
+    s->cap = next_cap;
+    return 1;
+}
+
+static inline int sb_byte(scratch_buf_t *s, uint8_t b) {
+    if (s->len >= s->cap && !sb_ensure(s, 1)) return 0;
+    s->data[s->len++] = b;
+    return 1;
+}
+
+static inline int sb_bytes(scratch_buf_t *s, const uint8_t *src, size_t n) {
+    if (n == 0) return 1;
+    if (s->len + n > s->cap && !sb_ensure(s, n)) return 0;
+    memcpy(s->data + s->len, src, n);
+    s->len += n;
+    return 1;
+}
+
+typedef struct {
+    ErlNifBinary key;
+    ERL_NIF_TERM val;
+} map_entry_t;
+
+static int cmp_map_entry(const void *a, const void *b) {
+    const map_entry_t *ea = (const map_entry_t *)a;
+    const map_entry_t *eb = (const map_entry_t *)b;
+    size_t min_len = ea->key.size < eb->key.size ? ea->key.size : eb->key.size;
+    int diff = min_len ? memcmp(ea->key.data, eb->key.data, min_len) : 0;
+    if (diff != 0) return diff;
+    if (ea->key.size < eb->key.size) return -1;
+    if (ea->key.size > eb->key.size) return 1;
+    return 0;
+}
+
+static int write_nested_json(ErlNifEnv *env, ERL_NIF_TERM term, scratch_buf_t *sb, int depth) {
+    ErlNifSInt64 iv;
+    ErlNifBinary bin;
+
+    if (depth > 32) return 0;
+    if (enif_is_identical(term, ATOM_NIL)) {
+        return sb_bytes(sb, (const uint8_t *)"null", 4);
+    }
+    if (enif_is_identical(term, ATOM_TRUE)) {
+        return sb_bytes(sb, (const uint8_t *)"true", 4);
+    }
+    if (enif_is_identical(term, ATOM_FALSE)) {
+        return sb_bytes(sb, (const uint8_t *)"false", 5);
+    }
+    if (enif_get_int64(env, term, &iv)) {
+        if (!sb_ensure(sb, 24)) return 0;
+        sb->len += selecto_rust_format_i64((int64_t)iv, sb->data + sb->len);
+        return 1;
+    }
+    if (enif_inspect_binary(env, term, &bin)) {
+        size_t need = bin.size * 6 + 2;
+        ptrdiff_t written;
+        if (!sb_ensure(sb, need)) return 0;
+        written = selecto_rust_json_escape_string(bin.data, bin.size, sb->data + sb->len, sb->cap - sb->len);
+        if (written < 0) return 0;
+        sb->len += (size_t)written;
+        return 1;
+    }
+    if (enif_is_list(env, term)) {
+        ERL_NIF_TERM head, tail = term;
+        int first = 1;
+        if (!sb_byte(sb, '[')) return 0;
+        while (enif_get_list_cell(env, tail, &head, &tail)) {
+            if (!first && !sb_byte(sb, ',')) return 0;
+            first = 0;
+            if (!write_nested_json(env, head, sb, depth + 1)) return 0;
+        }
+        if (!enif_is_empty_list(env, tail)) return 0;
+        return sb_byte(sb, ']');
+    }
+    if (enif_is_map(env, term)) {
+        ERL_NIF_TERM struct_val;
+        size_t map_sz = 0;
+        ErlNifMapIterator iter;
+        ERL_NIF_TERM k, v;
+
+        if (enif_get_map_value(env, term, ATOM_STRUCT, &struct_val)) return 0;
+        if (!enif_get_map_size(env, term, &map_sz)) return 0;
+        if (map_sz == 0) return sb_bytes(sb, (const uint8_t *)"{}", 2);
+
+        if (map_sz == 1) {
+            if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return 0;
+            if (!enif_map_iterator_get_pair(env, &iter, &k, &v) || !enif_inspect_binary(env, k, &bin)) {
+                enif_map_iterator_destroy(env, &iter);
+                return 0;
+            }
+            enif_map_iterator_destroy(env, &iter);
+            if (!sb_byte(sb, '{')) return 0;
+            {
+                size_t need = bin.size * 6 + 2;
+                ptrdiff_t written;
+                if (!sb_ensure(sb, need)) return 0;
+                written = selecto_rust_json_escape_string(bin.data, bin.size, sb->data + sb->len, sb->cap - sb->len);
+                if (written < 0) return 0;
+                sb->len += (size_t)written;
+            }
+            if (!sb_byte(sb, ':')) return 0;
+            if (!write_nested_json(env, v, sb, depth + 1)) return 0;
+            return sb_byte(sb, '}');
+        }
+
+        if (map_sz == 2) {
+            map_entry_t e[2];
+            size_t idx = 0;
+            if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return 0;
+            while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
+                if (idx >= 2 || !enif_inspect_binary(env, k, &e[idx].key)) {
+                    enif_map_iterator_destroy(env, &iter);
+                    return 0;
+                }
+                e[idx].val = v;
+                idx++;
+                enif_map_iterator_next(env, &iter);
+            }
+            enif_map_iterator_destroy(env, &iter);
+            if (idx != 2) return 0;
+            if (cmp_map_entry(&e[0], &e[1]) > 0) {
+                map_entry_t tmp = e[0];
+                e[0] = e[1];
+                e[1] = tmp;
+            }
+            if (!sb_byte(sb, '{')) return 0;
+            for (idx = 0; idx < 2; idx++) {
+                size_t need = e[idx].key.size * 6 + 2;
+                ptrdiff_t written;
+                if (idx > 0 && !sb_byte(sb, ',')) return 0;
+                if (!sb_ensure(sb, need)) return 0;
+                written = selecto_rust_json_escape_string(e[idx].key.data, e[idx].key.size, sb->data + sb->len, sb->cap - sb->len);
+                if (written < 0) return 0;
+                sb->len += (size_t)written;
+                if (!sb_byte(sb, ':')) return 0;
+                if (!write_nested_json(env, e[idx].val, sb, depth + 1)) return 0;
+            }
+            return sb_byte(sb, '}');
+        }
+
+        {
+            map_entry_t stack_entries[16];
+            map_entry_t *entries = (map_sz <= 16) ? stack_entries : (map_entry_t *)enif_alloc(map_sz * sizeof(map_entry_t));
+            size_t idx = 0;
+            int ok = 1;
+            if (!entries) return 0;
+            if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) {
+                if (entries != stack_entries) enif_free(entries);
+                return 0;
+            }
+            while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
+                if (idx >= map_sz || !enif_inspect_binary(env, k, &entries[idx].key)) {
+                    ok = 0;
+                    break;
+                }
+                entries[idx].val = v;
+                idx++;
+                enif_map_iterator_next(env, &iter);
+            }
+            enif_map_iterator_destroy(env, &iter);
+            if (ok && idx == map_sz) {
+                qsort(entries, map_sz, sizeof(map_entry_t), cmp_map_entry);
+                if (!sb_byte(sb, '{')) ok = 0;
+                for (idx = 0; ok && idx < map_sz; idx++) {
+                    size_t need = entries[idx].key.size * 6 + 2;
+                    ptrdiff_t written;
+                    if (idx > 0 && !sb_byte(sb, ',')) { ok = 0; break; }
+                    if (!sb_ensure(sb, need)) { ok = 0; break; }
+                    written = selecto_rust_json_escape_string(entries[idx].key.data, entries[idx].key.size, sb->data + sb->len, sb->cap - sb->len);
+                    if (written < 0) { ok = 0; break; }
+                    sb->len += (size_t)written;
+                    if (!sb_byte(sb, ':')) { ok = 0; break; }
+                    if (!write_nested_json(env, entries[idx].val, sb, depth + 1)) { ok = 0; break; }
+                }
+                if (ok && !sb_byte(sb, '}')) ok = 0;
+            } else {
+                ok = 0;
+            }
+            if (entries != stack_entries) enif_free(entries);
+            return ok;
+        }
+    }
+    return 0;
+}
+
+static int write_delimited_bytes(bin_writer_t *w, const uint8_t *data, size_t len, uint8_t sep) {
+    uint8_t flags;
+    if (len == 0) return 1;
+    flags = selecto_rust_delimited_scan(data, len, sep);
+    if (flags & FLAG_FALLBACK) return 0;
+
+    if ((flags & FLAG_NEEDS_QUOTE) == 0) {
+        if (flags & FLAG_FORMULA_LEAD) {
+            if (!bw_ensure(w, len + 1)) return 0;
+            w->bin.data[w->len++] = '\'';
+        }
+        return bw_bytes(w, data, len);
+    }
+
+    if ((flags & FLAG_HAS_QUOTE) == 0) {
+        size_t extra = len + 2 + ((flags & FLAG_FORMULA_LEAD) ? 1 : 0);
+        if (!bw_ensure(w, extra)) return 0;
+        w->bin.data[w->len++] = '"';
+        if (flags & FLAG_FORMULA_LEAD) w->bin.data[w->len++] = '\'';
+        memcpy(w->bin.data + w->len, data, len);
+        w->len += len;
+        w->bin.data[w->len++] = '"';
+        return 1;
+    }
+
+    if (!bw_ensure(w, len * 2 + 3)) return 0;
+    w->bin.data[w->len++] = '"';
+    if (flags & FLAG_FORMULA_LEAD) w->bin.data[w->len++] = '\'';
+    {
+        const uint8_t *p = data;
+        const uint8_t *end = data + len;
+        while (p < end) {
+            const uint8_t *q = (const uint8_t *)memchr(p, '"', (size_t)(end - p));
+            if (!q) {
+                size_t rem = (size_t)(end - p);
+                memcpy(w->bin.data + w->len, p, rem);
+                w->len += rem;
+                break;
+            }
+            if (q > p) {
+                size_t chunk = (size_t)(q - p);
+                memcpy(w->bin.data + w->len, p, chunk);
+                w->len += chunk;
+            }
+            w->bin.data[w->len++] = '"';
+            w->bin.data[w->len++] = '"';
+            p = q + 1;
+        }
+    }
+    w->bin.data[w->len++] = '"';
+    return 1;
+}
+
+static int write_delimited_cell(ErlNifEnv *env, bin_writer_t *w, scratch_buf_t *sb, ERL_NIF_TERM cell, uint8_t sep) {
+    ErlNifBinary bin;
+    ErlNifSInt64 iv;
+
+    if (enif_is_identical(cell, ATOM_NIL)) {
+        return 1;
+    }
+    if (enif_inspect_binary(env, cell, &bin)) {
+        return write_delimited_bytes(w, bin.data, bin.size, sep);
+    }
+    if (enif_get_int64(env, cell, &iv)) {
+        if (!bw_ensure(w, 25)) return 0;
+        if (iv < 0) w->bin.data[w->len++] = '\'';
+        w->len += selecto_rust_format_i64((int64_t)iv, w->bin.data + w->len);
+        return 1;
+    }
+    if (enif_is_identical(cell, ATOM_TRUE)) {
+        return bw_bytes(w, (const uint8_t *)"true", 4);
+    }
+    if (enif_is_identical(cell, ATOM_FALSE)) {
+        return bw_bytes(w, (const uint8_t *)"false", 5);
+    }
+    if (enif_is_list(env, cell) || enif_is_map(env, cell)) {
+        sb->len = 0;
+        if (!write_nested_json(env, cell, sb, 0)) return 0;
+        return write_delimited_bytes(w, sb->data, sb->len, sep);
+    }
+    return 0;
+}
+
+static ERL_NIF_TERM encode_delimited_impl(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
+    unsigned col_count = 0;
+    unsigned row_count = 0;
+    unsigned sep_u = 0;
+    uint8_t sep;
+    bin_writer_t out = {{0}, 0, 0};
+    scratch_buf_t scratch = {NULL, 0, 0};
+    ERL_NIF_TERM head, tail;
+    unsigned c = 0;
+    size_t est_bytes;
+
+    (void)argc;
+    if (!enif_get_uint(env, argv[2], &col_count) || col_count == 0) return ATOM_FALLBACK;
+    if (!enif_get_uint(env, argv[3], &row_count)) return ATOM_FALLBACK;
+    if (!enif_get_uint(env, argv[4], &sep_u) || sep_u > 127) return ATOM_FALLBACK;
+    sep = (uint8_t)sep_u;
+
+    {
+        size_t per_row = (size_t)col_count * 14;
+        if (per_row < 32) per_row = 32;
+        est_bytes = (size_t)row_count * per_row + 256;
+        if (est_bytes > 64 * 1024 * 1024) est_bytes = 64 * 1024 * 1024;
+    }
+    if (!bw_init(&out, est_bytes)) return ATOM_FALLBACK;
+
+    /* Encode headers */
+    tail = argv[0];
+    while (enif_get_list_cell(env, tail, &head, &tail)) {
+        ErlNifBinary hbin;
+        if (c >= col_count) goto fallback;
+        if (c > 0 && !bw_byte(&out, sep)) goto fallback;
+        if (!enif_inspect_binary(env, head, &hbin)) goto fallback;
+        if (!write_delimited_bytes(&out, hbin.data, hbin.size, sep)) goto fallback;
+        c++;
+    }
+    if (!enif_is_empty_list(env, tail) || c != col_count) goto fallback;
+    if (!bw_bytes(&out, (const uint8_t *)"\r\n", 2)) goto fallback;
+
+    /* Encode rows */
+    tail = argv[1];
+    while (enif_get_list_cell(env, tail, &head, &tail)) {
+        ERL_NIF_TERM cell_head, cell_tail = head;
+        c = 0;
+        while (enif_get_list_cell(env, cell_tail, &cell_head, &cell_tail)) {
+            if (c >= col_count) goto fallback;
+            if (c > 0 && !bw_byte(&out, sep)) goto fallback;
+            if (!write_delimited_cell(env, &out, &scratch, cell_head, sep)) goto fallback;
+            c++;
+        }
+        if (!enif_is_empty_list(env, cell_tail) || c != col_count) goto fallback;
+        if (!bw_bytes(&out, (const uint8_t *)"\r\n", 2)) goto fallback;
+    }
+    if (!enif_is_empty_list(env, tail)) goto fallback;
+
+    if (scratch.data) enif_free(scratch.data);
+    if (!enif_realloc_binary(&out.bin, out.len)) {
+        bw_free(&out);
+        return ATOM_FALLBACK;
+    }
+    out.allocated = 0;
+    return enif_make_tuple2(env, ATOM_OK, enif_make_binary(env, &out.bin));
+
+fallback:
+    if (scratch.data) enif_free(scratch.data);
+    bw_free(&out);
+    return ATOM_FALLBACK;
+}
+
 static ErlNifFunc nif_funcs[] = {
-    {"run_series",       3, run_series_impl, 0},
-    {"run_series_dirty", 3, run_series_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND},
-    {"run_column",       4, run_column_impl, 0},
-    {"run_column_dirty", 4, run_column_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND}
+    {"run_series",             3, run_series_impl,       0},
+    {"run_series_dirty",       3, run_series_impl,       ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"run_column",             4, run_column_impl,       0},
+    {"run_column_dirty",       4, run_column_impl,       ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"encode_delimited_nif",   5, encode_delimited_impl, 0},
+    {"encode_delimited_dirty", 5, encode_delimited_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND}
 };
 
 ERL_NIF_INIT(Elixir.Selecto.Analytics.Native, nif_funcs, load_nif, NULL, NULL, NULL)

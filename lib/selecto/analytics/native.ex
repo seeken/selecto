@@ -11,6 +11,7 @@ defmodule Selecto.Analytics.Native do
 
   @on_load :load_nif
   @dirty_threshold 10_000
+  @delimited_dirty_threshold 1_000
 
   @doc false
   def load_nif do
@@ -80,6 +81,26 @@ defmodule Selecto.Analytics.Native do
   end
 
   @doc false
+  @spec encode_delimited(list(), list(), pos_integer(), byte()) :: {:ok, binary()} | :fallback
+  def encode_delimited(headers, rows, col_count, sep_byte)
+      when is_list(headers) and is_list(rows) and is_integer(col_count) and col_count > 0 and
+             is_integer(sep_byte) and sep_byte >= 0 and sep_byte <= 127 do
+    if loaded?() do
+      row_count = length(rows)
+
+      if row_count > @delimited_dirty_threshold do
+        encode_delimited_dirty(headers, rows, col_count, row_count, sep_byte)
+      else
+        encode_delimited_nif(headers, rows, col_count, row_count, sep_byte)
+      end
+    else
+      :fallback
+    end
+  end
+
+  def encode_delimited(_headers, _rows, _col_count, _sep_byte), do: :fallback
+
+  @doc false
   def run_series(_values, _n, _ops), do: :erlang.nif_error(:nif_not_loaded)
   @doc false
   def run_series_dirty(_values, _n, _ops), do: :erlang.nif_error(:nif_not_loaded)
@@ -87,4 +108,11 @@ defmodule Selecto.Analytics.Native do
   def run_column(_rows, _n, _col_index, _ops), do: :erlang.nif_error(:nif_not_loaded)
   @doc false
   def run_column_dirty(_rows, _n, _col_index, _ops), do: :erlang.nif_error(:nif_not_loaded)
+  @doc false
+  def encode_delimited_nif(_headers, _rows, _col_count, _row_count, _sep_byte),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  @doc false
+  def encode_delimited_dirty(_headers, _rows, _col_count, _row_count, _sep_byte),
+    do: :erlang.nif_error(:nif_not_loaded)
 end

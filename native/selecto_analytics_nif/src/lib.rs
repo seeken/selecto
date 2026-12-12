@@ -416,3 +416,230 @@ pub unsafe extern "C" fn selecto_rust_analytics_run(
 
     1
 }
+
+const FLAG_NEEDS_QUOTE: u8 = 1;
+const FLAG_HAS_QUOTE: u8 = 2;
+const FLAG_FORMULA_LEAD: u8 = 4;
+const FLAG_FALLBACK: u8 = 0x80;
+
+#[inline]
+fn is_unicode_white_space(ch: char) -> bool {
+    matches!(
+        ch,
+        '\t' | '\n'
+            | '\x0b'
+            | '\x0c'
+            | '\r'
+            | ' '
+            | '\u{0085}'
+            | '\u{00A0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200A}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+    )
+}
+
+#[inline]
+fn formula_lead_utf8(bytes: &[u8]) -> Option<bool> {
+    if bytes.is_empty() {
+        return Some(false);
+    }
+    let first = bytes[0];
+    if first == b'\t' || first == b'\r' || first == b'\n' {
+        return Some(true);
+    }
+    if first > 0x20 && first < 0x80 {
+        return Some(first == b'=' || first == b'+' || first == b'-' || first == b'@');
+    }
+    // Skip leading ASCII whitespace bytes first; if we hit non-ASCII, decode as UTF-8.
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b' ' || b == b'\t' || b == b'\n' || b == 0x0b || b == 0x0c || b == b'\r' {
+            i += 1;
+            continue;
+        }
+        if b < 0x80 {
+            return Some(b == b'=' || b == b'+' || b == b'-' || b == b'@');
+        }
+        let s = core::str::from_utf8(&bytes[i..]).ok()?;
+        for ch in s.chars() {
+            if is_unicode_white_space(ch) {
+                continue;
+            }
+            return Some(ch == '=' || ch == '+' || ch == '-' || ch == '@');
+        }
+        return Some(false);
+    }
+    Some(false)
+}
+
+/// Scans a UTF-8 cell slice and returns a bitmask of quoting & formula flags:
+/// bit 0 = needs_quote, bit 1 = has_quote, bit 2 = formula_lead, bit 7 = fallback (invalid UTF-8).
+#[no_mangle]
+pub unsafe extern "C" fn selecto_rust_delimited_scan(
+    ptr: *const u8,
+    len: usize,
+    sep: u8,
+) -> u8 {
+    if len == 0 {
+        return 0;
+    }
+    if ptr.is_null() {
+        return FLAG_FALLBACK;
+    }
+    let bytes = slice::from_raw_parts(ptr, len);
+    let mut flags: u8 = 0;
+    let mut non_ascii = false;
+
+    for &b in bytes {
+        if b == b'"' {
+            flags |= FLAG_NEEDS_QUOTE | FLAG_HAS_QUOTE;
+        } else if b == sep || b == b'\t' || b == b'\r' || b == b'\n' {
+            flags |= FLAG_NEEDS_QUOTE;
+        } else if b >= 0x80 {
+            flags |= FLAG_NEEDS_QUOTE;
+            non_ascii = true;
+        }
+    }
+
+    if non_ascii && core::str::from_utf8(bytes).is_err() {
+        return FLAG_FALLBACK;
+    }
+
+    match formula_lead_utf8(bytes) {
+        Some(true) => flags |= FLAG_FORMULA_LEAD,
+        Some(false) => {}
+        None => return FLAG_FALLBACK,
+    }
+
+    flags
+}
+
+/// Formats a signed 64-bit integer into `out` (caller must provide >= 24 bytes).
+/// Returns number of bytes written.
+#[no_mangle]
+pub unsafe extern "C" fn selecto_rust_format_i64(val: i64, out: *mut u8) -> usize {
+    if out.is_null() {
+        return 0;
+    }
+    let dst = slice::from_raw_parts_mut(out, 24);
+    let mut tmp = [0u8; 20];
+    let mut pos = 20usize;
+    let neg = val < 0;
+    let mut u: u64 = if neg {
+        val.wrapping_neg() as u64
+    } else {
+        val as u64
+    };
+    if u == 0 {
+        pos -= 1;
+        tmp[pos] = b'0';
+    } else {
+        while u > 0 {
+            pos -= 1;
+            tmp[pos] = b'0' + (u % 10) as u8;
+            u /= 10;
+        }
+    }
+    let mut out_len = 0usize;
+    if neg {
+        dst[out_len] = b'-';
+        out_len += 1;
+    }
+    let digits = 20 - pos;
+    dst[out_len..out_len + digits].copy_from_slice(&tmp[pos..20]);
+    out_len + digits
+}
+
+const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
+
+/// Encodes a canonical JSON string literal (with surrounding quotes) into `dst`.
+/// Returns bytes written, `-1` on invalid UTF-8, or `-2` if `dst_cap` is insufficient.
+#[no_mangle]
+pub unsafe extern "C" fn selecto_rust_json_escape_string(
+    src: *const u8,
+    src_len: usize,
+    dst: *mut u8,
+    dst_cap: usize,
+) -> isize {
+    if dst.is_null() || dst_cap < 2 {
+        return -2;
+    }
+    let input = if src_len == 0 {
+        &[][..]
+    } else if src.is_null() {
+        return -1;
+    } else {
+        slice::from_raw_parts(src, src_len)
+    };
+    // Validate UTF-8 if any non-ASCII byte appears.
+    if input.iter().any(|&b| b >= 0x80) && core::str::from_utf8(input).is_err() {
+        return -1;
+    }
+    let out = slice::from_raw_parts_mut(dst, dst_cap);
+    let mut w = 0usize;
+    out[w] = b'"';
+    w += 1;
+
+    let mut i = 0usize;
+    while i < input.len() {
+        let start = i;
+        while i < input.len() {
+            let b = input[i];
+            if b == b'"' || b == b'\\' || b < 0x20 {
+                break;
+            }
+            i += 1;
+        }
+        if i > start {
+            let chunk = i - start;
+            if w + chunk + 1 > dst_cap {
+                return -2;
+            }
+            out[w..w + chunk].copy_from_slice(&input[start..i]);
+            w += chunk;
+        }
+        if i < input.len() {
+            let b = input[i];
+            i += 1;
+            let esc: &[u8] = match b {
+                b'"' => b"\\\"",
+                b'\\' => b"\\\\",
+                0x08 => b"\\b",
+                0x09 => b"\\t",
+                0x0a => b"\\n",
+                0x0c => b"\\f",
+                0x0d => b"\\r",
+                _ => {
+                    if w + 7 > dst_cap {
+                        return -2;
+                    }
+                    out[w] = b'\\';
+                    out[w + 1] = b'u';
+                    out[w + 2] = b'0';
+                    out[w + 3] = b'0';
+                    out[w + 4] = HEX_LOWER[(b >> 4) as usize];
+                    out[w + 5] = HEX_LOWER[(b & 0x0f) as usize];
+                    w += 6;
+                    continue;
+                }
+            };
+            if w + esc.len() + 1 > dst_cap {
+                return -2;
+            }
+            out[w..w + esc.len()].copy_from_slice(esc);
+            w += esc.len();
+        }
+    }
+    if w + 1 > dst_cap {
+        return -2;
+    }
+    out[w] = b'"';
+    w += 1;
+    w as isize
+}
