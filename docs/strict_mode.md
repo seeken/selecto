@@ -13,6 +13,34 @@ maps, introspection adapters, and overlay composition are all valid inputs. The
 boundary begins after extensions have been merged and structural validation has
 succeeded.
 
+## When to use it
+
+Use strict mode when query callers—including UI builders, saved queries, APIs,
+and AI tooling—must stay inside a governed domain:
+
+```elixir
+selecto =
+  Selecto.configure!(domain, Repo,
+    adapter: SelectoDBPostgreSQL.Adapter,
+    mode: :strict
+  )
+
+selecto
+|> Selecto.select(["id", "total", "customer.name"])
+|> Selecto.filter({"total", {:gt, 100}})
+|> Selecto.execute()
+```
+
+Strict mode requires domain validation, rejects query-authored raw SQL, and prohibits structural or
+ad-hoc joins. Domain joins may be enabled without overrides, and advanced row
+sources must be applied through named `domain.query_members` definitions.
+
+Trusted SQL declared by the domain remains available by default, which lets a
+governed domain hide brownfield compatibility expressions behind stable field
+names. Pass `domain_sql: :forbid` to reject declared SQL as well. Strict mode is
+a Selecto governance boundary, not a substitute for database roles or row-level
+security.
+
 ## Guarantees
 
 For a strict query, Selecto:
@@ -57,6 +85,14 @@ Selecto.configure!(domain, connection,
 
 That profile rejects explicit SQL-bearing domain entries such as SQL custom
 columns and raw join conditions during configuration.
+
+## Hand-built SQL and raw fragments
+
+Text wholly the host's runs as the driver would run it, and a raw fragment
+(`{:raw_sql, ...}`, `:raw_sql_filter`, `:custom_sql`) stays verbatim inside a
+statement that otherwise keeps every guard. Both are the host's own code: **never
+build them from end-user input.** Tenant scope depends on a `raw_sql_filter` being
+well-formed: text that closes its own parenthesis escapes the scope.
 
 ## What strict mode is not
 

@@ -13,6 +13,93 @@ Controlled semantic fixtures are a fourth and separate layer. They can show
 that specifically enumerated synthetic inputs produced expected results, but
 they do not prove arbitrary function behavior.
 
+## Overview
+
+Selecto domains can register named database functions under `domain[:functions]`.
+
+That lets you reuse typed scalar, predicate, and table-function definitions instead of scattering raw SQL fragments through your code.
+In the example, `selecto` is an engine configured from the `domain` shown.
+
+```elixir
+domain = %{
+  # ...
+  functions: %{
+    "name_lower" => %{
+      kind: :scalar,
+      sql_name: "lower",
+      returns: :string,
+      allowed_in: [:select, :order_by],
+      args: [%{name: :value, type: :string, source: :selector}]
+    }
+  }
+}
+
+query =
+  selecto
+  |> Selecto.select([
+    "name",
+    Selecto.Expr.as(Selecto.udf("name_lower", ["name"]), "normalized_name")
+  ])
+```
+
+UDF-backed custom columns are also supported through `custom_columns[*].select`.
+
+Registered function arguments are type-checked when Selecto can infer their
+types. Functions with database overloads can declare an `overloads` list; each
+entry supplies `args` and `returns` and may override `sql_name`. Selecto rejects
+known type mismatches and ambiguous overloads before generating SQL. This is a
+Selecto contract check, not proof that the connected database provides the
+declared function or overload.
+
+Adapters can optionally verify a resolved signature against a connected
+database without executing the function. This call assumes a registered
+`similarity` function, such as the one under "What is governed" below:
+
+```elixir
+Selecto.verify_function(selecto, "similarity", ["name", "Acme"],
+  call_site: :select,
+  mode: :strict
+)
+```
+
+The adapter must both advertise `supports?(:function_verification)` and
+implement `verify_function/3`. It receives a protocol-versioned signature
+request without the runtime argument values. `:warn` returns explicit
+unsupported or indeterminate evidence; `:strict` fails unless the adapter
+reports `:database_resolved`. Core ships the contract and dispatcher, but a
+connected implementation remains adapter-owned;
+`selecto_db_postgresql` implements catalog plus non-executing parse/describe
+verification.
+
+To verify every registered signature and optionally archive deterministic JSON,
+provide a module that returns a configured Selecto value:
+
+```elixir
+defmodule MyApp.SelectoDomain do
+  def selecto do
+    Selecto.configure!(MyApp.Domain.domain(), MyApp.Repo,
+      adapter: SelectoDBPostgreSQL.Adapter
+    )
+  end
+end
+```
+
+```sh
+mix selecto.functions.verify --domain MyApp.SelectoDomain
+mix selecto.functions.verify --domain MyApp.SelectoDomain \
+  --strict --output tmp/selecto-functions.json
+```
+
+The task reports every overload in stable function-ID/signature order and
+omits timestamps from the JSON artifact. Warn mode collects finite failure or
+unsupported evidence without failing the command. `--strict` writes the
+artifact first, then fails unless every signature is `:database_resolved`.
+Both text and JSON state that connected resolution does not prove function
+semantics or arbitrary database behavior.
+
+The sections below give the complete registry, PostgreSQL type-mapping,
+diagnostics, CLI-provider, and evidence-boundary detail.
+
 ## What is governed
 
 A registered function has a stable Selecto ID and an explicit database SQL
