@@ -190,6 +190,46 @@ defmodule Selecto.AnalyticsTest do
     end
   end
 
+  test "apply_series and apply_column match apply/4 and avoid moving_average cancellation" do
+    unit = %{kind: "currency", code: "USD"}
+    input = [2, 4, nil, Decimal.new("8.00"), "10"]
+    transforms = [%{"type" => "moving_average", "parameters" => %{"window" => 3}}, "percent_change"]
+
+    {:ok, full} = Pipeline.apply(input, transforms, unit, "flow")
+    {:ok, series} = Pipeline.apply_series(input, transforms, unit, "flow")
+    rows = Enum.with_index(input, fn v, i -> [i, v] end)
+    {:ok, col} = Pipeline.apply_column(rows, 1, transforms, unit, "flow")
+
+    assert series.unit == full.unit
+    assert col.unit == full.unit
+    assert series.raw_values == Enum.map(full.points, & &1.raw_value)
+    assert col.raw_values == series.raw_values
+
+    full.points
+    |> Enum.map(& &1.value)
+    |> Enum.zip(series.values)
+    |> Enum.each(fn
+      {nil, got} -> assert is_nil(got)
+      {want, got} -> assert_in_delta got, want, 1.0e-12
+    end)
+
+    assert col.values == series.values
+
+    spike = [1.0e15 | List.duplicate(1.0, 19)]
+
+    {:ok, ma} =
+      Pipeline.apply_series(
+        spike,
+        [%{"type" => "moving_average", "parameters" => %{"window" => 5}}],
+        unit,
+        "flow"
+      )
+
+    for v <- Enum.drop(ma.values, 5) do
+      assert v == 1.0
+    end
+  end
+
   defp domain(column) do
     %{
       name: "Quantitative",
