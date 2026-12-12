@@ -193,7 +193,11 @@ defmodule Selecto.AnalyticsTest do
   test "apply_series and apply_column match apply/4 and avoid moving_average cancellation" do
     unit = %{kind: "currency", code: "USD"}
     input = [2, 4, nil, Decimal.new("8.00"), "10"]
-    transforms = [%{"type" => "moving_average", "parameters" => %{"window" => 3}}, "percent_change"]
+
+    transforms = [
+      %{"type" => "moving_average", "parameters" => %{"window" => 3}},
+      "percent_change"
+    ]
 
     {:ok, full} = Pipeline.apply(input, transforms, unit, "flow")
     {:ok, series} = Pipeline.apply_series(input, transforms, unit, "flow")
@@ -227,6 +231,49 @@ defmodule Selecto.AnalyticsTest do
 
     for v <- Enum.drop(ma.values, 5) do
       assert v == 1.0
+    end
+  end
+
+  test "native Rust NIF handles decimals, integers, floats, and columns identically" do
+    unit = %{kind: :currency, code: "USD"}
+
+    decimals = [
+      Decimal.new("10.50"),
+      nil,
+      Decimal.new("30.25"),
+      Decimal.new("-5.00"),
+      Decimal.new("44.25")
+    ]
+
+    rows = Enum.with_index(decimals, fn d, i -> [i, d] end)
+    transforms = [%{type: :moving_average, parameters: %{window: 3}}, :percent_change]
+
+    assert {:ok, s} = Pipeline.apply_series(decimals, transforms, unit, :flow)
+    assert {:ok, c} = Pipeline.apply_column(rows, 1, transforms, unit, :flow)
+    assert s.raw_values == [10.5, nil, 30.25, -5.0, 44.25]
+    assert c.raw_values == s.raw_values
+    assert c.values == s.values
+
+    # Check explicit fallback behavior on string/exotic inputs
+    assert {:ok, mixed} =
+             Pipeline.apply_series(["10.5", Decimal.new("20.5")], [:cumulative], unit, :flow)
+
+    assert mixed.values == [10.5, 31.0]
+
+    # Check all 9 transforms via apply_series
+    for {tr, u, b} <- [
+          {[:percent_of_total], unit, :flow},
+          {[:percent_change], unit, :flow},
+          {[:percentage_point_change], %{kind: :percentage, scale: :whole}, nil},
+          {[:index_to_first], unit, :flow},
+          {[:cumulative], unit, :flow},
+          {[%{type: :moving_average, parameters: %{window: 2}}], unit, :flow},
+          {[%{type: :exponential_moving_average, parameters: %{alpha: 0.4}}], unit, :flow},
+          {[:min_max], unit, :flow},
+          {[:z_score], unit, :flow}
+        ] do
+      assert {:ok, res} = Pipeline.apply_series([10, nil, 20, 40, 0, -10], tr, u, b)
+      assert length(res.values) == 6
     end
   end
 

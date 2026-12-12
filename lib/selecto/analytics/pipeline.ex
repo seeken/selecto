@@ -1,7 +1,19 @@
 defmodule Selecto.Analytics.Pipeline do
   @moduledoc "Applies unit-aware analytical transforms after aggregate execution."
 
-  alias Selecto.Analytics.{TransformRegistry, Unit}
+  alias Selecto.Analytics.{Native, TransformRegistry, Unit}
+
+  @op_codes %{
+    percent_of_total: 1,
+    percent_change: 2,
+    percentage_point_change: 3,
+    index_to_first: 4,
+    cumulative: 5,
+    moving_average: 6,
+    exponential_moving_average: 7,
+    min_max: 8,
+    z_score: 9
+  }
 
   @spec apply(list(), list(), map(), atom() | String.t() | nil) ::
           {:ok, map()} | {:error, String.t()}
@@ -25,8 +37,29 @@ defmodule Selecto.Analytics.Pipeline do
   def apply_series(values, transforms, unit, behavior)
       when is_list(values) and is_list(transforms) and length(transforms) <= 8 do
     with {:ok, unit} <- normalize_input_unit(unit, transforms),
-         {:ok, raw} <- cast_values(values) do
-      run_pipeline(raw, transforms, unit, behavior)
+         {:ok, planned, final_unit, derivation} <- plan_transforms(transforms, unit, behavior) do
+      case Native.apply_series(values, planned) do
+        {:ok, raw_values, out_values} ->
+          {:ok,
+           %{
+             unit: final_unit,
+             transforms: derivation,
+             raw_values: raw_values,
+             values: out_values
+           }}
+
+        :fallback ->
+          with {:ok, raw} <- cast_values(values),
+               {:ok, current} <- run_planned(planned, raw) do
+            {:ok,
+             %{
+               unit: final_unit,
+               transforms: derivation,
+               raw_values: raw,
+               values: current
+             }}
+          end
+      end
     end
   end
 
@@ -49,8 +82,29 @@ defmodule Selecto.Analytics.Pipeline do
       when is_list(rows) and is_integer(index) and index >= 0 and is_list(transforms) and
              length(transforms) <= 8 do
     with {:ok, unit} <- normalize_input_unit(unit, transforms),
-         {:ok, raw} <- cast_column(rows, index, []) do
-      run_pipeline(raw, transforms, unit, behavior)
+         {:ok, planned, final_unit, derivation} <- plan_transforms(transforms, unit, behavior) do
+      case Native.apply_column(rows, index, planned) do
+        {:ok, raw_values, out_values} ->
+          {:ok,
+           %{
+             unit: final_unit,
+             transforms: derivation,
+             raw_values: raw_values,
+             values: out_values
+           }}
+
+        :fallback ->
+          with {:ok, raw} <- cast_column(rows, index, []),
+               {:ok, current} <- run_planned(planned, raw) do
+            {:ok,
+             %{
+               unit: final_unit,
+               transforms: derivation,
+               raw_values: raw,
+               values: current
+             }}
+          end
+      end
     end
   end
 
@@ -63,29 +117,20 @@ defmodule Selecto.Analytics.Pipeline do
   def apply_column(_rows, _index, _transforms, _unit, _behavior),
     do: {:error, "too many analytical transforms"}
 
-  defp run_pipeline(raw, transforms, unit, behavior) do
-    case run_transforms(transforms, raw, unit, behavior, []) do
-      {:ok, current, final_unit, rev_derivation} ->
-        derivation = :lists.reverse(rev_derivation)
+  defp plan_transforms(transforms, unit, behavior),
+    do: plan_transforms_loop(transforms, unit, behavior, [], [])
 
-        {:ok,
-         %{
-           unit: final_unit,
-           transforms: derivation,
-           raw_values: raw,
-           values: current
-         }}
-
-      error ->
-        error
-    end
+  defp plan_transforms_loop([], current_unit, _current_behavior, rev_ops, rev_derivation) do
+    {:ok, :lists.reverse(rev_ops), current_unit, :lists.reverse(rev_derivation)}
   end
 
-  defp run_transforms([], current, current_unit, _current_behavior, rev_derivation) do
-    {:ok, current, current_unit, rev_derivation}
-  end
-
-  defp run_transforms([requested | rest], current, current_unit, current_behavior, rev_derivation) do
+  defp plan_transforms_loop(
+         [requested | rest],
+         current_unit,
+         current_behavior,
+         rev_ops,
+         rev_derivation
+       ) do
     with {:ok, transform} <- normalize_transform(requested),
          {:ok, output_unit} <-
            TransformRegistry.result_unit(
@@ -93,7 +138,7 @@ defmodule Selecto.Analytics.Pipeline do
              current_unit,
              current_behavior
            ),
-         {:ok, output} <- execute(transform, current) do
+         {:ok, param} <- extract_op_param(transform) do
       entry = %{
         type: transform.type,
         parameters: transform.parameters,
@@ -106,9 +151,50 @@ defmodule Selecto.Analytics.Pipeline do
           do: current_behavior,
           else: nil
 
-      run_transforms(rest, output, output_unit, next_behavior, [entry | rev_derivation])
+      op = {Map.fetch!(@op_codes, transform.type), param}
+
+      plan_transforms_loop(
+        rest,
+        output_unit,
+        next_behavior,
+        [op | rev_ops],
+        [entry | rev_derivation]
+      )
     end
   end
+
+  defp extract_op_param(%{type: :moving_average, parameters: parameters}),
+    do: integer_parameter(parameters, :window, 2, 365)
+
+  defp extract_op_param(%{type: :exponential_moving_average, parameters: parameters}),
+    do: decimal_parameter(parameters, :alpha)
+
+  defp extract_op_param(_transform), do: {:ok, 0}
+
+  defp run_planned([], current), do: {:ok, current}
+
+  defp run_planned([{code, param} | rest], current) do
+    {:ok, output} = execute_op(code, param, current)
+    run_planned(rest, output)
+  end
+
+  defp execute_op(1, _param, values), do: execute(%{type: :percent_of_total}, values)
+  defp execute_op(2, _param, values), do: execute(%{type: :percent_change}, values)
+  defp execute_op(3, _param, values), do: execute(%{type: :percentage_point_change}, values)
+  defp execute_op(4, _param, values), do: execute(%{type: :index_to_first}, values)
+  defp execute_op(5, _param, values), do: execute(%{type: :cumulative}, values)
+
+  defp execute_op(6, window, values) do
+    if all_integers_or_nil?(values) do
+      {:ok, moving_average_van_herk_int(values, window, nil, [])}
+    else
+      {:ok, moving_average_exact_tuple(values, window)}
+    end
+  end
+
+  defp execute_op(7, alpha, values), do: {:ok, ema_loop(values, alpha, 1.0 - alpha, nil, [])}
+  defp execute_op(8, _param, values), do: execute(%{type: :min_max}, values)
+  defp execute_op(9, _param, values), do: execute(%{type: :z_score}, values)
 
   defp zip_points([], [], _derivation, acc), do: :lists.reverse(acc)
 
@@ -236,22 +322,6 @@ defmodule Selecto.Analytics.Pipeline do
   end
 
   defp execute(%{type: :cumulative}, values), do: {:ok, cumulative_loop(values, 0.0, [])}
-
-  defp execute(%{type: :moving_average, parameters: parameters}, values) do
-    with {:ok, window} <- integer_parameter(parameters, :window, 2, 365) do
-      if all_integers_or_nil?(values) do
-        {:ok, moving_average_van_herk_int(values, window, nil, [])}
-      else
-        {:ok, moving_average_exact_tuple(values, window)}
-      end
-    end
-  end
-
-  defp execute(%{type: :exponential_moving_average, parameters: parameters}, values) do
-    with {:ok, alpha} <- decimal_parameter(parameters, :alpha) do
-      {:ok, ema_loop(values, alpha, 1.0 - alpha, nil, [])}
-    end
-  end
 
   defp execute(%{type: :min_max}, values) do
     case min_max_bounds(values, nil, nil) do
@@ -447,7 +517,9 @@ defmodule Selecto.Analytics.Pipeline do
   defp find_baseline([v | _]), do: v
 
   defp cumulative_loop([], _running, acc), do: :lists.reverse(acc)
-  defp cumulative_loop([nil | rest], running, acc), do: cumulative_loop(rest, running, [nil | acc])
+
+  defp cumulative_loop([nil | rest], running, acc),
+    do: cumulative_loop(rest, running, [nil | acc])
 
   defp cumulative_loop([v | rest], running, acc) do
     next = running + v
@@ -478,7 +550,9 @@ defmodule Selecto.Analytics.Pipeline do
   end
 
   defp min_max_loop([], _min_v, _inv, acc), do: :lists.reverse(acc)
-  defp min_max_loop([nil | rest], min_v, inv, acc), do: min_max_loop(rest, min_v, inv, [nil | acc])
+
+  defp min_max_loop([nil | rest], min_v, inv, acc),
+    do: min_max_loop(rest, min_v, inv, [nil | acc])
 
   defp min_max_loop([v | rest], min_v, inv, acc),
     do: min_max_loop(rest, min_v, inv, [(v - min_v) * inv | acc])

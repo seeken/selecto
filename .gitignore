@@ -34,3 +34,9 @@ selecto-*.tar
 
 # Local telemetry corpus, oracle reports and benchmark evidence.
 /.telemetry/
+
+# Optional native Rust analytics NIF build artifacts.
+/native/*/target/
+/priv/native/*.so
+/priv/native/*.dylib
+/priv/native/*.dll
