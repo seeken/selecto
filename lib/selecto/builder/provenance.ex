@@ -82,7 +82,7 @@ defmodule Selecto.Builder.Provenance do
     set = Map.get(selecto, :set) || %{}
 
     domain_text?(selecto) or
-      unnamed?(selecto |> Map.get(:config) |> joins()) or
+      config_joins_text?(selecto) or
       unnamed?(Map.get(set, :dynamic_joins, %{}))
   end
 
@@ -118,6 +118,27 @@ defmodule Selecto.Builder.Provenance do
       unnamed?(Map.get(domain, :joins, %{}))
   end
 
+  @doc """
+  Whether configured joins carry text that is not a plain name, indexed by
+  the joins map identity so reads verify it with a pointer check.
+  """
+  def joins_text_index(joins) when is_map(joins) do
+    %{joins: joins, text?: unnamed?(joins)}
+  rescue
+    _exception -> nil
+  end
+
+  def joins_text_index(_joins), do: nil
+
+  defp config_joins_text?(%{
+         config: %{joins: joins, joins_text: %{joins: indexed, text?: text?}}
+       })
+       when indexed === joins and is_boolean(text?),
+       do: text?
+
+  defp config_joins_text?(selecto),
+    do: unnamed?(selecto |> Map.get(:config) |> joins())
+
   defp joins(%{joins: joins}), do: joins
   defp joins(_config), do: %{}
 
@@ -125,6 +146,7 @@ defmodule Selecto.Builder.Provenance do
   defp map_values(_other), do: []
 
   defp unnamed?(%_{}), do: false
+  defp unnamed?(map) when is_map(map) and map_size(map) == 0, do: false
 
   defp unnamed?(map) when is_map(map) do
     Enum.any?(map, fn {key, value} -> key not in @not_sql_text and unnamed?(value) end)

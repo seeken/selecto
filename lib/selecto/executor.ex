@@ -23,6 +23,7 @@ defmodule Selecto.Executor do
   # The names the statement compiled before prepare_read/1 names (see
   # put_emitted_names/1); kept in the query only while it prepares.
   @emitted_names :selecto_emitted_names
+  @read_queries :selecto_read_queries
 
   @doc """
   Execute a query and return results with standardized error handling.
@@ -188,13 +189,18 @@ defmodule Selecto.Executor do
 
   # The sql_names of the functions the domain declares (UDFs).
   defp declared_functions(selecto) do
-    selecto
-    |> Selecto.UDF.functions()
-    |> Enum.flat_map(fn
-      {_id, %{} = spec} -> List.wrap(Map.get(spec, :sql_name) || Map.get(spec, "sql_name"))
-      _other -> []
-    end)
-    |> Enum.map(&to_string/1)
+    case Selecto.UDF.functions(selecto) do
+      functions when map_size(functions) == 0 ->
+        []
+
+      functions ->
+        functions
+        |> Enum.flat_map(fn
+          {_id, %{} = spec} -> List.wrap(Map.get(spec, :sql_name) || Map.get(spec, "sql_name"))
+          _other -> []
+        end)
+        |> Enum.map(&to_string/1)
+    end
   end
 
   @doc false
@@ -260,6 +266,8 @@ defmodule Selecto.Executor do
 
   @doc false
   # The queries one statement compiles, in read_scopes/1's order.
+  def read_queries(%{set: %{@read_queries => queries}}) when is_list(queries), do: queries
+
   def read_queries(selecto),
     do: selecto |> scopes([], [], [], [], :query, []) |> Enum.map(& &1.query)
 
@@ -374,25 +382,29 @@ defmodule Selecto.Executor do
 
     # VALUES lists and join-generated CTEs are emitted before the user CTEs,
     # and the user CTEs in dependency order (Selecto.Builder.Sql.visible_ctes/2).
-    before_user = visible ++ values_names(query) ++ generated_cte_names(query)
-
     bodies =
-      Enum.flat_map(ctes, fn spec ->
-        before = Sql.visible_ctes(query, spec)
-        recursive_part? = match?(%{type: :recursive}, spec)
-        # A recursive CTE's own name is visible to its recursive query.
-        own_name = if recursive_part?, do: cte_names([spec]), else: []
-        seen = before_user ++ cte_names(before) ++ own_name
-        part = if recursive_part?, do: :recursive_part, else: :cte_body
+      if ctes == [] do
+        []
+      else
+        before_user = visible ++ values_names(query) ++ generated_cte_names(query)
 
-        spec
-        |> cte_queries()
-        |> Enum.map(&Sql.own_ctes(&1, Sql.carried_ctes(query, spec)))
-        |> Enum.flat_map(fn body ->
-          [entry | rest] = scopes(body, seen, inside, roots, [], part, path)
-          [Map.put(entry, :cte_spec, spec) | rest]
+        Enum.flat_map(ctes, fn spec ->
+          before = Sql.visible_ctes(query, spec)
+          recursive_part? = match?(%{type: :recursive}, spec)
+          # A recursive CTE's own name is visible to its recursive query.
+          own_name = if recursive_part?, do: cte_names([spec]), else: []
+          seen = before_user ++ cte_names(before) ++ own_name
+          part = if recursive_part?, do: :recursive_part, else: :cte_body
+
+          spec
+          |> cte_queries()
+          |> Enum.map(&Sql.own_ctes(&1, Sql.carried_ctes(query, spec)))
+          |> Enum.flat_map(fn body ->
+            [entry | rest] = scopes(body, seen, inside, roots, [], part, path)
+            [Map.put(entry, :cte_spec, spec) | rest]
+          end)
         end)
-      end)
+      end
 
     [
       %{
@@ -416,45 +428,74 @@ defmodule Selecto.Executor do
   # already list (set members, a retarget origin,
   # subquery and LATERAL joins, CTE bodies).
   defp embedded_queries(query) do
-    set = Map.get(query, :set) || %{}
+    case Map.get(query, :set) do
+      %{} = set ->
+        # Only the query's own set: a domain or configuration may hold queries
+        # (query members) the query does not use.
+        set
+        |> Enum.reduce([], fn
+          {key, _val}, acc
+          when key in [:set_operations, :retarget_state, :ctes, :lateral_joins] ->
+            acc
 
-    set_part =
-      set
-      |> Map.drop([:set_operations, :retarget_state, :ctes, :lateral_joins])
-      |> Map.update(:dynamic_joins, %{}, fn joins ->
-        if is_map(joins),
-          do: Map.new(joins, fn {id, join} -> {id, drop_subquery_read(join)} end),
-          else: joins
-      end)
+          {:dynamic_joins, joins}, acc when is_map(joins) ->
+            Enum.reduce(joins, acc, fn {_id, join}, inner_acc ->
+              find_dynamic_join_queries(join, inner_acc)
+            end)
 
-    # Only the query's own set: a domain or configuration may hold queries
-    # (query members) the query does not use.
-    set_part
-    |> find_queries([])
-    |> Enum.reverse()
-    |> Enum.uniq()
+          {_key, value}, acc ->
+            find_queries(value, acc)
+        end)
+        |> case do
+          [] -> []
+          found -> found |> Enum.reverse() |> Enum.uniq()
+        end
+
+      _ ->
+        []
+    end
   end
 
-  defp drop_subquery_read(%{} = join) when not is_struct(join),
-    do: Map.drop(join, [:subquery_read, :subquery_query])
+  defp find_dynamic_join_queries(%{} = join, acc) when not is_struct(join) do
+    Enum.reduce(join, acc, fn
+      {key, _val}, inner_acc when key in [:subquery_read, :subquery_query] -> inner_acc
+      {_key, value}, inner_acc -> find_queries(value, inner_acc)
+    end)
+  end
 
-  defp drop_subquery_read(join), do: join
+  defp find_dynamic_join_queries(join, acc), do: find_queries(join, acc)
 
   defp find_queries(%Selecto{} = query, acc), do: [query | acc]
+
+  defp find_queries(value, acc) when is_binary(value) or is_atom(value) or is_number(value),
+    do: acc
+
+  defp find_queries([], acc), do: acc
 
   # A CASE, window, pivot, JSON or array spec, or any other struct a builder
   # compiles, may carry a query of its own.
   defp find_queries(%_{} = struct, acc), do: struct |> Map.from_struct() |> find_queries(acc)
+
+  defp find_queries(%{} = map, acc) when map_size(map) == 0, do: acc
 
   defp find_queries(%{} = map, acc) when not is_struct(map),
     do: Enum.reduce(map, acc, fn {_key, value}, acc -> find_queries(value, acc) end)
 
   defp find_queries(list, acc) when is_list(list), do: Enum.reduce(list, acc, &find_queries/2)
 
+  defp find_queries({a, b}, acc), do: find_queries(b, find_queries(a, acc))
+  defp find_queries({a, b, c}, acc), do: find_queries(c, find_queries(b, find_queries(a, acc)))
+
   defp find_queries(tuple, acc) when is_tuple(tuple),
-    do: tuple |> Tuple.to_list() |> find_queries(acc)
+    do: find_tuple_queries(tuple, tuple_size(tuple) - 1, acc)
 
   defp find_queries(_value, acc), do: acc
+
+  defp find_tuple_queries(_tuple, index, acc) when index < 0, do: acc
+
+  defp find_tuple_queries(tuple, index, acc) do
+    find_tuple_queries(tuple, index - 1, find_queries(elem(tuple, index), acc))
+  end
 
   @doc false
   # The names a CTE body defines for itself (its own CTEs and VALUES lists).
@@ -700,11 +741,12 @@ defmodule Selecto.Executor do
     # So does a RIGHT or FULL join the adapter does not have.
     :ok = Sql.check_outer_joins!(selecto)
     scopes = scopes(selecto, [], [], [], [], :query, [])
-    named = put_emitted_names(selecto, scopes)
+    queries = Enum.map(scopes, & &1.query)
+    named = selecto |> put_emitted_names(scopes) |> put_read_queries(queries)
     emitted = scanned_names(named)
 
-    with :ok <- Selecto.Tenant.Prefix.read(selecto, Enum.map(scopes, & &1.query)),
-         :ok <- no_scope_collision(Enum.map(scopes, &Map.put(&1, :emitted, emitted))),
+    with :ok <- Selecto.Tenant.Prefix.read(selecto, queries),
+         :ok <- check_scope_collision(scopes, emitted),
          {:ok, prepared} <- prepare_adapter_read(named) do
       prepared = drop_emitted_names(prepared)
       compile = compile_read(prepared, execution?)
@@ -767,6 +809,23 @@ defmodule Selecto.Executor do
     {:ok, compiled, joins_in_order, marked?, nodes}
   rescue
     exception -> {:raised, exception, __STACKTRACE__}
+  end
+
+  defp check_scope_collision([%{query: query, kind: :query, visible: []}], _emitted) do
+    set = Map.get(query, :set) || %{}
+
+    if List.wrap(Map.get(set, :ctes)) == [] and
+         List.wrap(Map.get(set, :values_clauses)) == [] and
+         dynamic_joins(query) == %{} and
+         generated_cte_names(query) == [] do
+      :ok
+    else
+      no_scope_collision([%{query: query, kind: :query, visible: [], emitted: :all}])
+    end
+  end
+
+  defp check_scope_collision(scopes, emitted) do
+    no_scope_collision(Enum.map(scopes, &Map.put(&1, :emitted, emitted)))
   end
 
   defp no_scope_collision(scopes) do
@@ -1184,8 +1243,13 @@ defmodule Selecto.Executor do
     _kind, _reason -> :all
   end
 
+  defp put_read_queries(%{set: set} = selecto, queries) when is_map(set),
+    do: %{selecto | set: Map.put(set, @read_queries, queries)}
+
+  defp put_read_queries(selecto, _queries), do: selecto
+
   defp drop_emitted_names(%{set: set} = selecto) when is_map(set),
-    do: %{selecto | set: Map.delete(set, @emitted_names)}
+    do: %{selecto | set: Map.drop(set, [@emitted_names, @read_queries])}
 
   defp drop_emitted_names(selecto), do: selecto
 
@@ -1357,7 +1421,6 @@ defmodule Selecto.Executor do
 
   defp execute_safe(selecto, opts, query_id, start_time, compile) do
     hook_options = hook_options(opts)
-    hook_snapshot = Hooks.snapshot_hooks()
 
     with {:ok, compiled} <- compile_and_check(selecto, opts, query_id, hook_options, compile) do
       hook_options =
@@ -1368,9 +1431,11 @@ defmodule Selecto.Executor do
       end
 
       result =
-        if run_in_caller?(selecto, opts, hook_snapshot) do
+        if run_in_caller?(selecto, opts) do
           with_adapter_timeout(opts, query_id, start_time, work)
         else
+          hook_snapshot = Hooks.snapshot_hooks()
+
           with_timeout_protection(selecto, opts, query_id, start_time, hook_snapshot, fn ->
             work.(nil)
           end)
@@ -1614,7 +1679,7 @@ defmodule Selecto.Executor do
     end
   end
 
-  defp run_in_caller?(selecto, _opts, _hook_snapshot) do
+  defp run_in_caller?(selecto, _opts) do
     transaction_engine?(selecto) or adapter_enforces_timeout?(runtime_adapter(selecto))
   end
 
@@ -1745,8 +1810,8 @@ defmodule Selecto.Executor do
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),
-         {:ok, selecto} <- prepare_read(selecto) do
-      guarded(selecto, opts, fn -> execute_with_metadata_work(selecto, opts) end)
+         {:ok, selecto, compile} <- prepare_read(selecto, execution_compile?(opts)) do
+      execute_metadata_safe(selecto, opts, compile)
     else
       {:error, %Selecto.Error{} = error} ->
         {:error, error}
@@ -1756,11 +1821,67 @@ defmodule Selecto.Executor do
     end
   end
 
-  defp execute_with_metadata_work(selecto, opts) do
+  defp execute_metadata_safe(selecto, opts, compile) do
+    start_time = System.monotonic_time(:millisecond)
+    query_id = query_id()
+
+    with {:ok, compiled} <- compile_and_check_metadata(selecto, opts, query_id, compile) do
+      work = fn -> execute_with_metadata_work(selecto, opts, compiled) end
+
+      if transaction_engine?(selecto) or adapter_enforces_timeout?(runtime_adapter(selecto)) do
+        with_adapter_timeout(opts, query_id, start_time, fn deadline ->
+          with_execution_deadline(deadline, work)
+        end)
+      else
+        with_timeout_protection(
+          selecto,
+          opts,
+          query_id,
+          start_time,
+          Hooks.snapshot_hooks(),
+          work
+        )
+      end
+    end
+  end
+
+  defp compile_and_check_metadata(selecto, opts, query_id, prepared) do
+    if opts[:analyze_complexity] == false do
+      {:ok, nil}
+    else
+      case compile(selecto, gen_sql_opts(opts), prepared) do
+        {:ok, compiled, nil} ->
+          with :ok <- analyze_query_complexity(selecto, opts, query_id, compiled.sql) do
+            {:ok, compiled}
+          end
+
+        {:ok, compiled, joins_in_order} ->
+          analysis = ComplexityAnalyzer.analyze_resolved(selecto, joins_in_order, opts)
+
+          with :ok <- complexity_outcome(analysis, query_id, compiled.sql) do
+            {:ok, compiled}
+          end
+
+        {:raised, %Selecto.Builder.ScopeRefusal{} = refusal, _stacktrace} ->
+          {:error, Selecto.Error.from_reason(refusal)}
+
+        {:raised, exception, _stacktrace} ->
+          with :ok <- analyze_query_complexity(selecto, opts, query_id, nil) do
+            {:error, Selecto.Error.from_reason(exception)}
+          end
+      end
+    end
+  end
+
+  defp execute_with_metadata_work(selecto, opts, compiled) do
     start_time = System.monotonic_time(:millisecond)
 
     try do
-      {query, aliases, params} = Selecto.gen_sql(selecto, opts)
+      {query, aliases, params} =
+        case compiled do
+          %{sql: sql, aliases: aliases, params: params} -> {sql, aliases, params}
+          nil -> Selecto.gen_sql(selecto, opts)
+        end
 
       # Track the SQL and params for metadata
       sql_metadata = %{

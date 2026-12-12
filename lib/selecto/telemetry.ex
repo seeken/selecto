@@ -103,22 +103,26 @@ defmodule Selecto.Telemetry do
       Selecto.Telemetry.Native.run(
         event,
         Map.merge(Context.current_operation() || %{}, sanitize_metadata(metadata)),
-        fn -> native_span(event, metadata, fun, started) end
+        fn -> native_span(event, metadata, fun, started, true) end
       )
     else
-      native_span(event, metadata, fun, started)
+      native_span(event, metadata, fun, started, false)
     end
   end
 
-  defp native_span(event, metadata, fun, started) do
+  defp native_span(event, metadata, fun, started, runtime_enabled?) do
     inherited = Context.current_operation() || Selecto.Telemetry.Native.operation_context()
 
     metadata =
-      inherited |> Map.merge(sanitize_metadata(metadata)) |> Map.put_new(:schema_version, 1)
+      if map_size(metadata) == 0 do
+        Map.put_new(inherited, :schema_version, 1)
+      else
+        inherited |> Map.merge(sanitize_metadata(metadata)) |> Map.put_new(:schema_version, 1)
+      end
 
     {started_at, system_time} = started || {System.monotonic_time(), System.system_time()}
 
-    if Selecto.Telemetry.Runtime.enabled?(),
+    if runtime_enabled?,
       do: Selecto.Telemetry.Runtime.native_clock(event, started_at, system_time)
 
     span_context = make_ref()
@@ -136,7 +140,7 @@ defmodule Selecto.Telemetry do
         stop = Map.merge(metadata, result_metadata(result))
         ended_at = System.monotonic_time()
 
-        if Selecto.Telemetry.Runtime.enabled?(),
+        if runtime_enabled?,
           do: Selecto.Telemetry.Runtime.native_end(event, ended_at)
 
         :telemetry.execute(
@@ -151,11 +155,19 @@ defmodule Selecto.Telemetry do
         result
       rescue
         exception ->
-          emit_exception(event, started_at, metadata, :error, exception.__struct__)
+          emit_exception(
+            event,
+            started_at,
+            metadata,
+            :error,
+            exception.__struct__,
+            runtime_enabled?
+          )
+
           reraise exception, __STACKTRACE__
       catch
         kind, reason ->
-          emit_exception(event, started_at, metadata, kind, reason_type(reason))
+          emit_exception(event, started_at, metadata, kind, reason_type(reason), runtime_enabled?)
           :erlang.raise(kind, reason, __STACKTRACE__)
       end
     end)
@@ -202,10 +214,10 @@ defmodule Selecto.Telemetry do
   def result_metadata({:error, _reason}), do: %{outcome: :error, error_category: :unknown}
   def result_metadata(_result), do: %{outcome: :ok}
 
-  defp emit_exception(event, started_at, metadata, kind, reason_type) do
+  defp emit_exception(event, started_at, metadata, kind, reason_type, runtime_enabled?) do
     ended_at = System.monotonic_time()
 
-    if Selecto.Telemetry.Runtime.enabled?(),
+    if runtime_enabled?,
       do: Selecto.Telemetry.Runtime.native_end(event, ended_at)
 
     :telemetry.execute(
@@ -259,40 +271,42 @@ defmodule Selecto.Telemetry do
 
   defp adapter_name(_), do: :unknown
 
-  defp sanitize_metadata(metadata) do
-    vocabularies = %{
-      outcome: [:ok, :rejected, :timeout, :error, :cancelled],
-      error_category: [
-        :validation,
-        :connection,
-        :query,
-        :transformation,
-        :configuration,
-        :unknown,
-        :internal
-      ],
-      operation_kind: [
-        :execute,
-        :execute_with_metadata,
-        :count,
-        :execute_one,
-        :stream_open,
-        :validate,
-        :projection_sum,
-        :write_preview,
-        :write_execute,
-        :dry_run
-      ],
-      cache_result: [:hit, :miss],
-      stream_result: [:completed, :cancelled, :error, :exit, :throw],
-      result: [:committed, :rolled_back, :replayed, :previewed, :rejected, :error],
-      status: [:ok, :error, :unknown],
-      authoritative: [true, false]
-    }
+  @metadata_vocabularies %{
+    outcome: [:ok, :rejected, :timeout, :error, :cancelled],
+    error_category: [
+      :validation,
+      :connection,
+      :query,
+      :transformation,
+      :configuration,
+      :unknown,
+      :internal
+    ],
+    operation_kind: [
+      :execute,
+      :execute_with_metadata,
+      :count,
+      :execute_one,
+      :stream_open,
+      :validate,
+      :projection_sum,
+      :write_preview,
+      :write_execute,
+      :dry_run
+    ],
+    cache_result: [:hit, :miss],
+    stream_result: [:completed, :cancelled, :error, :exit, :throw],
+    result: [:committed, :rolled_back, :replayed, :previewed, :rejected, :error],
+    status: [:ok, :error, :unknown],
+    authoritative: [true, false]
+  }
 
+  defp sanitize_metadata(metadata) when map_size(metadata) == 0, do: %{}
+
+  defp sanitize_metadata(metadata) do
     Enum.reduce(metadata, %{}, fn {key, value}, acc ->
       cond do
-        Map.has_key?(vocabularies, key) and value in vocabularies[key] ->
+        Map.has_key?(@metadata_vocabularies, key) and value in @metadata_vocabularies[key] ->
           Map.put(acc, key, value)
 
         key == :status and

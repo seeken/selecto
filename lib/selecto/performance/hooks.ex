@@ -119,20 +119,24 @@ defmodule Selecto.Performance.Hooks do
   Each hook receives the context and should return an updated context.
   """
   def run_hooks(hook_point, context) when hook_point in @hook_points do
-    hooks = get_hooks(hook_point)
+    case get_hooks(hook_point) do
+      [] ->
+        context
 
-    Enum.reduce(hooks, context, fn hook_fn, ctx ->
-      try do
-        hook_fn.(ctx)
-      rescue
-        error ->
-          # Log hook errors but don't break execution
-          require Logger
-          alias Selecto.LogSanitizer
-          Logger.error("Hook error at #{hook_point}: #{LogSanitizer.sanitize_error(error)}")
-          ctx
-      end
-    end)
+      hooks ->
+        Enum.reduce(hooks, context, fn hook_fn, ctx ->
+          try do
+            hook_fn.(ctx)
+          rescue
+            error ->
+              # Log hook errors but don't break execution
+              require Logger
+              alias Selecto.LogSanitizer
+              Logger.error("Hook error at #{hook_point}: #{LogSanitizer.sanitize_error(error)}")
+              ctx
+          end
+        end)
+    end
   end
 
   @doc """

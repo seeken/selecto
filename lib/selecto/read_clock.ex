@@ -11,6 +11,7 @@ defmodule Selecto.ReadClock do
   @context_key {__MODULE__, :context}
   @consulted_key {__MODULE__, :consulted}
   @builder_key {__MODULE__, :builder}
+  @session_timezone_key {__MODULE__, :session_timezone}
   @clock_required {__MODULE__, :clock_required}
 
   @tokens ~w(yesterday end_of_last_week end_of_last_month end_of_last_quarter end_of_last_year)
@@ -106,17 +107,20 @@ defmodule Selecto.ReadClock do
     do: as_own_read(fn -> do_with_read(release(query), opts, fun, clock) end)
 
   defp do_with_read(query, opts, fun, clock) do
-    # Ordering equivalence may compile selected clock expressions. Validate on
-    # a disposable connection-free query so that even that path cannot issue
-    # a session-zone lookup before a structural refusal.
-    # A query without a runtime has no connection to protect; the read itself
-    # reports it as an execution error rather than raising here.
-    structural =
-      if match?(%Selecto.Runtime.Context{}, query.runtime),
-        do: Selecto.with_runtime_connection(query, :compile_only),
-        else: query
+    if Selecto.GroupingSets.mode(query) in [:cube, :grouping_sets] do
+      # Ordering equivalence may compile selected clock expressions. Validate on
+      # a disposable connection-free query so that even that path cannot issue
+      # a session-zone lookup before a structural refusal.
+      # A query without a runtime has no connection to protect; the read itself
+      # reports it as an execution error rather than raising here.
+      structural =
+        if match?(%Selecto.Runtime.Context{}, query.runtime),
+          do: Selecto.with_runtime_connection(query, :compile_only),
+          else: query
 
-    :ok = with_context(structural, fn -> Selecto.GroupingSets.check!(structural) end)
+      :ok = with_context(structural, fn -> Selecto.GroupingSets.check!(structural) end)
+    end
+
     adapter = RuntimeContext.adapter(query)
     session_clock? = session_clock?(query)
     samples? = samples?(query, opts)
@@ -197,6 +201,8 @@ defmodule Selecto.ReadClock do
   # attempt leaves nothing in the counts of a compile around it.
   defp attempt(query, fun) do
     counts = Provenance.counts()
+    owning_capture? = is_nil(Process.get(@session_timezone_key))
+    if owning_capture?, do: Process.put(@session_timezone_key, :capture)
 
     try do
       fun.(put_in(query.set[:read_clock_resolved], false))
@@ -204,8 +210,36 @@ defmodule Selecto.ReadClock do
       :throw, @clock_required ->
         Provenance.restore_counts(counts)
         @clock_required
+    after
+      if owning_capture?, do: Process.delete(@session_timezone_key)
     end
   end
+
+  @doc false
+  def record_session_timezone(zone) when is_binary(zone) do
+    if Process.get(@session_timezone_key) != nil do
+      Process.put(@session_timezone_key, {:ok, zone})
+    end
+
+    :ok
+  end
+
+  def record_session_timezone(_), do: :ok
+
+  @doc false
+  def consume_session_timezone do
+    case Process.get(@session_timezone_key) do
+      {:ok, zone} when is_binary(zone) ->
+        Process.put(@session_timezone_key, :capture)
+        {:ok, if(valid_zone?(zone), do: zone, else: "UTC")}
+
+      _ ->
+        :none
+    end
+  end
+
+  @doc false
+  def demand_clock!, do: clock_required!()
 
   defp read_clocked(query, opts, fun, :sample),
     do: with({:ok, prepared} <- snapshot(query, opts), do: fun.(prepared))
@@ -322,6 +356,7 @@ defmodule Selecto.ReadClock do
 
       query = put_in(query.set[:read_today], today)
       query = put_in(query.set[:read_clock_resolved], true)
+      record_session_timezone(zone)
       # The dated-clock path owns token arithmetic and its wire echo.
       {:ok, resolve(query, today)}
     end
@@ -391,6 +426,9 @@ defmodule Selecto.ReadClock do
         {:error, Selecto.Error.connection_error("Invalid database clock date")}
     end
   end
+
+  defp valid_zone?("UTC"), do: true
+  defp valid_zone?("Etc/UTC"), do: true
 
   defp valid_zone?(zone) when is_binary(zone),
     do: match?({:ok, _}, DateTime.now(zone, Tzdata.TimeZoneDatabase))
@@ -623,7 +661,8 @@ defmodule Selecto.ReadClock do
 
   defp isolated(fun) do
     outer =
-      for key <- [@context_key, @consulted_key, @builder_key], do: {key, Process.delete(key)}
+      for key <- [@context_key, @consulted_key, @builder_key, @session_timezone_key],
+          do: {key, Process.delete(key)}
 
     try do
       fun.()

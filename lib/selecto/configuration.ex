@@ -126,10 +126,13 @@ defmodule Selecto.Configuration do
 
     # Validate and build metadata before acquiring a connection. Invalid
     # declarations must not open an adapter-owned resource on their way out.
+    config = configure_domain(domain, extension_specs)
+
     config =
-      configure_domain(domain, extension_specs)
+      config
       |> Map.put(:domain_relations, Relations.index(domain))
       |> Map.put(:domain_text, Provenance.domain_text(domain))
+      |> Map.put(:joins_text, Provenance.joins_text_index(Map.get(config, :joins, %{})))
 
     policy = Selecto.Policy.new!(domain, config, opts)
 

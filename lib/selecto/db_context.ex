@@ -222,29 +222,37 @@ defmodule Selecto.DBContext do
         _ -> nil
       end
 
-    config =
-      config || %{allowed_roles: [], allowed_settings: [], mode: :optional, tenant_binding: nil}
+    db_context = Keyword.get(opts, :db_context)
 
-    # An execution cannot supply a prevalidated context or trusted declarations.
-    opts = Keyword.delete(opts, :selecto_db_context)
+    if is_nil(config) and is_nil(db_context) do
+      if Keyword.has_key?(opts, :selecto_db_context),
+        do: {:ok, Keyword.delete(opts, :selecto_db_context)},
+        else: {:ok, opts}
+    else
+      config =
+        config || %{allowed_roles: [], allowed_settings: [], mode: :optional, tenant_binding: nil}
 
-    with :ok <- request_keys(Keyword.get(opts, :db_context)),
-         :ok <- backend_admission(selecto, Keyword.get(opts, :db_context)),
-         {:ok, context} <- normalize(Keyword.get(opts, :db_context), config),
-         :ok <- supported(selecto, context),
-         :ok <- tenant(context, config.tenant_binding, Selecto.Tenant.tenant(selecto)) do
-      if context do
-        Selecto.Telemetry.Runtime.db_context_role(context.role)
+      # An execution cannot supply a prevalidated context or trusted declarations.
+      opts = Keyword.delete(opts, :selecto_db_context)
 
-        {:ok,
-         opts
-         |> Keyword.put(
-           :selecto_db_context,
-           Map.put(context, :identity, Map.get(config, :identity))
-         )
-         |> Keyword.put(:cache, false)}
-      else
-        {:ok, opts}
+      with :ok <- request_keys(db_context),
+           :ok <- backend_admission(selecto, db_context),
+           {:ok, context} <- normalize(db_context, config),
+           :ok <- supported(selecto, context),
+           :ok <- tenant(context, config.tenant_binding, Selecto.Tenant.tenant(selecto)) do
+        if context do
+          Selecto.Telemetry.Runtime.db_context_role(context.role)
+
+          {:ok,
+           opts
+           |> Keyword.put(
+             :selecto_db_context,
+             Map.put(context, :identity, Map.get(config, :identity))
+           )
+           |> Keyword.put(:cache, false)}
+        else
+          {:ok, opts}
+        end
       end
     end
   end

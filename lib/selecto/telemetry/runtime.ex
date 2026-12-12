@@ -34,7 +34,14 @@ defmodule Selecto.Telemetry.Runtime do
   @dimensions ~w(selecto.surface selecto.operation.kind selecto.query.shape selecto.outcome selecto.error.category error.type selecto.refusal.code selecto.budget.exhausted selecto.cache.result selecto.stream.result selecto.write.phase selecto.write.result db.system.name db.operation.name http.request.method http.route http.response.status_code url.scheme mcp.method.name gen_ai.tool.name gen_ai.operation.name network.transport mcp.protocol.version)
 
   def config, do: Process.get({__MODULE__, :config}, %{})
-  def enabled?, do: map_size(config()) > 0
+
+  def enabled? do
+    case Process.get({__MODULE__, :config}) do
+      %{} = config when map_size(config) > 0 -> true
+      _ -> false
+    end
+  end
+
   @doc false
   def db_context_role(role) when is_binary(role) do
     if ref = current(), do: put(ref, "selecto.db_context.role", role)

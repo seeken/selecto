@@ -37,10 +37,19 @@ defmodule Selecto.Tenant.Prefix do
     end
   end
 
-  def read(selecto, queries \\ nil) do
-    if prefix_present?(selecto) or
-         (is_list(queries) and Enum.any?(queries, &(not is_nil(attached(&1))))) do
+  def read(selecto, queries \\ nil)
+
+  def read(selecto, queries) when is_list(queries) do
+    if not is_nil(attached(selecto)) or Enum.any?(queries, &(not is_nil(attached(&1)))) do
       read_prefixed(selecto, queries)
+    else
+      :ok
+    end
+  end
+
+  def read(selecto, nil) do
+    if prefix_present?(selecto) do
+      read_prefixed(selecto, nil)
     else
       :ok
     end
@@ -50,15 +59,34 @@ defmodule Selecto.Tenant.Prefix do
   defp prefix_present?(%Selecto{} = query),
     do: not is_nil(attached(query)) or prefix_present?(query.set)
 
-  defp prefix_present?(map) when is_map(map),
-    do: map |> Map.values() |> Enum.any?(&prefix_present?/1)
+  defp prefix_present?(value)
+       when is_binary(value) or is_atom(value) or is_number(value),
+       do: false
 
+  defp prefix_present?([]), do: false
   defp prefix_present?(list) when is_list(list), do: Enum.any?(list, &prefix_present?/1)
 
+  defp prefix_present?({a, b}), do: prefix_present?(a) or prefix_present?(b)
+
+  defp prefix_present?({a, b, c}),
+    do: prefix_present?(a) or prefix_present?(b) or prefix_present?(c)
+
   defp prefix_present?(tuple) when is_tuple(tuple),
-    do: tuple |> Tuple.to_list() |> prefix_present?()
+    do: tuple_prefix_present?(tuple, tuple_size(tuple) - 1)
+
+  defp prefix_present?(%_{} = struct), do: struct |> Map.from_struct() |> prefix_present?()
+  defp prefix_present?(map) when is_map(map) and map_size(map) == 0, do: false
+
+  defp prefix_present?(map) when is_map(map),
+    do: Enum.any?(map, fn {_key, value} -> prefix_present?(value) end)
 
   defp prefix_present?(_), do: false
+
+  defp tuple_prefix_present?(_tuple, index) when index < 0, do: false
+
+  defp tuple_prefix_present?(tuple, index) do
+    prefix_present?(elem(tuple, index)) or tuple_prefix_present?(tuple, index - 1)
+  end
 
   defp read_prefixed(selecto, queries) do
     prefix = attached(selecto)

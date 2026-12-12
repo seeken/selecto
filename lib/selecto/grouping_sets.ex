@@ -78,7 +78,10 @@ defmodule Selecto.GroupingSets do
   no grouping), `:rollup`, `:cube` or `:grouping_sets`.
   """
   @spec mode(Selecto.Types.t() | list()) :: mode()
+  def mode(%{set: %{group_by: []}}), do: :plain
   def mode(%{set: set}), do: set |> Map.get(:group_by, []) |> mode()
+
+  def mode([]), do: :plain
 
   def mode(group_by) when is_list(group_by) do
     cond do
