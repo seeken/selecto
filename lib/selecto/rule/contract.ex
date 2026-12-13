@@ -8,7 +8,7 @@ defmodule Selecto.Rule.Contract do
 
   alias Selecto.Domain
   alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Rule.Pattern
+  alias Selecto.Rule.{CompiledPlan, Pattern}
 
   @schema "selecto.data_rules.v1"
   @rules_keys ~w(schema definitions normalizers bindings)
@@ -44,7 +44,8 @@ defmodule Selecto.Rule.Contract do
             bindings: %{},
             fingerprint: nil,
             required_features: [],
-            origins: %{}
+            origins: %{},
+            compiled: nil
 
   @type t :: %__MODULE__{}
 
@@ -1508,7 +1509,12 @@ defmodule Selecto.Rule.Contract do
 
     fingerprint = semantic_fingerprint(semantic)
 
-    %{contract | fingerprint: fingerprint, required_features: features}
+    %{
+      contract
+      | fingerprint: fingerprint,
+        required_features: features,
+        compiled: CompiledPlan.build(contract)
+    }
   end
 
   defp required_features(contract, bindings) do

@@ -277,6 +277,46 @@ defmodule Selecto.AnalyticsTest do
     end
   end
 
+  test "native delimited encoder matches canonical CSV/TSV quoting, formula, JSON, and fallback rules" do
+    alias Selecto.Analytics.Native
+
+    headers = ["id", "label", "exact", "nested", "formula", "empty"]
+
+    rows = [
+      [1, "Renée\t東京", "1.2500", [%{"code" => "A", "value" => 3}], "=2+2", nil],
+      [2, "Renée, 東京", "-0.5000", %{"k" => "v", "a" => [1, 2]}, "+SUM(1,2)", "x"],
+      [3, "line\nbreak", "12", [], "@cmd", "say \"hi\""],
+      [4, "plain", "0.0001", %{"nested" => %{"deep" => [true, false, nil]}}, "-1", ""],
+      [5, "  =spaced", -42, %{}, %{"z" => "a\"b\\c\n", "a" => 1, "m" => 2}, true],
+      [6, "\u00a0+nbsp", 123_456_789_012, [1, 2], ["a", "b"], false]
+    ]
+
+    if Native.loaded?() do
+      assert {:ok, csv} = Native.encode_delimited(headers, rows, 6, ?,)
+
+      expected_lines = [
+        "id,label,exact,nested,formula,empty",
+        "1,\"Renée\t東京\",1.2500,\"[{\"\"code\"\":\"\"A\"\",\"\"value\"\":3}]\",'=2+2,",
+        "2,\"Renée, 東京\",'-0.5000,\"{\"\"a\"\":[1,2],\"\"k\"\":\"\"v\"\"}\",\"'+SUM(1,2)\",x",
+        "3,\"line\nbreak\",12,[],'@cmd,\"say \"\"hi\"\"\"",
+        "4,plain,0.0001,\"{\"\"nested\"\":{\"\"deep\"\":[true,false,null]}}\",'-1,",
+        "5,'  =spaced,'-42,{},\"{\"\"a\"\":1,\"\"m\"\":2,\"\"z\"\":\"\"a\\\"\"b\\\\c\\n\"\"}\",true",
+        "6,\"'\u00a0+nbsp\",123456789012,\"[1,2]\",\"[\"\"a\"\",\"\"b\"\"]\",false"
+      ]
+
+      assert csv == Enum.join(expected_lines, "\r\n") <> "\r\n"
+
+      # Fallback on invalid UTF-8, structs, floats, and non-binary map keys
+      assert :fallback = Native.encode_delimited(["a"], [[<<0xFF, 0xFE>>]], 1, ?,)
+      assert :fallback = Native.encode_delimited(["a"], [[%{"k" => <<0xFF>>}]], 1, ?,)
+      assert :fallback = Native.encode_delimited(["a"], [[Decimal.new("1.5")]], 1, ?,)
+      assert :fallback = Native.encode_delimited(["a"], [[%{atom_key: 1}]], 1, ?,)
+      assert :fallback = Native.encode_delimited(["a"], [[1.5]], 1, ?,)
+    else
+      assert :fallback = Native.encode_delimited(headers, rows, 6, ?,)
+    end
+  end
+
   defp domain(column) do
     %{
       name: "Quantitative",

@@ -840,7 +840,11 @@ defmodule SelectoUpdato.RuleValidation do
   end
 
   defp select_rule_bindings(%Contract{} = rules, predicate) do
-    %{rules | bindings: Map.filter(rules.bindings, fn {_id, binding} -> predicate.(binding) end)}
+    %{
+      rules
+      | bindings: Map.filter(rules.bindings, fn {_id, binding} -> predicate.(binding) end),
+        compiled: nil
+    }
   end
 
   defp first_subject_segment(%{subject: %{path: [segment | _]}}), do: to_string(segment)

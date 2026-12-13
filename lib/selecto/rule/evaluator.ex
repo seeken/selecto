@@ -6,7 +6,7 @@ defmodule Selecto.Rule.Evaluator do
   as obligations until a host supplies the corresponding authoritative stage.
   """
 
-  alias Selecto.Rule.{Budget, Contract, Pattern, Result}
+  alias Selecto.Rule.{Budget, CompiledPlan, Contract, FastEvaluator, Pattern, Result}
 
   @missing :__selecto_rule_missing__
   @messages %{
@@ -65,6 +65,11 @@ defmodule Selecto.Rule.Evaluator do
         else: []
 
     %Result{values: %{}, disposition: :error, outcomes: outcomes}
+  end
+
+  def evaluate(%Contract{bindings: bindings, compiled: %CompiledPlan{} = plan}, scope, values, opts)
+      when map_size(bindings) == plan.binding_count do
+    FastEvaluator.evaluate(plan, scope, values, opts)
   end
 
   def evaluate(%Contract{} = contract, scope, values, opts) do
@@ -491,7 +496,7 @@ defmodule Selecto.Rule.Evaluator do
 
   defp evaluate_node(%{"op" => "text.length"} = test, value, _opts) when is_binary(value) do
     check_bounds(
-      value |> String.to_charlist() |> length(),
+      count_unicode_scalars(value, 0),
       test,
       :invalid_text_length,
       "text length is outside its declared bounds"
@@ -681,13 +686,13 @@ defmodule Selecto.Rule.Evaluator do
       keys = Enum.map(value, fn item -> Enum.map(paths, &fetch_path(item, &1, opts)) end)
       Budget.value(keys, Keyword.fetch!(opts, :rule_budget))
 
-      if Enum.any?(keys, fn key -> Enum.any?(key, &(&1 == @missing)) end),
-        do: failed(:missing_unique_field, "collection uniqueness fields are missing"),
-        else:
-          if(length(keys) == length(Enum.uniq(Enum.map(keys, &json_key/1))),
-            do: :passed,
-            else: failed(:duplicate_collection_value, "collection contains duplicate values")
-          )
+      if Enum.any?(keys, fn key -> Enum.any?(key, &(&1 == @missing)) end) do
+        failed(:missing_unique_field, "collection uniqueness fields are missing")
+      else
+        if unique_json_keys?(keys, MapSet.new()),
+          do: :passed,
+          else: failed(:duplicate_collection_value, "collection contains duplicate values")
+      end
     end
   end
 
@@ -875,7 +880,7 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp normalize_step(%{"op" => "text.trim"}, value) when is_binary(value),
-    do: {:ok, Regex.replace(~r/\A[ \t\r\n\v\f]+|[ \t\r\n\v\f]+\z/, value, "")}
+    do: {:ok, ascii_trim(value)}
 
   defp normalize_step(%{"op" => "text.uppercase"}, value) when is_binary(value),
     do: ascii_case(value, :upcase)
@@ -886,8 +891,11 @@ defmodule Selecto.Rule.Evaluator do
   defp normalize_step(%{"op" => "text.nfc"}, value) when is_binary(value),
     do: {:ok, :unicode.characters_to_nfc_binary(value)}
 
-  defp normalize_step(%{"op" => "text.line_endings"}, value) when is_binary(value),
-    do: {:ok, value |> String.replace("\r\n", "\n") |> String.replace("\r", "\n")}
+  defp normalize_step(%{"op" => "text.line_endings"}, value) when is_binary(value) do
+    if :binary.match(value, "\r") == :nomatch,
+      do: {:ok, value},
+      else: {:ok, value |> String.replace("\r\n", "\n") |> String.replace("\r", "\n")}
+  end
 
   defp normalize_step(%{"op" => "text.empty_to_null"}, ""), do: {:ok, nil}
 
@@ -897,13 +905,44 @@ defmodule Selecto.Rule.Evaluator do
   defp normalize_step(_step, _value),
     do: {:error, %{code: :normalizer_type, message: "text normalizer requires text"}}
 
-  defp ascii_case(value, direction) do
-    if value |> :binary.bin_to_list() |> Enum.all?(&(&1 < 128)) do
-      {:ok, apply(String, direction, [value, :ascii])}
+  defp ascii_trim(bin) do
+    sz = byte_size(bin)
+    left = trim_left_idx(bin, 0, sz)
+
+    if left == sz do
+      ""
     else
-      {:error, %{code: :normalizer_profile, message: "ascii_v1 normalizer requires ASCII text"}}
+      right = trim_right_idx(bin, sz - 1, left)
+      if left == 0 and right == sz - 1, do: bin, else: :binary.part(bin, left, right - left + 1)
     end
   end
+
+  defp trim_left_idx(_bin, idx, sz) when idx >= sz, do: sz
+
+  defp trim_left_idx(bin, idx, sz) do
+    b = :binary.at(bin, idx)
+    if b == ?\s or (b >= ?\t and b <= ?\r), do: trim_left_idx(bin, idx + 1, sz), else: idx
+  end
+
+  defp trim_right_idx(_bin, idx, left) when idx <= left, do: left
+
+  defp trim_right_idx(bin, idx, left) do
+    b = :binary.at(bin, idx)
+    if b == ?\s or (b >= ?\t and b <= ?\r), do: trim_right_idx(bin, idx - 1, left), else: idx
+  end
+
+  defp ascii_case(value, :upcase), do: ascii_upcase(value, <<>>)
+  defp ascii_case(value, :downcase), do: ascii_downcase(value, <<>>)
+
+  defp ascii_upcase(<<>>, acc), do: {:ok, acc}
+  defp ascii_upcase(<<b, rest::binary>>, acc) when b >= ?a and b <= ?z, do: ascii_upcase(rest, <<acc::binary, b - 32>>)
+  defp ascii_upcase(<<b, rest::binary>>, acc) when b < 128, do: ascii_upcase(rest, <<acc::binary, b>>)
+  defp ascii_upcase(_, _acc), do: {:error, %{code: :normalizer_profile, message: "ascii_v1 normalizer requires ASCII text"}}
+
+  defp ascii_downcase(<<>>, acc), do: {:ok, acc}
+  defp ascii_downcase(<<b, rest::binary>>, acc) when b >= ?A and b <= ?Z, do: ascii_downcase(rest, <<acc::binary, b + 32>>)
+  defp ascii_downcase(<<b, rest::binary>>, acc) when b < 128, do: ascii_downcase(rest, <<acc::binary, b>>)
+  defp ascii_downcase(_, _acc), do: {:error, %{code: :normalizer_profile, message: "ascii_v1 normalizer requires ASCII text"}}
 
   defp check_bounds(actual, test, code, message) do
     valid =
@@ -1121,6 +1160,17 @@ defmodule Selecto.Rule.Evaluator do
     json_equal?(left, right)
   end
 
+  defp count_unicode_scalars(<<>>, n), do: n
+  defp count_unicode_scalars(<<b, rest::binary>>, n) when b < 128, do: count_unicode_scalars(rest, n + 1)
+  defp count_unicode_scalars(<<_::utf8, rest::binary>>, n), do: count_unicode_scalars(rest, n + 1)
+
+  defp unique_json_keys?([], _seen), do: true
+
+  defp unique_json_keys?([key | rest], seen) do
+    k = json_key(key)
+    if MapSet.member?(seen, k), do: false, else: unique_json_keys?(rest, MapSet.put(seen, k))
+  end
+
   defp json_key(%Decimal{} = v),
     do: {:decimal, v |> Decimal.normalize() |> Decimal.to_string(:normal)}
 
@@ -1146,9 +1196,21 @@ defmodule Selecto.Rule.Evaluator do
   defp fetch_path(map, [segment | rest], opts) when is_map(map) do
     Budget.spend(Keyword.fetch!(opts, :rule_budget), map_size(map) + 1)
 
-    case Enum.find(map, fn {key, _value} -> to_string(key) == segment end) do
-      nil -> @missing
-      {_key, value} -> fetch_path(value, rest, opts)
+    case Map.fetch(map, segment) do
+      {:ok, value} ->
+        fetch_path(value, rest, opts)
+
+      :error ->
+        try do
+          atom = String.to_existing_atom(segment)
+
+          case Map.fetch(map, atom) do
+            {:ok, value} -> fetch_path(value, rest, opts)
+            :error -> @missing
+          end
+        rescue
+          ArgumentError -> @missing
+        end
     end
   end
 
@@ -1160,15 +1222,33 @@ defmodule Selecto.Rule.Evaluator do
   defp put_path(map, [segment], value, opts) when is_map(map) do
     Budget.spend(Keyword.fetch!(opts, :rule_budget), map_size(map) + 1)
 
-    case Enum.find(Map.keys(map), &(to_string(&1) == segment)) do
-      nil -> Map.put(map, segment, value)
-      key -> Map.put(map, key, value)
+    if Map.has_key?(map, segment) do
+      Map.put(map, segment, value)
+    else
+      try do
+        atom = String.to_existing_atom(segment)
+        if Map.has_key?(map, atom), do: Map.put(map, atom, value), else: Map.put(map, segment, value)
+      rescue
+        ArgumentError -> Map.put(map, segment, value)
+      end
     end
   end
 
   defp put_path(map, [segment | rest], value, opts) when is_map(map) do
     Budget.spend(Keyword.fetch!(opts, :rule_budget), map_size(map) + 1)
-    key = Enum.find(Map.keys(map), segment, &(to_string(&1) == segment))
+
+    key =
+      if Map.has_key?(map, segment) do
+        segment
+      else
+        try do
+          atom = String.to_existing_atom(segment)
+          if Map.has_key?(map, atom), do: atom, else: segment
+        rescue
+          ArgumentError -> segment
+        end
+      end
+
     child = Map.get(map, key, %{})
     Map.put(map, key, put_path(child, rest, value, opts))
   end

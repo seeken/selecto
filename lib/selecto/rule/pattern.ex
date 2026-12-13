@@ -1,6 +1,8 @@
 defmodule Selecto.Rule.Pattern do
   @moduledoc false
 
+  import Bitwise
+
   alias Selecto.Rule.Budget
 
   defmodule Invalid do
@@ -9,110 +11,335 @@ defmodule Selecto.Rule.Pattern do
   end
 
   @states 512
+  @max_dfa_states 254
+  @dead_state 255
   @escaped ~c"\\.[]{}()|?*+-^$"
-  defstruct [:states, :start, :finish]
 
-  def compile(source) when is_binary(source) and byte_size(source) in 1..256 do
-    if not Enum.all?(:binary.bin_to_list(source), &(&1 < 128)), do: invalid()
+  defstruct [
+    :states,
+    :start,
+    :finish,
+    :state_count,
+    :dfa_full,
+    :accept_full,
+    :dfa_search,
+    :accept_search,
+    :nfa_start_mask,
+    :nfa_finish_bit,
+    :nfa_pred_states
+  ]
+
+  def compile(source), do: compile(source, :both)
+
+  def compile(source, mode)
+      when is_binary(source) and byte_size(source) in 1..256 and mode in ["full", "search", :both] do
+    if not ascii_binary?(source), do: invalid()
     {ast, []} = alternate(:binary.bin_to_list(source), 0)
-    {{start, finish}, {states, _count}} = build(ast, {%{}, 0})
-    {:ok, %__MODULE__{states: states, start: start, finish: finish}}
+    {{start, finish}, {states, count}} = build(ast, {%{}, 0})
+
+    {start_mask, finish_bit, pred_states} = prepare_bitmask_nfa(states, count, start, finish)
+
+    {dfa_full, accept_full} =
+      if mode in ["full", :both] do
+        build_dfa(start_mask, finish_bit, pred_states, false)
+      else
+        {nil, nil}
+      end
+
+    {dfa_search, accept_search} =
+      if mode in ["search", :both] do
+        build_dfa(start_mask, finish_bit, pred_states, true)
+      else
+        {nil, nil}
+      end
+
+    {:ok,
+     %__MODULE__{
+       states: states,
+       start: start,
+       finish: finish,
+       state_count: count,
+       dfa_full: dfa_full,
+       accept_full: accept_full,
+       dfa_search: dfa_search,
+       accept_search: accept_search,
+       nfa_start_mask: start_mask,
+       nfa_finish_bit: finish_bit,
+       nfa_pred_states: pred_states
+     }}
   rescue
     Budget.Limit -> {:error, :evaluation_limit}
     _error in [Invalid, MatchError] -> {:error, :invalid_text_pattern}
   end
 
-  def compile(_source), do: {:error, :invalid_text_pattern}
+  def compile(_source, _mode), do: {:error, :invalid_text_pattern}
 
-  def matches?(pattern, text, mode, budget) when mode in ["full", "search"] do
+  def matches?(%__MODULE__{} = pattern, text, mode, budget) when mode in ["full", "search"] do
     Budget.pattern_text(text, budget)
-    Budget.spend(budget, map_size(pattern.states))
-    current = closure(pattern, MapSet.new([pattern.start]), budget)
-    search? = mode == "search"
+    Budget.spend(budget, pattern.state_count * (byte_size(text) + 1))
+    match_unchecked?(pattern, text, mode)
+  end
 
-    if search? and MapSet.member?(current, pattern.finish) do
+  @doc false
+  def match_unchecked?(%__MODULE__{dfa_full: dfa, accept_full: accept}, text, "full")
+      when is_binary(dfa) do
+    run_dfa_full(text, 0, dfa, accept)
+  end
+
+  def match_unchecked?(%__MODULE__{dfa_search: dfa, accept_search: accept}, text, "search")
+      when is_binary(dfa) do
+    if :binary.at(accept, 0) == 1 do
       true
     else
-      advance(pattern, String.to_charlist(text), current, search?, budget)
+      run_dfa_search(text, 0, dfa, accept)
     end
   end
 
-  defp advance(pattern, [], current, _search?, _budget),
-    do: MapSet.member?(current, pattern.finish)
+  def match_unchecked?(%__MODULE__{} = pattern, text, mode) do
+    search? = mode == "search"
+    start_mask = pattern.nfa_start_mask
+    finish_bit = pattern.nfa_finish_bit
 
-  defp advance(pattern, [scalar | tail], current, search?, budget) do
-    Budget.spend(budget)
-
-    current =
-      if search?,
-        do: closure(pattern, MapSet.put(current, pattern.start), budget),
-        else: current
-
-    next =
-      Enum.reduce(current, MapSet.new(), fn index, next ->
-        {predicate, edges} = Map.fetch!(pattern.states, index)
-        Budget.spend(budget)
-
-        if predicate != nil and accepts?(predicate, scalar, budget),
-          do: Enum.reduce(edges, next, &MapSet.put(&2, &1)),
-          else: next
-      end)
-      |> then(&closure(pattern, &1, budget))
-
-    if search? and MapSet.member?(next, pattern.finish),
-      do: true,
-      else: advance(pattern, tail, next, search?, budget)
+    if search? and (start_mask &&& finish_bit) != 0 do
+      true
+    else
+      run_nfa(text, start_mask, start_mask, finish_bit, pattern.nfa_pred_states, search?)
+    end
   end
 
-  defp closure(pattern, input, budget),
-    do: closure(pattern, MapSet.to_list(input), input, budget)
+  defp run_dfa_full(<<b, rest::binary>>, state, dfa, accept) when b < 128 do
+    case :binary.at(dfa, state * 129 + b) do
+      @dead_state -> false
+      next -> run_dfa_full(rest, next, dfa, accept)
+    end
+  end
 
-  defp closure(_pattern, [], visited, _budget), do: visited
+  defp run_dfa_full(<<_cp::utf8, rest::binary>>, state, dfa, accept) do
+    case :binary.at(dfa, state * 129 + 128) do
+      @dead_state -> false
+      next -> run_dfa_full(rest, next, dfa, accept)
+    end
+  end
 
-  defp closure(pattern, [index | tail], visited, budget) do
-    Budget.spend(budget)
-    {predicate, edges} = Map.fetch!(pattern.states, index)
+  defp run_dfa_full(<<>>, state, _dfa, accept), do: :binary.at(accept, state) == 1
+  defp run_dfa_full(_invalid, _state, _dfa, _accept), do: false
 
-    {pending, visited} =
-      if predicate == nil do
-        Enum.reduce(edges, {tail, visited}, fn target, {pending, visited} ->
-          if MapSet.member?(visited, target),
-            do: {pending, visited},
-            else: {[target | pending], MapSet.put(visited, target)}
-        end)
+  defp run_dfa_search(<<b, rest::binary>>, state, dfa, accept) when b < 128 do
+    next = :binary.at(dfa, state * 129 + b)
+
+    if :binary.at(accept, next) == 1 do
+      true
+    else
+      run_dfa_search(rest, next, dfa, accept)
+    end
+  end
+
+  defp run_dfa_search(<<_cp::utf8, rest::binary>>, state, dfa, accept) do
+    next = :binary.at(dfa, state * 129 + 128)
+
+    if :binary.at(accept, next) == 1 do
+      true
+    else
+      run_dfa_search(rest, next, dfa, accept)
+    end
+  end
+
+  defp run_dfa_search(<<>>, state, _dfa, accept), do: :binary.at(accept, state) == 1
+  defp run_dfa_search(_invalid, _state, _dfa, _accept), do: false
+
+  defp run_nfa(<<>>, current, _start_mask, finish_bit, _pred_states, _search?) do
+    (current &&& finish_bit) != 0
+  end
+
+  defp run_nfa(<<b, rest::binary>>, current, start_mask, finish_bit, pred_states, search?)
+       when b < 128 do
+    next = step_nfa(current, b, pred_states, if(search?, do: start_mask, else: 0))
+
+    cond do
+      search? and (next &&& finish_bit) != 0 -> true
+      next == 0 -> false
+      true -> run_nfa(rest, next, start_mask, finish_bit, pred_states, search?)
+    end
+  end
+
+  defp run_nfa(<<_cp::utf8, rest::binary>>, current, start_mask, finish_bit, pred_states, search?) do
+    next = step_nfa(current, 128, pred_states, if(search?, do: start_mask, else: 0))
+
+    cond do
+      search? and (next &&& finish_bit) != 0 -> true
+      next == 0 -> false
+      true -> run_nfa(rest, next, start_mask, finish_bit, pred_states, search?)
+    end
+  end
+
+  defp run_nfa(_invalid, _current, _start_mask, _finish_bit, _pred_states, _search?), do: false
+
+  defp step_nfa(current, sym, pred_states, init) do
+    Enum.reduce(pred_states, init, fn {bit, sym_bin, target_mask}, acc ->
+      if (current &&& bit) != 0 and :binary.at(sym_bin, sym) == 1 do
+        acc ||| target_mask
       else
-        {tail, visited}
+        acc
+      end
+    end)
+  end
+
+  defp prepare_bitmask_nfa(states, count, start, finish) do
+    eps_closures =
+      for s <- 0..(count - 1) do
+        compute_eps_closure(states, [s], 1 <<< s)
+      end
+      |> List.to_tuple()
+
+    pred_states =
+      for s <- 0..(count - 1),
+          {predicate, edges} = Map.fetch!(states, s),
+          predicate != nil do
+        target_mask =
+          Enum.reduce(edges, 0, fn target, acc ->
+            acc ||| elem(eps_closures, target)
+          end)
+
+        sym_bin = build_symbol_bitmap(predicate)
+        {1 <<< s, sym_bin, target_mask}
       end
 
-    closure(pattern, pending, visited, budget)
+    {elem(eps_closures, start), 1 <<< finish, pred_states}
   end
 
-  defp accepts?({:literal, expected}, scalar, budget) do
-    Budget.spend(budget)
-    scalar == expected
+  defp compute_eps_closure(_states, [], visited), do: visited
+
+  defp compute_eps_closure(states, [index | tail], visited) do
+    case Map.fetch!(states, index) do
+      {nil, edges} ->
+        {pending, visited} =
+          Enum.reduce(edges, {tail, visited}, fn target, {pending, visited} ->
+            bit = 1 <<< target
+
+            if (visited &&& bit) != 0 do
+              {pending, visited}
+            else
+              {[target | pending], visited ||| bit}
+            end
+          end)
+
+        compute_eps_closure(states, pending, visited)
+
+      {_predicate, _edges} ->
+        compute_eps_closure(states, tail, visited)
+    end
   end
 
-  defp accepts?(:dot, scalar, budget) do
-    Budget.spend(budget)
-    scalar != ?\n
+  defp build_symbol_bitmap(predicate) do
+    for sym <- 0..128, into: <<>> do
+      if accepts_sym?(predicate, sym), do: <<1>>, else: <<0>>
+    end
   end
 
-  defp accepts?({:class, negate?, parts}, scalar, budget) do
-    # Charge every class part before matching, including an early successful
-    # member. Cost cannot depend on a short-circuit that skips the work meter.
-    Budget.spend(budget, length(parts))
-    negate? != Enum.any?(parts, &class_member?(&1, scalar))
+  defp accepts_sym?({:literal, expected}, sym), do: sym == expected
+  defp accepts_sym?(:dot, sym), do: sym != ?\n
+
+  defp accepts_sym?({:class, negate?, parts}, sym) do
+    negate? != Enum.any?(parts, &class_member?(&1, sym))
   end
 
-  defp class_member?({:range, left, right}, scalar), do: scalar in left..right
+  defp build_dfa(start_mask, finish_bit, pred_states, search?) do
+    state_map = %{start_mask => 0}
+    queue = :queue.from_list([{0, start_mask}])
+    base = if search?, do: start_mask, else: 0
+
+    case expand_dfa(queue, state_map, 1, finish_bit, pred_states, base, [], []) do
+      {:ok, rows_rev, accepts_rev} ->
+        dfa_bin = rows_rev |> Enum.reverse() |> IO.iodata_to_binary()
+        accept_bin = accepts_rev |> Enum.reverse() |> IO.iodata_to_binary()
+        {dfa_bin, accept_bin}
+
+      :overflow ->
+        {nil, nil}
+    end
+  end
+
+  defp expand_dfa(queue, state_map, next_id, finish_bit, pred_states, base, rows_rev, accepts_rev) do
+    case :queue.out(queue) do
+      {:empty, _} ->
+        {:ok, rows_rev, accepts_rev}
+
+      {{:value, {_id, cur_mask}}, queue} ->
+        accept_byte = if (cur_mask &&& finish_bit) != 0, do: 1, else: 0
+        active = Enum.filter(pred_states, fn {bit, _, _} -> (cur_mask &&& bit) != 0 end)
+
+        case build_dfa_row(0, active, base, state_map, next_id, queue, []) do
+          {:ok, row_bytes, state_map, next_id, queue} ->
+            expand_dfa(
+              queue,
+              state_map,
+              next_id,
+              finish_bit,
+              pred_states,
+              base,
+              [row_bytes | rows_rev],
+              [accept_byte | accepts_rev]
+            )
+
+          :overflow ->
+            :overflow
+        end
+    end
+  end
+
+  defp build_dfa_row(129, _active, _base, state_map, next_id, queue, row_rev) do
+    {:ok, Enum.reverse(row_rev), state_map, next_id, queue}
+  end
+
+  defp build_dfa_row(sym, active, base, state_map, next_id, queue, row_rev) do
+    nxt_mask =
+      Enum.reduce(active, base, fn {_bit, sym_bin, target_mask}, acc ->
+        if :binary.at(sym_bin, sym) == 1, do: acc ||| target_mask, else: acc
+      end)
+
+    if nxt_mask == 0 do
+      build_dfa_row(sym + 1, active, base, state_map, next_id, queue, [@dead_state | row_rev])
+    else
+      case Map.fetch(state_map, nxt_mask) do
+        {:ok, target_id} ->
+          build_dfa_row(sym + 1, active, base, state_map, next_id, queue, [target_id | row_rev])
+
+        :error ->
+          if next_id >= @max_dfa_states do
+            :overflow
+          else
+            state_map = Map.put(state_map, nxt_mask, next_id)
+            queue = :queue.in({next_id, nxt_mask}, queue)
+
+            build_dfa_row(
+              sym + 1,
+              active,
+              base,
+              state_map,
+              next_id + 1,
+              queue,
+              [next_id | row_rev]
+            )
+          end
+      end
+    end
+  end
+
+  defp ascii_binary?(<<>>), do: true
+  defp ascii_binary?(<<b, rest::binary>>) when b < 128, do: ascii_binary?(rest)
+  defp ascii_binary?(_), do: false
+
+  defp class_member?({:range, left, right}, scalar), do: scalar >= left and scalar <= right
   defp class_member?({:literal, value}, scalar), do: scalar == value
   defp class_member?({:set, kind, negate?}, scalar), do: negate? != set_member?(kind, scalar)
-  defp set_member?(:digit, scalar), do: scalar in ?0..?9
+  defp set_member?(:digit, scalar), do: scalar >= ?0 and scalar <= ?9
 
   defp set_member?(:word, scalar),
-    do: scalar in ?a..?z or scalar in ?A..?Z or scalar in ?0..?9 or scalar == ?_
+    do:
+      (scalar >= ?a and scalar <= ?z) or (scalar >= ?A and scalar <= ?Z) or
+        (scalar >= ?0 and scalar <= ?9) or scalar == ?_
 
-  defp set_member?(:space, scalar), do: scalar == ?\s or scalar in ?\t..?\r
+  defp set_member?(:space, scalar), do: scalar == ?\s or (scalar >= ?\t and scalar <= ?\r)
 
   defp alternate(bytes, depth) do
     if depth > 16, do: Budget.refuse()
