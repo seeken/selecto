@@ -110,25 +110,35 @@ defmodule Selecto.Builder.Window do
 
   # Build offset functions (LAG, LEAD)
   defp build_offset_function(selecto, function, arguments) do
-    {field, offset} = parse_offset_arguments(arguments)
+    {field, offset, default} = parse_offset_arguments(arguments)
     {resolved_field, joins, params} = resolve_field_reference(selecto, field)
 
     func_name = String.upcase(to_string(function))
 
-    case offset do
-      1 ->
+    case {offset, default} do
+      {1, :no_default} ->
         {[func_name, "(", resolved_field, ")"], joins, params}
 
-      offset when is_integer(offset) ->
+      {offset, :no_default} when is_integer(offset) ->
         {[func_name, "(", resolved_field, ", ", {:param, offset}, ")"], joins, params ++ [offset]}
+
+      {offset, default_val} when is_integer(offset) ->
+        {[func_name, "(", resolved_field, ", ", {:param, offset}, ", ", {:param, default_val}, ")"],
+         joins, params ++ [offset, default_val]}
     end
   end
 
-  # Parse arguments for LAG/LEAD functions  
-  defp parse_offset_arguments([field]), do: {field, 1}
-  defp parse_offset_arguments([field, offset]) when is_integer(offset), do: {field, offset}
-  defp parse_offset_arguments([field | _]), do: {field, 1}
-  defp parse_offset_arguments(_), do: {nil, 1}
+  # Parse arguments for LAG/LEAD functions
+  defp parse_offset_arguments([field]), do: {field, 1, :no_default}
+
+  defp parse_offset_arguments([field, offset]) when is_integer(offset),
+    do: {field, offset, :no_default}
+
+  defp parse_offset_arguments([field, offset, default]) when is_integer(offset),
+    do: {field, offset, default}
+
+  defp parse_offset_arguments([field | _]), do: {field, 1, :no_default}
+  defp parse_offset_arguments(_), do: {nil, 1, :no_default}
 
   # Build value functions (FIRST_VALUE, LAST_VALUE, NTH_VALUE)
   defp build_value_function(selecto, function, arguments) do
@@ -303,8 +313,18 @@ defmodule Selecto.Builder.Window do
   defp build_frame_boundary(_selecto, {:following, n}) when is_integer(n) and n >= 0,
     do: "#{n} FOLLOWING"
 
-  defp build_frame_boundary(selecto, {:interval, interval}) do
-    with {:ok, boundary} <- FrameBoundary.new(interval, :preceding),
+  defp build_frame_boundary(selecto, {:interval, interval}),
+    do: build_frame_boundary(selecto, {:interval, interval, :preceding})
+
+  defp build_frame_boundary(selecto, {:preceding, {:interval, interval}}),
+    do: build_frame_boundary(selecto, {:interval, interval, :preceding})
+
+  defp build_frame_boundary(selecto, {:following, {:interval, interval}}),
+    do: build_frame_boundary(selecto, {:interval, interval, :following})
+
+  defp build_frame_boundary(selecto, {:interval, interval, direction})
+       when direction in [:preceding, :following] do
+    with {:ok, boundary} <- FrameBoundary.new(interval, direction),
          {:ok, sql} <-
            Selecto.DialectSupport.render_window_frame_boundary(
              selecto.adapter,

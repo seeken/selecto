@@ -142,6 +142,57 @@ defmodule WindowFunctionsTest do
              } = frame
     end
 
+    test "parses RANGE frame with preceding and following intervals" do
+      frame_spec = {:range, {:preceding, {:interval, "1 hour"}}, {:following, {:interval, "2 hours"}}}
+      frame = Window.parse_frame_public(frame_spec)
+
+      assert %Frame{
+               type: :range,
+               start: {:interval, "1 hour", :preceding},
+               end: {:interval, "2 hours", :following}
+             } = frame
+
+      domain = %{
+        source: %{
+          source_table: "orders",
+          primary_key: :id,
+          fields: [:id, :customer_id, :amount, :created_at],
+          redact_fields: [],
+          columns: %{
+            id: %{type: :integer},
+            customer_id: %{type: :integer},
+            amount: %{type: :decimal},
+            created_at: %{type: :utc_datetime}
+          },
+          associations: %{}
+        },
+        schemas: %{},
+        joins: %{}
+      }
+
+      {:ok, selecto} = Selecto.configure(domain, nil)
+
+      {sql, params} =
+        selecto
+        |> Selecto.select(["id"])
+        |> Selecto.window_function(:lag, ["amount", 2, 0],
+          over: [partition_by: ["customer_id"], order_by: ["created_at"]],
+          as: "prev2_amount"
+        )
+        |> Selecto.window_function(:sum, ["amount"],
+          over: [
+            order_by: ["created_at"],
+            frame: {:range, {:interval, "1 hour", :preceding}, {:interval, "2 hours", :following}}
+          ],
+          as: "centered_sum"
+        )
+        |> Selecto.to_sql()
+
+      assert sql =~ ~r/LAG\(.*amount.*, \$1, \$2\)/i
+      assert sql =~ ~r/RANGE BETWEEN INTERVAL '1 hour' PRECEDING AND INTERVAL '2 hour' FOLLOWING/i
+      assert params == [2, 0]
+    end
+
     test "raises error for invalid frame" do
       assert_raise ArgumentError, fn ->
         Window.parse_frame_public({:invalid, :start, :end})

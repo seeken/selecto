@@ -251,7 +251,19 @@ defmodule Selecto.Window do
   defp parse_boundary(:unbounded_following), do: :unbounded_following
   defp parse_boundary({:preceding, n}) when is_integer(n) and n > 0, do: {:preceding, n}
   defp parse_boundary({:following, n}) when is_integer(n) and n > 0, do: {:following, n}
-  defp parse_boundary({:interval, interval}) when is_binary(interval), do: {:interval, interval}
+
+  defp parse_boundary({:preceding, {:interval, interval}}) when is_binary(interval),
+    do: {:interval, interval, :preceding}
+
+  defp parse_boundary({:following, {:interval, interval}}) when is_binary(interval),
+    do: {:interval, interval, :following}
+
+  defp parse_boundary({:interval, interval}) when is_binary(interval),
+    do: {:interval, interval}
+
+  defp parse_boundary({:interval, interval, direction})
+       when is_binary(interval) and direction in [:preceding, :following],
+       do: {:interval, interval, direction}
 
   defp parse_boundary(boundary) do
     raise ArgumentError, "Invalid frame boundary: #{inspect(boundary)}"
