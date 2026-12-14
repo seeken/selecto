@@ -106,6 +106,22 @@ defmodule Selecto.TypeSystem do
     :geometrycollection
   ]
 
+  @dispersion_functions [:stddev, :stddev_samp, :stddev_pop, :variance, :var_samp, :var_pop]
+  @bivariate_functions [
+    :corr,
+    :covar_samp,
+    :covar_pop,
+    :regr_slope,
+    :regr_intercept,
+    :regr_r2,
+    :regr_count,
+    :regr_avgx,
+    :regr_avgy,
+    :regr_sxx,
+    :regr_syy,
+    :regr_sxy
+  ]
+
   # Function return type mappings
   @aggregate_return_types %{
     # Count always returns integer
@@ -127,25 +143,35 @@ defmodule Selecto.TypeSystem do
     :bool_and => :boolean,
     :bool_or => :boolean,
     :every => :boolean,
-    # Statistical
-    :stddev => :decimal,
-    :stddev_pop => :decimal,
-    :stddev_samp => :decimal,
-    :variance => :decimal,
-    :var_pop => :decimal,
-    :var_samp => :decimal,
-    :corr => :decimal,
-    :covar_pop => :decimal,
-    :covar_samp => :decimal,
-    :regr_avgx => :decimal,
-    :regr_avgy => :decimal,
+    # Statistical. The dispersion estimators follow their input: NUMERIC for
+    # exact (integer/numeric) input, DOUBLE PRECISION for float input (see
+    # dispersion_type/2). Bivariate statistics, continuous percentiles and the
+    # moments are always DOUBLE PRECISION in PostgreSQL.
+    :stddev => :dispersion,
+    :stddev_pop => :dispersion,
+    :stddev_samp => :dispersion,
+    :variance => :dispersion,
+    :var_pop => :dispersion,
+    :var_samp => :dispersion,
+    :corr => :float,
+    :covar_pop => :float,
+    :covar_samp => :float,
+    :regr_avgx => :float,
+    :regr_avgy => :float,
     :regr_count => :bigint,
-    :regr_intercept => :decimal,
-    :regr_r2 => :decimal,
-    :regr_slope => :decimal,
-    :regr_sxx => :decimal,
-    :regr_sxy => :decimal,
-    :regr_syy => :decimal,
+    :regr_intercept => :float,
+    :regr_r2 => :float,
+    :regr_slope => :float,
+    :regr_sxx => :float,
+    :regr_sxy => :float,
+    :regr_syy => :float,
+    :skewness => :float,
+    :kurtosis => :float,
+    # Ordered-set aggregates
+    :percentile_cont => :float,
+    :median => :float,
+    :percentile_disc => :preserve,
+    :mode => :preserve,
     # Bit aggregates
     :bit_and => :preserve,
     :bit_or => :preserve,
@@ -190,27 +216,45 @@ defmodule Selecto.TypeSystem do
     :round => :preserve,
     :trunc => :preserve,
     :sign => :integer,
-    :sqrt => :decimal,
-    :cbrt => :decimal,
-    :power => :decimal,
-    :exp => :decimal,
-    :ln => :decimal,
-    :log => :decimal,
-    :log10 => :decimal,
+    # PostgreSQL defines these only on DOUBLE PRECISION (float8).
+    :cbrt => :float,
+    :pi => :float,
+    :random => :float,
+    :degrees => :float,
+    :radians => :float,
+    :sin => :float,
+    :cos => :float,
+    :tan => :float,
+    :cot => :float,
+    :asin => :float,
+    :acos => :float,
+    :atan => :float,
+    :atan2 => :float,
+    :sind => :float,
+    :cosd => :float,
+    :tand => :float,
+    :cotd => :float,
+    :asind => :float,
+    :acosd => :float,
+    :atand => :float,
+    :atan2d => :float,
+    :sinh => :float,
+    :cosh => :float,
+    :tanh => :float,
+    :asinh => :float,
+    :acosh => :float,
+    :atanh => :float,
+    # Overloaded on NUMERIC and DOUBLE PRECISION: exact for an exact (numeric)
+    # argument, float8 otherwise (see float8_or_numeric_type/2).
+    :sqrt => :float8_or_numeric,
+    :power => :float8_or_numeric,
+    :exp => :float8_or_numeric,
+    :ln => :float8_or_numeric,
+    :log => :float8_or_numeric,
+    :log10 => :float8_or_numeric,
     :mod => :preserve,
     :div => :integer,
-    :pi => :decimal,
-    :random => :decimal,
-    :degrees => :decimal,
-    :radians => :decimal,
-    :sin => :decimal,
-    :cos => :decimal,
-    :tan => :decimal,
-    :cot => :decimal,
-    :asin => :decimal,
-    :acos => :decimal,
-    :atan => :decimal,
-    :atan2 => :decimal,
+    :width_bucket => :integer,
     :greatest => :preserve,
     :least => :preserve,
     :coalesce => :preserve,
@@ -332,8 +376,50 @@ defmodule Selecto.TypeSystem do
     end
   end
 
-  # Aggregate functions
-  defp do_infer_type(selecto, {func, field}) when func in [:sum, :avg, :min, :max] do
+  # Ordered-set aggregates. A list of fractions yields an array of results.
+  defp do_infer_type(selecto, {func, fraction, order})
+       when func in [:percentile_cont, :percentile_disc] and
+              (is_number(fraction) or is_list(fraction) or is_struct(fraction, Decimal)),
+       do: percentile_type(selecto, func, fraction, order)
+
+  defp do_infer_type(selecto, {func, fraction, order, opts})
+       when func in [:percentile_cont, :percentile_disc] and is_list(opts),
+       do: percentile_type(selecto, func, fraction, order)
+
+  defp do_infer_type(_selecto, {:median, _order}), do: :float
+  defp do_infer_type(_selecto, {:median, _order, _opts}), do: :float
+  defp do_infer_type(selecto, {:mode, order}), do: order_type(selecto, order)
+  defp do_infer_type(selecto, {:mode, order, _opts}), do: order_type(selecto, order)
+
+  # Explicit sample / population estimators (and the generic stddev/variance)
+  defp do_infer_type(selecto, {func, field}) when func in @dispersion_functions,
+    do: dispersion_type(selecto, field)
+
+  defp do_infer_type(selecto, {func, field, _filter}) when func in @dispersion_functions,
+    do: dispersion_type(selecto, field)
+
+  # Bivariate statistics: always float8, except the bigint pair count.
+  defp do_infer_type(_selecto, {func, _y, _x}) when func in @bivariate_functions,
+    do: Map.fetch!(@aggregate_return_types, func)
+
+  defp do_infer_type(_selecto, {func, _y, _x, _opts}) when func in @bivariate_functions,
+    do: Map.fetch!(@aggregate_return_types, func)
+
+  defp do_infer_type(_selecto, {func, _field}) when func in [:skewness, :kurtosis], do: :float
+
+  defp do_infer_type(_selecto, {func, _field, _opts}) when func in [:skewness, :kurtosis],
+    do: :float
+
+  defp do_infer_type(_selecto, {:width_bucket, _operand, _thresholds}), do: :integer
+  defp do_infer_type(_selecto, {:width_bucket, _operand, _low, _high, _count}), do: :integer
+
+  # Aggregate functions. SUM and AVG of float8 are float8; of exact input,
+  # NUMERIC.
+  defp do_infer_type(selecto, {func, field}) when func in [:sum, :avg] do
+    if operand_type(selecto, field) == :float, do: :float, else: :decimal
+  end
+
+  defp do_infer_type(selecto, {func, field}) when func in [:min, :max] do
     case Map.get(@aggregate_return_types, func) do
       :preserve -> do_infer_type(selecto, field)
       type -> type
@@ -471,6 +557,9 @@ defmodule Selecto.TypeSystem do
         first_arg = if is_list(args), do: List.first(args), else: args
         do_infer_type(selecto, first_arg)
 
+      :float8_or_numeric ->
+        float8_or_numeric_type(selecto, args)
+
       :dynamic ->
         :unknown
 
@@ -485,6 +574,66 @@ defmodule Selecto.TypeSystem do
 
   # Unknown expression format
   defp do_infer_type(_selecto, _expression), do: :unknown
+
+  @exact_numeric_types [:decimal, :numeric]
+
+  # The type an operand of a numeric function carries. A bare name is read as
+  # the field it names when the query declares one; otherwise it is inferred as
+  # any expression is.
+  defp operand_type(selecto, field) when is_binary(field) and not is_nil(selecto) do
+    case FieldResolver.resolve_field(selecto, field) do
+      {:ok, %{type: type}} -> normalize_type(type)
+      _ -> do_infer_type(selecto, field)
+    end
+  rescue
+    _ -> do_infer_type(selecto, field)
+  end
+
+  defp operand_type(selecto, field)
+       when is_atom(field) and not is_nil(field) and not is_boolean(field),
+       do: operand_type(selecto, Atom.to_string(field))
+
+  defp operand_type(selecto, field), do: do_infer_type(selecto, field)
+
+  # STDDEV/VARIANCE family: float8 for float input, exact NUMERIC otherwise.
+  defp dispersion_type(selecto, field) do
+    if operand_type(selecto, field) == :float, do: :float, else: :decimal
+  end
+
+  # sqrt/power/exp/ln/log/log10 exist for NUMERIC and DOUBLE PRECISION. An exact
+  # argument (NUMERIC, a decimal literal) resolves the NUMERIC overload; any
+  # other argument (integers, floats, unknown) resolves float8, PostgreSQL's
+  # preferred numeric type.
+  defp float8_or_numeric_type(selecto, args) do
+    arg_types = args |> List.wrap() |> Enum.map(&operand_type(selecto, &1))
+
+    if arg_types != [] and Enum.any?(arg_types, &(&1 in @exact_numeric_types)),
+      do: :decimal,
+      else: :float
+  end
+
+  defp percentile_type(selecto, func, fraction, order) do
+    element =
+      case func do
+        :percentile_cont -> :float
+        :percentile_disc -> order_type(selecto, order)
+      end
+
+    if is_list(fraction), do: {:array, element}, else: element
+  end
+
+  defp order_type(selecto, {expr, direction})
+       when direction in [
+              :asc,
+              :desc,
+              :asc_nulls_first,
+              :asc_nulls_last,
+              :desc_nulls_first,
+              :desc_nulls_last
+            ],
+       do: operand_type(selecto, expr)
+
+  defp order_type(selecto, expr), do: operand_type(selecto, expr)
 
   @doc """
   Get the type category for a given SQL type.

@@ -139,7 +139,13 @@ defmodule Selecto.Rule.CompiledPlan do
     cdef = Map.fetch!(compiled_defs, binding.rule.id)
     cnorm = binding.normalizer && Map.fetch!(compiled_norms, binding.normalizer.id)
     path = binding.subject.path
-    single_key = case path do [k] -> k; _ -> nil end
+
+    single_key =
+      case path do
+        [k] -> k
+        _ -> nil
+      end
+
     action = binding.subject[:action]
     stage = binding.stage
     location = {stage, action, path}
@@ -175,7 +181,8 @@ defmodule Selecto.Rule.CompiledPlan do
       test_cost: cdef.artifact_cost,
       condition: compiled_cond,
       condition_cost: cond_cost,
-      has_pattern?: has_pattern?(cdef.test) or (compiled_cond != nil and has_pattern?(compiled_cond)),
+      has_pattern?:
+        has_pattern?(cdef.test) or (compiled_cond != nil and has_pattern?(compiled_cond)),
       default_msg: cdef.message_default,
       passed_outcome: base_outcome,
       na_outcome: %{base_outcome | disposition: :not_applicable},
@@ -276,7 +283,11 @@ defmodule Selecto.Rule.CompiledPlan do
   end
 
   def compile_test(%{"op" => "collection.sum", "path" => path} = test) do
-    single_key = case path do [k] -> k; _ -> nil end
+    single_key =
+      case path do
+        [k] -> k
+        _ -> nil
+      end
 
     {:coll_sum, path, single_key, test["exact"] && compile_num(test["exact"]),
      test["min"] && compile_num(test["min"]), test["max"] && compile_num(test["max"])}
@@ -306,12 +317,21 @@ defmodule Selecto.Rule.CompiledPlan do
   end
 
   def compile_test(%{"op" => "path.test", "path" => path, "test" => nested}) do
-    single_key = case path do [k] -> k; _ -> nil end
+    single_key =
+      case path do
+        [k] -> k
+        _ -> nil
+      end
+
     {:path_test, path, single_key, compile_test(nested)}
   end
 
   def compile_test(%{"op" => "value.compare_path", "comparison" => cmp, "path" => path}) do
-    single_key = case path do [k] -> k; _ -> nil end
+    single_key =
+      case path do
+        [k] -> k
+        _ -> nil
+      end
 
     cmp_atom =
       case cmp do
@@ -336,7 +356,11 @@ defmodule Selecto.Rule.CompiledPlan do
         "comparison" => cmp,
         "path" => path
       }) do
-    single_key = case path do [k] -> k; _ -> nil end
+    single_key =
+      case path do
+        [k] -> k
+        _ -> nil
+      end
 
     kind_atom =
       case kind do
@@ -402,7 +426,10 @@ defmodule Selecto.Rule.CompiledPlan do
   defp has_pattern?({:any, kids}), do: Enum.any?(kids, &has_pattern?/1)
   defp has_pattern?({:not, kid}), do: has_pattern?(kid)
   defp has_pattern?({:path_test, _, _, kid}), do: has_pattern?(kid)
-  defp has_pattern?({:object_shape, _, props, _, _}), do: Enum.any?(props, fn {_, t} -> has_pattern?(t) end)
+
+  defp has_pattern?({:object_shape, _, props, _, _}),
+    do: Enum.any?(props, fn {_, t} -> has_pattern?(t) end)
+
   defp has_pattern?(_), do: false
 
   defp measure_artifact_cost(value) do

@@ -123,7 +123,13 @@ defmodule Selecto.Rule.FastEvaluator do
       Budget.Limit ->
         if scope_counter, do: :atomics.put(scope_counter, 1, -1)
         first = hd(bindings)
-        %Result{disposition: :error, values: %{}, outcomes: [first.limit_outcome], obligations: []}
+
+        %Result{
+          disposition: :error,
+          values: %{},
+          outcomes: [first.limit_outcome],
+          obligations: []
+        }
     end
   end
 
@@ -215,7 +221,8 @@ defmodule Selecto.Rule.FastEvaluator do
         true -> :passed
       end
 
-    {%Result{values: values, outcomes: outcomes, obligations: obligations, disposition: disp}, rem}
+    {%Result{values: values, outcomes: outcomes, obligations: obligations, disposition: disp},
+     rem}
   end
 
   defp maybe_normalize_single([], values, orig_val, _auth_stage, _skip_norm?, rem) do
@@ -239,7 +246,8 @@ defmodule Selecto.Rule.FastEvaluator do
             {:ok, updated, normalized, rem}
 
           {:error, :evaluation_limit, rem} ->
-            {:norm_error, values, {:error, :evaluation_limit, "portable rule evaluation limit exceeded"}, rem}
+            {:norm_error, values,
+             {:error, :evaluation_limit, "portable rule evaluation limit exceeded"}, rem}
 
           {:failed, msg, rem} ->
             {:norm_error, values, {:failed, :normalization_error, msg}, rem}
@@ -264,7 +272,9 @@ defmodule Selecto.Rule.FastEvaluator do
 
           {other, rem} ->
             {outcome, disp} = build_single_outcome(cb, other)
-            {%Result{values: values, outcomes: [outcome], obligations: [], disposition: disp}, rem}
+
+            {%Result{values: values, outcomes: [outcome], obligations: [], disposition: disp},
+             rem}
         end
 
       {:not_applicable, rem} ->
@@ -314,21 +324,59 @@ defmodule Selecto.Rule.FastEvaluator do
 
           {:error, :evaluation_limit, rem} ->
             err = {:error, :evaluation_limit, "portable rule evaluation limit exceeded"}
-            normalize_all_locations(rest, values, auth_stage, rem, Map.put(errors, loc.location, err))
+
+            normalize_all_locations(
+              rest,
+              values,
+              auth_stage,
+              rem,
+              Map.put(errors, loc.location, err)
+            )
 
           {:failed, msg, rem} ->
             err = {:failed, :normalization_error, msg}
-            normalize_all_locations(rest, values, auth_stage, rem, Map.put(errors, loc.location, err))
+
+            normalize_all_locations(
+              rest,
+              values,
+              auth_stage,
+              rem,
+              Map.put(errors, loc.location, err)
+            )
         end
       end
     end
   end
 
-  defp eval_multi_bindings([], _values, _norm_errors, _auth_stage, rem, outcomes, obls, e, f, r, na) do
+  defp eval_multi_bindings(
+         [],
+         _values,
+         _norm_errors,
+         _auth_stage,
+         rem,
+         outcomes,
+         obls,
+         e,
+         f,
+         r,
+         na
+       ) do
     {outcomes, obls, e, f, r, na, rem}
   end
 
-  defp eval_multi_bindings([cb | rest], values, norm_errors, auth_stage, rem, outcomes, obls, e, f, r, na) do
+  defp eval_multi_bindings(
+         [cb | rest],
+         values,
+         norm_errors,
+         auth_stage,
+         rem,
+         outcomes,
+         obls,
+         e,
+         f,
+         r,
+         na
+       ) do
     cond do
       cb.requires_authority? and auth_stage != cb.stage ->
         eval_multi_bindings(
@@ -581,6 +629,7 @@ defmodule Selecto.Rule.FastEvaluator do
 
       {:big, digits} ->
         if digits > 1024, do: Budget.refuse()
+
         case Budget.parse_number(val) do
           {:ok, d} ->
             {_sz, rem} = check_decimal_budget(d, rem)
@@ -766,11 +815,21 @@ defmodule Selecto.Rule.FastEvaluator do
   defp eval_node({:type_is, kind}, val, _root, rem) do
     {valid?, rem} =
       case kind do
-        :text -> {is_binary(val), rem}
-        :integer -> {is_integer(val), rem}
-        :boolean -> {is_boolean(val), rem}
-        :collection -> {is_list(val), rem}
-        :object -> {is_map(val) and not is_struct(val), rem}
+        :text ->
+          {is_binary(val), rem}
+
+        :integer ->
+          {is_integer(val), rem}
+
+        :boolean ->
+          {is_boolean(val), rem}
+
+        :collection ->
+          {is_list(val), rem}
+
+        :object ->
+          {is_map(val) and not is_struct(val), rem}
+
         :decimal ->
           case decode_fast_num(val, rem) do
             {:ok, _num, rem} -> {true, rem}
@@ -778,7 +837,9 @@ defmodule Selecto.Rule.FastEvaluator do
           end
       end
 
-    if valid?, do: {:passed, rem}, else: {{:failed, :invalid_type, "value has the wrong portable type"}, rem}
+    if valid?,
+      do: {:passed, rem},
+      else: {{:failed, :invalid_type, "value has the wrong portable type"}, rem}
   end
 
   defp eval_node({:text_nonblank}, val, _root, rem) when is_binary(val) do
@@ -792,7 +853,16 @@ defmodule Selecto.Rule.FastEvaluator do
 
   defp eval_node({:text_length, exact, min, max}, val, _root, rem) when is_binary(val) do
     len = count_unicode_scalars(val, 0)
-    check_int_bounds(len, exact, min, max, :invalid_text_length, "text length is outside its declared bounds", rem)
+
+    check_int_bounds(
+      len,
+      exact,
+      min,
+      max,
+      :invalid_text_length,
+      "text length is outside its declared bounds",
+      rem
+    )
   end
 
   defp eval_node({:text_length, _, _, _}, _val, _root, rem),
@@ -861,7 +931,9 @@ defmodule Selecto.Rule.FastEvaluator do
         :lte -> val <= b_int
       end
 
-    if valid?, do: {:passed, rem}, else: {{:failed, :numeric_bound, "number violates its declared bound"}, rem}
+    if valid?,
+      do: {:passed, rem},
+      else: {{:failed, :numeric_bound, "number violates its declared bound"}, rem}
   end
 
   defp eval_node({:num_cmp, op, bound}, val, _root, rem) do
@@ -877,7 +949,9 @@ defmodule Selecto.Rule.FastEvaluator do
             :lte -> ord != :gt
           end
 
-        if valid?, do: {:passed, rem}, else: {{:failed, :numeric_bound, "number violates its declared bound"}, rem}
+        if valid?,
+          do: {:passed, rem},
+          else: {{:failed, :numeric_bound, "number violates its declared bound"}, rem}
 
       {:error, rem} ->
         {{:failed, :invalid_type, "value must be an exact number"}, rem}
@@ -916,12 +990,14 @@ defmodule Selecto.Rule.FastEvaluator do
 
       {:ok, {:small_dec, coef, scale, cost}, rem} ->
         rem = spend(rem, cost)
+
         if rem(coef, elem(@pow10, scale)) == 0,
           do: {:passed, rem},
           else: {{:failed, :not_integer, "number must be an integer"}, rem}
 
       {:ok, {:big_dec, dec, cost}, rem} ->
         rem = spend(rem, cost)
+
         if Decimal.integer?(dec),
           do: {:passed, rem},
           else: {{:failed, :not_integer, "number must be an integer"}, rem}
@@ -1012,14 +1088,17 @@ defmodule Selecto.Rule.FastEvaluator do
   defp eval_node({:coll_count, _, _, _}, _val, _root, rem),
     do: {{:failed, :invalid_type, "value must be a collection"}, rem}
 
-  defp eval_node({:coll_sum, path, sk, exact_b, min_b, max_b}, val, _root, rem) when is_list(val) do
+  defp eval_node({:coll_sum, path, sk, exact_b, min_b, max_b}, val, _root, rem)
+       when is_list(val) do
     case eval_coll_sum(val, path, sk, {:small_int, 0, 1}, rem) do
       {:ok, total, rem} ->
         {ok?, rem} = check_num_bounds(total, exact_b, min_b, max_b, rem)
 
         if ok?,
           do: {:passed, rem},
-          else: {{:failed, :invalid_collection_sum, "collection sum is outside its declared bounds"}, rem}
+          else:
+            {{:failed, :invalid_collection_sum, "collection sum is outside its declared bounds"},
+             rem}
 
       {:error, :missing, rem} ->
         {{:failed, :missing_sum_field, "collection sum field is missing"}, rem}
@@ -1032,7 +1111,8 @@ defmodule Selecto.Rule.FastEvaluator do
   defp eval_node({:coll_sum, _, _, _, _, _}, _val, _root, rem),
     do: {{:failed, :invalid_type, "value must be a collection"}, rem}
 
-  defp eval_node({:coll_unique_by, paths, fast_keys, paths_cost}, val, _root, rem) when is_list(val) do
+  defp eval_node({:coll_unique_by, paths, fast_keys, paths_cost}, val, _root, rem)
+       when is_list(val) do
     if paths_cost == :limit_exceeded, do: Budget.refuse()
 
     case fast_keys do
@@ -1084,7 +1164,9 @@ defmodule Selecto.Rule.FastEvaluator do
 
         if valid?,
           do: {:passed, rem},
-          else: {{:failed, :related_value_comparison, "value violates its related-field comparison"}, rem}
+          else:
+            {{:failed, :related_value_comparison, "value violates its related-field comparison"},
+             rem}
 
       exact_numeric?(val) and exact_numeric?(related) ->
         {:ok, a, rem} = decode_fast_num(val, rem)
@@ -1101,7 +1183,9 @@ defmodule Selecto.Rule.FastEvaluator do
 
         if valid?,
           do: {:passed, rem},
-          else: {{:failed, :related_value_comparison, "value violates its related-field comparison"}, rem}
+          else:
+            {{:failed, :related_value_comparison, "value violates its related-field comparison"},
+             rem}
 
       is_binary(val) and is_binary(related) ->
         if byte_size(val) > @bytes or byte_size(related) > @bytes, do: Budget.refuse()
@@ -1117,10 +1201,13 @@ defmodule Selecto.Rule.FastEvaluator do
 
         if valid?,
           do: {:passed, rem},
-          else: {{:failed, :related_value_comparison, "value violates its related-field comparison"}, rem}
+          else:
+            {{:failed, :related_value_comparison, "value violates its related-field comparison"},
+             rem}
 
       true ->
-        {{:failed, :invalid_related_value_type, "related comparison requires exact numbers or text"}, rem}
+        {{:failed, :invalid_related_value_type,
+          "related comparison requires exact numbers or text"}, rem}
     end
   end
 
@@ -1153,7 +1240,8 @@ defmodule Selecto.Rule.FastEvaluator do
         else: {{:failed, :temporal_comparison, "value violates its temporal comparison"}, rem}
     else
       :error ->
-        {{:failed, :invalid_temporal_value, "temporal comparison requires matching valid values"}, rem}
+        {{:failed, :invalid_temporal_value, "temporal comparison requires matching valid values"},
+         rem}
     end
   end
 
@@ -1161,7 +1249,10 @@ defmodule Selecto.Rule.FastEvaluator do
     do: {{:error, :unsupported_rule, "compiled rule is unsupported"}, rem}
 
   defp eval_all([], _val, _root, rem, nil, nil), do: {:passed, rem}
-  defp eval_all([], _val, _root, rem, first_err, _first_fail) when first_err != nil, do: {first_err, rem}
+
+  defp eval_all([], _val, _root, rem, first_err, _first_fail) when first_err != nil,
+    do: {first_err, rem}
+
   defp eval_all([], _val, _root, rem, nil, first_fail), do: {first_fail, rem}
 
   defp eval_all([rule | rest], val, root, rem, first_err, first_fail) do
@@ -1177,7 +1268,9 @@ defmodule Selecto.Rule.FastEvaluator do
     end
   end
 
-  defp eval_any([], _val, _root, rem, _passed?, first_err) when first_err != nil, do: {first_err, rem}
+  defp eval_any([], _val, _root, rem, _passed?, first_err) when first_err != nil,
+    do: {first_err, rem}
+
   defp eval_any([], _val, _root, rem, true, nil), do: {:passed, rem}
 
   defp eval_any([], _val, _root, rem, false, nil),
@@ -1267,7 +1360,8 @@ defmodule Selecto.Rule.FastEvaluator do
           end
 
         if dup?,
-          do: {{:failed, :duplicate_collection_value, "collection contains duplicate values"}, rem},
+          do:
+            {{:failed, :duplicate_collection_value, "collection contains duplicate values"}, rem},
           else: {:passed, rem}
       end
     end
@@ -1576,7 +1670,11 @@ defmodule Selecto.Rule.FastEvaluator do
     {denom != 0 and rem(a_coef, denom) == 0, rem}
   end
 
-  defp multiple_of_fast_num({:small_dec, a_coef, sa, ca}, {:small_dec, b_coef, sb, _, _, _, cb}, rem) do
+  defp multiple_of_fast_num(
+         {:small_dec, a_coef, sa, ca},
+         {:small_dec, b_coef, sb, _, _, _, cb},
+         rem
+       ) do
     rem = spend(rem, ca + cb + ca * cb)
 
     ok? =
@@ -1601,7 +1699,10 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp to_decimal({:small_int, v, _}), do: Decimal.new(v)
-  defp to_decimal({:small_dec, coef, scale, _}), do: Decimal.new(if(coef < 0, do: -1, else: 1), abs(coef), -scale)
+
+  defp to_decimal({:small_dec, coef, scale, _}),
+    do: Decimal.new(if(coef < 0, do: -1, else: 1), abs(coef), -scale)
+
   defp to_decimal({:big_dec, d, _}), do: d
 
   defp bound_decimal({:small_int, _, d, _, _}), do: d
@@ -1624,7 +1725,10 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp parse_dec_int_start(<<"0">>, _sign), do: {:small, 0, 0, 1}
-  defp parse_dec_int_start(<<"0.", frac::binary>>, sign), do: parse_dec_frac_start(frac, sign, 0, 1)
+
+  defp parse_dec_int_start(<<"0.", frac::binary>>, sign),
+    do: parse_dec_frac_start(frac, sign, 0, 1)
+
   defp parse_dec_int_start(<<"0", _::binary>>, _sign), do: :error
 
   defp parse_dec_int_start(<<d, rest::binary>>, sign) when d >= ?1 and d <= ?9 do
@@ -1656,7 +1760,9 @@ defmodule Selecto.Rule.FastEvaluator do
   defp parse_dec_int(_, _sign, _acc, _digits), do: :error
 
   defp parse_dec_int_big(<<>>, digits), do: {:big, digits}
-  defp parse_dec_int_big(<<".", frac::binary>>, digits), do: parse_dec_frac_big_start(frac, digits)
+
+  defp parse_dec_int_big(<<".", frac::binary>>, digits),
+    do: parse_dec_frac_big_start(frac, digits)
 
   defp parse_dec_int_big(<<d, rest::binary>>, digits) when d >= ?0 and d <= ?9 do
     parse_dec_int_big(rest, digits + 1)
@@ -1910,7 +2016,12 @@ defmodule Selecto.Rule.FastEvaluator do
        when is_integer(coef) and coef >= 0 and is_integer(exp) and sign in [-1, 1] do
     rem = check_int_budget(coef, rem)
     if abs(exp) > @bytes, do: Budget.refuse()
-    digits = if coef <= @max_small_int, do: small_int_digits(coef), else: byte_size(Integer.to_string(coef))
+
+    digits =
+      if coef <= @max_small_int,
+        do: small_int_digits(coef),
+        else: byte_size(Integer.to_string(coef))
+
     size = if exp < 0, do: max(digits, 1 - exp) + 2, else: digits + exp
     if size + if(sign < 0, do: 1, else: 0) > @bytes, do: Budget.refuse()
     {size, spend(rem, size)}
@@ -1946,7 +2057,10 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp count_unicode_scalars(<<>>, n), do: n
-  defp count_unicode_scalars(<<b, rest::binary>>, n) when b < 128, do: count_unicode_scalars(rest, n + 1)
+
+  defp count_unicode_scalars(<<b, rest::binary>>, n) when b < 128,
+    do: count_unicode_scalars(rest, n + 1)
+
   defp count_unicode_scalars(<<_::utf8, rest::binary>>, n), do: count_unicode_scalars(rest, n + 1)
 
   defp primitive_scalar?(v)

@@ -1535,6 +1535,45 @@ defmodule Selecto do
   end
 
   @doc """
+  Define a named window, written as `WINDOW name AS (...)`.
+
+  Window functions refer to it with `over: name`, or extend it with
+  `over: [window: name, order_by: ..., frame: ...]`. Another named window can
+  build on it with `window: name`.
+
+  ## Examples
+
+      selecto
+      |> Selecto.window(:by_region, partition_by: ["region"], order_by: [{"amount", :desc}])
+      |> Selecto.window_function(:rank, over: :by_region, as: "region_rank")
+      |> Selecto.window_function(:sum, ["amount"],
+        over: [window: :by_region, frame: {:rows, :unbounded_preceding, :current_row}],
+        as: "running_total")
+  """
+  def window(selecto, name, options \\ []) do
+    Selecto.Window.define_window(selecto, name, options)
+  end
+
+  @doc """
+  Filter rows on window function results (`QUALIFY`), naming each window by
+  its `as:` alias.
+
+  DuckDB writes a native `QUALIFY`; other adapters filter a derived table. See
+  `Selecto.Window.add_qualify/2` for the filter forms.
+
+  ## Examples
+
+      # Top three orders per region
+      selecto
+      |> Selecto.window_function(:row_number,
+        over: [partition_by: ["region"], order_by: [{"amount", :desc}]], as: "rn")
+      |> Selecto.qualify([{"rn", {:<=, 3}}])
+  """
+  def qualify(selecto, filters) do
+    Selecto.Window.add_qualify(selecto, filters)
+  end
+
+  @doc """
   Add an UNNEST operation to expand array columns into rows.
 
   UNNEST transforms array values into a set of rows, one for each array element.

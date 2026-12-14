@@ -67,7 +67,12 @@ defmodule Selecto.Rule.Evaluator do
     %Result{values: %{}, disposition: :error, outcomes: outcomes}
   end
 
-  def evaluate(%Contract{bindings: bindings, compiled: %CompiledPlan{} = plan}, scope, values, opts)
+  def evaluate(
+        %Contract{bindings: bindings, compiled: %CompiledPlan{} = plan},
+        scope,
+        values,
+        opts
+      )
       when map_size(bindings) == plan.binding_count do
     FastEvaluator.evaluate(plan, scope, values, opts)
   end
@@ -935,14 +940,26 @@ defmodule Selecto.Rule.Evaluator do
   defp ascii_case(value, :downcase), do: ascii_downcase(value, <<>>)
 
   defp ascii_upcase(<<>>, acc), do: {:ok, acc}
-  defp ascii_upcase(<<b, rest::binary>>, acc) when b >= ?a and b <= ?z, do: ascii_upcase(rest, <<acc::binary, b - 32>>)
-  defp ascii_upcase(<<b, rest::binary>>, acc) when b < 128, do: ascii_upcase(rest, <<acc::binary, b>>)
-  defp ascii_upcase(_, _acc), do: {:error, %{code: :normalizer_profile, message: "ascii_v1 normalizer requires ASCII text"}}
+
+  defp ascii_upcase(<<b, rest::binary>>, acc) when b >= ?a and b <= ?z,
+    do: ascii_upcase(rest, <<acc::binary, b - 32>>)
+
+  defp ascii_upcase(<<b, rest::binary>>, acc) when b < 128,
+    do: ascii_upcase(rest, <<acc::binary, b>>)
+
+  defp ascii_upcase(_, _acc),
+    do: {:error, %{code: :normalizer_profile, message: "ascii_v1 normalizer requires ASCII text"}}
 
   defp ascii_downcase(<<>>, acc), do: {:ok, acc}
-  defp ascii_downcase(<<b, rest::binary>>, acc) when b >= ?A and b <= ?Z, do: ascii_downcase(rest, <<acc::binary, b + 32>>)
-  defp ascii_downcase(<<b, rest::binary>>, acc) when b < 128, do: ascii_downcase(rest, <<acc::binary, b>>)
-  defp ascii_downcase(_, _acc), do: {:error, %{code: :normalizer_profile, message: "ascii_v1 normalizer requires ASCII text"}}
+
+  defp ascii_downcase(<<b, rest::binary>>, acc) when b >= ?A and b <= ?Z,
+    do: ascii_downcase(rest, <<acc::binary, b + 32>>)
+
+  defp ascii_downcase(<<b, rest::binary>>, acc) when b < 128,
+    do: ascii_downcase(rest, <<acc::binary, b>>)
+
+  defp ascii_downcase(_, _acc),
+    do: {:error, %{code: :normalizer_profile, message: "ascii_v1 normalizer requires ASCII text"}}
 
   defp check_bounds(actual, test, code, message) do
     valid =
@@ -1161,7 +1178,10 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp count_unicode_scalars(<<>>, n), do: n
-  defp count_unicode_scalars(<<b, rest::binary>>, n) when b < 128, do: count_unicode_scalars(rest, n + 1)
+
+  defp count_unicode_scalars(<<b, rest::binary>>, n) when b < 128,
+    do: count_unicode_scalars(rest, n + 1)
+
   defp count_unicode_scalars(<<_::utf8, rest::binary>>, n), do: count_unicode_scalars(rest, n + 1)
 
   defp unique_json_keys?([], _seen), do: true
@@ -1227,7 +1247,10 @@ defmodule Selecto.Rule.Evaluator do
     else
       try do
         atom = String.to_existing_atom(segment)
-        if Map.has_key?(map, atom), do: Map.put(map, atom, value), else: Map.put(map, segment, value)
+
+        if Map.has_key?(map, atom),
+          do: Map.put(map, atom, value),
+          else: Map.put(map, segment, value)
       rescue
         ArgumentError -> Map.put(map, segment, value)
       end

@@ -16,6 +16,8 @@ defmodule Selecto.Output.Transformers.Structs do
   * `:transform_keys` - Key transformation strategy (:snake_case, :camel_case, :pascal_case)
   * `:coerce_types` - Whether to coerce database types to Elixir types (default: true)
   * `:type_strategy` - Type coercion strategy (:strict, :lenient, :preserve)
+  * `:numeric_profile` - `:exact` (default) or `:scientific`: whether `NaN`,
+    `Infinity` and `-Infinity` coerce to values (see `Selecto.Output.TypeCoercion`)
   * `:validate_fields` - Whether to validate all struct fields are present
   * `:default_values` - Map of default values for missing fields
   * `:enforce_keys` - Whether to enforce required struct keys
@@ -49,6 +51,7 @@ defmodule Selecto.Output.Transformers.Structs do
           | {:transform_keys, :snake_case | :camel_case | :pascal_case | :none}
           | {:coerce_types, boolean()}
           | {:type_strategy, :strict | :lenient | :preserve}
+          | {:numeric_profile, :exact | :scientific}
           | {:validate_fields, boolean()}
           | {:default_values, map()}
           | {:enforce_keys, boolean()}
@@ -150,6 +153,7 @@ defmodule Selecto.Output.Transformers.Structs do
       :transform_keys,
       :coerce_types,
       :type_strategy,
+      :numeric_profile,
       :validate_fields,
       :default_values,
       :enforce_keys
@@ -168,6 +172,7 @@ defmodule Selecto.Output.Transformers.Structs do
         transform_keys: Keyword.get(options, :transform_keys, :none),
         coerce_types: Keyword.get(options, :coerce_types, true),
         type_strategy: Keyword.get(options, :type_strategy, :lenient),
+        numeric_profile: Keyword.get(options, :numeric_profile, :exact),
         validate_fields: Keyword.get(options, :validate_fields, false),
         default_values: Keyword.get(options, :default_values, %{}),
         enforce_keys: Keyword.get(options, :enforce_keys, false)
@@ -180,6 +185,7 @@ defmodule Selecto.Output.Transformers.Structs do
   defp validate_individual_options(options) do
     with :ok <- validate_transform_keys(options.transform_keys),
          :ok <- validate_type_strategy(options.type_strategy),
+         :ok <- validate_numeric_profile(options.numeric_profile),
          :ok <- validate_field_mapping(options.field_mapping),
          :ok <- validate_default_values(options.default_values) do
       {:ok, options}
@@ -193,6 +199,11 @@ defmodule Selecto.Output.Transformers.Structs do
     do:
       {:error,
        "Invalid transform_keys: #{inspect(key)}. Must be :snake_case, :camel_case, :pascal_case, or :none"}
+
+  defp validate_numeric_profile(profile) when profile in [:exact, :scientific], do: :ok
+
+  defp validate_numeric_profile(profile),
+    do: {:error, "Invalid numeric_profile: #{inspect(profile)}. Must be :exact or :scientific"}
 
   defp validate_type_strategy(strategy) when strategy in [:strict, :lenient, :preserve], do: :ok
 
@@ -330,7 +341,10 @@ defmodule Selecto.Output.Transformers.Structs do
         final_value =
           if options.coerce_types do
             column_type = get_column_type(columns, index)
-            TypeCoercion.coerce_value(value, column_type, options.type_strategy, %{})
+
+            TypeCoercion.coerce_value(value, column_type, options.type_strategy, %{}, nil,
+              numeric_profile: options.numeric_profile
+            )
           else
             value
           end

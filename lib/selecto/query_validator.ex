@@ -1,14 +1,22 @@
 defmodule Selecto.QueryValidator do
   @moduledoc false
 
+  require Selecto.Builder.Statistics
+
   alias Selecto.Advanced.ArrayOperations.Spec, as: ArraySpec
   alias Selecto.Advanced.CaseExpression.Spec, as: CaseSpec
   alias Selecto.Advanced.JsonOperations.Spec, as: JsonSpec
   alias Selecto.Builder.Provenance
+  alias Selecto.Builder.Statistics
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Window.Spec, as: WindowSpec
+
+  @window_bivariate_functions Selecto.Window.bivariate_functions()
+  @window_field_functions [:lag, :lead, :first_value, :last_value, :nth_value] ++
+                            (Selecto.Window.aggregate_functions() --
+                               Selecto.Window.bivariate_functions())
 
   @skip_function_args ["*", "DISTINCT", "ALL"]
   @skip_function_arg_atoms [:*, :distinct, :all]
@@ -101,6 +109,32 @@ defmodule Selecto.QueryValidator do
 
     Selecto.Policy.ensure_query_term_allowed!(selecto, partition_by, [:group_by])
     Selecto.Policy.ensure_query_term_allowed!(selecto, order_by, [:order_by])
+
+    Selecto.Policy.ensure_query_term_allowed!(
+      selecto,
+      List.wrap(window_spec.arguments),
+      [:select]
+    )
+
+    case window_spec.filter do
+      nil -> :ok
+      filter -> validate_filters!(selecto, filter)
+    end
+  end
+
+  @doc false
+  # A named window's PARTITION BY and ORDER BY name fields of the query, as a
+  # window function's do.
+  @spec validate_named_window!(Selecto.Types.t(), Selecto.Window.Named.t()) :: :ok
+  def validate_named_window!(selecto, %Selecto.Window.Named{} = named) do
+    partition_by = List.wrap(named.partition_by)
+    order_by = List.wrap(named.order_by)
+
+    Enum.each(partition_by, &validate_window_name!(selecto, &1))
+    Enum.each(order_by, fn {field, _direction} -> validate_window_name!(selecto, field) end)
+
+    Selecto.Policy.ensure_query_term_allowed!(selecto, partition_by, [:group_by])
+    Selecto.Policy.ensure_query_term_allowed!(selecto, order_by, [:order_by])
   end
 
   @spec validate_json_specs!(Selecto.Types.t(), [JsonSpec.t()] | JsonSpec.t()) :: :ok
@@ -150,6 +184,19 @@ defmodule Selecto.QueryValidator do
 
   defp validate_selector!(selecto, selector) when is_binary(selector) or is_atom(selector) do
     validate_field_reference!(selecto, selector)
+  end
+
+  # A statistical selector's operands, ORDER BY expression and selector bounds
+  # are selectors; its filter is a filter. Its shape (fractions, bucket bounds
+  # and counts) is checked as it is added.
+  defp validate_selector!(selecto, selector) when Statistics.statistical_selector?(selector) do
+    normalized = Statistics.normalize!(selector)
+    Enum.each(Statistics.selectors(normalized), &validate_selector!(selecto, &1))
+
+    case Map.get(normalized, :filter) do
+      nil -> :ok
+      filter -> validate_filters!(selecto, filter)
+    end
   end
 
   defp validate_selector!(_selecto, selector)
@@ -616,25 +663,21 @@ defmodule Selecto.QueryValidator do
       {:count, [:* | _rest]} ->
         :ok
 
-      {func, [field | _rest]}
-      when func in [
-             :lag,
-             :lead,
-             :first_value,
-             :last_value,
-             :nth_value,
-             :sum,
-             :avg,
-             :count,
-             :min,
-             :max,
-             :stddev,
-             :variance
-           ] ->
+      {func, [y, x | _rest]} when func in @window_bivariate_functions ->
+        validate_window_field!(selecto, y)
+        validate_window_field!(selecto, x)
+
+      {func, _args} when func in @window_bivariate_functions ->
+        raise ArgumentError, "#{func} window function requires two arguments (y, x)"
+
+      {func, [field | _rest]} when func in @window_field_functions ->
         validate_window_field!(selecto, field)
 
-      {_function, args} ->
-        Enum.each(args, &validate_function_arg!(selecto, &1))
+      {func, []} when func in @window_field_functions ->
+        raise ArgumentError, "#{func} window function requires a field argument"
+
+      {function, _args} ->
+        raise ArgumentError, "unsupported window function: #{inspect(function)}"
     end
   end
 
@@ -642,7 +685,34 @@ defmodule Selecto.QueryValidator do
   # field is, so it must name a field of the query, as in `select`: SQL text,
   # a quoted name and a withheld field are refused. A number is rendered as
   # itself.
+  #
+  # A governed selector expression (`{:computed_value, ...}`, `{:coalesce,
+  # [...]}`, ...) is validated as a selected expression is; Selecto.Window has
+  # refused SQL text inside it.
+  defp validate_window_field!(selecto, {:computed_value, expression} = field) do
+    expression
+    |> computed_value_fields([])
+    |> Enum.each(&validate_window_name!(selecto, &1))
+
+    validate_selector!(selecto, field)
+  end
+
+  defp validate_window_field!(selecto, field) when is_tuple(field),
+    do: validate_selector!(selecto, field)
+
   defp validate_window_field!(selecto, field), do: validate_window_name!(selecto, field)
+
+  # The `["field", path]` nodes of a governed computed value expression.
+  defp computed_value_fields([op, path], acc) when op in ["field", :field] and is_binary(path),
+    do: [path | acc]
+
+  defp computed_value_fields([op, path], acc) when op in ["field", :field] and is_atom(path),
+    do: [Atom.to_string(path) | acc]
+
+  defp computed_value_fields(list, acc) when is_list(list),
+    do: Enum.reduce(list, acc, &computed_value_fields/2)
+
+  defp computed_value_fields(_term, acc), do: acc
 
   # A window's field, PARTITION BY and ORDER BY name fields of the query, or
   # are numbers. They cannot name another select's `as:` alias: SQL does not

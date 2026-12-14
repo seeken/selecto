@@ -273,6 +273,8 @@ defmodule Selecto.Retarget do
         :offset,
         :subselected,
         :window_functions,
+        :named_windows,
+        :qualify,
         :json_selects,
         :json_order_by,
         :array_operations
@@ -787,6 +789,8 @@ defmodule Selecto.Retarget do
           :offset,
           :subselected,
           :window_functions,
+          :named_windows,
+          :qualify,
           :json_selects,
           :json_order_by,
           :array_operations

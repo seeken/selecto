@@ -101,7 +101,9 @@ defmodule SelectoUpdato.RuleValidation do
               Map.has_key?(candidate_values, field) and value != Map.get(candidate_values, field)
           end)
           |> Enum.sort()
-          |> Enum.map(fn {field, value} -> %{field: to_string(field), value: {:literal, value}} end)
+          |> Enum.map(fn {field, value} ->
+            %{field: to_string(field), value: {:literal, value}}
+          end)
 
         {:ok,
          Enum.map(assignments, fn assignment ->
@@ -599,7 +601,12 @@ defmodule SelectoUpdato.RuleValidation do
     end
   end
 
-  @spec validate_action_inputs(Contract.t(), atom() | String.t(), map(), atom() | String.t() | nil) ::
+  @spec validate_action_inputs(
+          Contract.t(),
+          atom() | String.t(),
+          map(),
+          atom() | String.t() | nil
+        ) ::
           {:ok, map()} | {:error, map()}
   def validate_action_inputs(contract, action, values, operation \\ nil)
 

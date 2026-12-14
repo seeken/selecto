@@ -5,17 +5,30 @@ defmodule Selecto.Builder.Window do
   This module handles the generation of SQL for window functions including:
   - Ranking functions (ROW_NUMBER, RANK, DENSE_RANK)
   - Offset functions (LAG, LEAD, FIRST_VALUE, LAST_VALUE)  
-  - Aggregate functions with OVER clause
-  - Window frame specifications
+  - Aggregate functions with OVER clause, `FILTER (WHERE ...)` and governed
+    expression arguments
+  - `IGNORE NULLS` / `RESPECT NULLS` on value and offset functions
+  - Window frame specifications: `ROWS`, `RANGE`, `GROUPS` and `EXCLUDE`
+  - Named windows (`OVER w`, `OVER (w ...)`, `WINDOW w AS (...)`)
+  - `QUALIFY` predicates over window aliases
   """
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
-  alias Selecto.Builder.Sql.{Helpers, Select}
+  alias Selecto.Builder.Sql.{Helpers, Select, Where}
   alias Selecto.Dialect.Window.FrameBoundary
   alias Selecto.Error
-  alias Selecto.Window.{Frame, Spec}
+  alias Selecto.Window.{Frame, Named, Spec}
+
+  @aggregate_functions Selecto.Window.aggregate_functions() --
+                         Selecto.Window.bivariate_functions()
+  @bivariate_functions Selecto.Window.bivariate_functions()
+
+  @no_filter_clause [:mysql, :mariadb]
+  @no_frame_extensions [:mysql, :mariadb]
+  @no_null_treatment [:sqlite, :mysql, :mariadb]
+  @native_qualify [:duckdb, :snowflake, :databricks, :bigquery, :clickhouse, :teradata]
 
   @doc """
   Build window function SQL for SELECT clause.
@@ -52,7 +65,7 @@ defmodule Selecto.Builder.Window do
   # Build SQL for a single window function
   defp build_single_window_function(selecto, %Spec{} = window_spec) do
     {function_iodata, function_joins, function_params} = build_function_call(selecto, window_spec)
-    {over_iodata, over_joins, over_params} = build_over_clause(selecto, window_spec)
+    {over_iodata, over_joins, over_params} = build_over(selecto, window_spec)
 
     alias_part =
       if window_spec.alias do
@@ -61,7 +74,10 @@ defmodule Selecto.Builder.Window do
         []
       end
 
-    iodata = [function_iodata, " OVER (", over_iodata, ")", alias_part]
+    null_part =
+      if adapter_name(selecto) == :duckdb, do: [], else: null_treatment_sql(window_spec)
+
+    iodata = [function_iodata, null_part, " OVER ", over_iodata, alias_part]
     params = function_params ++ over_params
 
     # The joins the fields' selectors need, and any a related field names
@@ -72,7 +88,25 @@ defmodule Selecto.Builder.Window do
   end
 
   # Build the function call part (e.g., "ROW_NUMBER()", "SUM(sales_amount)")
-  defp build_function_call(selecto, %Spec{function: function, arguments: arguments}) do
+  defp build_function_call(selecto, %Spec{} = spec) do
+    ensure_null_treatment_supported!(selecto, spec)
+
+    {iodata, joins, params} = build_plain_function_call(selecto, spec)
+
+    # DuckDB writes the null treatment inside the call: first_value(x IGNORE NULLS).
+    iodata =
+      case {adapter_name(selecto), spec.null_treatment} do
+        {:duckdb, treatment} when not is_nil(treatment) ->
+          inject_before_close(iodata, null_treatment_sql(spec))
+
+        _ ->
+          iodata
+      end
+
+    {iodata, joins, params}
+  end
+
+  defp build_plain_function_call(selecto, %Spec{function: function, arguments: arguments} = spec) do
     case function do
       # Ranking functions - no arguments
       func when func in [:row_number, :rank, :dense_rank, :percent_rank] ->
@@ -95,11 +129,44 @@ defmodule Selecto.Builder.Window do
       func when func in [:first_value, :last_value, :nth_value] ->
         build_value_function(selecto, func, arguments)
 
-      # Aggregate functions - field argument
-      func when func in [:sum, :avg, :count, :min, :max, :stddev, :variance] ->
-        build_aggregate_function(selecto, func, arguments)
+      # Bivariate aggregates - (y, x)
+      func when func in @bivariate_functions ->
+        build_bivariate_function(selecto, func, arguments, spec.filter)
+
+      # Aggregate functions - field or expression argument
+      func when func in @aggregate_functions ->
+        build_aggregate_function(selecto, func, arguments, spec.filter)
+
+      other ->
+        raise ArgumentError, "unsupported window function: #{inspect(other)}"
     end
   end
+
+  # The call's closing parenthesis is the last element of every call iodata
+  # this builder writes.
+  defp inject_before_close(iodata, insert) do
+    case List.last(iodata) do
+      ")" -> List.replace_at(iodata, -1, [insert, ")"])
+      _ -> [iodata, insert]
+    end
+  end
+
+  defp null_treatment_sql(%Spec{null_treatment: :ignore}), do: " IGNORE NULLS"
+  defp null_treatment_sql(%Spec{null_treatment: :respect}), do: " RESPECT NULLS"
+  defp null_treatment_sql(_spec), do: []
+
+  defp ensure_null_treatment_supported!(selecto, %Spec{null_treatment: treatment})
+       when not is_nil(treatment) do
+    adapter = adapter_name(selecto)
+
+    if adapter in @no_null_treatment,
+      do:
+        unsupported!("#{adapter} does not support IGNORE NULLS / RESPECT NULLS", :null_treatment)
+
+    :ok
+  end
+
+  defp ensure_null_treatment_supported!(_selecto, _spec), do: :ok
 
   # Build NTILE function - get bucket count from arguments
   # Default to quartiles
@@ -123,8 +190,16 @@ defmodule Selecto.Builder.Window do
         {[func_name, "(", resolved_field, ", ", {:param, offset}, ")"], joins, params ++ [offset]}
 
       {offset, default_val} when is_integer(offset) ->
-        {[func_name, "(", resolved_field, ", ", {:param, offset}, ", ", {:param, default_val}, ")"],
-         joins, params ++ [offset, default_val]}
+        {[
+           func_name,
+           "(",
+           resolved_field,
+           ", ",
+           {:param, offset},
+           ", ",
+           {:param, default_val},
+           ")"
+         ], joins, params ++ [offset, default_val]}
     end
   end
 
@@ -166,20 +241,68 @@ defmodule Selecto.Builder.Window do
   end
 
   # Build aggregate functions with OVER
-  defp build_aggregate_function(selecto, function, arguments) do
+  defp build_aggregate_function(selecto, function, arguments, filter) do
     field = get_first_argument(arguments)
 
     case {function, field} do
       {:count, star} when star in ["*", :*] ->
-        {["COUNT(*)"], [], []}
+        filtered_call(selecto, "COUNT", :star, [], filter)
 
       {:count, nil} ->
-        {["COUNT(*)"], [], []}
+        filtered_call(selecto, "COUNT", :star, [], filter)
 
       {func, field} when not is_nil(field) ->
         {resolved_field, joins, params} = resolve_field_reference(selecto, field)
         func_name = aggregate_function_name(selecto, func)
-        {[func_name, "(", resolved_field, ")"], joins, params}
+
+        {sql, filter_joins, filter_params} =
+          filtered_call(selecto, func_name, [resolved_field], joins, filter)
+
+        {sql, filter_joins, params ++ filter_params}
+    end
+  end
+
+  defp build_bivariate_function(selecto, function, arguments, filter) do
+    case List.wrap(arguments) do
+      [y, x | _] ->
+        {y_sql, y_joins, y_params} = resolve_field_reference(selecto, y)
+        {x_sql, x_joins, x_params} = resolve_field_reference(selecto, x)
+        name = function |> Atom.to_string() |> String.upcase()
+
+        {sql, joins, filter_params} =
+          filtered_call(selecto, name, [y_sql, x_sql], y_joins ++ x_joins, filter)
+
+        {sql, joins, y_params ++ x_params ++ filter_params}
+
+      _ ->
+        raise ArgumentError, "#{function} window function requires two arguments (y, x)"
+    end
+  end
+
+  # `FUNC(args) FILTER (WHERE ...)`. MySQL and MariaDB have no FILTER clause:
+  # the filter moves into the arguments as CASE WHEN ... THEN arg END, which
+  # every aggregate ignores as NULL when the filter does not hold.
+  defp filtered_call(_selecto, name, :star, joins, nil), do: {[name, "(*)"], joins, []}
+
+  defp filtered_call(_selecto, name, args, joins, nil),
+    do: {[name, "(", Enum.intersperse(args, ", "), ")"], joins, []}
+
+  defp filtered_call(selecto, name, args, joins, filter) do
+    {filter_joins, filter_sql, filter_params} = Where.build(selecto, {:and, List.wrap(filter)})
+    joins = joins ++ List.wrap(filter_joins)
+
+    if adapter_name(selecto) in @no_filter_clause do
+      args = if args == :star, do: ["1"], else: args
+      cased = Enum.map(args, &["CASE WHEN ", filter_sql, " THEN ", &1, " END"])
+      params = List.duplicate(filter_params, length(cased)) |> List.flatten()
+      {[name, "(", Enum.intersperse(cased, ", "), ")"], joins, params}
+    else
+      call =
+        if args == :star,
+          do: [name, "(*)"],
+          else: [name, "(", Enum.intersperse(args, ", "), ")"]
+
+      {[call, " FILTER (WHERE ", filter_sql, ")"], joins, filter_params}
     end
   end
 
@@ -187,6 +310,302 @@ defmodule Selecto.Builder.Window do
   defp get_first_argument(nil), do: nil
   defp get_first_argument([]), do: nil
   defp get_first_argument([first | _]), do: first
+
+  # `OVER w` for a bare named window; otherwise `OVER ([w] PARTITION BY ...
+  # ORDER BY ... frame)`.
+  defp build_over(selecto, %Spec{window: name} = spec) when is_binary(name) do
+    named = named_windows(selecto)
+    base = Map.get(named, name) || unknown_window!(name)
+
+    if is_nil(spec.order_by) and is_nil(spec.frame) do
+      {quote_alias(selecto, name), [], []}
+    else
+      check_copy!(named, name, base, spec.order_by, spec.frame, "window function")
+      {clauses, joins, params} = build_over_clause(selecto, spec)
+      {["(", quote_alias(selecto, name), " ", clauses, ")"], joins, params}
+    end
+  end
+
+  defp build_over(selecto, %Spec{} = spec) do
+    {clauses, joins, params} = build_over_clause(selecto, spec)
+    {["(", clauses, ")"], joins, params}
+  end
+
+  # SQL copies a base window's PARTITION BY and ORDER BY: the copy may add an
+  # ORDER BY only when the base has none, and the base may carry no frame.
+  defp check_copy!(named, name, base, order_by, frame, what) do
+    base_orders? = not is_nil(base.order_by) or inherited?(named, base, :order_by)
+
+    if not is_nil(base.frame) or inherited?(named, base, :frame),
+      do:
+        raise(
+          ArgumentError,
+          "a #{what} cannot extend named window #{inspect(name)}, which has a frame; refer to it with over: #{inspect(name)}"
+        )
+
+    if order_by && base_orders?,
+      do:
+        raise(
+          ArgumentError,
+          "a #{what} cannot set order_by on named window #{inspect(name)}, which already orders"
+        )
+
+    if frame && frame.type == :groups && is_nil(order_by) && not base_orders?,
+      do: raise(ArgumentError, "a GROUPS frame requires an order_by")
+
+    :ok
+  end
+
+  defp inherited?(_named, %Named{window: nil}, _key), do: false
+
+  defp inherited?(named, %Named{window: parent}, key) do
+    case Map.get(named, parent) do
+      nil -> false
+      %Named{} = base -> not is_nil(Map.get(base, key)) or inherited?(named, base, key)
+    end
+  end
+
+  defp named_windows(selecto) do
+    selecto.set
+    |> Map.get(:named_windows, [])
+    |> Map.new(&{&1.name, &1})
+  end
+
+  @spec unknown_window!(String.t()) :: no_return()
+  defp unknown_window!(name) do
+    error =
+      Error.validation_error("Unknown named window", %{
+        window: name,
+        expected: "a window defined with Selecto.window/3"
+      })
+
+    raise Error.normalize(error)
+  end
+
+  @doc """
+  Build the `WINDOW name AS (...)` clause for the query's named windows.
+
+  Returns `{joins, iodata, params}`; the iodata is empty when no window is named.
+  """
+  @spec build_window_clause(Selecto.Types.t()) :: {list(), iodata(), list()}
+  def build_window_clause(selecto) do
+    case Map.get(selecto.set, :named_windows, []) do
+      [] ->
+        {[], [], []}
+
+      windows ->
+        named = Map.new(windows, &{&1.name, &1})
+
+        {defs, joins, params} =
+          Enum.reduce(windows, {[], [], []}, fn %Named{} = window, {defs, joins, params} ->
+            {sql, j, p} = build_named_definition(selecto, named, window)
+            {[sql | defs], joins ++ j, params ++ p}
+          end)
+
+        {Enum.uniq(joins), ["WINDOW ", defs |> Enum.reverse() |> Enum.intersperse(", ")], params}
+    end
+  end
+
+  defp build_named_definition(selecto, named, %Named{} = window) do
+    spec = %Spec{
+      partition_by: window.partition_by,
+      order_by: window.order_by,
+      frame: window.frame
+    }
+
+    {clauses, joins, params} = build_over_clause(selecto, spec)
+
+    body =
+      case window.window do
+        nil ->
+          clauses
+
+        base_name ->
+          base = Map.fetch!(named, base_name)
+          check_copy!(named, base_name, base, window.order_by, window.frame, "named window")
+
+          if is_empty_iodata(clauses),
+            do: [quote_alias(selecto, base_name)],
+            else: [quote_alias(selecto, base_name), " ", clauses]
+      end
+
+    field_joins = extract_required_joins(selecto, spec)
+
+    {[quote_alias(selecto, window.name), " AS (", body, ")"], Enum.uniq(joins ++ field_joins),
+     params}
+  end
+
+  @doc "True when the query filters on window results (`Selecto.qualify/2`)."
+  @spec qualify?(Selecto.Types.t()) :: boolean()
+  def qualify?(selecto), do: Map.get(selecto.set, :qualify, []) != []
+
+  @doc "True when the adapter writes `QUALIFY` natively."
+  @spec native_qualify?(Selecto.Types.t()) :: boolean()
+  def native_qualify?(selecto) do
+    adapter_name(selecto) in @native_qualify or
+      AdapterSupport.supports_feature?(Map.get(selecto, :adapter), :qualify)
+  end
+
+  @doc """
+  Build the predicate of the query's `QUALIFY` filters, over window aliases.
+
+  The predicate names each window by its quoted alias, which both a native
+  `QUALIFY` and the derived table that emulates it can read.
+  """
+  @spec build_qualify_predicate(Selecto.Types.t()) :: iodata()
+  def build_qualify_predicate(selecto) do
+    aliases =
+      selecto.set
+      |> Map.get(:window_functions, [])
+      |> Enum.map(& &1.alias)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.map(&to_string/1)
+
+    selecto.set
+    |> Map.get(:qualify, [])
+    |> Enum.map(&qualify_term(selecto, aliases, &1))
+    |> Enum.intersperse(" AND ")
+  end
+
+  defp qualify_term(selecto, aliases, {:and, filters}),
+    do: [
+      "(",
+      filters |> Enum.map(&qualify_term(selecto, aliases, &1)) |> Enum.intersperse(" AND "),
+      ")"
+    ]
+
+  defp qualify_term(selecto, aliases, {:or, filters}),
+    do: [
+      "(",
+      filters |> Enum.map(&qualify_term(selecto, aliases, &1)) |> Enum.intersperse(" OR "),
+      ")"
+    ]
+
+  defp qualify_term(selecto, aliases, {:not, filter}),
+    do: ["NOT (", qualify_term(selecto, aliases, filter), ")"]
+
+  defp qualify_term(selecto, aliases, {name, condition}) do
+    name = to_string(name)
+
+    unless name in aliases do
+      error =
+        Error.validation_error("QUALIFY names no window function alias", %{
+          alias: name,
+          available: aliases
+        })
+
+      raise Error.normalize(error)
+    end
+
+    ref = quote_alias(selecto, name)
+
+    case condition do
+      nil ->
+        [ref, " IS NULL"]
+
+      :null ->
+        [ref, " IS NULL"]
+
+      :not_null ->
+        [ref, " IS NOT NULL"]
+
+      {:between, low, high} ->
+        ["(", ref, " BETWEEN ", {:param, low}, " AND ", {:param, high}, ")"]
+
+      {:in, values} ->
+        in_list(ref, values)
+
+      values when is_list(values) ->
+        in_list(ref, values)
+
+      {op, value} ->
+        comparison(ref, Selecto.Window.qualify_op!(op), value)
+
+      value ->
+        [ref, " = ", {:param, value}]
+    end
+  end
+
+  defp in_list(ref, values),
+    do: [ref, " IN (", values |> Enum.map(&{:param, &1}) |> Enum.intersperse(", "), ")"]
+
+  defp comparison(ref, op, nil) when op in [:=, :==], do: [ref, " IS NULL"]
+  defp comparison(ref, op, nil) when op in [:!=, :<>], do: [ref, " IS NOT NULL"]
+  defp comparison(ref, op, value) when op in [:=, :==], do: [ref, " = ", {:param, value}]
+  defp comparison(ref, op, value) when op in [:!=, :<>], do: [ref, " <> ", {:param, value}]
+  defp comparison(ref, op, value), do: [ref, " ", Atom.to_string(op), " ", {:param, value}]
+
+  @doc false
+  # The outer ORDER BY of an emulated QUALIFY: each ordering is a window alias
+  # (by name) or a selected column (by position) of the derived table.
+  @spec qualify_outer_order(Selecto.Types.t()) :: iodata()
+  def qualify_outer_order(selecto) do
+    selected = List.wrap(Map.get(selecto.set, :selected))
+
+    window_aliases =
+      selecto.set
+      |> Map.get(:window_functions, [])
+      |> Enum.map(& &1.alias)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.map(&to_string/1)
+
+    selecto.set
+    |> Map.get(:order_by, [])
+    |> Enum.map(fn spec ->
+      {term, dir} = order_term(spec)
+      [outer_order_key(selecto, selected, window_aliases, term), " ", order_dir_sql(dir)]
+    end)
+    |> Enum.intersperse(", ")
+  end
+
+  @order_dirs [
+    :asc,
+    :desc,
+    :asc_nulls_first,
+    :asc_nulls_last,
+    :desc_nulls_first,
+    :desc_nulls_last
+  ]
+
+  defp order_term({dir, term}) when dir in @order_dirs, do: {term, dir}
+  defp order_term({term, dir}) when dir in @order_dirs, do: {term, dir}
+  defp order_term(term), do: {term, :asc_nulls_first}
+
+  defp outer_order_key(_selecto, _selected, _aliases, {:literal_position, n}) when is_integer(n),
+    do: Integer.to_string(n)
+
+  defp outer_order_key(selecto, selected, aliases, term) do
+    position =
+      Enum.find_index(selected, fn
+        ^term -> true
+        {:field, ^term, _as} -> true
+        _ -> false
+      end)
+
+    cond do
+      is_integer(position) ->
+        Integer.to_string(position + 1)
+
+      (is_binary(term) or is_atom(term)) and to_string(term) in aliases ->
+        quote_alias(selecto, to_string(term))
+
+      true ->
+        error =
+          Error.validation_error(
+            "With QUALIFY on this adapter, order_by must name a selected column or a window alias",
+            %{order_by: inspect(term), unsupported_feature: :qualify_order}
+          )
+
+        raise Error.normalize(error)
+    end
+  end
+
+  defp order_dir_sql(:asc), do: "asc"
+  defp order_dir_sql(:desc), do: "desc"
+  defp order_dir_sql(:asc_nulls_first), do: "asc nulls first"
+  defp order_dir_sql(:asc_nulls_last), do: "asc nulls last"
+  defp order_dir_sql(:desc_nulls_first), do: "desc nulls first"
+  defp order_dir_sql(:desc_nulls_last), do: "desc nulls last"
 
   # Build OVER clause
   defp build_over_clause(selecto, %Spec{
@@ -292,15 +711,30 @@ defmodule Selecto.Builder.Window do
   # Build window frame clause
   defp build_frame_clause(_selecto, nil), do: {[], []}
 
-  defp build_frame_clause(selecto, %Frame{type: type, start: start_bound, end: end_bound}) do
+  defp build_frame_clause(selecto, %Frame{type: type, start: start_bound, end: end_bound} = frame) do
+    exclude = Map.get(frame, :exclude)
+
+    if (type == :groups or not is_nil(exclude)) and adapter_name(selecto) in @no_frame_extensions,
+      do:
+        unsupported!(
+          "#{adapter_name(selecto)} does not support GROUPS frames or frame EXCLUDE",
+          if(type == :groups, do: :window_groups_frame, else: :window_frame_exclude)
+        )
+
     type_str = String.upcase(to_string(type))
     start_str = build_frame_boundary(selecto, start_bound)
     end_str = build_frame_boundary(selecto, end_bound)
 
-    iodata = [type_str, " BETWEEN ", start_str, " AND ", end_str]
+    iodata = [type_str, " BETWEEN ", start_str, " AND ", end_str, exclusion_sql(exclude)]
 
     {iodata, []}
   end
+
+  defp exclusion_sql(nil), do: []
+  defp exclusion_sql(:current_row), do: " EXCLUDE CURRENT ROW"
+  defp exclusion_sql(:group), do: " EXCLUDE GROUP"
+  defp exclusion_sql(:ties), do: " EXCLUDE TIES"
+  defp exclusion_sql(:no_others), do: " EXCLUDE NO OTHERS"
 
   # Build individual frame boundary
   defp build_frame_boundary(_selecto, :unbounded_preceding), do: "UNBOUNDED PRECEDING"
@@ -381,6 +815,20 @@ defmodule Selecto.Builder.Window do
   # A number is written as itself, as `SUM(5)`.
   defp resolve_field_reference(_selecto, number) when is_integer(number) or is_float(number),
     do: {to_string(number), [], []}
+
+  # A governed selector expression (`{:computed_value, ...}`, `{:coalesce,
+  # [...]}`, `{:case, ...}`), compiled as `select/2` compiles it. Selecto.Window
+  # has refused SQL text inside it.
+  defp resolve_field_reference(selecto, expression)
+       when is_tuple(expression) and tuple_size(expression) > 0 and
+              is_atom(elem(expression, 0)) and elem(expression, 0) != :selecto_internal do
+    if is_map(selecto.config) and map_size(selecto.config) > 0 do
+      {sql, joins, params} = Select.prep_selector(selecto, expression)
+      {sql, joins |> List.wrap() |> Enum.reject(&(&1 == :selecto_root)), params}
+    else
+      raise ArgumentError, "a window expression argument needs a configured domain"
+    end
+  end
 
   defp resolve_field_reference(_selecto, field) do
     raise ArgumentError, "a window field must be a field name or a number, got: #{inspect(field)}"
@@ -538,6 +986,14 @@ defmodule Selecto.Builder.Window do
   end
 
   defp aggregate_function_name(_selecto, func), do: String.upcase(to_string(func))
+
+  defp adapter_name(selecto),
+    do: AdapterSupport.adapter_name(Map.get(selecto, :adapter, AdapterSupport.default_adapter()))
+
+  @spec unsupported!(String.t(), atom()) :: no_return()
+  defp unsupported!(message, feature) do
+    ScopeRefusal.unsupported!(Error.validation_error(message, %{unsupported_feature: feature}))
+  end
 
   defp quote_alias(selecto, alias_name) do
     adapter = Map.get(selecto, :adapter, AdapterSupport.default_adapter())

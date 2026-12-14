@@ -259,9 +259,18 @@ defmodule Selecto.Builder.Sql do
     {window_joins, window_iodata, window_params} =
       Window.build_window_functions(selecto)
 
+    {window_clause_joins, window_clause_iodata, _window_clause_params} =
+      Window.build_window_clause(selecto)
+
     {filter_joins, where_iolist, _where_params} = build_where(selecto)
     {group_by_joins, group_by_iodata, _group_by_params} = build_group_by(selecto)
-    {order_by_joins, order_by_iodata, _order_by_params} = build_order_by(selecto)
+
+    # An emulated QUALIFY orders outside its derived table, by the table's
+    # columns (Window.qualify_outer_order/1), so the inner query is unordered.
+    emulated_qualify? = Window.qualify?(selecto) and not Window.native_qualify?(selecto)
+
+    {order_by_joins, order_by_iodata, _order_by_params} =
+      if emulated_qualify?, do: {[], [], []}, else: build_order_by(selecto)
 
     joins_in_order =
       Selecto.Builder.Join.get_join_order(
@@ -269,6 +278,7 @@ defmodule Selecto.Builder.Sql do
         collect_requested_joins(selecto, [
           sel_joins,
           window_joins,
+          window_clause_joins,
           filter_joins,
           group_by_joins,
           order_by_joins
@@ -343,29 +353,76 @@ defmodule Selecto.Builder.Sql do
     {limit_iodata_section, offset_iodata_section} =
       pagination_sections(selecto, adapter)
 
+    # Named windows (WINDOW w AS (...)) follow GROUP BY; a native QUALIFY
+    # follows them.
+    window_clause_section =
+      if window_clause_iodata == [],
+        do: [],
+        else: ["\n        ", window_clause_iodata, "\n      "]
+
+    qualify? = Window.qualify?(selecto)
+
+    if qualify? and is_rollup_query,
+      do:
+        Selecto.Builder.ScopeRefusal.unsupported!(
+          Selecto.Error.validation_error("QUALIFY cannot be combined with ROLLUP", %{
+            unsupported_feature: :qualify
+          })
+        )
+
+    native_qualify? = qualify? and not emulated_qualify?
+
+    qualify_section =
+      if native_qualify?,
+        do: ["\n        qualify ", Window.build_qualify_predicate(selecto), "\n      "],
+        else: []
+
     # Build base query iodata
     rollup_sort_fix_enabled? = rollup_sort_fix_enabled?(selecto)
 
     base_query_iodata =
-      if group_by_section != "" and String.contains?(group_by_section, "rollup") and
-           order_by_section != "" and rollup_sort_fix_enabled? do
-        # Rollup case: wrap in subquery
+      if emulated_qualify? do
+        # Emulated QUALIFY: the query, unordered and unpaginated, becomes a
+        # derived table filtered on its window aliases; ordering and
+        # pagination apply outside it.
+        outer_order_section =
+          cond do
+            List.wrap(Map.get(selecto.set, :order_by)) != [] ->
+              ["\n        order by ", Window.qualify_outer_order(selecto), "\n      "]
+
+            requires_order_for_pagination? and
+                (not is_nil(Map.get(selecto.set, :limit)) or
+                   not is_nil(Map.get(selecto.set, :offset))) ->
+              ["\n        order by (select 1)\n      "]
+
+            true ->
+              []
+          end
+
         [
           "select * from (",
           base_iodata,
           where_iodata_section,
           group_by_iodata_section,
-          ") as rollupfix",
-          order_by_section,
+          window_clause_section,
+          "\n      ) as selecto_qualify\n        where ",
+          Window.build_qualify_predicate(selecto),
+          outer_order_section,
           limit_iodata_section,
           offset_iodata_section
         ]
       else
-        # Normal case: combine all sections
-        base_iodata ++
-          where_iodata_section ++
-          group_by_iodata_section ++
-          order_by_iodata_section ++ limit_iodata_section ++ offset_iodata_section
+        build_base_query_iodata(
+          group_by_section,
+          order_by_section,
+          rollup_sort_fix_enabled?,
+          base_iodata,
+          where_iodata_section,
+          group_by_iodata_section ++ window_clause_section ++ qualify_section,
+          order_by_iodata_section,
+          limit_iodata_section,
+          offset_iodata_section
+        )
       end
 
     # Phase 1: Integrate CTEs with main query
@@ -388,9 +445,52 @@ defmodule Selecto.Builder.Sql do
     {final_query_iodata, aliases, joins_in_order}
   end
 
+  defp build_base_query_iodata(
+         group_by_section,
+         order_by_section,
+         rollup_sort_fix_enabled?,
+         base_iodata,
+         where_iodata_section,
+         group_by_iodata_section,
+         order_by_iodata_section,
+         limit_iodata_section,
+         offset_iodata_section
+       ) do
+    if group_by_section != "" and String.contains?(group_by_section, "rollup") and
+         order_by_section != "" and rollup_sort_fix_enabled? do
+      # Rollup case: wrap in subquery
+      [
+        "select * from (",
+        base_iodata,
+        where_iodata_section,
+        group_by_iodata_section,
+        ") as rollupfix",
+        order_by_section,
+        limit_iodata_section,
+        offset_iodata_section
+      ]
+    else
+      # Normal case: combine all sections
+      base_iodata ++
+        where_iodata_section ++
+        group_by_iodata_section ++
+        order_by_iodata_section ++ limit_iodata_section ++ offset_iodata_section
+    end
+  end
+
   defp build_query_iodata_with_joins(selecto, opts) do
     rollup? = Enum.any?(selecto.set.group_by, &match?({:rollup, _}, &1))
     selecto = rollup_null_tie_order(selecto)
+
+    if (rollup? or Selecto.GroupingSets.mode(selecto) in [:cube, :grouping_sets]) and
+         adapter_window_extensions?(selecto) and adapter_rendered_grouping?(selecto, rollup?),
+       do:
+         Selecto.Builder.ScopeRefusal.unsupported!(
+           Selecto.Error.validation_error(
+             "Named windows and QUALIFY are not supported with this adapter's ROLLUP/GROUPING SETS rendering",
+             %{unsupported_feature: :window_clause}
+           )
+         )
 
     cond do
       # CUBE / GROUPING SETS: refused here when the adapter lacks the mode or
@@ -2147,6 +2247,17 @@ defmodule Selecto.Builder.Sql do
 
       {"\n        group by #{group_by_sql}\n      ", group_by_sql_params}
     end
+  end
+
+  defp adapter_window_extensions?(selecto),
+    do:
+      Map.get(selecto.set, :named_windows, []) != [] or
+        Map.get(selecto.set, :qualify, []) != []
+
+  defp adapter_rendered_grouping?(selecto, rollup?) do
+    if rollup?,
+      do: Selecto.AdapterSupport.callback_available?(selecto.adapter, :render_rollup, 2),
+      else: Selecto.AdapterSupport.callback_available?(selecto.adapter, :render_grouping_sets, 2)
   end
 
   defp select_with_window_iodata(window_iodata, select_iodata) do

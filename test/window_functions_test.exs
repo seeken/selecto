@@ -143,7 +143,9 @@ defmodule WindowFunctionsTest do
     end
 
     test "parses RANGE frame with preceding and following intervals" do
-      frame_spec = {:range, {:preceding, {:interval, "1 hour"}}, {:following, {:interval, "2 hours"}}}
+      frame_spec =
+        {:range, {:preceding, {:interval, "1 hour"}}, {:following, {:interval, "2 hours"}}}
+
       frame = Window.parse_frame_public(frame_spec)
 
       assert %Frame{

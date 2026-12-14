@@ -8,6 +8,7 @@ defmodule Selecto.Builder.Sql.Select do
   """
 
   import Selecto.Builder.Sql.Helpers
+  require Selecto.Builder.Statistics
 
   alias Selecto.Builder.CaseExpression
   alias Selecto.Builder.ExactCompare
@@ -15,6 +16,7 @@ defmodule Selecto.Builder.Sql.Select do
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.Statistics
   alias Selecto.Builder.Subselect
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
@@ -315,6 +317,15 @@ defmodule Selecto.Builder.Sql.Select do
   # Phase 4: iodata-based prep_selector/3 functions
   def prep_selector(_selecto, {:param, value}, _retarget_aliases) do
     {{:param, value}, :selecto_root, [value]}
+  end
+
+  # Ordered-set aggregates, explicit estimators, bivariate statistics,
+  # moments and WIDTH_BUCKET (Selecto.Builder.Statistics). Matched before the
+  # generic `{func, field, filter}` shape, which would read a second operand
+  # as a filter.
+  def prep_selector(selecto, selector, retarget_aliases)
+      when Statistics.statistical_selector?(selector) do
+    Statistics.prep_selector(selecto, selector, retarget_aliases)
   end
 
   def prep_selector(selecto, {:custom_sql, sql_template, field_mappings}, _retarget_aliases)

@@ -14,7 +14,7 @@ defmodule Selecto.Telemetry.QueryShape do
       present?(set[:set_operations]) or present?(set[:set_operation]) ->
         "set_operation"
 
-      Enum.any?([:windows, :window_functions], &present?(set[&1])) or
+      Enum.any?([:windows, :window_functions, :named_windows, :qualify], &present?(set[&1])) or
           tagged?(set[:selected], [:over, :window]) ->
         "window"
 

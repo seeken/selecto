@@ -1,0 +1,33 @@
+# Repeatable developer tasks for the Elixir `selecto` library.
+
+[tools]
+erlang = "29.1.3"
+elixir = "1.20.4-otp-29"
+
+[tasks."pg:ram:start"]
+description = "Start an ephemeral RAM-disk PostgreSQL (fsync/synchronous_commit/full_page_writes off)"
+run = "scripts/ram-postgres start"
+
+[tasks."pg:ram:status"]
+description = "Report RUNNING/STOPPED for the RAM PostgreSQL and any orphaned RAM mounts"
+run = "scripts/ram-postgres status"
+
+[tasks."pg:ram:stop"]
+description = "Stop the RAM PostgreSQL and detach its RAM disk"
+run = "scripts/ram-postgres stop"
+
+[tasks."pg:ram:cleanup"]
+description = "Stop the RAM PostgreSQL and remove every orphaned RAM mount"
+run = "scripts/ram-postgres cleanup"
+
+[tasks.test]
+description = "Run the unit test suite (database suites excluded)"
+run = "mix test"
+
+[tasks."test:db"]
+description = "Run mix test against the running RAM PostgreSQL with :requires_db suites enabled (args go to mix test)"
+run = "scripts/ram-postgres test"
+
+[tasks.check]
+description = "Compile with warnings as errors and check formatting"
+run = ["mix compile --warnings-as-errors", "mix format --check-formatted"]

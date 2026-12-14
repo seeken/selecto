@@ -135,7 +135,15 @@ defmodule Selecto.Builder.Sql.RollupTotal do
 
   defp plain_shape?(selecto) do
     Enum.all?(
-      [:window_functions, :json_selects, :array_operations, :subselects, :json_order_by],
+      [
+        :window_functions,
+        :named_windows,
+        :qualify,
+        :json_selects,
+        :array_operations,
+        :subselects,
+        :json_order_by
+      ],
       &(Map.get(selecto.set, &1, []) in [nil, [], %{}])
     )
   end

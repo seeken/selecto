@@ -5,7 +5,28 @@ defmodule Selecto.Output.TypeCoercion do
   Native database type identities must first cross the configured adapter's
   `normalize_type/1` boundary. Without an adapter, this module recognizes only
   portable semantic types and standard SQL type names.
+
+  ## Non-finite numbers and the scientific profile
+
+  PostgreSQL `float8`/`float4` and `numeric` columns can hold `NaN`,
+  `Infinity` and `-Infinity` (text forms `"NaN"`, `"Infinity"`,
+  `"-Infinity"`; Postgrex decodes floats as `:NaN`, `:inf` and `:"-inf"`).
+  Elixir floats cannot represent them, so:
+
+  * By default (`numeric_profile: :exact`) a non-finite value is a coercion
+    error: `:safe` returns the raw value unchanged, `:strict` raises
+    `ArgumentError`. A non-finite value never becomes a `Decimal` NaN or
+    infinity that would fail later in exact arithmetic.
+  * Under the opt-in scientific profile (`numeric_profile: :scientific`) they
+    are values: a `:float` column yields `:NaN`, `:inf` or `:"-inf"` (the
+    representation Postgrex encodes back as a float parameter), and a
+    `:decimal` column yields `Decimal` NaN / infinity.
+
+  Text forms are matched case-insensitively and accept `nan`, `inf`,
+  `infinity`, `+inf`, `+infinity`, `-inf` and `-infinity`.
   """
+
+  @numeric_profiles [:exact, :scientific]
 
   # Portable semantic and standard SQL names only. Native aliases belong to
   # the adapter that owns them.
@@ -74,28 +95,34 @@ defmodule Selecto.Output.TypeCoercion do
   - `:safe` - Return original value on coercion errors
   - `:ignore` - Skip coercion, return raw values
   - `:custom` - Use custom coercion functions
+
+  ## Options
+
+  - `:numeric_profile` - `:exact` (default) or `:scientific`; see the module
+    documentation on non-finite numbers.
   """
-  @spec coerce_value(term(), term(), atom(), map(), module() | nil) :: term()
+  @spec coerce_value(term(), term(), atom(), map(), module() | nil, keyword()) :: term()
   def coerce_value(
         value,
         column_type \\ nil,
         strategy \\ :safe,
         custom_coercions \\ %{},
-        adapter \\ nil
+        adapter \\ nil,
+        opts \\ []
       )
 
   # Handle NULL values
-  def coerce_value(nil, _column_type, _strategy, _custom_coercions, _adapter), do: nil
+  def coerce_value(nil, _column_type, _strategy, _custom_coercions, _adapter, _opts), do: nil
 
   # Skip coercion if strategy is :ignore
-  def coerce_value(value, _column_type, :ignore, _custom_coercions, _adapter), do: value
+  def coerce_value(value, _column_type, :ignore, _custom_coercions, _adapter, _opts), do: value
 
   # Use custom coercion if available
-  def coerce_value(value, column_type, :custom, custom_coercions, adapter)
+  def coerce_value(value, column_type, :custom, custom_coercions, adapter, opts)
       when is_map(custom_coercions) do
     case Map.get(custom_coercions, column_type) do
       nil ->
-        coerce_value(value, column_type, :safe, %{}, adapter)
+        coerce_value(value, column_type, :safe, %{}, adapter, opts)
 
       coercion_func when is_function(coercion_func, 1) ->
         apply_coercion_safely(coercion_func, value, :safe)
@@ -106,15 +133,76 @@ defmodule Selecto.Output.TypeCoercion do
   end
 
   # Main coercion logic
-  def coerce_value(value, column_type, strategy, _custom_coercions, adapter)
+  def coerce_value(value, column_type, strategy, _custom_coercions, adapter, opts)
       when column_type != nil do
     target_type = resolve_target_type(column_type, adapter)
-    do_coerce_value(value, target_type, strategy)
+
+    case numeric_profile!(opts) do
+      :scientific when target_type in [:float, :decimal] ->
+        coerce_scientific(value, target_type, strategy)
+
+      _exact ->
+        do_coerce_value(value, target_type, strategy)
+    end
   end
 
   # Fallback to safe auto-detection if no column type provided
-  def coerce_value(value, nil, strategy, _custom_coercions, _adapter) do
+  def coerce_value(value, nil, strategy, _custom_coercions, _adapter, opts) do
+    _ = numeric_profile!(opts)
     auto_detect_and_coerce(value, strategy)
+  end
+
+  @doc """
+  Classify a value as a non-finite number: `:nan`, `:infinity`,
+  `:neg_infinity`, or `nil` when it is not one.
+
+  Recognizes the PostgreSQL text forms (case-insensitively, with `inf`
+  abbreviations and an optional `+`), Postgrex's float atoms (`:NaN`, `:inf`,
+  `:"-inf"`) and `Decimal` NaN / infinities.
+  """
+  @spec nonfinite(term()) :: :nan | :infinity | :neg_infinity | nil
+  def nonfinite(value) when is_binary(value) and byte_size(value) <= 16 do
+    case value |> String.trim() |> String.downcase() do
+      "nan" -> :nan
+      v when v in ["infinity", "+infinity", "inf", "+inf"] -> :infinity
+      v when v in ["-infinity", "-inf"] -> :neg_infinity
+      _ -> nil
+    end
+  end
+
+  def nonfinite(:NaN), do: :nan
+  def nonfinite(:inf), do: :infinity
+  def nonfinite(:"-inf"), do: :neg_infinity
+  def nonfinite(%Decimal{coef: :NaN}), do: :nan
+  def nonfinite(%Decimal{coef: :inf, sign: -1}), do: :neg_infinity
+  def nonfinite(%Decimal{coef: :inf}), do: :infinity
+  def nonfinite(_value), do: nil
+
+  defp numeric_profile!(opts) when is_list(opts) do
+    case Keyword.get(opts, :numeric_profile, :exact) do
+      profile when profile in @numeric_profiles ->
+        profile
+
+      other ->
+        raise ArgumentError,
+              "invalid :numeric_profile #{inspect(other)}; expected one of #{inspect(@numeric_profiles)}"
+    end
+  end
+
+  defp numeric_profile!(opts),
+    do: raise(ArgumentError, "coercion options must be a keyword list, got: #{inspect(opts)}")
+
+  # Scientific profile: non-finite values are values.
+  defp coerce_scientific(value, target_type, strategy) do
+    case {nonfinite(value), target_type} do
+      {nil, _} -> do_coerce_value(value, target_type, strategy)
+      {:nan, :float} -> :NaN
+      {:infinity, :float} -> :inf
+      {:neg_infinity, :float} -> :"-inf"
+      {:nan, :decimal} -> %Decimal{sign: 1, coef: :NaN, exp: 0}
+      {:infinity, :decimal} -> %Decimal{sign: 1, coef: :inf, exp: 0}
+      {:neg_infinity, :decimal} -> %Decimal{sign: -1, coef: :inf, exp: 0}
+    end
   end
 
   # Private coercion functions
@@ -157,35 +245,32 @@ defmodule Selecto.Output.TypeCoercion do
           _ -> handle_coercion_error(value, :float, strategy)
         end
 
+      %Decimal{} = val ->
+        if nonfinite(val) do
+          handle_coercion_error(value, :float, strategy)
+        else
+          try do
+            Decimal.to_float(val)
+          rescue
+            _ -> handle_coercion_error(value, :float, strategy)
+          end
+        end
+
       _ ->
         handle_coercion_error(value, :float, strategy)
     end
   end
 
-  defp do_coerce_value(value, :decimal, strategy) do
-    # For decimal types, we'd typically use the Decimal library
-    # For now, we'll keep them as strings or try to parse as Decimal if available
-    case Code.ensure_loaded(Decimal) do
-      {:module, Decimal} ->
-        try do
-          case value do
-            # A database text value carries every digit it has, so only
-            # Decimal's exponent limit (the amplification guard) applies.
-            val when is_binary(val) -> Decimal.new(val, max_digits: :infinity)
-            val when is_integer(val) -> Decimal.new(val)
-            val when is_float(val) -> Decimal.from_float(val)
-            %Decimal{} = val -> val
-            _ -> handle_coercion_error(value, :decimal, strategy)
-          end
-        rescue
-          _ -> handle_coercion_error(value, :decimal, strategy)
-        end
-
-      {:error, _} ->
-        # Decimal not available, keep as string
-        to_string(value)
-    end
+  # Exact profile: a non-finite value is no exact decimal. It is refused before
+  # Decimal.new/2, which would otherwise return a NaN or infinite Decimal.
+  defp do_coerce_value(value, :decimal, strategy)
+       when is_binary(value) or is_atom(value) or is_struct(value, Decimal) do
+    if nonfinite(value),
+      do: handle_coercion_error(value, :decimal, strategy),
+      else: do_coerce_decimal(value, strategy)
   end
+
+  defp do_coerce_value(value, :decimal, strategy), do: do_coerce_decimal(value, strategy)
 
   defp do_coerce_value(value, :boolean, strategy) do
     case value do
@@ -349,6 +434,29 @@ defmodule Selecto.Output.TypeCoercion do
     value
   end
 
+  defp do_coerce_decimal(value, strategy) do
+    case Code.ensure_loaded(Decimal) do
+      {:module, Decimal} ->
+        try do
+          case value do
+            # A database text value carries every digit it has, so only
+            # Decimal's exponent limit (the amplification guard) applies.
+            val when is_binary(val) -> Decimal.new(val, max_digits: :infinity)
+            val when is_integer(val) -> Decimal.new(val)
+            val when is_float(val) -> Decimal.from_float(val)
+            %Decimal{} = val -> val
+            _ -> handle_coercion_error(value, :decimal, strategy)
+          end
+        rescue
+          _ -> handle_coercion_error(value, :decimal, strategy)
+        end
+
+      {:error, _} ->
+        # Decimal not available, keep as string
+        to_string(value)
+    end
+  end
+
   # Auto-detection for values without column type information
   defp auto_detect_and_coerce(value, strategy) when is_binary(value) do
     cond do
@@ -406,6 +514,12 @@ defmodule Selecto.Output.TypeCoercion do
 
   defp handle_coercion_error(value, _target_type, :safe), do: value
 
+  # The structs transformer's `:lenient` and `:preserve` strategies keep the
+  # raw value as `:safe` does, rather than failing on an unmatched strategy.
+  defp handle_coercion_error(value, _target_type, strategy)
+       when strategy in [:lenient, :preserve],
+       do: value
+
   defp apply_coercion_safely(coercion_func, value, fallback_strategy) do
     coercion_func.(value)
   rescue
@@ -437,12 +551,13 @@ defmodule Selecto.Output.TypeCoercion do
         column_types,
         strategy \\ :safe,
         custom_coercions \\ %{},
-        adapter \\ nil
+        adapter \\ nil,
+        opts \\ []
       ) do
     values
     |> Enum.zip(column_types)
     |> Enum.map(fn {value, col_type} ->
-      coerce_value(value, col_type, strategy, custom_coercions, adapter)
+      coerce_value(value, col_type, strategy, custom_coercions, adapter, opts)
     end)
   end
 
