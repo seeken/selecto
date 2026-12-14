@@ -781,10 +781,12 @@ defmodule Selecto.Retarget do
     with %{origin: origin} <- get_retarget_config(selecto),
          column when is_binary(column) <-
            Selecto.Tenant.source_tenant_column(origin, target_field) do
+      # The admitted tenant set is the whole origin's, not a sample of it.
       set =
         origin.set
         |> Map.merge(%{selected: [column], order_by: [], group_by: []})
         |> Map.drop([
+          :tablesample,
           :limit,
           :offset,
           :subselected,

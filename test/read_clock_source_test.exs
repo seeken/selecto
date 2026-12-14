@@ -52,6 +52,9 @@ defmodule Selecto.ReadClockSourceTest do
     "lib/selecto/output/transformers/json.ex" => %{utc_now: 1},
     # The zone that naive storage is read in, as metadata.
     "lib/selecto/presentation.ex" => %{zone_text: 1},
+    # When a statistical provenance envelope was built (host metadata, not
+    # part of any query).
+    "lib/selecto/reproducibility/provenance.ex" => %{utc_now: 1},
     # Gives the retargeted query the clock settings of the original.
     "lib/selecto/retarget.ex" => %{timezone: 1, as_of: 1},
     # Accepts the clock settings as plain ones when it looks for other settings.

@@ -59,6 +59,7 @@ defmodule Selecto.Builder.Statistics do
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Select
   alias Selecto.Builder.Sql.Where
+  alias Selecto.Reproducibility.FloatAggregate
 
   @ordered_set [:percentile_cont, :percentile_disc, :median, :mode]
   @dispersion [:stddev_samp, :stddev_pop, :var_samp, :var_pop]
@@ -279,6 +280,23 @@ defmodule Selecto.Builder.Statistics do
 
     call = [head, " WITHIN GROUP (ORDER BY ", order_sql, direction_sql(dir), ")"]
     with_filter(selecto, call, joins, n.filter)
+  end
+
+  # Selecto.reproducibility/2 rewrites a float dispersion's accumulation
+  # (ordered or exact NUMERIC); see Selecto.Reproducibility.FloatAggregate.
+  defp compile(selecto, %{kind: :dispersion, operands: [operand]} = n, aliases) do
+    {sql, joins, _params} = operand(selecto, operand, aliases)
+
+    {args, wrap, order_joins, _order_params} =
+      FloatAggregate.plan(selecto, n.function, operand, sql, aliases)
+
+    name = n.function |> Atom.to_string() |> String.upcase()
+    call = [name, "(", args, ")"]
+
+    {iodata, joins, params} =
+      with_filter(selecto, call, joins ++ order_joins, n.filter, name, [args])
+
+    {wrap.(iodata), joins, params}
   end
 
   defp compile(selecto, %{kind: kind} = n, aliases) when kind in [:dispersion, :bivariate] do

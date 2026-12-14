@@ -1008,7 +1008,8 @@ defmodule Selecto.Builder.Sql do
         # Quote both the table name and alias for the adapter
         quoted_table = relation_identifier(selecto, root_table)
         root_alias = build_join_string(selecto, "selecto_root")
-        {fc ++ [[quoted_table, " ", root_alias]], p, ctes}
+        sample = Selecto.Reproducibility.from_clause(selecto)
+        {fc ++ [[quoted_table, " ", root_alias, sample]], p, ctes}
 
       join, {fc, p, ctes} ->
         build_generic_join(selecto, join, joins_config, fc, p, ctes)
@@ -1022,7 +1023,9 @@ defmodule Selecto.Builder.Sql do
         root_table = Selecto.source_table(selecto)
         quoted_table = relation_identifier(selecto, root_table)
         root_alias = build_join_string(selecto, "selecto_root")
-        {:cont, [[quoted_table, " ", root_alias] | acc]}
+        # A governed TABLESAMPLE follows the root relation and its alias.
+        sample = Selecto.Reproducibility.from_clause(selecto)
+        {:cont, [[quoted_table, " ", root_alias, sample] | acc]}
 
       join, acc ->
         build_basic_join(selecto, join, joins_config, acc)

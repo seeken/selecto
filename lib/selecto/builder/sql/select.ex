@@ -27,6 +27,7 @@ defmodule Selecto.Builder.Sql.Select do
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Error
   alias Selecto.Json
+  alias Selecto.Reproducibility.FloatAggregate
   alias Selecto.SQL.Functions
 
   ### TODO alter prep_selector to return the data type
@@ -915,15 +916,20 @@ defmodule Selecto.Builder.Sql.Select do
   def prep_selector(selecto, {func, field, filter}, retarget_aliases) when is_atom(func) do
     {sel_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
 
+    # Selecto.reproducibility/2: an ordered or NUMERIC float accumulation.
+    {args, wrap, order_joins, order_params} =
+      FloatAggregate.plan(selecto, func, field, sel_iodata, retarget_aliases)
+
     {join_w, filters_iodata, param_w} =
       Where.build(selecto, {:and, List.wrap(filter)})
 
     func_name = sql_function_name(selecto, func)
 
     filter_iodata =
-      build_filtered_aggregate_iodata(selecto, func_name, [sel_iodata], false, filters_iodata)
+      build_filtered_aggregate_iodata(selecto, func_name, [args], false, filters_iodata)
 
-    {filter_iodata, List.wrap(join) ++ List.wrap(join_w), param ++ param_w}
+    {wrap.(filter_iodata), List.wrap(join) ++ order_joins ++ List.wrap(join_w),
+     param ++ order_params ++ param_w}
   end
 
   def prep_selector(selecto, {:field, selector}, retarget_aliases) do
@@ -1121,8 +1127,16 @@ defmodule Selecto.Builder.Sql.Select do
   def prep_selector(selecto, {func, selector}, retarget_aliases) when is_atom(func) do
     {sel_iodata, join, param} = prep_selector(selecto, selector, retarget_aliases)
     func_name = sql_function_name(selecto, func)
-    func_call_iodata = [func_name, "(", sel_iodata, ")"]
-    {func_call_iodata, join, param}
+
+    # Selecto.reproducibility/2: an ordered or NUMERIC float accumulation.
+    case FloatAggregate.plan(selecto, func, selector, sel_iodata, retarget_aliases) do
+      {^sel_iodata, _wrap, [], []} ->
+        {[func_name, "(", sel_iodata, ")"], join, param}
+
+      {args, wrap, order_joins, order_params} ->
+        {wrap.([func_name, "(", args, ")"]), List.wrap(join) ++ order_joins,
+         param ++ order_params}
+    end
   end
 
   def prep_selector(selecto, selector, retarget_aliases)

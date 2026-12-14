@@ -1574,6 +1574,59 @@ defmodule Selecto do
   end
 
   @doc """
+  Sample the query's root relation with a governed `TABLESAMPLE`.
+
+  The sample is taken where the root relation is read, before joins,
+  filters and grouping. A `seed:` makes it `REPEATABLE`: the same seed
+  returns the same rows while the table's storage is unchanged. See
+  `Selecto.Reproducibility` for every option and adapter.
+
+  ## Options
+
+    * `:method` - `:bernoulli` (default), `:system`, or `:reservoir`
+      (DuckDB only)
+    * `:percent` - a finite number in `(0, 100]` (Bernoulli and System)
+    * `:rows` - a positive integer (reservoir)
+    * `:seed` - an integer in `[0, 2_147_483_647]`
+    * `:repeatable` - `true` requires `:seed`
+    * `:bind` - `:literal` (default) or `:param` (PostgreSQL)
+
+  ## Examples
+
+      # FROM "events" "selecto_root" TABLESAMPLE BERNOULLI (25) REPEATABLE (42)
+      selecto |> Selecto.tablesample(method: :bernoulli, percent: 25, seed: 42)
+
+      # FROM "events" "selecto_root" TABLESAMPLE SYSTEM (50)
+      selecto |> Selecto.tablesample(method: :system, percent: 50)
+  """
+  @spec tablesample(t(), keyword()) :: t()
+  def tablesample(selecto, opts) do
+    Selecto.Reproducibility.tablesample(selecto, opts)
+  end
+
+  @doc """
+  Opt the query into a parallel floating-point determinism mode.
+
+  `parallel_float: :ordered` compiles float `SUM`/`AVG`/`STDDEV`/`VARIANCE`
+  as ordered aggregates (`SUM(x ORDER BY x)`, or `order_key:` fields);
+  `:numeric` accumulates them exactly (`CAST(SUM(CAST(x AS NUMERIC)) AS
+  DOUBLE PRECISION)`); `:single_worker` leaves the SQL unchanged and has
+  `Selecto.Reproducibility.run/3` disable parallel workers for the
+  transaction. See `Selecto.Reproducibility` for why parallel plans make
+  float aggregates non-reproducible.
+
+  ## Examples
+
+      selecto
+      |> Selecto.reproducibility(parallel_float: :numeric)
+      |> Selecto.select([{:sum, "reading"}])
+  """
+  @spec reproducibility(t(), keyword()) :: t()
+  def reproducibility(selecto, opts) do
+    Selecto.Reproducibility.configure(selecto, opts)
+  end
+
+  @doc """
   Add an UNNEST operation to expand array columns into rows.
 
   UNNEST transforms array values into a set of rows, one for each array element.
