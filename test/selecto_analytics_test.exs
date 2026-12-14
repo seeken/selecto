@@ -317,6 +317,61 @@ defmodule Selecto.AnalyticsTest do
     end
   end
 
+  defp drain_chunks([], _sep, _max_bytes, acc), do: Enum.reverse(acc)
+
+  defp drain_chunks(rows, sep, max_bytes, acc) do
+    assert {:ok, chunk, rest} =
+             Selecto.Analytics.Native.encode_delimited_chunk(rows, 4, sep, max_bytes)
+
+    drain_chunks(rest, sep, max_bytes, [chunk | acc])
+  end
+
+  test "native chunk encoder concatenates to the one-shot delimited body" do
+    alias Selecto.Analytics.Native
+
+    headers = ["id", "label", "nested", "formula"]
+
+    rows =
+      for i <- 1..2_500 do
+        [
+          i,
+          "Renée, #{i}\n東京",
+          %{"z" => i, "a" => [i, nil]},
+          Enum.at(["=x", " -y", "\u00a0@z", "ok"], rem(i, 4))
+        ]
+      end
+
+    if Native.loaded?() do
+      for sep <- [?,, ?\t] do
+        {:ok, whole} = Native.encode_delimited(headers, rows, 4, sep)
+        {:ok, header} = Native.encode_delimited(headers, [], 4, sep)
+
+        for max_bytes <- [1, 100, 4_096, 65_536, 10_000_000] do
+          chunks = drain_chunks(rows, sep, max_bytes, [])
+          assert IO.iodata_to_binary([header | chunks]) == whole
+
+          # Each chunk stops at the first row that reaches max_bytes.
+          for chunk <- Enum.drop(chunks, -1), do: assert(byte_size(chunk) >= max_bytes)
+        end
+      end
+
+      # The rest is the caller's own tail, not a copy.
+      tail = Enum.drop(rows, 1)
+      assert {:ok, _chunk, rest} = Native.encode_delimited_chunk(rows, 4, ?,, 1)
+      assert :erts_debug.same(rest, tail)
+
+      assert {:ok, "a\r\n", []} = Native.encode_delimited_chunk([["a"]], 1, ?,, 65_536)
+      assert {:ok, "", []} = Native.encode_delimited_chunk([], 3, ?,, 65_536)
+      assert {:ok, "1\r\n", [2]} = Native.encode_delimited_chunk([[1] | [2]], 1, ?,, 1)
+      assert :fallback = Native.encode_delimited_chunk([[1] | :improper], 1, ?,, 65_536)
+      assert :fallback = Native.encode_delimited_chunk([[Decimal.new("1.5")]], 1, ?,, 65_536)
+      assert :fallback = Native.encode_delimited_chunk([[1, 2]], 1, ?,, 65_536)
+      assert {:ok, _, []} = Native.encode_delimited_chunk(rows, 4, ?,, 2_000_000)
+    else
+      assert :fallback = Native.encode_delimited_chunk(rows, 4, ?,, 65_536)
+    end
+  end
+
   defp domain(column) do
     %{
       name: "Quantitative",

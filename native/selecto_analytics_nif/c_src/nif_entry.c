@@ -1133,6 +1133,16 @@ static inline int write_delimited_cell(
     return 0;
 }
 
+static void delimited_scan_table(uint8_t scan_tbl[256], uint8_t sep) {
+    memset(scan_tbl, 0, 128);
+    memset(scan_tbl + 128, FLAG_NEEDS_QUOTE | FLAG_NON_ASCII, 128);
+    scan_tbl[sep] = FLAG_NEEDS_QUOTE;
+    scan_tbl['\t'] = FLAG_NEEDS_QUOTE;
+    scan_tbl['\r'] = FLAG_NEEDS_QUOTE;
+    scan_tbl['\n'] = FLAG_NEEDS_QUOTE;
+    scan_tbl['"'] = FLAG_NEEDS_QUOTE | FLAG_HAS_QUOTE;
+}
+
 static ERL_NIF_TERM encode_delimited_impl(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     unsigned col_count = 0;
     unsigned row_count = 0;
@@ -1151,13 +1161,7 @@ static ERL_NIF_TERM encode_delimited_impl(ErlNifEnv *env, int argc, const ERL_NI
     if (!enif_get_uint(env, argv[4], &sep_u) || sep_u > 127) return ATOM_FALLBACK;
     sep = (uint8_t)sep_u;
 
-    memset(scan_tbl, 0, 128);
-    memset(scan_tbl + 128, FLAG_NEEDS_QUOTE | FLAG_NON_ASCII, 128);
-    scan_tbl[sep] = FLAG_NEEDS_QUOTE;
-    scan_tbl['\t'] = FLAG_NEEDS_QUOTE;
-    scan_tbl['\r'] = FLAG_NEEDS_QUOTE;
-    scan_tbl['\n'] = FLAG_NEEDS_QUOTE;
-    scan_tbl['"'] = FLAG_NEEDS_QUOTE | FLAG_HAS_QUOTE;
+    delimited_scan_table(scan_tbl, sep);
 
     {
         size_t per_row = (size_t)col_count * 12;
@@ -1210,13 +1214,83 @@ fallback:
     return ATOM_FALLBACK;
 }
 
+/*
+ * encode_delimited_chunk(Rows, ColCount, Sep, MaxBytes) -> {ok, Chunk, Rest} | fallback
+ *
+ * Streaming chunk encoder: encodes body rows (no header) from the head of
+ * Rows, each terminated by CRLF, until at least MaxBytes are written or the
+ * list ends, and returns the unconsumed tail of the same list. Nothing is
+ * copied or allocated on the caller's heap, so walking a large row list chunk
+ * by chunk costs no more than one encode_delimited/5 call. Cell rules are
+ * exactly those of encode_delimited/5.
+ */
+static ERL_NIF_TERM encode_delimited_chunk_impl(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
+    unsigned col_count = 0;
+    unsigned sep_u = 0;
+    unsigned long max_bytes = 0;
+    uint8_t sep;
+    uint8_t scan_tbl[256];
+    bin_writer_t out = {{0}, 0, 0};
+    scratch_buf_t scratch = {NULL, 0, 0};
+    ERL_NIF_TERM head, next, tail;
+    size_t est_bytes;
+
+    (void)argc;
+    if (!enif_get_uint(env, argv[1], &col_count) || col_count == 0) return ATOM_FALLBACK;
+    if (!enif_get_uint(env, argv[2], &sep_u) || sep_u > 127) return ATOM_FALLBACK;
+    if (!enif_get_ulong(env, argv[3], &max_bytes) || max_bytes == 0) return ATOM_FALLBACK;
+    sep = (uint8_t)sep_u;
+    delimited_scan_table(scan_tbl, sep);
+
+    est_bytes = (size_t)max_bytes + (size_t)max_bytes / 4 + 256;
+    if (est_bytes > 64 * 1024 * 1024) est_bytes = 64 * 1024 * 1024;
+    if (!bw_init(&out, est_bytes)) return ATOM_FALLBACK;
+
+    tail = argv[0];
+    while (out.len < (size_t)max_bytes) {
+        ERL_NIF_TERM cell_head, cell_tail;
+        unsigned c = 0;
+
+        if (!enif_get_list_cell(env, tail, &head, &next)) {
+            if (!enif_is_empty_list(env, tail)) goto fallback;
+            break;
+        }
+
+        cell_tail = head;
+        while (enif_get_list_cell(env, cell_tail, &cell_head, &cell_tail)) {
+            if (c >= col_count) goto fallback;
+            if (c > 0 && !bw_byte(&out, sep)) goto fallback;
+            if (!write_delimited_cell(env, &out, &scratch, cell_head, scan_tbl)) goto fallback;
+            c++;
+        }
+        if (!enif_is_empty_list(env, cell_tail) || c != col_count) goto fallback;
+        if (!bw_bytes(&out, (const uint8_t *)"\r\n", 2)) goto fallback;
+        tail = next;
+    }
+
+    if (scratch.data) enif_free(scratch.data);
+    if (!enif_realloc_binary(&out.bin, out.len)) {
+        bw_free(&out);
+        return ATOM_FALLBACK;
+    }
+    out.allocated = 0;
+    return enif_make_tuple3(env, ATOM_OK, enif_make_binary(env, &out.bin), tail);
+
+fallback:
+    if (scratch.data) enif_free(scratch.data);
+    bw_free(&out);
+    return ATOM_FALLBACK;
+}
+
 static ErlNifFunc nif_funcs[] = {
     {"run_series",             3, run_series_impl,       0},
     {"run_series_dirty",       3, run_series_impl,       ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"run_column",             4, run_column_impl,       0},
     {"run_column_dirty",       4, run_column_impl,       ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"encode_delimited_nif",   5, encode_delimited_impl, 0},
-    {"encode_delimited_dirty", 5, encode_delimited_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND}
+    {"encode_delimited_dirty", 5, encode_delimited_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"encode_delimited_chunk_nif",   4, encode_delimited_chunk_impl, 0},
+    {"encode_delimited_chunk_dirty", 4, encode_delimited_chunk_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND}
 };
 
 ERL_NIF_INIT(Elixir.Selecto.Analytics.Native, nif_funcs, load_nif, NULL, NULL, NULL)
