@@ -1101,6 +1101,8 @@ defmodule Selecto.Builder.Sql.Select do
         _ -> :server
       end
 
+    mode = ExactCompare.dialect_mode(selecto, mode)
+
     if mode,
       do: {ExactCompare.bytes(sel, mode), join, params},
       else: {sel, join, params}

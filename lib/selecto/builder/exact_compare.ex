@@ -6,7 +6,9 @@ defmodule Selecto.Builder.ExactCompare do
   # utf8mb4_0900_ai_ci, utf8mb4_uca1400_ai_ci, *_general_ci, *_unicode_ci) a
   # tenant column matches case- and accent-insensitively, and under PAD SPACE
   # collations it ignores trailing spaces, so tenant 't1' would read and pair
-  # rows of 'T1' and 't1 '. PostgreSQL and SQLite compare exactly.
+  # rows of 'T1' and 't1 '. SQL Server does the same under its default
+  # collations, and SQLite does it for a column declared COLLATE NOCASE or
+  # RTRIM. PostgreSQL compares exactly under its deterministic collations.
   #
   # Adapters declaring `:exact_tenant_compare` (MySQL, MariaDB) get every
   # tenant/site comparison as
@@ -30,6 +32,19 @@ defmodule Selecto.Builder.ExactCompare do
   # BINARY(16) the bytes are the value (CONVERT would mangle them), stored as
   # CHAR(36) text they are its ASCII bytes, so 'A0EE...' and a trailing-space
   # 'a0ee... ' never equal 'a0ee...'. `false` is the plain comparison.
+  #
+  # SQLite and SQL Server declare the feature too, but have neither CONVERT
+  # ... USING nor COLLATION(). dialect_mode/2 turns the mode above into theirs:
+  #
+  # - :sqlite compares B(x) = CASE WHEN typeof(x) = 'text' THEN
+  #   CAST(x AS BLOB) ELSE x END. The stored class decides, so text compares
+  #   by its bytes under any collation and numeric keys stay numeric. The CASE
+  #   has no affinity, so it never converts the other side.
+  # - :mssql compares B(x) = CAST(CAST(x AS NVARCHAR(MAX)) + N'#' AS
+  #   VARBINARY(MAX)). SQL Server ignores trailing zero bytes when it compares
+  #   VARBINARY values; the sentinel makes every length significant.
+  # - :mssql_guarded (undeclared, uuid and custom types) also accepts a native
+  #   UNIQUEIDENTIFIER, whose text form is upper case.
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.SetOperations
@@ -572,12 +587,29 @@ defmodule Selecto.Builder.ExactCompare do
   def enabled?(_selecto), do: false
 
   @doc false
+  # The query's adapter's form of a mode computed from declared types (see the
+  # module comment). Every mode passed to eq/3, in_list/3, in_subquery/4 and
+  # bytes/2 for a query goes through here. It is idempotent, and on MySQL and
+  # MariaDB returns the mode unchanged.
+  def dialect_mode(_selecto, mode) when mode in [false, :sqlite, :mssql, :mssql_guarded],
+    do: mode
+
+  def dialect_mode(selecto, mode) when mode in [true, :bytes, :server] do
+    case AdapterSupport.adapter_name(Map.get(selecto, :adapter)) do
+      :sqlite -> :sqlite
+      :mssql -> if mode == true, do: :mssql, else: :mssql_guarded
+      _ -> mode
+    end
+  end
+
+  @doc false
   # The mode a column named `name` takes on this query (false when plain).
   def column?(selecto, name) when is_atom(name) and not is_nil(name),
     do: column?(selecto, Atom.to_string(name))
 
   def column?(selecto, name) when is_binary(name) do
-    enabled?(selecto) and exact_name?(Map.get(selecto, :domain), name)
+    enabled?(selecto) and
+      dialect_mode(selecto, exact_name?(Map.get(selecto, :domain), name))
   end
 
   def column?(_selecto, _name), do: false
@@ -610,7 +642,10 @@ defmodule Selecto.Builder.ExactCompare do
 
     enabled?(selecto) and is_map(domain) and
       (tenant_name?(domain, left) or tenant_name?(domain, right)) and
-      strongest([name_mode(domain, to_string(left)), name_mode(domain, to_string(right))])
+      dialect_mode(
+        selecto,
+        strongest([name_mode(domain, to_string(left)), name_mode(domain, to_string(right))])
+      )
   end
 
   @doc false
@@ -868,6 +903,9 @@ defmodule Selecto.Builder.ExactCompare do
   def strongest(modes) do
     cond do
       Enum.any?(modes, &(&1 == true)) -> true
+      Enum.any?(modes, &(&1 == :sqlite)) -> :sqlite
+      Enum.any?(modes, &(&1 == :mssql)) -> :mssql
+      Enum.any?(modes, &(&1 == :mssql_guarded)) -> :mssql_guarded
       Enum.any?(modes, &(&1 == :server)) -> :server
       Enum.any?(modes, &(&1 == :bytes)) -> :bytes
       true -> false
@@ -901,7 +939,105 @@ defmodule Selecto.Builder.ExactCompare do
   def eq(left, right, mode) when mode in [true, :bytes],
     do: ["(", left, " = ", right, " AND ", bytes(left, mode), " = ", bytes(right, mode), ")"]
 
+  def eq(left, right, :sqlite) do
+    [
+      "(",
+      left,
+      " = ",
+      right,
+      " AND ",
+      bytes(left, :sqlite),
+      " = ",
+      sqlite_value(left, right),
+      ")"
+    ]
+  end
+
+  def eq(left, right, :mssql),
+    do: ["(", left, " = ", right, " AND ", mssql_bytes(left), " = ", mssql_bytes(right), ")"]
+
+  def eq(left, right, :mssql_guarded) do
+    if native_value?(right),
+      do: [left, " = ", right],
+      else: ["(", left, " = ", right, " AND ", mssql_guarded(left, right), ")"]
+  end
+
   def eq(left, right, _exact?), do: [left, " = ", right]
+
+  # A bound integer compares as a number with a number and by its digits with
+  # text, so an integer tenant id still finds a TEXT column's '7' (never '7 ').
+  # A bound binary is text; every other side is judged by its stored class.
+  defp sqlite_value(left, {:param, value} = param) do
+    case bound_value(value) do
+      value when is_integer(value) ->
+        [
+          "CASE WHEN typeof(",
+          left,
+          ") = 'text' THEN CAST(CAST(",
+          param,
+          " AS TEXT) AS BLOB) ELSE ",
+          param,
+          " END"
+        ]
+
+      _other ->
+        bytes(param, :sqlite)
+    end
+  end
+
+  defp sqlite_value(_left, right), do: bytes(right, :sqlite)
+
+  defp bound_value(%Selecto.SQL.TypedParam{value: value}), do: value
+  defp bound_value(value), do: value
+
+  # Values whose type makes SQL Server compare natively: bound to a guarded
+  # column, their text form (2024-01-01 00:00:00.0000000, 7.0) says nothing
+  # about the column's own. So do 16 bytes that are no text: a raw UUID, which
+  # is how a filter on a :uuid column binds here.
+  defp native_value?({:param, value}) do
+    case bound_value(value) do
+      value when is_float(value) or is_boolean(value) -> true
+      <<_::128>> = value -> not String.valid?(value)
+      %struct{} -> struct in [Decimal, Date, Time, NaiveDateTime, DateTime]
+      _other -> false
+    end
+  end
+
+  defp native_value?(_expression), do: false
+
+  defp mssql_bytes(expression),
+    do: ["CAST(CAST(", expression, " AS NVARCHAR(MAX)) + N'#' AS VARBINARY(MAX))"]
+
+  # A UNIQUEIDENTIFIER is 16 bytes and 36 characters of text. No text value is
+  # both, so a text column never reaches the case-insensitive branch.
+  defp mssql_guarded(left, right) do
+    [
+      "(",
+      mssql_bytes(left),
+      " = ",
+      mssql_bytes(right),
+      " OR ((",
+      mssql_uuid(left),
+      " OR ",
+      mssql_uuid(right),
+      ") AND ",
+      mssql_bytes(mssql_upper(left)),
+      " = ",
+      mssql_bytes(mssql_upper(right)),
+      "))"
+    ]
+  end
+
+  defp mssql_upper(expression), do: ["UPPER(CAST(", expression, " AS NVARCHAR(MAX)))"]
+
+  defp mssql_uuid(expression),
+    do: [
+      "(DATALENGTH(",
+      expression,
+      ") = 16 AND DATALENGTH(CAST(",
+      expression,
+      " AS NVARCHAR(MAX))) = 72)"
+    ]
 
   # A bound value takes the column's comparison; a column pair is plain only
   # when both sides have a 'binary' collation.
@@ -939,6 +1075,11 @@ defmodule Selecto.Builder.ExactCompare do
     ["(", left, " IN (", plain, ") AND ", bytes(left, mode), " IN (", cast, "))"]
   end
 
+  # One exact equality per value: a guarded value carries its own conditions,
+  # and an OR of equalities has the NULL semantics of IN.
+  def in_list(left, values, mode) when mode in [:sqlite, :mssql, :mssql_guarded],
+    do: ["(", values |> Enum.map(&eq(left, &1, mode)) |> Enum.intersperse(" OR "), ")"]
+
   def in_list(left, values, _exact?),
     do: [left, " IN (", Enum.intersperse(values, ", "), ")"]
 
@@ -966,6 +1107,56 @@ defmodule Selecto.Builder.ExactCompare do
   def in_subquery(left, plain, bytes_subquery, mode) when mode in [true, :bytes],
     do: ["(", left, " IN ", plain, " AND ", bytes(left, mode), " IN ", bytes_subquery, ")"]
 
+  # SQLite and SQL Server name the subquery's column themselves, so the byte
+  # subquery is built from the plain one, prebuilt or not.
+  def in_subquery(left, plain, _bytes_subquery, :sqlite) do
+    [
+      "(",
+      left,
+      " IN ",
+      plain,
+      " AND ",
+      bytes(left, :sqlite),
+      " IN (WITH selecto_exact(value) AS ",
+      plain,
+      " SELECT ",
+      bytes("selecto_exact.value", :sqlite),
+      " FROM selecto_exact))"
+    ]
+  end
+
+  def in_subquery(left, plain, _bytes_subquery, mode) when mode in [:mssql, :mssql_guarded] do
+    value = "selecto_exact.value"
+
+    exact = [
+      mssql_bytes(left),
+      " IN (SELECT ",
+      mssql_bytes(value),
+      " FROM ",
+      plain,
+      " AS selecto_exact(value))"
+    ]
+
+    exact =
+      if mode == :mssql,
+        do: exact,
+        else: [
+          "(",
+          exact,
+          " OR (",
+          mssql_uuid(left),
+          " AND ",
+          mssql_bytes(mssql_upper(left)),
+          " IN (SELECT ",
+          mssql_bytes(mssql_upper(value)),
+          " FROM ",
+          plain,
+          " AS selecto_exact(value))))"
+        ]
+
+    ["(", left, " IN ", plain, " AND ", exact, ")"]
+  end
+
   def in_subquery(left, plain, _bytes_subquery, _exact?), do: [left, " IN ", plain]
 
   @doc false
@@ -984,6 +1175,28 @@ defmodule Selecto.Builder.ExactCompare do
   # The utf8mb4 bytes of a column expression or a bound value.
   # With `:bytes` a column's stored bytes are taken as they are.
   def bytes(expression, mode \\ true)
+
+  def bytes({:param, value} = param, :sqlite) do
+    case bound_value(value) do
+      value when is_binary(value) -> ["CAST(", param, " AS BLOB)"]
+      _other -> param
+    end
+  end
+
+  def bytes(expression, :sqlite),
+    do: [
+      "CASE WHEN typeof(",
+      expression,
+      ") = 'text' THEN CAST(",
+      expression,
+      " AS BLOB) ELSE ",
+      expression,
+      " END"
+    ]
+
+  def bytes(expression, mode) when mode in [:mssql, :mssql_guarded],
+    do: mssql_bytes(expression)
+
   def bytes({:param, _value} = param, _mode), do: ["CAST(", param, " AS BINARY)"]
   def bytes("?", _mode), do: "CAST(? AS BINARY)"
   def bytes(expression, :bytes), do: ["CAST(", expression, " AS BINARY)"]
@@ -1021,10 +1234,13 @@ defmodule Selecto.Builder.ExactCompare do
   # '7 ' and '7e0' would all equal 7.
   def pair?(selecto, {left_relation, left_field}, {right_relation, right_field}) do
     enabled?(selecto) and
-      strongest([
-        type_mode(declared_type(left_relation, left_field)),
-        type_mode(declared_type(right_relation, right_field))
-      ])
+      dialect_mode(
+        selecto,
+        strongest([
+          type_mode(declared_type(left_relation, left_field)),
+          type_mode(declared_type(right_relation, right_field))
+        ])
+      )
   end
 
   @doc false
@@ -1035,7 +1251,10 @@ defmodule Selecto.Builder.ExactCompare do
   # mode a tenant/site column of that name takes. false on other adapters.
   def field_mode(selecto, relation, field) when is_atom(field) or is_binary(field) do
     enabled?(selecto) and
-      strongest([type_mode(declared_type(relation, field)), column?(selecto, field)])
+      strongest([
+        dialect_mode(selecto, type_mode(declared_type(relation, field))),
+        column?(selecto, field)
+      ])
   end
 
   @doc false

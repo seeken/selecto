@@ -15,6 +15,30 @@ defmodule Selecto.ExactTenantCompareTest do
     def rollup_sql(grouped_clauses), do: [grouped_clauses, " WITH ROLLUP"]
   end
 
+  defmodule PlainAdapter do
+    @moduledoc false
+    def name, do: :plain_test
+    def supports?(_feature), do: false
+    def quote_identifier(identifier), do: ~s("#{identifier}")
+    def placeholder(_index), do: "?"
+  end
+
+  defmodule SQLiteAdapter do
+    @moduledoc false
+    def name, do: :sqlite
+    def supports?(feature), do: feature == :exact_tenant_compare
+    def quote_identifier(identifier), do: ~s("#{identifier}")
+    def placeholder(_index), do: "?"
+  end
+
+  defmodule SQLServerAdapter do
+    @moduledoc false
+    def name, do: :mssql
+    def supports?(feature), do: feature == :exact_tenant_compare
+    def quote_identifier(identifier), do: "[#{identifier}]"
+    def placeholder(index), do: "@p#{index}"
+  end
+
   defp relation(table, columns, associations, tenant_field) do
     %{
       source_table: table,
@@ -92,9 +116,69 @@ defmodule Selecto.ExactTenantCompareTest do
     {integer_sql, _params} = sql(ExactAdapter, :integer, 7)
     refute integer_sql =~ "BINARY"
 
-    {sqlite_sql, sqlite_params} = sql(SelectoDBSQLite.Adapter, :string, "t1")
-    refute sqlite_sql =~ "BINARY"
-    assert sqlite_params == ["t1", "t1", "t1", "x"]
+    {plain_sql, plain_params} = sql(PlainAdapter, :string, "t1")
+    refute plain_sql =~ "BINARY"
+    assert plain_params == ["t1", "t1", "t1", "x"]
+  end
+
+  test "SQLite compares the stored class: text by bytes, numbers as numbers" do
+    {sql, params} = sql(SQLiteAdapter, :string, "t1")
+    sql = String.replace(sql, ~r/\s+/, " ")
+
+    bytes = fn column ->
+      "CASE WHEN typeof(#{column}) = 'text' THEN CAST(#{column} AS BLOB) ELSE #{column} END"
+    end
+
+    root = "selecto_root.tenant_id"
+    joined = "customer.tenant_id"
+
+    assert sql =~ "(#{root} = ? AND #{bytes.(root)} = CAST(? AS BLOB))"
+    assert sql =~ "(#{root} = #{joined} AND #{bytes.(root)} = #{bytes.(joined)})"
+    refute sql =~ "utf8mb4"
+    refute sql =~ "COLLATION("
+    assert Enum.count(params, &(&1 == "x")) == 1
+
+    {integer_sql, _params} = sql(SQLiteAdapter, :integer, 7)
+    refute integer_sql =~ "typeof"
+  end
+
+  test "SQL Server compares sentinel-terminated bytes" do
+    bytes = fn column -> "CAST(CAST(#{column} AS NVARCHAR(MAX)) + N'#' AS VARBINARY(MAX))" end
+
+    {sql, _params} = sql(SQLServerAdapter, :string, "t1")
+    sql = String.replace(sql, ~r/\s+/, " ")
+
+    root = "selecto_root.tenant_id"
+    joined = "customer.tenant_id"
+
+    assert sql =~ "(#{root} = #{joined} AND #{bytes.(root)} = #{bytes.(joined)})"
+    refute sql =~ "utf8mb4"
+    refute sql =~ "DATALENGTH"
+
+    # A uuid column may be a native UNIQUEIDENTIFIER.
+    {uuid_sql, _params} = sql(SQLServerAdapter, :uuid, "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")
+    assert uuid_sql =~ "DATALENGTH"
+
+    {integer_sql, _params} = sql(SQLServerAdapter, :integer, 7)
+    refute integer_sql =~ "VARBINARY"
+  end
+
+  test "dialect modes are idempotent and leave MySQL's unchanged" do
+    alias Selecto.Builder.ExactCompare
+
+    for mode <- [true, false, :bytes, :server] do
+      assert ExactCompare.dialect_mode(%{adapter: ExactAdapter}, mode) == mode
+    end
+
+    for {adapter, modes} <- [
+          {SQLiteAdapter, %{true => :sqlite, :server => :sqlite, false => false}},
+          {SQLServerAdapter, %{true => :mssql, :server => :mssql_guarded, false => false}}
+        ],
+        {mode, expected} <- modes do
+      mapped = ExactCompare.dialect_mode(%{adapter: adapter}, mode)
+      assert mapped == expected
+      assert ExactCompare.dialect_mode(%{adapter: adapter}, mapped) == expected
+    end
   end
 
   test "a rollup without an empty-input total gains it as a UNION ALL branch" do

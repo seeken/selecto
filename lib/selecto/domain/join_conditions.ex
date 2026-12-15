@@ -348,7 +348,10 @@ defmodule Selecto.Domain.JoinConditions do
       op when op in ["eq", "ne"] ->
         exact =
           ExactCompare.enabled?(selecto) and
-            family(column_type(target_relation, right)) == :string
+            ExactCompare.dialect_mode(
+              selecto,
+              family(column_type(target_relation, right)) == :string
+            )
 
         equal = ExactCompare.eq(left_sql, right_sql, exact)
         if op == "eq", do: equal, else: ["NOT (", equal, ")"]

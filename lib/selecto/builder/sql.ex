@@ -1423,10 +1423,13 @@ defmodule Selecto.Builder.Sql do
     domain = Map.get(selecto, :domain)
 
     ExactCompare.enabled?(selecto) and ExactCompare.host_mode(selecto, written) and
-      ExactCompare.strongest([
-        ExactCompare.text_column?(domain, config.my_key),
-        ExactCompare.text_column?(domain, config.owner_key)
-      ])
+      ExactCompare.dialect_mode(
+        selecto,
+        ExactCompare.strongest([
+          ExactCompare.text_column?(domain, config.my_key),
+          ExactCompare.text_column?(domain, config.owner_key)
+        ])
+      )
   end
 
   @doc false

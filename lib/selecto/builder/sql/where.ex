@@ -934,10 +934,11 @@ defmodule Selecto.Builder.Sql.Where do
     raise "WHERE clause builder error: Unrecognized filter structure (type: #{type_name}). This usually means an aggregate or filter configuration is generating an invalid filter format."
   end
 
-  # A tenant/site column on an exact-compare adapter (MySQL, MariaDB) matches
-  # its stored bytes, not its collation (Selecto.Builder.ExactCompare).
+  # A tenant/site column on an exact-compare adapter (MySQL, MariaDB, SQLite,
+  # SQL Server) matches its stored bytes, not its collation
+  # (Selecto.Builder.ExactCompare).
   defp build_list_clause(_selecto, selector, typed_values, negate?, mode)
-       when mode in [true, :bytes, :server] do
+       when mode in [true, :bytes, :server, :sqlite, :mssql, :mssql_guarded] do
     placeholders = Enum.map(typed_values, fn value -> {:param, plain_value(value)} end)
     clause = ExactCompare.in_list(selector, placeholders, mode)
 
@@ -1769,10 +1770,13 @@ defmodule Selecto.Builder.Sql.Where do
         (ExactCompare.tenant_name?(domain, column_name(conf, field)) or
            ExactCompare.tenant_name?(domain, column_name(ref_conf, ref_field)) or
            ExactCompare.host_mode(selecto, to_string(field))) and
-        ExactCompare.strongest([
-          side_mode(domain, conf, field),
-          side_mode(domain, ref_conf, ref_field)
-        ])
+        ExactCompare.dialect_mode(
+          selecto,
+          ExactCompare.strongest([
+            side_mode(domain, conf, field),
+            side_mode(domain, ref_conf, ref_field)
+          ])
+        )
 
     if mode do
       exact = ExactCompare.eq(sel, ref_sel, mode)
@@ -1826,13 +1830,17 @@ defmodule Selecto.Builder.Sql.Where do
          true <-
            ExactCompare.exact_name?(Map.get(selecto, :domain), column_name(conf, field)) != false or
              ExactCompare.host_mode(selecto, to_string(field)) do
-      case conf do
-        %{type: type} ->
-          ExactCompare.type_mode(type)
+      mode =
+        case conf do
+          %{type: type} ->
+            ExactCompare.type_mode(type)
 
-        _ ->
-          ExactCompare.exact_name?(Map.get(selecto, :domain), column_name(conf, field)) || :server
-      end
+          _ ->
+            ExactCompare.exact_name?(Map.get(selecto, :domain), column_name(conf, field)) ||
+              :server
+        end
+
+      ExactCompare.dialect_mode(selecto, mode)
     end
   end
 
