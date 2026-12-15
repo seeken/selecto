@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Selecto.stream_batches/2` (SEL-224) streams a query as `{rows, columns, aliases}` batches of at most `:max_rows` rows (default 500), with the options, admission, tenant scope, read clock, transaction scope and error contract of `execute_stream/2`. An adapter declaring `supports?(:stream_batches)` hands its driver's batches over whole (one hand-off per batch, not per row); any other stream-capable adapter or provider is batched from its rows. Concatenated, the batches' rows are exactly `execute/2`'s. Stream telemetry counts the rows of each batch.
 - Statistical selectors (SEL-112), compiled by `Selecto.Builder.Statistics` with governed operands and validated numeric literals:
   - Ordered-set aggregates: `{:percentile_cont, p, field}`, `{:percentile_disc, p, field}` (`p` a fraction in `0..1` or a list of fractions; `field` may be `{field, :asc | :desc}`), `{:median, field}` (written as `PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ...)`) and `{:mode, field}` (`MODE() WITHIN GROUP (ORDER BY ...)`).
   - Explicit estimators `{:stddev_samp | :stddev_pop | :var_samp | :var_pop, field}`.

@@ -1,15 +1,18 @@
 defmodule Selecto.Telemetry.Stream do
   @moduledoc false
   alias Selecto.Telemetry.Context
-  defstruct [:enumerable, :metadata, :context]
+  defstruct [:enumerable, :metadata, :context, unit: :row]
 
-  def wrap(enumerable) do
+  # `unit` is what one element is: a row, or a `{rows, columns, aliases}`
+  # batch (Selecto.stream_batches/2), whose rows are what is counted.
+  def wrap(enumerable, unit \\ :row) when unit in [:row, :batch] do
     operation = Context.current_operation() || %{}
 
     %__MODULE__{
       enumerable: enumerable,
       metadata: Map.take(operation, [:operation_id, :operation_kind, :adapter]),
-      context: Context.capture()
+      context: Context.capture(),
+      unit: unit
     }
   end
 end
@@ -53,7 +56,11 @@ defimpl Enumerable, for: Selecto.Telemetry.Stream do
       try do
         run(
           fn ->
-            Enumerable.reduce(stream.enumerable, accumulator, wrapped_reducer(ref, reducer))
+            Enumerable.reduce(
+              stream.enumerable,
+              accumulator,
+              wrapped_reducer(ref, reducer, stream.unit)
+            )
           end,
           state
         )
@@ -113,14 +120,18 @@ defimpl Enumerable, for: Selecto.Telemetry.Stream do
   defp with_runtime(%{runtime: nil}, fun), do: fun.()
   defp with_runtime(state, fun), do: Runtime.resume(state.runtime, state.snapshot, fun)
 
-  defp wrapped_reducer(ref, reducer) do
+  defp wrapped_reducer(ref, reducer, unit) do
     fn item, accumulator ->
+      rows = delivered_rows(item, unit)
       state = Process.get({__MODULE__, ref})
-      put_state(%{state | count: state.count + 1})
-      if state.runtime, do: Runtime.delivered(state.runtime, 1)
+      put_state(%{state | count: state.count + rows})
+      if state.runtime, do: Runtime.delivered(state.runtime, rows)
       reducer.(item, accumulator)
     end
   end
+
+  defp delivered_rows({rows, _columns, _aliases}, :batch) when is_list(rows), do: length(rows)
+  defp delivered_rows(_item, _unit), do: 1
 
   defp finish(state, result) do
     state = current_state(state)

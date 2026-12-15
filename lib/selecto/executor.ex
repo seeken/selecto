@@ -2206,6 +2206,55 @@ defmodule Selecto.Executor do
     end)
   end
 
+  @default_stream_batch_rows 500
+
+  @doc """
+  Execute a query as a stream of `{rows, columns, aliases}` batches.
+
+  The same read as `execute_stream/2`. An adapter declaring
+  `supports?(:stream_batches)` yields its driver batches whole; any other
+  stream (an adapter without it, or a provider) is batched from its rows.
+  Each batch holds at most `:max_rows` rows (default `500`) and none is empty.
+  """
+  @spec stream_batches(Selecto.Types.t(), keyword()) ::
+          Selecto.Types.safe_execute_stream_result()
+  def stream_batches(selecto, opts \\ []) do
+    size = Keyword.get(opts, :max_rows, @default_stream_batch_rows)
+    opts = Keyword.put(opts, :max_rows, size)
+
+    case selecto do
+      %Selecto{provider: provider} when not is_nil(provider) ->
+        with {:ok, stream} <- execute_stream(selecto, opts),
+             do: {:ok, rebatch_rows(stream, size)}
+
+      _ ->
+        execute_stream(selecto, Keyword.put(opts, :selecto_stream_batches, true))
+    end
+  end
+
+  # Batches of `size` from a row stream: an element is `{row, columns,
+  # aliases}` (execute_stream/2) whose row may itself be `{row, columns}`.
+  defp rebatch_rows(stream, size) do
+    stream
+    |> Stream.chunk_every(size)
+    |> Stream.map(fn [first | _] = items ->
+      {_row, columns, aliases} = stream_element(first)
+
+      {rows, columns} =
+        Enum.map_reduce(items, columns, fn item, columns ->
+          {row, item_columns, _aliases} = stream_element(item)
+          {row, if(item_columns == [], do: columns, else: item_columns)}
+        end)
+
+      {rows, columns, aliases}
+    end)
+  end
+
+  defp stream_element({{row, columns}, _columns, aliases}) when is_list(row) and is_list(columns),
+    do: {row, columns, aliases}
+
+  defp stream_element({row, columns, aliases}), do: {row, columns, aliases}
+
   @doc false
   def validate_stream(selecto, opts) do
     typed(fn ->
@@ -2242,14 +2291,19 @@ defmodule Selecto.Executor do
             :queue_timeout,
             :stream_timeout,
             :stream_producer,
-            :validate_stream
+            :validate_stream,
+            :selecto_stream_batches
           ])
 
         {query, aliases, params} = Selecto.gen_sql(selecto, stream_sql_opts)
 
         case execute_stream_for_context(selecto, query, params, aliases, opts) do
-          {:ok, stream} -> {:ok, Selecto.Telemetry.Stream.wrap(stream)}
-          {:error, error} -> {:error, error}
+          {:ok, stream} ->
+            unit = if opts[:selecto_stream_batches] == true, do: :batch, else: :row
+            {:ok, Selecto.Telemetry.Stream.wrap(stream, unit)}
+
+          {:error, error} ->
+            {:error, error}
         end
       rescue
         error ->
@@ -2554,13 +2608,22 @@ defmodule Selecto.Executor do
         {:ok, []}
 
       true ->
+        # Batches are handed over whole only by an adapter that declares
+        # them; any other adapter streams rows, batched here.
+        batches = stream_batches_mode(adapter, opts)
+
+        adapter_opts =
+          if batches == :adapter,
+            do: opts,
+            else: Keyword.delete(opts, :selecto_stream_batches)
+
         try do
-          case adapter.stream(connection, query, params, opts) do
+          case adapter.stream(connection, query, params, adapter_opts) do
             {:ok, stream, columns} ->
-              {:ok, Stream.map(stream, &{&1, List.wrap(columns), aliases})}
+              {:ok, adapter_stream(stream, List.wrap(columns), aliases, batches, opts)}
 
             {:ok, stream} ->
-              {:ok, Stream.map(stream, &{&1, [], aliases})}
+              {:ok, adapter_stream(stream, [], aliases, batches, opts)}
 
             {:error, {:invalid_stream_pool, details}} ->
               {:error,
@@ -2601,6 +2664,37 @@ defmodule Selecto.Executor do
             {:error, Selecto.Error.adapter_raised(adapter, error)}
         end
     end
+  end
+
+  defp stream_batches_mode(adapter, opts) do
+    cond do
+      opts[:selecto_stream_batches] != true -> :none
+      adapter_supports?(adapter, :stream_batches) -> :adapter
+      true -> :rebatch
+    end
+  end
+
+  defp adapter_stream(stream, columns, aliases, :none, _opts),
+    do: Stream.map(stream, &{&1, columns, aliases})
+
+  # A driver batch is `{rows, columns}`; an empty one is skipped.
+  defp adapter_stream(stream, columns, aliases, :adapter, _opts) do
+    stream
+    |> Stream.reject(&match?({[], _batch_columns}, &1))
+    |> Stream.map(fn {rows, batch_columns} -> {rows, batch_columns || columns, aliases} end)
+  end
+
+  defp adapter_stream(stream, columns, aliases, :rebatch, opts) do
+    stream
+    |> Stream.map(&{&1, columns, aliases})
+    |> rebatch_rows(Keyword.get(opts, :max_rows, @default_stream_batch_rows))
+  end
+
+  defp adapter_supports?(adapter, feature) do
+    Selecto.AdapterSupport.callback_available?(adapter, :supports?, 1) and
+      adapter.supports?(feature) == true
+  rescue
+    _ -> false
   end
 
   defp adapter_supports_stream?(adapter) do

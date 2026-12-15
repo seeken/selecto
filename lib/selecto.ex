@@ -1428,6 +1428,40 @@ defmodule Selecto do
   end
 
   @doc """
+  Execute a query as a database-backed stream of row batches.
+
+  Like `execute_stream/2` (same options, admission, tenant scope, read clock,
+  transaction scope and error contract), but each element is one batch,
+  `{rows, columns, aliases}`, in the shape `execute/2` returns: `rows` is a
+  list of at most `:max_rows` rows (default `500`), each a list of cells in
+  selection order. Batches are never empty, and concatenating every batch's
+  rows yields exactly the rows `execute/2` returns for the same query.
+
+  An adapter that declares `supports?(:stream_batches)` hands its driver's
+  batches over whole (PostgreSQL: one `Postgrex.stream/4` portal fetch per
+  batch), so a consumer such as a CSV export holds one batch at a time and
+  pays one hand-off per batch rather than per row. Any other stream-capable
+  adapter (or a provider) is batched from its row stream.
+  """
+  @spec stream_batches(Selecto.Types.t(), keyword()) ::
+          Selecto.Types.safe_execute_stream_result()
+  def stream_batches(selecto, opts \\ []) do
+    Selecto.OptionsValidator.validate_execute_opts!(opts)
+
+    result =
+      with :ok <- Selecto.Transaction.validate_scope(selecto),
+           :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
+        Selecto.Executor.stream_batches(
+          selecto,
+          Selecto.Tenant.merge_execution_opts(selecto, opts)
+        )
+      end
+
+    result = Selecto.Transaction.scope_stream(selecto, result)
+    Selecto.Error.public_result(selecto, result)
+  end
+
+  @doc """
     Execute a query expecting exactly one row, returning `{:ok, {row, aliases}}`
     or `{:error, %Selecto.Error{}}`.
 
