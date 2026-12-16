@@ -798,29 +798,41 @@ defmodule Selecto.QueryValidator do
 
   defp validate_field_reference!(selecto, field_ref, aliases?)
        when is_binary(field_ref) or is_atom(field_ref) do
-    json_field_ref = if is_atom(field_ref), do: Atom.to_string(field_ref), else: field_ref
+    case Map.get(selecto, :config) do
+      %{} = config when map_size(config) > 0 ->
+        columns = Map.get(config, :columns)
 
-    cond do
-      not field_validation_enabled?(selecto) ->
+        if is_map(columns) and
+             (is_map_key(columns, field_ref) or
+                (is_atom(field_ref) and is_map_key(columns, Atom.to_string(field_ref)))) do
+          :ok
+        else
+          json_field_ref = if is_atom(field_ref), do: Atom.to_string(field_ref), else: field_ref
+
+          cond do
+            dynamic_field?(selecto, field_ref) ->
+              :ok
+
+            aliases? and computed_alias?(selecto, field_ref) ->
+              :ok
+
+            :binary.match(json_field_ref, ".") != :nomatch and
+                match?(
+                  {:json_path, _, [_ | _]},
+                  Selecto.Json.parse_field_reference(json_field_ref, config)
+                ) ->
+              :ok
+
+            Selecto.field(selecto, field_ref) != nil ->
+              :ok
+
+            true ->
+              raise_field_error!(selecto, field_ref)
+          end
+        end
+
+      _ ->
         :ok
-
-      dynamic_field?(selecto, field_ref) ->
-        :ok
-
-      aliases? and computed_alias?(selecto, field_ref) ->
-        :ok
-
-      match?(
-        {:json_path, _, [_ | _]},
-        Selecto.Json.parse_field_reference(json_field_ref, selecto.config)
-      ) ->
-        :ok
-
-      Selecto.field(selecto, field_ref) != nil ->
-        :ok
-
-      true ->
-        raise_field_error!(selecto, field_ref)
     end
   end
 
@@ -837,16 +849,6 @@ defmodule Selecto.QueryValidator do
     field_name = to_string(field_ref)
 
     Map.has_key?(dynamic_columns, field_name) or Map.has_key?(dynamic_columns, field_ref)
-  end
-
-  defp field_validation_enabled?(selecto) do
-    case Map.get(selecto, :config) do
-      %{} = config ->
-        map_size(config) > 0
-
-      _ ->
-        false
-    end
   end
 
   defp field_reference_like?(field_ref) when is_atom(field_ref), do: true

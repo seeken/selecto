@@ -46,6 +46,8 @@ static const double POW10[23] = {
     1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
 };
 
+static int rules_nif_load(ErlNifEnv *env);
+
 static int load_nif(ErlNifEnv *env, void **priv_data, ERL_NIF_TERM load_info) {
     (void)priv_data;
     (void)load_info;
@@ -59,6 +61,7 @@ static int load_nif(ErlNifEnv *env, void **priv_data, ERL_NIF_TERM load_info) {
     ATOM_SIGN     = enif_make_atom(env, "sign");
     ATOM_COEF     = enif_make_atom(env, "coef");
     ATOM_EXP      = enif_make_atom(env, "exp");
+    if (rules_nif_load(env) != 0) return -1;
     return 0;
 }
 
@@ -1282,6 +1285,8 @@ fallback:
     return ATOM_FALLBACK;
 }
 
+#include "rules_nif.c"
+
 static ErlNifFunc nif_funcs[] = {
     {"run_series",             3, run_series_impl,       0},
     {"run_series_dirty",       3, run_series_impl,       ERL_NIF_DIRTY_JOB_CPU_BOUND},
@@ -1290,7 +1295,9 @@ static ErlNifFunc nif_funcs[] = {
     {"encode_delimited_nif",   5, encode_delimited_impl, 0},
     {"encode_delimited_dirty", 5, encode_delimited_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"encode_delimited_chunk_nif",   4, encode_delimited_chunk_impl, 0},
-    {"encode_delimited_chunk_dirty", 4, encode_delimited_chunk_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND}
+    {"encode_delimited_chunk_dirty", 4, encode_delimited_chunk_impl, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"compile_rules_group_nif", 1, compile_rules_group_impl, 0},
+    {"eval_rules_group_nif",    6, eval_rules_group_impl,    0}
 };
 
 ERL_NIF_INIT(Elixir.Selecto.Analytics.Native, nif_funcs, load_nif, NULL, NULL, NULL)

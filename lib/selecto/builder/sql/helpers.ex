@@ -213,7 +213,7 @@ defmodule Selecto.Builder.Sql.Helpers do
   # name as its text defines it (raw_identifier/2, or as the text quotes it);
   # anything else as quote_identifier/2 writes it.
   def relation_identifier(selecto, name) do
-    name = to_string(name)
+    name = if is_binary(name), do: name, else: to_string(name)
     adapter = Map.get(selecto, :adapter)
 
     case list_kind(selecto, name) do
@@ -229,27 +229,35 @@ defmodule Selecto.Builder.Sql.Helpers do
   # CTE quoting it), or nil when no list of that name is visible.
   def list_kind(selecto, name) do
     set = Map.get(selecto, :set) || %{}
-    dialect = Selecto.Executor.dialect(selecto)
+    ctes = Map.get(set, :ctes)
+    values_clauses = Map.get(set, :values_clauses)
+    visible_lists = Map.get(set, :visible_lists)
 
-    own =
-      Enum.flat_map(List.wrap(Map.get(set, :ctes)), fn
-        {tag, sql, _params} when tag in [:raw_cte, :raw_recursive_cte] ->
-          raw_cte_list_entries(sql, dialect)
+    if ctes in [nil, []] and values_clauses in [nil, []] and visible_lists in [nil, []] do
+      nil
+    else
+      dialect = Selecto.Executor.dialect(selecto)
 
-        %{name: n} when not is_nil(n) ->
-          [{to_string(n), :list}]
+      own =
+        Enum.flat_map(List.wrap(ctes), fn
+          {tag, sql, _params} when tag in [:raw_cte, :raw_recursive_cte] ->
+            raw_cte_list_entries(sql, dialect)
 
-        _other ->
-          []
-      end) ++
-        for(
-          %{} = values <- List.wrap(Map.get(set, :values_clauses)),
-          n = Map.get(values, :alias),
-          not is_nil(n),
-          do: {to_string(n), :list}
-        ) ++ List.wrap(Map.get(set, :visible_lists))
+          %{name: n} when not is_nil(n) ->
+            [{to_string(n), :list}]
 
-    Enum.find_value(own, fn {n, kind} -> if n == name, do: kind end)
+          _other ->
+            []
+        end) ++
+          for(
+            %{} = values <- List.wrap(values_clauses),
+            n = Map.get(values, :alias),
+            not is_nil(n),
+            do: {to_string(n), :list}
+          ) ++ List.wrap(visible_lists)
+
+      Enum.find_value(own, fn {n, kind} -> if n == name, do: kind end)
+    end
   end
 
   @doc false
@@ -456,6 +464,11 @@ defmodule Selecto.Builder.Sql.Helpers do
     else
       str
     end
+  end
+
+  def build_selector_string(selecto, join, field)
+      when join in [:selecto_root, "selecto_root"] and not is_nil(field) do
+    "selecto_root." <> quote_identifier(selecto, field)
   end
 
   def build_selector_string(selecto, join, field) do

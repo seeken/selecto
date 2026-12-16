@@ -12,24 +12,34 @@ defmodule Selecto.Telemetry do
   @schema_version 1
   @spec operation(atom(), Selecto.t(), (-> result)) :: result when result: term()
   def operation(kind, selecto, fun) when is_atom(kind) and is_function(fun, 0) do
-    context = %{
-      operation_id: {__MODULE__, correlated_operation_id()},
-      operation_kind: kind,
-      adapter: adapter_name(selecto),
-      schema_version: @schema_version
-    }
+    runtime_enabled? = Selecto.Telemetry.Runtime.enabled?()
 
-    if Selecto.Telemetry.Runtime.enabled?() do
-      options = Selecto.Telemetry.Runtime.config()
+    if runtime_enabled? or has_prefix_handlers?([:selecto, :telemetry]) do
+      context = %{
+        operation_id: {__MODULE__, correlated_operation_id()},
+        operation_kind: kind,
+        adapter: adapter_name(selecto),
+        schema_version: @schema_version
+      }
 
-      options =
-        options
-        |> Map.put_new(:shape, Selecto.Telemetry.QueryShape.of(selecto))
-        |> Map.put(:native_query, selecto)
+      if runtime_enabled? do
+        options = Selecto.Telemetry.Runtime.config()
 
-      Selecto.Telemetry.Runtime.scope(options, fn -> span([:operation], context, fun) end)
+        options =
+          options
+          |> Map.put_new(:shape, Selecto.Telemetry.QueryShape.of(selecto))
+          |> Map.put(:native_query, selecto)
+
+        Selecto.Telemetry.Runtime.scope(options, fn -> span([:operation], context, fun) end)
+      else
+        if has_span_handlers?([:selecto, :telemetry, :operation]) do
+          span([:operation], context, fun)
+        else
+          Context.with_operation(context, fun)
+        end
+      end
     else
-      span([:operation], context, fun)
+      fun.()
     end
   end
 
@@ -70,7 +80,7 @@ defmodule Selecto.Telemetry do
   @spec span([atom()], map(), (-> result)) :: result when result: term()
   def span(suffix, metadata, fun)
       when is_list(suffix) and is_map(metadata) and is_function(fun, 0) do
-    span_for([:selecto, :telemetry] ++ suffix, metadata, fun)
+    span_for(telemetry_event(suffix), metadata, fun)
   end
 
   @doc false
@@ -78,19 +88,25 @@ defmodule Selecto.Telemetry do
   # with the time it began. A throw from `fun` abandons the span unreported.
   def deferred_span(suffix, metadata, fun)
       when is_list(suffix) and is_map(metadata) and is_function(fun, 0) do
-    started = {System.monotonic_time(), System.system_time()}
+    event = telemetry_event(suffix)
 
-    finish =
-      try do
-        result = fun.()
-        fn -> result end
-      rescue
-        exception ->
-          stacktrace = __STACKTRACE__
-          fn -> reraise exception, stacktrace end
-      end
+    if Selecto.Telemetry.Runtime.enabled?() or has_span_handlers?(event) do
+      started = {System.monotonic_time(), System.system_time()}
 
-    do_span([:selecto, :telemetry] ++ suffix, metadata, finish, started)
+      finish =
+        try do
+          result = fun.()
+          fn -> result end
+        rescue
+          exception ->
+            stacktrace = __STACKTRACE__
+            fn -> reraise exception, stacktrace end
+        end
+
+      do_span(event, metadata, finish, started)
+    else
+      fun.()
+    end
   end
 
   @doc "Emits a safe span in another Selecto Elixir package namespace."
@@ -106,9 +122,117 @@ defmodule Selecto.Telemetry do
         fn -> native_span(event, metadata, fun, started, true) end
       )
     else
-      native_span(event, metadata, fun, started, false)
+      if has_span_handlers?(event) do
+        native_span(event, metadata, fun, started, false)
+      else
+        fun.()
+      end
     end
   end
+
+  @doc false
+  def has_prefix_handlers?(prefix) when is_list(prefix) do
+    case :persistent_term.get(:telemetry, nil) do
+      {:telemetry_ets, _fun, tid} ->
+        try do
+          :ets.info(tid, :size) != 0 and :telemetry.list_handlers(prefix) != []
+        catch
+          :error, :badarg -> false
+        end
+
+      {:telemetry_pt, _fun, map} when is_map(map) ->
+        map_size(map) != 0 and :telemetry.list_handlers(prefix) != []
+
+      _ ->
+        :telemetry.list_handlers(prefix) != []
+    end
+  end
+
+  @doc false
+  def has_exact_handlers?(events) when is_list(events) do
+    case :persistent_term.get(:telemetry, nil) do
+      {:telemetry_ets, _fun, tid} ->
+        try do
+          :ets.info(tid, :size) != 0 and any_ets_member?(tid, events)
+        catch
+          :error, :badarg -> false
+        end
+
+      {:telemetry_pt, _fun, map} when is_map(map) ->
+        map_size(map) != 0 and any_map_key?(map, events)
+
+      _ ->
+        Enum.any?(events, fn ev -> :telemetry.list_handlers(ev) != [] end)
+    end
+  end
+
+  @doc false
+  def has_span_handlers?([:selecto, :telemetry, :operation]),
+    do:
+      has_exact_handlers?([
+        [:selecto, :telemetry, :operation, :start],
+        [:selecto, :telemetry, :operation, :stop],
+        [:selecto, :telemetry, :operation, :exception]
+      ])
+
+  def has_span_handlers?([:selecto, :telemetry, :compile]),
+    do:
+      has_exact_handlers?([
+        [:selecto, :telemetry, :compile, :start],
+        [:selecto, :telemetry, :compile, :stop],
+        [:selecto, :telemetry, :compile, :exception]
+      ])
+
+  def has_span_handlers?([:selecto, :telemetry, :adapter]),
+    do:
+      has_exact_handlers?([
+        [:selecto, :telemetry, :adapter, :start],
+        [:selecto, :telemetry, :adapter, :stop],
+        [:selecto, :telemetry, :adapter, :exception]
+      ])
+
+  def has_span_handlers?([:selecto, :telemetry, :transform]),
+    do:
+      has_exact_handlers?([
+        [:selecto, :telemetry, :transform, :start],
+        [:selecto, :telemetry, :transform, :stop],
+        [:selecto, :telemetry, :transform, :exception]
+      ])
+
+  def has_span_handlers?(event) when is_list(event) do
+    case :persistent_term.get(:telemetry, nil) do
+      {:telemetry_ets, _fun, tid} ->
+        try do
+          :ets.info(tid, :size) != 0 and
+            (:ets.member(tid, event ++ [:start]) or
+               :ets.member(tid, event ++ [:stop]) or
+               :ets.member(tid, event ++ [:exception]))
+        catch
+          :error, :badarg -> false
+        end
+
+      {:telemetry_pt, _fun, map} when is_map(map) ->
+        map_size(map) != 0 and
+          (is_map_key(map, event ++ [:start]) or
+             is_map_key(map, event ++ [:stop]) or
+             is_map_key(map, event ++ [:exception]))
+
+      _ ->
+        :telemetry.list_handlers(event) != []
+    end
+  end
+
+  defp telemetry_event([:operation]), do: [:selecto, :telemetry, :operation]
+  defp telemetry_event([:compile]), do: [:selecto, :telemetry, :compile]
+  defp telemetry_event([:adapter]), do: [:selecto, :telemetry, :adapter]
+  defp telemetry_event([:transform]), do: [:selecto, :telemetry, :transform]
+  defp telemetry_event(suffix), do: [:selecto, :telemetry] ++ suffix
+
+  defp any_ets_member?(_tid, []), do: false
+  defp any_ets_member?(tid, [ev | rest]), do: :ets.member(tid, ev) or any_ets_member?(tid, rest)
+
+  defp any_map_key?(_map, []), do: false
+  defp any_map_key?(map, [ev | rest]), do: is_map_key(map, ev) or any_map_key?(map, rest)
 
   defp native_span(event, metadata, fun, started, runtime_enabled?) do
     inherited = Context.current_operation() || Selecto.Telemetry.Native.operation_context()

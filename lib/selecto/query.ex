@@ -27,7 +27,15 @@ defmodule Selecto.Query do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :select)
     normalized_fields = Selecto.Expr.normalize(fields)
     Selecto.QueryValidator.validate_selectors!(selecto, normalized_fields)
-    put_in(selecto.set.selected, selecto.set.selected ++ normalized_fields)
+    set = selecto.set
+
+    selected =
+      case set.selected do
+        [] -> normalized_fields
+        existing -> existing ++ normalized_fields
+      end
+
+    %{selecto | set: %{set | selected: selected}}
   end
 
   @spec select(Selecto.Types.t(), Selecto.Types.selector()) :: Selecto.Types.t()
@@ -85,17 +93,28 @@ defmodule Selecto.Query do
     Selecto.QueryValidator.validate_filters!(selecto, normalized_filters)
 
     required_filters = required_filters(selecto)
+    set = selecto.set
 
     # A retargeted query is rooted at its target, so its filters resolve and
     # apply there; its context filters live on the origin query.
     updated_set =
-      selecto.set
-      |> Map.put(
-        :filtered,
-        Enum.reject(selecto.set.filtered, &(&1 in required_filters)) ++
-          normalized_filters ++ required_filters
-      )
-      |> Map.put(:required_filters, required_filters)
+      if required_filters == [] do
+        filtered =
+          case set.filtered do
+            [] -> normalized_filters
+            existing -> existing ++ normalized_filters
+          end
+
+        Map.put(%{set | filtered: filtered}, :required_filters, [])
+      else
+        set
+        |> Map.put(
+          :filtered,
+          Enum.reject(set.filtered, &(&1 in required_filters)) ++
+            normalized_filters ++ required_filters
+        )
+        |> Map.put(:required_filters, required_filters)
+      end
 
     %{selecto | set: updated_set}
   end
@@ -210,17 +229,13 @@ defmodule Selecto.Query do
   """
   @spec required_filters(Selecto.Types.t()) :: [Selecto.Types.filter()]
   def required_filters(selecto) do
-    domain_required =
-      selecto
-      |> Selecto.domain()
-      |> Map.get(:required_filters, [])
+    domain_required = Map.get(Selecto.domain(selecto), :required_filters, [])
+    set_required = Map.get(Map.get(selecto, :set, %{}), :required_filters, [])
 
-    set_required =
-      selecto
-      |> Map.get(:set, %{})
-      |> Map.get(:required_filters, [])
-
-    uniq_filters(domain_required ++ set_required)
+    case {domain_required, set_required} do
+      {[], []} -> []
+      _ -> uniq_filters(domain_required ++ set_required)
+    end
   end
 
   @doc """
@@ -340,13 +355,29 @@ defmodule Selecto.Query do
       |> Selecto.Expr.normalize()
       |> Enum.map(&validated_order!(selecto, &1))
 
-    put_in(selecto.set.order_by, selecto.set.order_by ++ normalized_orders)
+    set = selecto.set
+
+    order_by =
+      case set.order_by do
+        [] -> normalized_orders
+        existing -> existing ++ normalized_orders
+      end
+
+    %{selecto | set: %{set | order_by: order_by}}
   end
 
   @spec order_by(Selecto.Types.t(), Selecto.Types.order_spec()) :: Selecto.Types.t()
   def order_by(selecto, orders) do
     normalized_order = validated_order!(selecto, Selecto.Expr.normalize(orders))
-    put_in(selecto.set.order_by, selecto.set.order_by ++ [normalized_order])
+    set = selecto.set
+
+    order_by =
+      case set.order_by do
+        [] -> [normalized_order]
+        existing -> existing ++ [normalized_order]
+      end
+
+    %{selecto | set: %{set | order_by: order_by}}
   end
 
   @order_directions [
@@ -465,8 +496,9 @@ defmodule Selecto.Query do
       selecto |> Selecto.Query.limit(10) |> Selecto.Query.offset(20)
   """
   @spec limit(Selecto.Types.t(), non_neg_integer()) :: Selecto.Types.t()
-  def limit(selecto, limit_value) when is_integer(limit_value) and limit_value >= 0 do
-    put_in(selecto.set[:limit], limit_value)
+  def limit(%{set: set} = selecto, limit_value)
+      when is_integer(limit_value) and limit_value >= 0 do
+    %{selecto | set: Map.put(set, :limit, limit_value)}
   end
 
   @doc """
@@ -481,8 +513,9 @@ defmodule Selecto.Query do
       selecto |> Selecto.Query.limit(10) |> Selecto.Query.offset(20)
   """
   @spec offset(Selecto.Types.t(), non_neg_integer()) :: Selecto.Types.t()
-  def offset(selecto, offset_value) when is_integer(offset_value) and offset_value >= 0 do
-    put_in(selecto.set[:offset], offset_value)
+  def offset(%{set: set} = selecto, offset_value)
+      when is_integer(offset_value) and offset_value >= 0 do
+    %{selecto | set: Map.put(set, :offset, offset_value)}
   end
 
   @doc """

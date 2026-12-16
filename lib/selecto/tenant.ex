@@ -365,7 +365,22 @@ defmodule Selecto.Tenant do
   validation error when tenant scope is required but missing.
   """
   @spec validate_scope(Selecto.Types.t(), keyword()) :: :ok | {:error, Selecto.Error.t()}
-  def validate_scope(selecto, opts \\ []) do
+  def validate_scope(selecto, opts \\ [])
+
+  def validate_scope(%{tenant: nil, domain: domain, set: set} = selecto, [])
+      when is_map(domain) and is_map(set) do
+    if Map.get(domain, :required_filters, []) == [] and
+         Map.get(set, :required_filters, []) == [] and
+         domain_requirement(domain) != {:ok, true} do
+      :ok
+    else
+      do_validate_scope(selecto, [])
+    end
+  end
+
+  def validate_scope(selecto, opts), do: do_validate_scope(selecto, opts)
+
+  defp do_validate_scope(selecto, opts) do
     tenant_context = tenant(selecto) || %{}
 
     case tenant_scope_status(selecto, opts) do
@@ -582,6 +597,8 @@ defmodule Selecto.Tenant do
   # attached trusted tenant on the root's DECLARED tenant_field, when the
   # tenant context names that field. Anything else is unbindable and refused.
   @spec engine_filters(Selecto.Types.t()) :: [Selecto.Types.filter()]
+  def engine_filters(%{tenant: nil}), do: []
+
   def engine_filters(selecto) do
     context = tenant(selecto) || %{}
     tenant_id = Map.get(context, :tenant_id)
@@ -782,7 +799,11 @@ defmodule Selecto.Tenant do
   `:prefix`, the prefix is injected into execution opts.
   """
   @spec merge_execution_opts(Selecto.Types.t(), keyword()) :: keyword()
-  def merge_execution_opts(selecto, opts \\ []) do
+  def merge_execution_opts(selecto, opts \\ [])
+
+  def merge_execution_opts(%{tenant: nil}, []), do: []
+
+  def merge_execution_opts(selecto, opts) do
     ensure_unique_keyword_keys!(opts)
 
     case Selecto.Tenant.Prefix.execution(selecto, opts) do

@@ -137,6 +137,24 @@ defmodule Selecto.Analytics.Native do
   def encode_delimited_chunk(_rows, _col_count, _sep_byte, _max_bytes), do: :fallback
 
   @doc false
+  @spec compile_rules_group(tuple()) :: {:ok, reference()} | :unsupported
+  def compile_rules_group(spec) when is_tuple(spec) do
+    if loaded?() do
+      compile_rules_group_nif(spec)
+    else
+      :unsupported
+    end
+  rescue
+    ErlangError -> :unsupported
+  end
+
+  @doc false
+  @spec eval_rules_group(reference(), term(), integer(), 0 | 1, integer(), term()) :: term()
+  def eval_rules_group(ref, values, auth_stage_id, skip_norm_int, start_rem, nfc_cache) do
+    eval_rules_group_nif(ref, values, auth_stage_id, skip_norm_int, start_rem, nfc_cache)
+  end
+
+  @doc false
   def run_series(_values, _n, _ops), do: :erlang.nif_error(:nif_not_loaded)
   @doc false
   def run_series_dirty(_values, _n, _ops), do: :erlang.nif_error(:nif_not_loaded)
@@ -158,5 +176,12 @@ defmodule Selecto.Analytics.Native do
 
   @doc false
   def encode_delimited_chunk_dirty(_rows, _col_count, _sep_byte, _max_bytes),
+    do: :erlang.nif_error(:nif_not_loaded)
+
+  @doc false
+  def compile_rules_group_nif(_spec), do: :erlang.nif_error(:nif_not_loaded)
+
+  @doc false
+  def eval_rules_group_nif(_ref, _values, _auth_stage_id, _skip_norm_int, _start_rem, _nfc_cache),
     do: :erlang.nif_error(:nif_not_loaded)
 end

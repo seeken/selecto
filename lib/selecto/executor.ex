@@ -88,13 +88,14 @@ defmodule Selecto.Executor do
          do: Keyword.put(opts, :cache, false),
          else: opts
 
+    query_telemetry? = Selecto.Telemetry.has_prefix_handlers?([:selecto, :query])
     start_time = System.monotonic_time(:millisecond)
-    query_id = query_id()
+    query_id = if query_telemetry?, do: query_id(), else: nil
 
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          :ok <- Selecto.Tenant.Prefix.execution(selecto, opts),
          :ok <- Selecto.Tenant.validate_scope(selecto, opts),
-         {:ok, selecto, compile} <- prepare_read(selecto, execution_compile?(opts)) do
+         {:ok, selecto, compile} <- prepare_read(selecto, execution_compile?(opts), false) do
       try do
         execute_safe(selecto, opts, query_id, start_time, compile)
       rescue
@@ -123,26 +124,30 @@ defmodule Selecto.Executor do
   # (PostgreSQL).
   defp read_opts(selecto, opts) do
     raw? = raw_sql?(selecto)
+    set = Map.get(selecto, :set) || %{}
 
     opts =
       opts
-      |> Keyword.delete(:prefix)
+      |> maybe_delete_key(:prefix)
       |> Keyword.put(:selecto_read, true)
       |> put_declared_functions(declared_functions(selecto))
       |> put_raw_mark(raw?)
 
     opts =
-      if get_in(selecto.runtime.metadata, [:read_clock_owned]),
-        do: Keyword.put(opts, :selecto_read_clock_owned, true),
-        else: Keyword.delete(opts, :selecto_read_clock_owned)
+      if match?(
+           %{runtime: %{metadata: %{read_clock_owned: val}}} when val not in [nil, false],
+           selecto
+         ),
+         do: Keyword.put(opts, :selecto_read_clock_owned, true),
+         else: maybe_delete_key(opts, :selecto_read_clock_owned)
 
     opts =
-      case selecto.set[:read_checkout_timeout] do
-        nil -> Keyword.delete(opts, :selecto_checkout_timeout)
+      case Map.get(set, :read_checkout_timeout) do
+        nil -> maybe_delete_key(opts, :selecto_checkout_timeout)
         timeout -> Keyword.put(opts, :selecto_checkout_timeout, timeout)
       end
 
-    case selecto |> Map.get(:set) |> Kernel.||(%{}) |> Map.get(:qualified_relations) do
+    case Map.get(set, :qualified_relations) do
       relations when is_map(relations) and map_size(relations) > 0 ->
         Keyword.put(opts, :selecto_qualified_relations, relations)
 
@@ -151,14 +156,18 @@ defmodule Selecto.Executor do
     end
   end
 
+  defp maybe_delete_key(opts, key) do
+    if Keyword.has_key?(opts, key), do: Keyword.delete(opts, key), else: opts
+  end
+
   # An adapter treats a statement as Selecto's own only with this stamp: text
   # is hand-built unless the compile proved otherwise.
-  defp put_raw_mark(opts, raw?) do
-    opts = Keyword.delete(opts, :selecto_generated)
+  defp put_raw_mark(opts, true) do
+    opts |> maybe_delete_key(:selecto_generated) |> Keyword.put(:selecto_raw_sql, true)
+  end
 
-    if raw?,
-      do: Keyword.put(opts, :selecto_raw_sql, true),
-      else: opts |> Keyword.delete(:selecto_raw_sql) |> Keyword.put(:selecto_generated, true)
+  defp put_raw_mark(opts, false) do
+    opts |> maybe_delete_key(:selecto_raw_sql) |> Keyword.put(:selecto_generated, true)
   end
 
   # prepare_read/1 records it; a read that skipped it compiles to find out.
@@ -182,25 +191,40 @@ defmodule Selecto.Executor do
 
   defp provenance({:raised, _exception, _stacktrace}, _selecto), do: {true, 0}
 
-  defp put_declared_functions(opts, []), do: Keyword.delete(opts, :selecto_declared_functions)
+  defp put_declared_functions(opts, []), do: maybe_delete_key(opts, :selecto_declared_functions)
 
   defp put_declared_functions(opts, functions),
     do: Keyword.put(opts, :selecto_declared_functions, functions)
 
   # The sql_names of the functions the domain declares (UDFs).
+  defp declared_functions(%{config: config, domain: domain})
+       when is_map(config) and is_map(domain) do
+    case Map.get(config, :functions) || Map.get(domain, :functions) do
+      functions when is_map(functions) and map_size(functions) > 0 ->
+        extract_declared_functions(functions)
+
+      _ ->
+        []
+    end
+  end
+
   defp declared_functions(selecto) do
     case Selecto.UDF.functions(selecto) do
-      functions when map_size(functions) == 0 ->
-        []
+      functions when is_map(functions) and map_size(functions) > 0 ->
+        extract_declared_functions(functions)
 
-      functions ->
-        functions
-        |> Enum.flat_map(fn
-          {_id, %{} = spec} -> List.wrap(Map.get(spec, :sql_name) || Map.get(spec, "sql_name"))
-          _other -> []
-        end)
-        |> Enum.map(&to_string/1)
+      _ ->
+        []
     end
+  end
+
+  defp extract_declared_functions(functions) do
+    functions
+    |> Enum.flat_map(fn
+      {_id, %{} = spec} -> List.wrap(Map.get(spec, :sql_name) || Map.get(spec, "sql_name"))
+      _other -> []
+    end)
+    |> Enum.map(&to_string/1)
   end
 
   @doc false
@@ -729,17 +753,192 @@ defmodule Selecto.Executor do
   # read compiles once. The relation names its text holds are compiled for
   # before the adapter runs only when they are needed then
   # (put_emitted_names/2).
-  defp prepare_read(selecto, execution?) do
-    Selecto.ReadClock.compile(selecto, fn -> do_prepare_read(selecto, execution?) end)
+  defp prepare_read(selecto, execution?, resolve_clock? \\ true) do
+    Selecto.ReadClock.compile(selecto, fn ->
+      do_prepare_read(selecto, execution?, resolve_clock?)
+    end)
   end
 
-  defp do_prepare_read(selecto, execution?) do
-    selecto = Selecto.ReadClock.resolve(selecto)
+  defp do_prepare_read(selecto, execution?, resolve_clock?) do
+    selecto = if resolve_clock?, do: Selecto.ReadClock.resolve(selecto), else: selecto
     # A CUBE / GROUPING SETS refusal comes before the adapter's prepare_read/2,
     # which may read the catalog: a refused query sends no SQL.
-    :ok = Selecto.GroupingSets.check!(selecto)
+    if Map.get(selecto.set, :group_by, []) != [] do
+      :ok = Selecto.GroupingSets.check!(selecto)
+    end
+
     # So does a RIGHT or FULL join the adapter does not have.
     :ok = Sql.check_outer_joins!(selecto)
+
+    if flat_read_query?(selecto) do
+      do_prepare_flat_read(selecto, execution?)
+    else
+      do_prepare_scoped_read(selecto, execution?)
+    end
+  end
+
+  defp do_prepare_flat_read(selecto, execution?) do
+    adapter = runtime_adapter(selecto)
+
+    prepared_result =
+      if read_preparation_adapter?(adapter) do
+        named = put_flat_read_metadata(selecto)
+
+        with {:ok, prepared} <- invoke_adapter_prepare_read(adapter, named) do
+          {:ok, drop_emitted_names(prepared)}
+        end
+      else
+        {:ok, selecto}
+      end
+
+    with {:ok, prepared} <- prepared_result do
+      compile = compile_read(prepared, execution?)
+      {marked?, nodes} = provenance(compile, prepared)
+      prepared_read_result(prepared, execution?, compile, marked?, nodes)
+    end
+  end
+
+  defp put_flat_read_metadata(%{set: set} = selecto) do
+    set =
+      if only_root_flat?(selecto) do
+        Map.put(set, @read_queries, [selecto])
+      else
+        set |> Map.put(@emitted_names, :unscanned) |> Map.put(@read_queries, [selecto])
+      end
+
+    %{selecto | set: set}
+  end
+
+  defp flat_read_query?(%{set: set} = selecto) when is_map(set) do
+    is_nil(Selecto.Tenant.Prefix.attached(selecto)) and
+      Map.get(set, :set_operations) in [nil, []] and
+      is_nil(Map.get(set, :retarget_state)) and
+      Map.get(set, :ctes) in [nil, []] and
+      Map.get(set, :values_clauses) in [nil, []] and
+      Map.get(set, :lateral_joins) in [nil, []] and
+      Map.get(set, :dynamic_joins) in [nil, %{}] and
+      no_hierarchy_joins?(selecto) and
+      no_embedded_queries?(set)
+  end
+
+  defp no_hierarchy_joins?(%{config: %{joins: joins}})
+       when is_map(joins) and map_size(joins) > 0 do
+    no_hierarchy_joins_iter?(:maps.next(:maps.iterator(joins)))
+  end
+
+  defp no_hierarchy_joins?(_selecto), do: true
+
+  defp no_hierarchy_joins_iter?(:none), do: true
+  defp no_hierarchy_joins_iter?({_id, %{join_type: :hierarchical_adjacency}, _next}), do: false
+
+  defp no_hierarchy_joins_iter?({_id, _join, next}),
+    do: no_hierarchy_joins_iter?(:maps.next(next))
+
+  defp no_embedded_queries?(set) when is_map(set),
+    do: no_embedded_map_iter?(:maps.next(:maps.iterator(set)))
+
+  defp no_embedded_map_iter?(:none), do: true
+
+  defp no_embedded_map_iter?({key, _val, next})
+       when key in [:set_operations, :retarget_state, :ctes, :lateral_joins, :dynamic_joins],
+       do: no_embedded_map_iter?(:maps.next(next))
+
+  defp no_embedded_map_iter?({_key, value, next}),
+    do: no_embedded_value?(value) and no_embedded_map_iter?(:maps.next(next))
+
+  defp no_embedded_value?(%Selecto{}), do: false
+
+  defp no_embedded_value?(value)
+       when is_binary(value) or is_atom(value) or is_number(value),
+       do: true
+
+  defp no_embedded_value?([]), do: true
+
+  defp no_embedded_value?([head | tail]),
+    do: no_embedded_value?(head) and no_embedded_value?(tail)
+
+  defp no_embedded_value?({a, b})
+       when (is_binary(a) or is_atom(a) or is_number(a)) and
+              (is_binary(b) or is_atom(b) or is_number(b)),
+       do: true
+
+  defp no_embedded_value?({a, b}),
+    do: no_embedded_value?(a) and no_embedded_value?(b)
+
+  defp no_embedded_value?({a, b, c}),
+    do: no_embedded_value?(a) and no_embedded_value?(b) and no_embedded_value?(c)
+
+  defp no_embedded_value?(tuple) when is_tuple(tuple),
+    do: no_embedded_tuple?(tuple, tuple_size(tuple) - 1)
+
+  defp no_embedded_value?(%_{} = struct),
+    do: struct |> Map.from_struct() |> no_embedded_plain_map?()
+
+  defp no_embedded_value?(map) when is_map(map) and map_size(map) == 0, do: true
+  defp no_embedded_value?(map) when is_map(map), do: no_embedded_plain_map?(map)
+  defp no_embedded_value?(_value), do: true
+
+  defp no_embedded_plain_map?(map),
+    do: no_embedded_plain_iter?(:maps.next(:maps.iterator(map)))
+
+  defp no_embedded_plain_iter?(:none), do: true
+
+  defp no_embedded_plain_iter?({_key, value, next}),
+    do: no_embedded_value?(value) and no_embedded_plain_iter?(:maps.next(next))
+
+  defp no_embedded_tuple?(_tuple, index) when index < 0, do: true
+
+  defp no_embedded_tuple?(tuple, index),
+    do: no_embedded_value?(elem(tuple, index)) and no_embedded_tuple?(tuple, index - 1)
+
+  defp only_root_flat?(query) do
+    source = (Map.get(query, :domain) || %{}) |> Map.get(:source) || %{}
+    root = Map.get(source, :source_table) || Map.get(source, "source_table")
+    root_str = to_string(root)
+
+    all_tables_equal?(Relations.tables(query), root_str) and
+      joins_only_root?(query, root_str)
+  end
+
+  defp all_tables_equal?([], _root), do: true
+
+  defp all_tables_equal?([table | rest], root) when table == root,
+    do: all_tables_equal?(rest, root)
+
+  defp all_tables_equal?(_, _root), do: false
+
+  defp joins_only_root?(%{config: %{joins: joins}}, root_str)
+       when is_map(joins) and map_size(joins) > 0 do
+    joins_only_root_iter?(:maps.next(:maps.iterator(joins)), root_str)
+  end
+
+  defp joins_only_root?(_query, _root_str), do: true
+
+  defp joins_only_root_iter?(:none, _root_str), do: true
+
+  defp joins_only_root_iter?({_id, %{join_type: :custom, source_kind: :cte}, next}, root_str),
+    do: joins_only_root_iter?(:maps.next(next), root_str)
+
+  defp joins_only_root_iter?(
+         {_id, %{join_type: :custom, is_custom: true, source: source}, next},
+         root_str
+       )
+       when is_binary(source) or (is_atom(source) and not is_nil(source)) do
+    to_string(source) == root_str and joins_only_root_iter?(:maps.next(next), root_str)
+  end
+
+  defp joins_only_root_iter?(
+         {_id, %{portable_association: %{through: %{table: table}}}, next},
+         root_str
+       )
+       when is_binary(table) do
+    table == root_str and joins_only_root_iter?(:maps.next(next), root_str)
+  end
+
+  defp joins_only_root_iter?({_id, _join, next}, root_str),
+    do: joins_only_root_iter?(:maps.next(next), root_str)
+
+  defp do_prepare_scoped_read(selecto, execution?) do
     scopes = scopes(selecto, [], [], [], [], :query, [])
     queries = Enum.map(scopes, & &1.query)
     named = selecto |> put_emitted_names(scopes) |> put_read_queries(queries)
@@ -782,6 +981,10 @@ defmodule Selecto.Executor do
           capture_read(selecto, fn ->
             Selecto.Tenant.Prefix.build(selecto, fn -> Sql.build_with_joins(selecto, []) end)
           end)
+
+        not Selecto.Telemetry.Runtime.enabled?() and
+            not Selecto.Telemetry.has_span_handlers?([:selecto, :telemetry, :compile]) ->
+          capture_execution_read(selecto)
 
         Selecto.ReadClock.unresolved?(selecto) ->
           # A compile dropped for want of a clock is not the read's compile: its
@@ -1371,19 +1574,25 @@ defmodule Selecto.Executor do
     adapter = runtime_adapter(selecto)
 
     if read_preparation_adapter?(adapter) do
-      case adapter.prepare_read(selecto, runtime_connection(selecto)) do
-        {:ok, %Selecto{} = prepared} -> {:ok, prepared}
-        {:ok, prepared} when is_map(prepared) -> {:ok, prepared}
-        {:error, %Selecto.Error{}} = error -> error
-        {:error, reason} -> {:error, Selecto.Error.from_reason(reason)}
-      end
+      invoke_adapter_prepare_read(adapter, selecto)
     else
       {:ok, selecto}
     end
   end
 
+  defp invoke_adapter_prepare_read(adapter, selecto) do
+    case adapter.prepare_read(selecto, runtime_connection(selecto)) do
+      {:ok, %Selecto{} = prepared} -> {:ok, prepared}
+      {:ok, prepared} when is_map(prepared) -> {:ok, prepared}
+      {:error, %Selecto.Error{}} = error -> error
+      {:error, reason} -> {:error, Selecto.Error.from_reason(reason)}
+    end
+  end
+
   defp read_preparation_adapter?(adapter) when is_atom(adapter) and not is_nil(adapter) do
-    Code.ensure_loaded?(adapter) and function_exported?(adapter, :prepare_read, 2)
+    function_exported?(adapter, :prepare_read, 2) or
+      (not :erlang.module_loaded(adapter) and Code.ensure_loaded?(adapter) and
+         function_exported?(adapter, :prepare_read, 2))
   end
 
   defp read_preparation_adapter?(_adapter), do: false
@@ -1504,18 +1713,25 @@ defmodule Selecto.Executor do
 
   # `sql` names the query shape when it is known, so that a warning is
   # logged once per shape (see Selecto.Performance.ComplexityWarnings).
+  defp complexity_outcome({:ok, %{warnings: []}}, nil, _sql), do: :ok
+
   defp complexity_outcome(analysis_result, query_id, sql) do
     case analysis_result do
       {:ok, analysis} ->
-        Enum.each(analysis.warnings, fn warning ->
-          log_complexity_warning(sql, warning)
-        end)
+        if analysis.warnings != [] do
+          Enum.each(analysis.warnings, fn warning ->
+            log_complexity_warning(sql, warning)
+          end)
+        end
 
-        :telemetry.execute(
-          [:selecto, :query, :complexity_analyzed],
-          %{complexity_score: analysis.score},
-          %{query_id: query_id, warning_count: length(analysis.warnings)}
-        )
+        if query_id != nil or
+             Selecto.Telemetry.has_exact_handlers?([[:selecto, :query, :complexity_analyzed]]) do
+          :telemetry.execute(
+            [:selecto, :query, :complexity_analyzed],
+            %{complexity_score: analysis.score},
+            %{query_id: query_id || query_id(), warning_count: length(analysis.warnings)}
+          )
+        end
 
         :ok
 
@@ -1529,7 +1745,7 @@ defmodule Selecto.Executor do
           [:selecto, :query, :complexity_rejected],
           %{complexity_score: analysis.score},
           %{
-            query_id: query_id,
+            query_id: query_id || query_id(),
             issue_count: length(analysis.blocking_issues)
           }
         )
@@ -1701,12 +1917,16 @@ defmodule Selecto.Executor do
     end
   end
 
-  defp adapter_enforces_timeout?(adapter) do
-    Selecto.AdapterSupport.callback_available?(adapter, :supports?, 1) and
+  defp adapter_enforces_timeout?(adapter) when is_atom(adapter) and not is_nil(adapter) do
+    (function_exported?(adapter, :supports?, 1) or
+       (not :erlang.module_loaded(adapter) and
+          Selecto.AdapterSupport.callback_available?(adapter, :supports?, 1))) and
       adapter.supports?(:execute_timeout) == true
   rescue
     _ -> false
   end
+
+  defp adapter_enforces_timeout?(_adapter), do: false
 
   defp exited_result({%_{} = error, stacktrace}, _query_id, _start_time)
        when is_list(stacktrace) do
@@ -1719,7 +1939,11 @@ defmodule Selecto.Executor do
     :telemetry.execute(
       [:selecto, :query, :error],
       %{count: 1},
-      %{query_id: query_id, error_type: infer_error_type(reason), duration: duration}
+      %{
+        query_id: query_id || query_id(),
+        error_type: infer_error_type(reason),
+        duration: duration
+      }
     )
 
     {:error,
@@ -1738,7 +1962,7 @@ defmodule Selecto.Executor do
     :telemetry.execute(
       [:selecto, :query, :timeout],
       %{duration: duration, timeout: timeout},
-      %{query_id: query_id}
+      %{query_id: query_id || query_id()}
     )
 
     {:error,
@@ -2384,10 +2608,12 @@ defmodule Selecto.Executor do
   database's own message and detail.
   """
   def execute_with_adapter(adapter, connection, query, params, aliases, opts \\ []) do
-    execution_port =
-      if function_exported?(adapter, :execute_query, 4), do: :execute_query, else: :execute
+    adapter_result =
+      if function_exported?(adapter, :execute_query, 4),
+        do: adapter.execute_query(connection, query, params, opts),
+        else: adapter.execute(connection, query, params, opts)
 
-    case apply(adapter, execution_port, [connection, query, params, opts]) do
+    case adapter_result do
       {:ok, result} ->
         case Selecto.AdapterSupport.normalize_result(adapter, result) do
           {:ok, normalized} ->
@@ -2477,30 +2703,28 @@ defmodule Selecto.Executor do
       fn _selecto, sql, params, context ->
         aliases = Map.get(context, :aliases, [])
 
-        result =
-          :telemetry.span(@query_execution_event, %{query_id: query_id}, fn ->
-            result =
-              execute_for_context(
-                selecto,
-                sql,
-                params,
-                aliases,
-                Keyword.merge(
-                  Keyword.take(opts, [:selecto_db_context]),
-                  deadline_options(deadline)
-                )
-              )
+        adapter_opts =
+          case opts[:selecto_db_context] do
+            nil -> deadline_options(deadline)
+            db_ctx -> [{:selecto_db_context, db_ctx} | deadline_options(deadline)]
+          end
 
+        if query_id != nil or :telemetry.list_handlers(@query_execution_event) != [] do
+          qid = query_id || query_id()
+
+          :telemetry.span(@query_execution_event, %{query_id: qid}, fn ->
+            result = execute_for_context(selecto, sql, params, aliases, adapter_opts)
             duration = System.monotonic_time(:millisecond) - start_time
 
             stop_metadata =
-              telemetry_stop_metadata(result, query_id)
+              telemetry_stop_metadata(result, qid)
               |> Map.put(:execution_time, duration)
 
             {result, stop_metadata}
           end)
-
-        result
+        else
+          execute_for_context(selecto, sql, params, aliases, adapter_opts)
+        end
       end,
       hook_options
     )
@@ -2521,6 +2745,15 @@ defmodule Selecto.Executor do
   defp deadline_options({deadline, :caller}),
     do: [timeout: max(deadline - System.monotonic_time(:millisecond), 1)]
 
+  defp hook_options([]),
+    do: [
+      cache: false,
+      cache_ttl: nil,
+      cache_namespace: nil,
+      include_aliases: true,
+      gen_sql_opts: []
+    ]
+
   defp hook_options(opts) do
     [
       cache: Keyword.get(opts, :cache, false),
@@ -2532,6 +2765,8 @@ defmodule Selecto.Executor do
   end
 
   # The execute options that reach the compiler.
+  defp gen_sql_opts([]), do: []
+
   defp gen_sql_opts(opts) do
     Keyword.drop(opts, [
       :clock,
@@ -2744,18 +2979,29 @@ defmodule Selecto.Executor do
     end
   end
 
-  defp transform_output_result(result, opts) do
-    case result do
-      {:ok, {rows, columns, aliases}} ->
-        format = Keyword.get(opts, :format, :raw)
-        format_options = Keyword.get(opts, :format_options, [])
-
-        transform_rows(rows, columns, aliases, format, format_options)
-
-      error_result ->
-        error_result
+  defp transform_output_result({:ok, {rows, columns, aliases}} = result, []) do
+    if not Selecto.Telemetry.Runtime.enabled?() and
+         not Selecto.Telemetry.has_span_handlers?([:selecto, :telemetry, :transform]) do
+      result
+    else
+      transform_rows(rows, columns, aliases, :raw, [])
     end
   end
+
+  defp transform_output_result({:ok, {rows, columns, aliases}} = result, opts) do
+    format = Keyword.get(opts, :format, :raw)
+    format_options = Keyword.get(opts, :format_options, [])
+
+    if format == :raw and format_options == [] and
+         not Selecto.Telemetry.Runtime.enabled?() and
+         not Selecto.Telemetry.has_span_handlers?([:selecto, :telemetry, :transform]) do
+      result
+    else
+      transform_rows(rows, columns, aliases, format, format_options)
+    end
+  end
+
+  defp transform_output_result(error_result, _opts), do: error_result
 
   defp check_compiled_query(selecto, hook_options, prepared, opts, query_id) do
     case compile(selecto, Keyword.fetch!(hook_options, :gen_sql_opts), prepared) do

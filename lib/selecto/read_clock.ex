@@ -107,7 +107,8 @@ defmodule Selecto.ReadClock do
     do: as_own_read(fn -> do_with_read(release(query), opts, fun, clock) end)
 
   defp do_with_read(query, opts, fun, clock) do
-    if Selecto.GroupingSets.mode(query) in [:cube, :grouping_sets] do
+    if Map.get(query.set, :group_by, []) != [] and
+         Selecto.GroupingSets.mode(query) in [:cube, :grouping_sets] do
       # Ordering equivalence may compile selected clock expressions. Validate on
       # a disposable connection-free query so that even that path cannot issue
       # a session-zone lookup before a structural refusal.
@@ -122,8 +123,8 @@ defmodule Selecto.ReadClock do
     end
 
     adapter = RuntimeContext.adapter(query)
-    session_clock? = session_clock?(query)
-    samples? = samples?(query, opts)
+    session_clock? = adapter_session_clock?(adapter)
+    samples? = session_clock? and samples_without_session_check?(query, opts)
 
     caller_owned? =
       match?(%{metadata: %{transaction_scope: _}}, query.runtime) or
@@ -133,14 +134,14 @@ defmodule Selecto.ReadClock do
     framed? = opts[:read_clock_stream] == true or not is_nil(opts[:db_context])
 
     clock =
-      if clock == :on_demand and samples? and on_demand?(query, opts),
+      if clock == :on_demand and samples? and on_demand?(query, opts, adapter),
         do: :on_demand,
         else: :sample
 
     owns_transaction? =
       session_clock? and not caller_owned? and (samples? or framed?) and
-        Selecto.AdapterSupport.callback_available?(adapter, :transaction, 3) and
-        Selecto.AdapterSupport.callback_available?(adapter, :rollback, 2)
+        callback_exported?(adapter, :transaction, 3) and
+        callback_exported?(adapter, :rollback, 2)
 
     cond do
       owns_transaction? and (framed? or clock == :sample) ->
@@ -149,10 +150,15 @@ defmodule Selecto.ReadClock do
       owns_transaction? ->
         # Only the sample would need the transaction, so try without either. The
         # statement may hold its connection as long as the transaction could.
-        bounded = put_in(query.set[:read_checkout_timeout], checkout_timeout(opts))
+        bounded_set =
+          query.set
+          |> Map.put(:read_checkout_timeout, checkout_timeout(opts))
+          |> Map.put(:read_clock_resolved, false)
+
+        bounded = %{query | set: bounded_set}
 
         with {:ok, _opts} <- Selecto.Transaction.admit(query, opts),
-             @clock_required <- attempt(bounded, fun),
+             @clock_required <- attempt_prepared(bounded, fun),
              do: read_in_transaction(query, opts, fun, :sample)
 
       true ->
@@ -170,42 +176,64 @@ defmodule Selecto.ReadClock do
 
   # Whether the zone and today come from the connection's session.
   defp samples?(query, opts) do
-    session_clock?(query) and is_nil(query.set[:timezone]) and is_nil(opts[:default_timezone]) and
+    session_clock?(query) and samples_without_session_check?(query, opts)
+  end
+
+  defp samples_without_session_check?(query, opts) do
+    is_nil(Map.get(query.set, :timezone)) and is_nil(opts[:default_timezone]) and
       opts[:timezones] != "utc"
   end
 
-  defp session_clock?(query) do
-    query
-    |> RuntimeContext.adapter()
-    |> Selecto.AdapterSupport.adapter_name()
-    |> Kernel.in([:postgresql, :duckdb])
+  defp session_clock?(query), do: query |> RuntimeContext.adapter() |> adapter_session_clock?()
+
+  defp adapter_session_clock?(adapter) when is_atom(adapter) and not is_nil(adapter) do
+    if callback_exported?(adapter, :name, 0) do
+      adapter.name() in [:postgresql, :duckdb]
+    else
+      false
+    end
   end
+
+  defp adapter_session_clock?(_adapter), do: false
 
   # A configured clock still needs the sampled zone, and a symbolic date needs
   # today. A provider compiles out of sight. The adapter must declare that its
   # own rendering, encoding and decoding never use the read's clock.
-  defp on_demand?(query, opts) do
+  defp on_demand?(query, opts), do: on_demand?(query, opts, RuntimeContext.adapter(query))
+
+  defp on_demand?(query, opts, adapter) do
     is_nil(query.provider) and is_nil(opts[:clock]) and
-      query.set[:read_clock_resolved] != true and not token?(query.set[:as_of]) and
-      declares_independence?(RuntimeContext.adapter(query))
+      Map.get(query.set, :read_clock_resolved) != true and not token?(Map.get(query.set, :as_of)) and
+      declares_independence?(adapter)
   end
 
   # The adapter names itself: an adapter that wraps another and delegates this
   # to it answers with the other's name, and so has not declared anything.
   defp declares_independence?(adapter) do
-    Selecto.AdapterSupport.callback_available?(adapter, :read_clock_independence, 0) and
+    callback_exported?(adapter, :read_clock_independence, 0) and
       adapter.read_clock_independence() == adapter
   end
 
+  defp callback_exported?(adapter, fun, arity) when is_atom(adapter) and not is_nil(adapter) do
+    function_exported?(adapter, fun, arity) or
+      (not :erlang.module_loaded(adapter) and
+         Selecto.AdapterSupport.callback_available?(adapter, fun, arity))
+  end
+
+  defp callback_exported?(_adapter, _fun, _arity), do: false
+
   # `fun` on the query with no clock: its result, or @clock_required. A dropped
   # attempt leaves nothing in the counts of a compile around it.
-  defp attempt(query, fun) do
+  defp attempt(query, fun),
+    do: attempt_prepared(%{query | set: Map.put(query.set, :read_clock_resolved, false)}, fun)
+
+  defp attempt_prepared(query, fun) do
     counts = Provenance.counts()
     owning_capture? = is_nil(Process.get(@session_timezone_key))
     if owning_capture?, do: Process.put(@session_timezone_key, :capture)
 
     try do
-      fun.(put_in(query.set[:read_clock_resolved], false))
+      fun.(query)
     catch
       :throw, @clock_required ->
         Provenance.restore_counts(counts)
@@ -436,19 +464,17 @@ defmodule Selecto.ReadClock do
   defp valid_zone?(_), do: false
 
   @doc "Resolve a symbolic clock once, before compiling or branching a read. Clock is trusted host input."
-  def resolve(query, clock \\ nil) do
-    value = Map.get(query.set, :as_of)
+  def resolve(query, clock \\ nil)
 
-    if token?(value) do
-      if unresolved?(query), do: clock_required!()
-      zone = Map.get(query.set, :timezone) || "Etc/UTC"
-      date = resolve_token!(value, zone, clock)
+  def resolve(%{set: %{as_of: value}} = query, clock) when value in @tokens do
+    if unresolved?(query), do: clock_required!()
+    zone = Map.get(query.set, :timezone) || "Etc/UTC"
+    date = resolve_token!(value, zone, clock)
 
-      %{query | set: Map.merge(query.set, %{as_of: date, as_of_input: value})}
-    else
-      query
-    end
+    %{query | set: Map.merge(query.set, %{as_of: date, as_of_input: value})}
   end
+
+  def resolve(query, _clock), do: query
 
   @doc "Resolve a token against the host clock's calendar date in the effective query timezone."
   def resolve_token!(token, zone \\ "Etc/UTC", clock \\ nil) do
@@ -526,21 +552,17 @@ defmodule Selecto.ReadClock do
   end
 
   def with_context(query, fun) do
-    in_context(Process.get(@context_key) || initial_context(query), fn ->
+    if Process.get(@context_key) != nil do
       OwnerKey.with_context(fun)
-    end)
+    else
+      in_context(initial_context(query), fn ->
+        OwnerKey.with_context(fun)
+      end)
+    end
   end
 
   defp in_context(context, fun) do
     previous = Process.get(@context_key)
-
-    # Host-local timestamps must also be identical across repeated expressions
-    # and nested queries in this statement. Database clocks stay database-owned.
-    context =
-      if is_map(context),
-        do: Map.put_new_lazy(context, :local_now, &DateTime.utc_now/0),
-        else: context
-
     Process.put(@context_key, context)
 
     try do
@@ -754,7 +776,9 @@ defmodule Selecto.ReadClock do
             local_clock_sql(query, "CURRENT_TIMESTAMP", zone)
           else
             local =
-              (Map.get(context(query), :local_now) || DateTime.utc_now())
+              query
+              |> context()
+              |> local_now()
               |> DateTime.shift_zone!(zone, Tzdata.TimeZoneDatabase)
               |> DateTime.to_naive()
 
@@ -806,10 +830,12 @@ defmodule Selecto.ReadClock do
   end
 
   def date(query) do
-    case Map.get(context(query), :as_of) do
+    ctx = context(query)
+
+    case Map.get(ctx, :as_of) do
       nil ->
-        Map.get(context(query), :read_today) ||
-          today(Map.get(context(query), :local_now), zone(query))
+        Map.get(ctx, :read_today) ||
+          today(local_now(ctx), zone(query))
 
       value when byte_size(value) == 10 ->
         Date.from_iso8601!(value)
@@ -819,6 +845,22 @@ defmodule Selecto.ReadClock do
         |> instant(zone(query))
         |> DateTime.shift_zone!(zone(query), Tzdata.TimeZoneDatabase)
         |> DateTime.to_date()
+    end
+  end
+
+  defp local_now(ctx) do
+    case Map.get(ctx, :local_now) do
+      nil ->
+        now = DateTime.utc_now()
+
+        if is_map(Process.get(@context_key)) do
+          Process.put(@context_key, Map.put(ctx, :local_now, now))
+        end
+
+        now
+
+      now ->
+        now
     end
   end
 

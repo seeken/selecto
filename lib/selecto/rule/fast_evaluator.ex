@@ -1,6 +1,7 @@
 defmodule Selecto.Rule.FastEvaluator do
   @moduledoc false
 
+  alias Selecto.Analytics.Native
   alias Selecto.Rule.{Budget, CompiledPlan, Pattern, Result}
 
   @missing :__selecto_rule_missing__
@@ -31,7 +32,27 @@ defmodule Selecto.Rule.FastEvaluator do
     1_000_000_000_000_000,
     10_000_000_000_000_000,
     100_000_000_000_000_000,
-    1_000_000_000_000_000_000
+    1_000_000_000_000_000_000,
+    10_000_000_000_000_000_000,
+    100_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000_000
   }
 
   @messages %{
@@ -78,37 +99,205 @@ defmodule Selecto.Rule.FastEvaluator do
         _ -> parse_opts(opts, nil, nil, nil, false)
       end
 
-    case Map.get(plan.by_scope_op, {scope_str, op_str}) do
+    entry =
+      case Map.get(plan.by_scope_op, {scope_str, op_str}) do
+        nil ->
+          nil
+
+        {:direct, e} ->
+          e
+
+        {:by_action, action_map, fallback_entry} ->
+          Map.get(action_map, action_str, fallback_entry)
+      end
+
+    case entry do
       nil ->
         %Result{values: values, disposition: :passed, outcomes: [], obligations: []}
 
-      {bindings, norm_locs, has_action_filter?} ->
-        {bindings, norm_locs} =
-          if has_action_filter? do
-            bs = Enum.filter(bindings, &(&1.action == nil or &1.action == action_str))
-            ns = Enum.filter(norm_locs, &(&1.action == nil or &1.action == action_str))
-            {bs, ns}
-          else
-            {bindings, norm_locs}
-          end
-
-        case bindings do
-          [] ->
-            %Result{values: values, disposition: :passed, outcomes: [], obligations: []}
-
-          _ ->
-            run_with_budget(bindings, norm_locs, values, auth_stage, skip_norm?)
+      {bindings, norm_locs, batch_meta, native_ref, all_passed, all_pending, all_pending_disp} ->
+        if native_ref != nil do
+          eval_native_or_fallback(
+            native_ref,
+            bindings,
+            norm_locs,
+            batch_meta,
+            all_passed,
+            all_pending,
+            all_pending_disp,
+            values,
+            auth_stage,
+            skip_norm?
+          )
+        else
+          run_with_budget(bindings, norm_locs, batch_meta, values, auth_stage, skip_norm?)
         end
     end
   end
 
-  defp run_with_budget(bindings, norm_locs, values, auth_stage, skip_norm?) do
+  defp eval_native_or_fallback(
+         native_ref,
+         bindings,
+         norm_locs,
+         batch_meta,
+         all_passed,
+         all_pending,
+         all_pending_disp,
+         values,
+         auth_stage,
+         skip_norm?
+       ) do
+    scope_counter = Process.get(@scope_key)
+    start_rem = if scope_counter, do: :atomics.get(scope_counter, 1), else: @work
+    auth_id = auth_stage_to_id(auth_stage)
+    skip_int = if skip_norm?, do: 1, else: 0
+
+    case run_native_with_nfc(native_ref, values, auth_id, skip_int, start_rem, nil) do
+      {:all_passed, final_values, spent} ->
+        if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+          :atomics.put(scope_counter, 1, -1)
+          limit_result(bindings)
+        else
+          %Result{
+            values: final_values,
+            disposition: :passed,
+            outcomes: all_passed,
+            obligations: []
+          }
+        end
+
+      {:all_pending, spent} ->
+        if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+          :atomics.put(scope_counter, 1, -1)
+          limit_result(bindings)
+        else
+          %Result{
+            values: values,
+            disposition: all_pending_disp,
+            outcomes: [],
+            obligations: all_pending
+          }
+        end
+
+      {:outcomes, disp, final_values, statuses, spent} ->
+        if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+          :atomics.put(scope_counter, 1, -1)
+          limit_result(bindings)
+        else
+          {outcomes, obligations} = materialize_outcomes(bindings, statuses, [], [])
+
+          %Result{
+            values: final_values,
+            disposition: disp,
+            outcomes: outcomes,
+            obligations: obligations
+          }
+        end
+
+      :limit_exceeded ->
+        if scope_counter, do: :atomics.put(scope_counter, 1, -1)
+        limit_result(bindings)
+
+      :fallback ->
+        run_with_budget(bindings, norm_locs, batch_meta, values, auth_stage, skip_norm?)
+    end
+  end
+
+  defp run_native_with_nfc(native_ref, values, auth_id, skip_int, start_rem, nfc_cache) do
+    case Native.eval_rules_group(native_ref, values, auth_id, skip_int, start_rem, nfc_cache) do
+      {:need_nfc, [bin]} when nfc_cache == nil ->
+        val =
+          case :unicode.characters_to_nfc_binary(bin) do
+            out when is_binary(out) -> out
+            _ -> :error
+          end
+
+        Native.eval_rules_group(native_ref, values, auth_id, skip_int, start_rem, {bin, val})
+
+      {:need_nfc, nfc_inputs} when nfc_cache == nil ->
+        nfc_map = compute_nfc_map(nfc_inputs, %{})
+        Native.eval_rules_group(native_ref, values, auth_id, skip_int, start_rem, nfc_map)
+
+      {:need_nfc, _} ->
+        :fallback
+
+      other ->
+        other
+    end
+  end
+
+  defp compute_nfc_map([], acc), do: acc
+
+  defp compute_nfc_map([bin | rest], acc) do
+    val =
+      case :unicode.characters_to_nfc_binary(bin) do
+        out when is_binary(out) -> out
+        _ -> :error
+      end
+
+    compute_nfc_map(rest, Map.put(acc, bin, val))
+  end
+
+  defp materialize_outcomes([], [], outcomes_rev, obls_rev) do
+    {:lists.reverse(outcomes_rev), :lists.reverse(obls_rev)}
+  end
+
+  defp materialize_outcomes([cb | bs], [st | ss], outcomes_rev, obls_rev) do
+    case st do
+      :p ->
+        materialize_outcomes(bs, ss, [cb.passed_outcome | outcomes_rev], obls_rev)
+
+      :na ->
+        materialize_outcomes(bs, ss, [cb.na_outcome | outcomes_rev], obls_rev)
+
+      :pend ->
+        materialize_outcomes(bs, ss, outcomes_rev, [cb.pending_obligation | obls_rev])
+
+      {:f, code} ->
+        {outcome, _} = build_single_outcome(cb, {:failed, code, ""})
+        materialize_outcomes(bs, ss, [outcome | outcomes_rev], obls_rev)
+
+      {:f, code, msg} ->
+        {outcome, _} = build_single_outcome(cb, {:failed, code, msg})
+        materialize_outcomes(bs, ss, [outcome | outcomes_rev], obls_rev)
+
+      {:e, code} ->
+        {outcome, _} = build_single_outcome(cb, {:error, code, ""})
+        materialize_outcomes(bs, ss, [outcome | outcomes_rev], obls_rev)
+    end
+  end
+
+  defp limit_result([first | _]) do
+    %Result{
+      disposition: :error,
+      values: %{},
+      outcomes: [first.limit_outcome],
+      obligations: []
+    }
+  end
+
+  defp auth_stage_to_id("input"), do: 0
+  defp auth_stage_to_id("action_input"), do: 1
+  defp auth_stage_to_id("candidate"), do: 2
+  defp auth_stage_to_id("transaction"), do: 3
+  defp auth_stage_to_id("evidence"), do: 4
+  defp auth_stage_to_id(_), do: -1
+
+  defp run_with_budget(bindings, norm_locs, batch_meta, values, auth_stage, skip_norm?) do
     scope_counter = Process.get(@scope_key)
     start_rem = if scope_counter, do: :atomics.get(scope_counter, 1), else: @work
 
     try do
       {result, final_rem} =
-        execute_bindings(bindings, norm_locs, values, auth_stage, skip_norm?, start_rem)
+        execute_bindings(
+          bindings,
+          norm_locs,
+          batch_meta,
+          values,
+          auth_stage,
+          skip_norm?,
+          start_rem
+        )
 
       if scope_counter do
         spent = start_rem - final_rem
@@ -134,7 +323,7 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   # Single-binding fast path (common case: 1 matching binding)
-  defp execute_bindings([cb], norm_locs, values, auth_stage, skip_norm?, rem) do
+  defp execute_bindings([cb], norm_locs, _batch_meta, values, auth_stage, skip_norm?, rem) do
     rem = check_value_budget(values, rem, 0, 32)
 
     if cb.test_cost == :limit_exceeded or cb.condition_cost == :limit_exceeded do
@@ -143,8 +332,13 @@ defmodule Selecto.Rule.FastEvaluator do
 
     rem = spend(rem, cb.test_cost + cb.condition_cost)
     {orig_val, rem} = fetch_binding_value(values, cb, rem)
-    rem = preflight_compiled(cb.test, orig_val, values, rem)
-    rem = if cb.condition, do: preflight_compiled(cb.condition, orig_val, values, rem), else: rem
+    text_cost = compute_consumed_text_cost(orig_val, 0)
+    rem = preflight_with_meta(cb.test, cb.test_pf, orig_val, text_cost, values, rem)
+
+    rem =
+      if cb.condition,
+        do: preflight_with_meta(cb.condition, cb.cond_pf, orig_val, text_cost, values, rem),
+        else: rem
 
     if cb.requires_authority? and auth_stage != cb.stage do
       disp = if cb.required?, do: :pending, else: :passed
@@ -168,36 +362,40 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   # Multi-binding path
-  defp execute_bindings(bindings, norm_locs, values, auth_stage, skip_norm?, rem) do
+  defp execute_bindings(bindings, norm_locs, batch_meta, values, auth_stage, skip_norm?, rem) do
     rem_before_val = rem
     rem = check_value_budget(values, rem, 0, 32)
     val_cost = rem_before_val - rem
 
     rem =
-      Enum.reduce(bindings, rem, fn cb, acc ->
-        acc = spend(acc, val_cost)
-
-        if cb.test_cost == :limit_exceeded or cb.condition_cost == :limit_exceeded do
+      case batch_meta do
+        {_count, _cost_sum, true} ->
           Budget.refuse()
-        end
 
-        acc = spend(acc, cb.test_cost + cb.condition_cost)
-        {orig_val, acc} = fetch_binding_value(values, cb, acc)
-        acc = preflight_compiled(cb.test, orig_val, values, acc)
-        if cb.condition, do: preflight_compiled(cb.condition, orig_val, values, acc), else: acc
-      end)
+        {count, cost_sum, false} ->
+          spend(rem, count * val_cost + cost_sum)
 
-    {values, norm_errors, rem} =
+        nil ->
+          charge_dynamic_batch_costs(bindings, val_cost, rem)
+      end
+
+    {rem, path_cache} = preflight_bindings_loop(bindings, values, rem, %{})
+
+    {values, norm_errors, rem, val_cache} =
       if norm_locs == [] or skip_norm? do
-        {values, nil, rem}
+        {values, nil, rem, path_cache}
       else
-        normalize_all_locations(norm_locs, values, auth_stage, rem, %{})
+        {new_values, errs, rem} =
+          normalize_all_locations(norm_locs, values, auth_stage, rem, %{})
+
+        {new_values, errs, rem, if(new_values === values, do: path_cache, else: nil)}
       end
 
     {outcomes_rev, obligations_rev, has_err?, has_fail?, has_req_obl?, all_na?, rem} =
       eval_multi_bindings(
         bindings,
         values,
+        val_cache,
         norm_errors,
         auth_stage,
         rem,
@@ -225,6 +423,48 @@ defmodule Selecto.Rule.FastEvaluator do
      rem}
   end
 
+  defp charge_dynamic_batch_costs([], _val_cost, rem), do: rem
+
+  defp charge_dynamic_batch_costs([cb | rest], val_cost, rem) do
+    if cb.test_cost == :limit_exceeded or cb.condition_cost == :limit_exceeded do
+      Budget.refuse()
+    end
+
+    charge_dynamic_batch_costs(
+      rest,
+      val_cost,
+      spend(rem, val_cost + cb.test_cost + cb.condition_cost)
+    )
+  end
+
+  defp preflight_bindings_loop([], _values, rem, cache), do: {rem, cache}
+
+  defp preflight_bindings_loop([cb | rest], values, rem, cache) do
+    path = cb.path
+
+    {orig_val, text_cost, rem, cache} =
+      case Map.fetch(cache, path) do
+        {:ok, {cached_val, fetch_cost, cached_tc}} ->
+          {cached_val, cached_tc, spend(rem, fetch_cost), cache}
+
+        :error ->
+          rem_before = rem
+          {fetched_val, rem_after} = fetch_binding_value(values, cb, rem)
+          fetch_cost = rem_before - rem_after
+          tc = compute_consumed_text_cost(fetched_val, 0)
+          {fetched_val, tc, rem_after, Map.put(cache, path, {fetched_val, fetch_cost, tc})}
+      end
+
+    rem = preflight_with_meta(cb.test, cb.test_pf, orig_val, text_cost, values, rem)
+
+    rem =
+      if cb.condition,
+        do: preflight_with_meta(cb.condition, cb.cond_pf, orig_val, text_cost, values, rem),
+        else: rem
+
+    preflight_bindings_loop(rest, values, rem, cache)
+  end
+
   defp maybe_normalize_single([], values, orig_val, _auth_stage, _skip_norm?, rem) do
     {:ok, values, orig_val, rem}
   end
@@ -242,8 +482,13 @@ defmodule Selecto.Rule.FastEvaluator do
       else
         case run_normalizer(loc.normalizer, orig_val, rem) do
           {:ok, normalized, rem} ->
-            {updated, rem} = put_binding_value(values, loc, normalized, rem)
-            {:ok, updated, normalized, rem}
+            if normalized === orig_val do
+              rem = spend(rem, if(is_map(values), do: map_size(values) + 1, else: 0))
+              {:ok, values, normalized, rem}
+            else
+              {updated, rem} = put_binding_value(values, loc, normalized, rem)
+              {:ok, updated, normalized, rem}
+            end
 
           {:error, :evaluation_limit, rem} ->
             {:norm_error, values,
@@ -319,8 +564,13 @@ defmodule Selecto.Rule.FastEvaluator do
       else
         case run_normalizer(loc.normalizer, val, rem) do
           {:ok, normalized, rem} ->
-            {updated, rem} = put_binding_value(values, loc, normalized, rem)
-            normalize_all_locations(rest, updated, auth_stage, rem, errors)
+            if normalized === val do
+              rem = spend(rem, if(is_map(values), do: map_size(values) + 1, else: 0))
+              normalize_all_locations(rest, values, auth_stage, rem, errors)
+            else
+              {updated, rem} = put_binding_value(values, loc, normalized, rem)
+              normalize_all_locations(rest, updated, auth_stage, rem, errors)
+            end
 
           {:error, :evaluation_limit, rem} ->
             err = {:error, :evaluation_limit, "portable rule evaluation limit exceeded"}
@@ -351,6 +601,7 @@ defmodule Selecto.Rule.FastEvaluator do
   defp eval_multi_bindings(
          [],
          _values,
+         _val_cache,
          _norm_errors,
          _auth_stage,
          rem,
@@ -367,6 +618,7 @@ defmodule Selecto.Rule.FastEvaluator do
   defp eval_multi_bindings(
          [cb | rest],
          values,
+         val_cache,
          norm_errors,
          auth_stage,
          rem,
@@ -382,6 +634,7 @@ defmodule Selecto.Rule.FastEvaluator do
         eval_multi_bindings(
           rest,
           values,
+          val_cache,
           norm_errors,
           auth_stage,
           rem,
@@ -400,6 +653,7 @@ defmodule Selecto.Rule.FastEvaluator do
         eval_multi_bindings(
           rest,
           values,
+          val_cache,
           norm_errors,
           auth_stage,
           rem,
@@ -412,13 +666,20 @@ defmodule Selecto.Rule.FastEvaluator do
         )
 
       true ->
-        {val, rem} = fetch_binding_value(values, cb, rem)
+        {val, rem} =
+          if val_cache != nil do
+            {cached_val, fetch_cost, _tc} = Map.fetch!(val_cache, cb.path)
+            {cached_val, spend(rem, fetch_cost)}
+          else
+            fetch_binding_value(values, cb, rem)
+          end
 
         case eval_condition(cb, val, values, rem) do
           {:not_applicable, rem} ->
             eval_multi_bindings(
               rest,
               values,
+              val_cache,
               norm_errors,
               auth_stage,
               rem,
@@ -436,6 +697,7 @@ defmodule Selecto.Rule.FastEvaluator do
             eval_multi_bindings(
               rest,
               values,
+              val_cache,
               norm_errors,
               auth_stage,
               rem,
@@ -455,6 +717,7 @@ defmodule Selecto.Rule.FastEvaluator do
                 eval_multi_bindings(
                   rest,
                   values,
+                  val_cache,
                   norm_errors,
                   auth_stage,
                   rem,
@@ -472,6 +735,7 @@ defmodule Selecto.Rule.FastEvaluator do
                 eval_multi_bindings(
                   rest,
                   values,
+                  val_cache,
                   norm_errors,
                   auth_stage,
                   rem,
@@ -501,19 +765,98 @@ defmodule Selecto.Rule.FastEvaluator do
 
   defp safe_eval_test(test, val, root, rem) do
     eval_node(test, val, root, spend(rem, 1))
-  rescue
-    Budget.Limit ->
-      {{:error, :evaluation_limit, "portable rule evaluation limit exceeded"}, -1}
-
-    error ->
-      {{:error, :rule_evaluation_error, Exception.message(error)}, rem}
   end
 
   # ---- Preflight ------------------------------------------------------------
 
+  defp preflight_with_meta(test, {nodes, decs, pats, deep?}, val, text_cost, root, rem) do
+    rem = spend(rem, nodes + text_cost * nodes)
+
+    rem =
+      if pats > 0 and is_binary(val) do
+        spend(rem, byte_size(val) * pats)
+      else
+        rem
+      end
+
+    rem =
+      if decs > 0 do
+        rem_before = rem
+        rem_after = preflight_decimal_value(val, rem)
+
+        if decs > 1 do
+          dec_cost = rem_before - rem_after
+          spend(rem_after, dec_cost * (decs - 1))
+        else
+          rem_after
+        end
+      else
+        rem
+      end
+
+    if deep? do
+      preflight_deep(test, val, root, rem)
+    else
+      rem
+    end
+  end
+
+  defp preflight_deep({:all, kids}, val, root, rem) do
+    Enum.reduce(kids, rem, &preflight_deep(&1, val, root, &2))
+  end
+
+  defp preflight_deep({:any, kids}, val, root, rem) do
+    Enum.reduce(kids, rem, &preflight_deep(&1, val, root, &2))
+  end
+
+  defp preflight_deep({:not, kid}, val, root, rem) do
+    preflight_deep(kid, val, root, rem)
+  end
+
+  defp preflight_deep({:path_test, path, sk, nested}, _val, root, rem) do
+    {rel, rem} = fetch_path_opt(root, sk, path, rem)
+    preflight_compiled(nested, rel, root, rem)
+  end
+
+  defp preflight_deep({:object_shape, _req, props, _prop_keys, _add}, val, root, rem)
+       when is_map(val) do
+    Enum.reduce(props, rem, fn {k, child}, acc ->
+      {cv, acc} = fetch_single_key(val, k, acc)
+      preflight_compiled(child, cv, root, acc)
+    end)
+  end
+
+  defp preflight_deep({:coll_sum, path, sk, _ex, _mn, _mx}, val, _root, rem) when is_list(val) do
+    preflight_coll_sum_loop(val, path, sk, rem)
+  end
+
+  defp preflight_deep({:compare_path, path, sk, cmp}, val, root, rem) do
+    {rel, rem} = fetch_path_opt(root, sk, path, rem)
+    rel_tc = compute_consumed_text_cost(rel, 0)
+    rem = spend(rem, rel_tc)
+
+    if cmp in [:gt, :gte, :lt, :lte] and exact_numeric?(val) and exact_numeric?(rel) do
+      rem = preflight_decimal_value(val, rem)
+      preflight_decimal_value(rel, rem)
+    else
+      rem
+    end
+  end
+
+  defp preflight_deep(_test, _val, _root, rem), do: rem
+
+  defp preflight_coll_sum_loop([], _path, _sk, rem), do: rem
+
+  defp preflight_coll_sum_loop([row | rest], path, sk, rem) do
+    {rv, rem} = fetch_path_opt(row, sk, path, rem)
+    rem = preflight_decimal_value(rv, rem)
+    preflight_coll_sum_loop(rest, path, sk, rem)
+  end
+
   defp preflight_compiled(test, val, root, rem) do
     rem = spend(rem, 1)
-    rem = preflight_consumed_text(val, rem)
+    tc = compute_consumed_text_cost(val, 0)
+    rem = spend(rem, tc)
 
     case test do
       {:all, kids} ->
@@ -536,14 +879,12 @@ defmodule Selecto.Rule.FastEvaluator do
         end)
 
       {:coll_sum, path, sk, _ex, _mn, _mx} when is_list(val) ->
-        Enum.reduce(val, rem, fn row, acc ->
-          {rv, acc} = fetch_path_opt(row, sk, path, acc)
-          preflight_decimal_value(rv, acc)
-        end)
+        preflight_coll_sum_loop(val, path, sk, rem)
 
       {:compare_path, path, sk, cmp} ->
         {rel, rem} = fetch_path_opt(root, sk, path, rem)
-        rem = preflight_consumed_text(rel, rem)
+        rel_tc = compute_consumed_text_cost(rel, 0)
+        rem = spend(rem, rel_tc)
 
         if cmp in [:gt, :gte, :lt, :lte] and exact_numeric?(val) and exact_numeric?(rel) do
           rem = preflight_decimal_value(val, rem)
@@ -576,33 +917,41 @@ defmodule Selecto.Rule.FastEvaluator do
     end
   end
 
-  defp preflight_consumed_text(val, rem) when is_binary(val) do
-    if byte_size(val) > @bytes, do: Budget.refuse()
-    spend(rem, byte_size(val))
+  defp compute_consumed_text_cost(val, acc) when is_binary(val) do
+    sz = byte_size(val)
+    if sz > @bytes, do: Budget.refuse()
+    acc + sz
   end
 
-  defp preflight_consumed_text(val, rem) when is_list(val) do
-    preflight_consumed_list(val, rem)
+  defp compute_consumed_text_cost(val, acc) when is_list(val) do
+    consumed_text_list(val, acc)
   end
 
-  defp preflight_consumed_text(val, rem) when is_map(val) and not is_struct(val) do
-    preflight_consumed_map(:maps.next(:maps.iterator(val)), rem)
+  defp compute_consumed_text_cost(val, acc) when is_map(val) and not is_struct(val) do
+    consumed_text_map(:maps.next(:maps.iterator(val)), acc)
   end
 
-  defp preflight_consumed_text(_val, rem), do: rem
+  defp compute_consumed_text_cost(_val, acc), do: acc
 
-  defp preflight_consumed_list([], rem), do: rem
+  defp consumed_text_list([], acc), do: acc
 
-  defp preflight_consumed_list([h | t], rem) do
-    preflight_consumed_list(t, preflight_consumed_text(h, rem))
+  defp consumed_text_list([h | t], acc) do
+    consumed_text_list(t, compute_consumed_text_cost(h, acc))
   end
 
-  defp preflight_consumed_map(:none, rem), do: rem
+  defp consumed_text_map(:none, acc), do: acc
 
-  defp preflight_consumed_map({k, v, iter}, rem) do
-    rem = if is_binary(k), do: preflight_consumed_text(k, rem), else: rem
-    rem = preflight_consumed_text(v, rem)
-    preflight_consumed_map(:maps.next(iter), rem)
+  defp consumed_text_map({k, v, iter}, acc) do
+    acc =
+      if is_binary(k) do
+        sz = byte_size(k)
+        if sz > @bytes, do: Budget.refuse()
+        acc + sz
+      else
+        acc
+      end
+
+    consumed_text_map(:maps.next(iter), compute_consumed_text_cost(v, acc))
   end
 
   defp preflight_decimal_value(val, rem) when is_integer(val) do
@@ -619,25 +968,16 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp preflight_decimal_value(val, rem) when is_binary(val) do
-    if byte_size(val) > @bytes, do: Budget.refuse()
-    rem = spend(rem, byte_size(val))
+    sz = byte_size(val)
+    if sz > @bytes, do: Budget.refuse()
+    rem = spend(rem, sz)
 
-    case parse_decimal_string(val) do
-      {:small, _m, _s, digits} ->
-        if digits > 1024, do: Budget.refuse()
-        spend(rem, byte_size(val) + 2)
-
-      {:big, digits} ->
-        if digits > 1024, do: Budget.refuse()
-
-        case Budget.parse_number(val) do
-          {:ok, d} ->
-            {_sz, rem} = check_decimal_budget(d, rem)
-            rem
-
-          :error ->
-            rem
-        end
+    case scan_decimal_syntax(val) do
+      {:ok, total_digits, sig_digits, scale, neg?} ->
+        if total_digits > 1024, do: Budget.refuse()
+        dec_size = if scale > 0, do: max(sig_digits, 1 + scale) + 2, else: sig_digits
+        if dec_size + if(neg?, do: 1, else: 0) > @bytes, do: Budget.refuse()
+        spend(rem, sig_digits + dec_size)
 
       :error ->
         rem
@@ -685,9 +1025,13 @@ defmodule Selecto.Rule.FastEvaluator do
   defp apply_norm_step(:lowercase, val) when is_binary(val), do: ascii_downcase(val)
 
   defp apply_norm_step(:nfc, val) when is_binary(val) do
-    case :unicode.characters_to_nfc_binary(val) do
-      bin when is_binary(bin) -> {:ok, bin}
-      _ -> {:error, "normalizer failed safely"}
+    if nfc_trivial_binary?(val) do
+      {:ok, val}
+    else
+      case :unicode.characters_to_nfc_binary(val) do
+        bin when is_binary(bin) -> {:ok, bin}
+        _ -> {:error, "normalizer failed safely"}
+      end
     end
   end
 
@@ -745,7 +1089,28 @@ defmodule Selecto.Rule.FastEvaluator do
     end
   end
 
-  defp ascii_upcase(bin), do: ascii_upcase(bin, <<>>)
+  defp nfc_trivial_binary?(<<>>), do: true
+  defp nfc_trivial_binary?(<<b, rest::binary>>) when b < 128, do: nfc_trivial_binary?(rest)
+
+  defp nfc_trivial_binary?(<<b1, b2, rest::binary>>)
+       when b1 >= 0xC2 and b1 <= 0xCB and b2 >= 0x80 and b2 <= 0xBF,
+       do: nfc_trivial_binary?(rest)
+
+  defp nfc_trivial_binary?(_), do: false
+
+  defp ascii_upcase(bin) do
+    case scan_upcase(bin) do
+      :clean -> {:ok, bin}
+      :convert -> ascii_upcase(bin, <<>>)
+      :error -> {:error, "ascii_v1 normalizer requires ASCII text"}
+    end
+  end
+
+  defp scan_upcase(<<>>), do: :clean
+  defp scan_upcase(<<b, _::binary>>) when b >= ?a and b <= ?z, do: :convert
+  defp scan_upcase(<<b, rest::binary>>) when b < 128, do: scan_upcase(rest)
+  defp scan_upcase(_), do: :error
+
   defp ascii_upcase(<<>>, acc), do: {:ok, acc}
 
   defp ascii_upcase(<<b, rest::binary>>, acc) when b >= ?a and b <= ?z do
@@ -758,7 +1123,19 @@ defmodule Selecto.Rule.FastEvaluator do
 
   defp ascii_upcase(_, _acc), do: {:error, "ascii_v1 normalizer requires ASCII text"}
 
-  defp ascii_downcase(bin), do: ascii_downcase(bin, <<>>)
+  defp ascii_downcase(bin) do
+    case scan_downcase(bin) do
+      :clean -> {:ok, bin}
+      :convert -> ascii_downcase(bin, <<>>)
+      :error -> {:error, "ascii_v1 normalizer requires ASCII text"}
+    end
+  end
+
+  defp scan_downcase(<<>>), do: :clean
+  defp scan_downcase(<<b, _::binary>>) when b >= ?A and b <= ?Z, do: :convert
+  defp scan_downcase(<<b, rest::binary>>) when b < 128, do: scan_downcase(rest)
+  defp scan_downcase(_), do: :error
+
   defp ascii_downcase(<<>>, acc), do: {:ok, acc}
 
   defp ascii_downcase(<<b, rest::binary>>, acc) when b >= ?A and b <= ?Z do
@@ -843,9 +1220,9 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp eval_node({:text_nonblank}, val, _root, rem) when is_binary(val) do
-    if String.trim(val) == "",
-      do: {{:failed, :blank, "text must not be blank"}, rem},
-      else: {:passed, rem}
+    if nonblank_binary?(val),
+      do: {:passed, rem},
+      else: {{:failed, :blank, "text must not be blank"}, rem}
   end
 
   defp eval_node({:text_nonblank}, _val, _root, rem),
@@ -988,17 +1365,13 @@ defmodule Selecto.Rule.FastEvaluator do
       {:ok, {:small_int, _, d}, rem} ->
         {:passed, spend(rem, d)}
 
-      {:ok, {:small_dec, coef, scale, cost}, rem} ->
+      {:ok, {:int_dec, _coef, 0, cost}, rem} ->
+        {:passed, spend(rem, cost)}
+
+      {:ok, {:int_dec, coef, scale, cost}, rem} ->
         rem = spend(rem, cost)
 
-        if rem(coef, elem(@pow10, scale)) == 0,
-          do: {:passed, rem},
-          else: {{:failed, :not_integer, "number must be an integer"}, rem}
-
-      {:ok, {:big_dec, dec, cost}, rem} ->
-        rem = spend(rem, cost)
-
-        if Decimal.integer?(dec),
+        if rem(coef, pow10(scale)) == 0,
           do: {:passed, rem},
           else: {{:failed, :not_integer, "number must be an integer"}, rem}
 
@@ -1116,11 +1489,20 @@ defmodule Selecto.Rule.FastEvaluator do
     if paths_cost == :limit_exceeded, do: Budget.refuse()
 
     case fast_keys do
-      [k1] ->
+      {:k1, k1} ->
         eval_unique_1(val, k1, paths_cost, rem)
 
-      [k1, k2] ->
+      {:k2, k1, k2} ->
         eval_unique_2(val, k1, k2, paths_cost, rem)
+
+      {:k1_k2, k1, k2a, k2b} ->
+        eval_unique_1_2(val, k1, k2a, k2b, paths_cost, rem)
+
+      {:k2_k1, k1a, k1b, k2} ->
+        eval_unique_1_2(val, k2, k1a, k1b, paths_cost, rem)
+
+      {:p2, p1, p2} ->
+        eval_unique_p2(val, p1, p2, paths_cost, rem)
 
       _ ->
         eval_unique_general(val, paths, paths_cost, rem)
@@ -1403,6 +1785,83 @@ defmodule Selecto.Rule.FastEvaluator do
     end
   end
 
+  defp eval_unique_1_2(items, k1, k2a, k2b, paths_cost, rem) do
+    if non_object_item?(items) do
+      {{:failed, :invalid_collection_item, "collection item must be an object"}, rem}
+    else
+      rem = spend(rem, paths_cost)
+      eval_unique_1_2_loop(items, k1, k2a, k2b, %{}, false, rem)
+    end
+  end
+
+  defp eval_unique_1_2_loop([], _k1, _k2a, _k2b, _seen, true, rem),
+    do: {{:failed, :duplicate_collection_value, "collection contains duplicate values"}, rem}
+
+  defp eval_unique_1_2_loop([], _k1, _k2a, _k2b, _seen, false, rem), do: {:passed, rem}
+
+  defp eval_unique_1_2_loop([item | rest], k1, k2a, k2b, seen, dup?, rem) do
+    {v1, rem} = fetch_single_key(item, k1, rem)
+
+    {v2, rem} =
+      case fetch_single_key(item, k2a, rem) do
+        {@missing, rem} -> {@missing, rem}
+        {sub, rem} -> fetch_single_key(sub, k2b, rem)
+      end
+
+    if v1 == @missing or v2 == @missing do
+      {{:failed, :missing_unique_field, "collection uniqueness fields are missing"}, rem}
+    else
+      key =
+        if primitive_scalar?(v1) and primitive_scalar?(v2) do
+          {v1, v2}
+        else
+          {json_key(v1), json_key(v2)}
+        end
+
+      if Map.has_key?(seen, key) do
+        eval_unique_1_2_loop(rest, k1, k2a, k2b, seen, true, rem)
+      else
+        eval_unique_1_2_loop(rest, k1, k2a, k2b, Map.put(seen, key, true), dup?, rem)
+      end
+    end
+  end
+
+  defp eval_unique_p2(items, p1, p2, paths_cost, rem) do
+    if non_object_item?(items) do
+      {{:failed, :invalid_collection_item, "collection item must be an object"}, rem}
+    else
+      rem = spend(rem, paths_cost)
+      eval_unique_p2_loop(items, p1, p2, %{}, false, rem)
+    end
+  end
+
+  defp eval_unique_p2_loop([], _p1, _p2, _seen, true, rem),
+    do: {{:failed, :duplicate_collection_value, "collection contains duplicate values"}, rem}
+
+  defp eval_unique_p2_loop([], _p1, _p2, _seen, false, rem), do: {:passed, rem}
+
+  defp eval_unique_p2_loop([item | rest], p1, p2, seen, dup?, rem) do
+    {v1, rem} = fetch_path(item, p1, rem)
+    {v2, rem} = fetch_path(item, p2, rem)
+
+    if v1 == @missing or v2 == @missing do
+      {{:failed, :missing_unique_field, "collection uniqueness fields are missing"}, rem}
+    else
+      key =
+        if primitive_scalar?(v1) and primitive_scalar?(v2) do
+          {v1, v2}
+        else
+          {json_key(v1), json_key(v2)}
+        end
+
+      if Map.has_key?(seen, key) do
+        eval_unique_p2_loop(rest, p1, p2, seen, true, rem)
+      else
+        eval_unique_p2_loop(rest, p1, p2, Map.put(seen, key, true), dup?, rem)
+      end
+    end
+  end
+
   defp eval_unique_general(items, paths, paths_cost, rem) do
     if non_object_item?(items) do
       {{:failed, :invalid_collection_item, "collection item must be an object"}, rem}
@@ -1479,21 +1938,69 @@ defmodule Selecto.Rule.FastEvaluator do
       d = small_int_digits(s)
       {{:small_int, s, d}, spend(rem, d)}
     else
-      dec = Decimal.new(s)
-      {sz, rem} = check_decimal_budget(dec, rem)
-      {{:big_dec, dec, sz}, rem}
+      sz = exact_int_dec_size(s, 0)
+      if sz > @bytes, do: Budget.refuse()
+      {{:int_dec, s, 0, sz}, spend(rem, sz)}
     end
   end
 
-  defp add_fast_nums(a, b, rem) do
-    da = to_decimal(a)
-    db = to_decimal(b)
-    {sa, rem} = check_decimal_budget(da, rem)
-    {sb, rem} = check_decimal_budget(db, rem)
-    rem = spend(rem, sa + sb + abs(da.exp - db.exp))
-    sum = Budget.exact(fn -> Decimal.add(da, db) end)
-    {ss, rem} = check_decimal_budget(sum, rem)
-    {{:big_dec, sum, ss}, rem}
+  defp add_fast_nums({:int_dec, a, sa, ca}, {:int_dec, b, sb, cb}, rem) do
+    diff = abs(sa - sb)
+    rem = spend(rem, ca + cb + ca + cb + diff)
+
+    {sum, scale} =
+      cond do
+        sa == sb -> {a + b, sa}
+        sa < sb -> {a * pow10(sb - sa) + b, sb}
+        true -> {a + b * pow10(sa - sb), sa}
+      end
+
+    est = max(ca, cb) + diff + 1
+
+    sz =
+      if est <= @bytes - 8 do
+        est
+      else
+        exact = exact_int_dec_size(sum, scale)
+        if exact > @bytes, do: Budget.refuse()
+        exact
+      end
+
+    {{:int_dec, sum, scale, sz}, spend(rem, sz)}
+  end
+
+  defp add_fast_nums({:small_int, a, ca}, {:int_dec, b, sb, cb}, rem) do
+    rem = spend(rem, ca + cb + ca + cb + sb)
+    sum = if sb == 0, do: a + b, else: a * pow10(sb) + b
+    est = max(ca + sb, cb) + 1
+
+    sz =
+      if est <= @bytes - 8 do
+        est
+      else
+        exact = exact_int_dec_size(sum, sb)
+        if exact > @bytes, do: Budget.refuse()
+        exact
+      end
+
+    {{:int_dec, sum, sb, sz}, spend(rem, sz)}
+  end
+
+  defp add_fast_nums({:int_dec, a, sa, ca}, {:small_int, b, cb}, rem) do
+    rem = spend(rem, ca + cb + ca + cb + sa)
+    sum = if sa == 0, do: a + b, else: a + b * pow10(sa)
+    est = max(ca, cb + sa) + 1
+
+    sz =
+      if est <= @bytes - 8 do
+        est
+      else
+        exact = exact_int_dec_size(sum, sa)
+        if exact > @bytes, do: Budget.refuse()
+        exact
+      end
+
+    {{:int_dec, sum, sa, sz}, spend(rem, sz)}
   end
 
   defp check_num_bounds(total, exact_b, min_b, max_b, rem) do
@@ -1535,41 +2042,37 @@ defmodule Selecto.Rule.FastEvaluator do
 
   defp decode_fast_num(val, rem) when is_integer(val) do
     rem = check_int_budget(val, spend(rem, 1))
-    d = Decimal.new(val)
-    {sz, rem} = check_decimal_budget(d, rem)
-    {:ok, {:big_dec, d, sz}, rem}
+    sz = exact_int_dec_size(val, 0)
+    if sz > @bytes, do: Budget.refuse()
+    {:ok, {:int_dec, val, 0, sz}, spend(rem, sz)}
   end
 
-  defp decode_fast_num(%Decimal{} = d, rem) do
+  defp decode_fast_num(%Decimal{coef: coef, exp: exp, sign: sign} = d, rem) do
     {sz, rem} = check_decimal_budget(d, rem)
-    {:ok, {:big_dec, d, sz}, rem}
+    signed = if sign < 0, do: -coef, else: coef
+
+    if exp <= 0 do
+      {:ok, {:int_dec, signed, -exp, sz}, rem}
+    else
+      {:ok, {:int_dec, signed * pow10(exp), 0, sz}, rem}
+    end
   end
 
   defp decode_fast_num(val, rem) when is_binary(val) do
-    if byte_size(val) > @bytes, do: Budget.refuse()
-    rem = spend(rem, byte_size(val))
+    sz = byte_size(val)
+    if sz > @bytes, do: Budget.refuse()
+    rem = spend(rem, sz)
 
-    case parse_decimal_string(val) do
-      {:small, coef, 0, digits} ->
+    case parse_exact_decimal(val) do
+      {:small_int, coef, digits} ->
         if digits > 1024, do: Budget.refuse()
         {:ok, {:small_int, coef, digits}, spend(rem, digits)}
 
-      {:small, coef, scale, digits} ->
-        if digits > 1024, do: Budget.refuse()
-        cost = max(digits, 1 + scale) + 2
-        {:ok, {:small_dec, coef, scale, cost}, spend(rem, cost)}
-
-      {:big, digits} ->
-        if digits > 1024, do: Budget.refuse()
-
-        case Budget.parse_number(val) do
-          {:ok, d} ->
-            {sz, rem} = check_decimal_budget(d, rem)
-            {:ok, {:big_dec, d, sz}, rem}
-
-          :error ->
-            {:error, rem}
-        end
+      {:int_dec, coef, scale, total_digits, sig_digits, neg?} ->
+        if total_digits > 1024, do: Budget.refuse()
+        cost = if scale > 0, do: max(sig_digits, 1 + scale) + 2, else: sig_digits
+        if cost + if(neg?, do: 1, else: 0) > @bytes, do: Budget.refuse()
+        {:ok, {:int_dec, coef, scale, cost}, spend(rem, sig_digits + cost)}
 
       :error ->
         {:error, rem}
@@ -1583,37 +2086,30 @@ defmodule Selecto.Rule.FastEvaluator do
     {cmp_ints(a, b), rem}
   end
 
-  defp cmp_fast_num({:small_int, a, ca}, {:small_dec, b_coef, scale, pow10, _, _, cb}, rem) do
+  defp cmp_fast_num({:small_int, a, ca}, {:int_dec, b_coef, scale, pow, _, _, cb}, rem) do
     rem = spend(rem, ca + cb + ca + cb + scale)
-    {cmp_ints(a * pow10, b_coef), rem}
+    scaled_a = if scale == 0, do: a, else: a * (pow || pow10(scale))
+    {cmp_ints(scaled_a, b_coef), rem}
   end
 
-  defp cmp_fast_num({:small_dec, a_coef, scale, ca}, {:small_int, b, _, _, cb}, rem) do
+  defp cmp_fast_num({:int_dec, a_coef, scale, ca}, {:small_int, b, _, _, cb}, rem) do
     rem = spend(rem, ca + cb + ca + cb + scale)
-    {cmp_ints(a_coef, b * elem(@pow10, scale)), rem}
+    scaled_b = if scale == 0, do: b, else: b * pow10(scale)
+    {cmp_ints(a_coef, scaled_b), rem}
   end
 
-  defp cmp_fast_num({:small_dec, a_coef, sa, ca}, {:small_dec, b_coef, sb, _, _, _, cb}, rem) do
+  defp cmp_fast_num({:int_dec, a_coef, sa, ca}, {:int_dec, b_coef, sb, _, _, _, cb}, rem) do
     diff = abs(sa - sb)
     rem = spend(rem, ca + cb + ca + cb + diff)
 
     ord =
       cond do
         sa == sb -> cmp_ints(a_coef, b_coef)
-        sa < sb -> cmp_ints(a_coef * elem(@pow10, sb - sa), b_coef)
-        true -> cmp_ints(a_coef, b_coef * elem(@pow10, sa - sb))
+        sa < sb -> cmp_ints(a_coef * pow10(sb - sa), b_coef)
+        true -> cmp_ints(a_coef, b_coef * pow10(sa - sb))
       end
 
     {ord, rem}
-  end
-
-  defp cmp_fast_num(a, bound, rem) do
-    da = to_decimal(a)
-    db = bound_decimal(bound)
-    {sa, rem} = check_decimal_budget(da, rem)
-    {sb, rem} = check_decimal_budget(db, rem)
-    rem = spend(rem, sa + sb + abs(da.exp - db.exp))
-    {Decimal.compare(da, db), rem}
   end
 
   defp cmp_two_fast_nums({:small_int, a, ca}, {:small_int, b, cb}, rem) do
@@ -1621,37 +2117,30 @@ defmodule Selecto.Rule.FastEvaluator do
     {cmp_ints(a, b), rem}
   end
 
-  defp cmp_two_fast_nums({:small_dec, a_coef, sa, ca}, {:small_dec, b_coef, sb, cb}, rem) do
+  defp cmp_two_fast_nums({:int_dec, a_coef, sa, ca}, {:int_dec, b_coef, sb, cb}, rem) do
     diff = abs(sa - sb)
     rem = spend(rem, ca + cb + ca + cb + diff)
 
     ord =
       cond do
         sa == sb -> cmp_ints(a_coef, b_coef)
-        sa < sb -> cmp_ints(a_coef * elem(@pow10, sb - sa), b_coef)
-        true -> cmp_ints(a_coef, b_coef * elem(@pow10, sa - sb))
+        sa < sb -> cmp_ints(a_coef * pow10(sb - sa), b_coef)
+        true -> cmp_ints(a_coef, b_coef * pow10(sa - sb))
       end
 
     {ord, rem}
   end
 
-  defp cmp_two_fast_nums({:small_int, a, ca}, {:small_dec, b_coef, sb, cb}, rem) do
+  defp cmp_two_fast_nums({:small_int, a, ca}, {:int_dec, b_coef, sb, cb}, rem) do
     rem = spend(rem, ca + cb + ca + cb + sb)
-    {cmp_ints(a * elem(@pow10, sb), b_coef), rem}
+    scaled_a = if sb == 0, do: a, else: a * pow10(sb)
+    {cmp_ints(scaled_a, b_coef), rem}
   end
 
-  defp cmp_two_fast_nums({:small_dec, a_coef, sa, ca}, {:small_int, b, cb}, rem) do
+  defp cmp_two_fast_nums({:int_dec, a_coef, sa, ca}, {:small_int, b, cb}, rem) do
     rem = spend(rem, ca + cb + ca + cb + sa)
-    {cmp_ints(a_coef, b * elem(@pow10, sa)), rem}
-  end
-
-  defp cmp_two_fast_nums(a, b, rem) do
-    da = to_decimal(a)
-    db = to_decimal(b)
-    {sa, rem} = check_decimal_budget(da, rem)
-    {sb, rem} = check_decimal_budget(db, rem)
-    rem = spend(rem, sa + sb + abs(da.exp - db.exp))
-    {Decimal.compare(da, db), rem}
+    scaled_b = if sa == 0, do: b, else: b * pow10(sa)
+    {cmp_ints(a_coef, scaled_b), rem}
   end
 
   defp multiple_of_fast_num({:small_int, a, ca}, {:small_int, b, _, _, cb}, rem) do
@@ -1659,20 +2148,21 @@ defmodule Selecto.Rule.FastEvaluator do
     {b != 0 and rem(a, b) == 0, rem}
   end
 
-  defp multiple_of_fast_num({:small_int, a, ca}, {:small_dec, b_coef, _sb, pow10, _, _, cb}, rem) do
+  defp multiple_of_fast_num({:small_int, a, ca}, {:int_dec, b_coef, sb, pow, _, _, cb}, rem) do
     rem = spend(rem, ca + cb + ca * cb)
-    {b_coef != 0 and rem(a * pow10, b_coef) == 0, rem}
+    num = if sb == 0, do: a, else: a * (pow || pow10(sb))
+    {b_coef != 0 and rem(num, b_coef) == 0, rem}
   end
 
-  defp multiple_of_fast_num({:small_dec, a_coef, sa, ca}, {:small_int, b, _, _, cb}, rem) do
+  defp multiple_of_fast_num({:int_dec, a_coef, sa, ca}, {:small_int, b, _, _, cb}, rem) do
     rem = spend(rem, ca + cb + ca * cb)
-    denom = b * elem(@pow10, sa)
+    denom = if sa == 0, do: b, else: b * pow10(sa)
     {denom != 0 and rem(a_coef, denom) == 0, rem}
   end
 
   defp multiple_of_fast_num(
-         {:small_dec, a_coef, sa, ca},
-         {:small_dec, b_coef, sb, _, _, _, cb},
+         {:int_dec, a_coef, sa, ca},
+         {:int_dec, b_coef, sb, _, _, _, cb},
          rem
        ) do
     rem = spend(rem, ca + cb + ca * cb)
@@ -1681,140 +2171,290 @@ defmodule Selecto.Rule.FastEvaluator do
       cond do
         b_coef == 0 -> false
         sa == sb -> rem(a_coef, b_coef) == 0
-        sa < sb -> rem(a_coef * elem(@pow10, sb - sa), b_coef) == 0
-        true -> rem(a_coef, b_coef * elem(@pow10, sa - sb)) == 0
+        sa < sb -> rem(a_coef * pow10(sb - sa), b_coef) == 0
+        true -> rem(a_coef, b_coef * pow10(sa - sb)) == 0
       end
 
     {ok?, rem}
   end
 
-  defp multiple_of_fast_num(a, factor, rem) do
-    da = to_decimal(a)
-    db = bound_decimal(factor)
-    {sa, rem} = check_decimal_budget(da, rem)
-    {sb, rem} = check_decimal_budget(db, rem)
-    rem = spend(rem, sa * sb)
-    remainder = Budget.exact(fn -> Decimal.rem(da, db) end)
-    {Decimal.equal?(remainder, Decimal.new(0)), rem}
+  defp pow10(n) when n <= 38, do: elem(@pow10, n)
+  defp pow10(n), do: Integer.pow(10, n)
+
+  defp exact_int_dec_size(coef, scale) do
+    abs_c = abs(coef)
+
+    digits =
+      if abs_c <= @max_small_int,
+        do: small_pos_digits(abs_c),
+        else: byte_size(Integer.to_string(abs_c))
+
+    size = if scale > 0, do: max(digits, 1 + scale) + 2, else: digits
+    if coef < 0, do: size + 1, else: size
   end
-
-  defp to_decimal({:small_int, v, _}), do: Decimal.new(v)
-
-  defp to_decimal({:small_dec, coef, scale, _}),
-    do: Decimal.new(if(coef < 0, do: -1, else: 1), abs(coef), -scale)
-
-  defp to_decimal({:big_dec, d, _}), do: d
-
-  defp bound_decimal({:small_int, _, d, _, _}), do: d
-  defp bound_decimal({:small_dec, _, _, _, d, _, _}), do: d
-  defp bound_decimal({:big_dec, d, _, _}), do: d
 
   defp cmp_ints(a, b) when a > b, do: :gt
   defp cmp_ints(a, b) when a < b, do: :lt
   defp cmp_ints(_, _), do: :eq
 
-  # Strict exact decimal syntax parser: -?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?
-  defp parse_decimal_string(<<>>), do: :error
+  # Zero-allocation syntax + digit scanner for preflight: -?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?
+  defp scan_decimal_syntax(<<>>), do: :error
+  defp scan_decimal_syntax(<<"-", rest::binary>>), do: scan_dec_int_start(rest, true)
+  defp scan_decimal_syntax(bin), do: scan_dec_int_start(bin, false)
 
-  defp parse_decimal_string(<<"-", rest::binary>>) do
-    parse_dec_int_start(rest, -1)
+  defp scan_dec_int_start(<<"0">>, neg?), do: {:ok, 1, 1, 0, neg?}
+
+  defp scan_dec_int_start(<<"0.", frac::binary>>, neg?),
+    do: scan_dec_frac_z_start(frac, 1, 0, neg?)
+
+  defp scan_dec_int_start(<<"0", _::binary>>, _neg?), do: :error
+
+  defp scan_dec_int_start(<<d, rest::binary>>, neg?) when d >= ?1 and d <= ?9 do
+    scan_dec_int(rest, 1, neg?)
   end
 
-  defp parse_decimal_string(bin) do
-    parse_dec_int_start(bin, 1)
+  defp scan_dec_int_start(_, _neg?), do: :error
+
+  defp scan_dec_int(<<>>, digits, neg?), do: {:ok, digits, digits, 0, neg?}
+
+  defp scan_dec_int(<<".", frac::binary>>, digits, neg?) do
+    scan_dec_frac_nz_start(frac, digits, 0, neg?)
   end
 
-  defp parse_dec_int_start(<<"0">>, _sign), do: {:small, 0, 0, 1}
-
-  defp parse_dec_int_start(<<"0.", frac::binary>>, sign),
-    do: parse_dec_frac_start(frac, sign, 0, 1)
-
-  defp parse_dec_int_start(<<"0", _::binary>>, _sign), do: :error
-
-  defp parse_dec_int_start(<<d, rest::binary>>, sign) when d >= ?1 and d <= ?9 do
-    parse_dec_int(rest, sign, d - ?0, 1)
+  defp scan_dec_int(<<d, rest::binary>>, digits, neg?) when d >= ?0 and d <= ?9 do
+    scan_dec_int(rest, digits + 1, neg?)
   end
 
-  defp parse_dec_int_start(_, _sign), do: :error
+  defp scan_dec_int(_, _digits, _neg?), do: :error
 
-  defp parse_dec_int(<<>>, sign, acc, digits) do
-    if digits <= 16 do
-      {:small, sign * acc, 0, digits}
-    else
-      {:big, digits}
-    end
+  defp scan_dec_frac_nz_start(<<d, rest::binary>>, int_digits, _scale, neg?)
+       when d >= ?0 and d <= ?9 do
+    scan_dec_frac_nz(rest, int_digits + 1, 1, neg?)
   end
 
-  defp parse_dec_int(<<".", frac::binary>>, sign, acc, digits) do
-    parse_dec_frac_start(frac, sign, acc, digits)
+  defp scan_dec_frac_nz_start(_, _int_digits, _scale, _neg?), do: :error
+
+  defp scan_dec_frac_nz(<<>>, total, scale, neg?), do: {:ok, total, total, scale, neg?}
+
+  defp scan_dec_frac_nz(<<d, rest::binary>>, total, scale, neg?) when d >= ?0 and d <= ?9 do
+    scan_dec_frac_nz(rest, total + 1, scale + 1, neg?)
   end
 
-  defp parse_dec_int(<<d, rest::binary>>, sign, acc, digits) when d >= ?0 and d <= ?9 do
+  defp scan_dec_frac_nz(_, _total, _scale, _neg?), do: :error
+
+  # Fraction after "0." — track significant digits starting from first non-zero
+  defp scan_dec_frac_z_start(<<"0", rest::binary>>, total, _scale, neg?) do
+    scan_dec_frac_z_leading(rest, total + 1, 1, neg?)
+  end
+
+  defp scan_dec_frac_z_start(<<d, rest::binary>>, total, _scale, neg?) when d >= ?1 and d <= ?9 do
+    scan_dec_frac_z_sig(rest, total + 1, 1, 1, neg?)
+  end
+
+  defp scan_dec_frac_z_start(_, _total, _scale, _neg?), do: :error
+
+  defp scan_dec_frac_z_leading(<<>>, total, scale, neg?), do: {:ok, total, 1, scale, neg?}
+
+  defp scan_dec_frac_z_leading(<<"0", rest::binary>>, total, scale, neg?) do
+    scan_dec_frac_z_leading(rest, total + 1, scale + 1, neg?)
+  end
+
+  defp scan_dec_frac_z_leading(<<d, rest::binary>>, total, scale, neg?)
+       when d >= ?1 and d <= ?9 do
+    scan_dec_frac_z_sig(rest, total + 1, 1, scale + 1, neg?)
+  end
+
+  defp scan_dec_frac_z_leading(_, _total, _scale, _neg?), do: :error
+
+  defp scan_dec_frac_z_sig(<<>>, total, sig, scale, neg?), do: {:ok, total, sig, scale, neg?}
+
+  defp scan_dec_frac_z_sig(<<d, rest::binary>>, total, sig, scale, neg?)
+       when d >= ?0 and d <= ?9 do
+    scan_dec_frac_z_sig(rest, total + 1, sig + 1, scale + 1, neg?)
+  end
+
+  defp scan_dec_frac_z_sig(_, _total, _sig, _scale, _neg?), do: :error
+
+  # Strict exact decimal parser directly into native BEAM integer:
+  # -?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?
+  defp parse_exact_decimal(<<>>), do: :error
+
+  defp parse_exact_decimal(<<"-", rest::binary>> = full) do
+    parse_dec_int_start(rest, -1, full, 1)
+  end
+
+  defp parse_exact_decimal(bin) do
+    parse_dec_int_start(bin, 1, bin, 0)
+  end
+
+  defp parse_dec_int_start(<<"0">>, _sign, _full, _int_off), do: {:small_int, 0, 1}
+
+  defp parse_dec_int_start(<<"0.", frac::binary>>, sign, full, int_off) do
+    parse_dec_frac_zero_start(frac, sign, full, int_off + 2)
+  end
+
+  defp parse_dec_int_start(<<"0", _::binary>>, _sign, _full, _int_off), do: :error
+
+  defp parse_dec_int_start(<<d, rest::binary>>, sign, full, int_off) when d >= ?1 and d <= ?9 do
+    parse_dec_int(rest, sign, d - ?0, 1, full, int_off)
+  end
+
+  defp parse_dec_int_start(_, _sign, _full, _int_off), do: :error
+
+  defp parse_dec_int(<<>>, sign, acc, digits, _full, _int_off) do
+    {:small_int, sign * acc, digits}
+  end
+
+  defp parse_dec_int(<<".", frac::binary>>, sign, acc, digits, full, int_off) do
+    parse_dec_frac_start(frac, sign, acc, digits, full, int_off, digits)
+  end
+
+  defp parse_dec_int(<<d, rest::binary>>, sign, acc, digits, full, int_off)
+       when d >= ?0 and d <= ?9 do
     if digits < 16 do
-      parse_dec_int(rest, sign, acc * 10 + (d - ?0), digits + 1)
+      parse_dec_int(rest, sign, acc * 10 + (d - ?0), digits + 1, full, int_off)
     else
-      parse_dec_int_big(rest, digits + 1)
+      parse_dec_int_big(rest, sign, digits + 1, full, int_off)
     end
   end
 
-  defp parse_dec_int(_, _sign, _acc, _digits), do: :error
+  defp parse_dec_int(_, _sign, _acc, _digits, _full, _int_off), do: :error
 
-  defp parse_dec_int_big(<<>>, digits), do: {:big, digits}
-
-  defp parse_dec_int_big(<<".", frac::binary>>, digits),
-    do: parse_dec_frac_big_start(frac, digits)
-
-  defp parse_dec_int_big(<<d, rest::binary>>, digits) when d >= ?0 and d <= ?9 do
-    parse_dec_int_big(rest, digits + 1)
+  defp parse_dec_int_big(<<>>, sign, digits, full, int_off) do
+    if digits > 1024, do: Budget.refuse()
+    int_val = :erlang.binary_to_integer(:binary.part(full, int_off, digits))
+    {:int_dec, sign * int_val, 0, digits, digits, sign < 0}
   end
 
-  defp parse_dec_int_big(_, _digits), do: :error
+  defp parse_dec_int_big(<<".", frac::binary>>, sign, int_digits, full, int_off) do
+    parse_dec_frac_big_start(frac, sign, int_digits, full, int_off)
+  end
 
-  defp parse_dec_frac_start(<<d, rest::binary>>, sign, acc, digits) when d >= ?0 and d <= ?9 do
+  defp parse_dec_int_big(<<d, rest::binary>>, sign, digits, full, int_off)
+       when d >= ?0 and d <= ?9 do
+    parse_dec_int_big(rest, sign, digits + 1, full, int_off)
+  end
+
+  defp parse_dec_int_big(_, _sign, _digits, _full, _int_off), do: :error
+
+  defp parse_dec_frac_start(<<d, rest::binary>>, sign, acc, digits, full, int_off, int_len)
+       when d >= ?0 and d <= ?9 do
     if digits < 16 do
-      parse_dec_frac(rest, sign, acc * 10 + (d - ?0), digits + 1, 1)
+      parse_dec_frac(rest, sign, acc * 10 + (d - ?0), digits + 1, 1, full, int_off, int_len)
     else
-      parse_dec_frac_big(rest, digits + 1)
+      parse_dec_frac_big(rest, sign, int_len, 1, full, int_off)
     end
   end
 
-  defp parse_dec_frac_start(_, _sign, _acc, _digits), do: :error
+  defp parse_dec_frac_start(_, _sign, _acc, _digits, _full, _int_off, _int_len), do: :error
 
-  defp parse_dec_frac(<<>>, sign, acc, digits, scale) do
-    if digits <= 16 and scale <= 18 do
-      {:small, sign * acc, scale, digits}
+  defp parse_dec_frac(<<>>, sign, acc, digits, scale, _full, _int_off, _int_len) do
+    {:int_dec, sign * acc, scale, digits, digits, sign < 0}
+  end
+
+  defp parse_dec_frac(<<d, rest::binary>>, sign, acc, digits, scale, full, int_off, int_len)
+       when d >= ?0 and d <= ?9 do
+    if digits < 16 do
+      parse_dec_frac(
+        rest,
+        sign,
+        acc * 10 + (d - ?0),
+        digits + 1,
+        scale + 1,
+        full,
+        int_off,
+        int_len
+      )
     else
-      {:big, digits}
+      parse_dec_frac_big(rest, sign, int_len, scale + 1, full, int_off)
     end
   end
 
-  defp parse_dec_frac(<<d, rest::binary>>, sign, acc, digits, scale) when d >= ?0 and d <= ?9 do
-    if digits < 16 and scale < 18 do
-      parse_dec_frac(rest, sign, acc * 10 + (d - ?0), digits + 1, scale + 1)
+  defp parse_dec_frac(_, _sign, _acc, _digits, _scale, _full, _int_off, _int_len), do: :error
+
+  defp parse_dec_frac_big_start(<<d, rest::binary>>, sign, int_len, full, int_off)
+       when d >= ?0 and d <= ?9 do
+    parse_dec_frac_big(rest, sign, int_len, 1, full, int_off)
+  end
+
+  defp parse_dec_frac_big_start(_, _sign, _int_len, _full, _int_off), do: :error
+
+  defp parse_dec_frac_big(<<>>, sign, int_len, frac_len, full, int_off) do
+    total = int_len + frac_len
+    if total > 1024, do: Budget.refuse()
+    int_val = :erlang.binary_to_integer(:binary.part(full, int_off, int_len))
+    frac_val = :erlang.binary_to_integer(:binary.part(full, int_off + int_len + 1, frac_len))
+    coef = sign * (int_val * pow10(frac_len) + frac_val)
+    {:int_dec, coef, frac_len, total, total, sign < 0}
+  end
+
+  defp parse_dec_frac_big(<<d, rest::binary>>, sign, int_len, frac_len, full, int_off)
+       when d >= ?0 and d <= ?9 do
+    parse_dec_frac_big(rest, sign, int_len, frac_len + 1, full, int_off)
+  end
+
+  defp parse_dec_frac_big(_, _sign, _int_len, _frac_len, _full, _int_off), do: :error
+
+  # Fraction after "0." (sign may be -1 or 1)
+  defp parse_dec_frac_zero_start(<<"0", rest::binary>>, sign, full, frac_off) do
+    parse_dec_frac_zero_lead(rest, sign, 1, full, frac_off)
+  end
+
+  defp parse_dec_frac_zero_start(<<d, rest::binary>>, sign, full, frac_off)
+       when d >= ?1 and d <= ?9 do
+    parse_dec_frac_zero_sig(rest, sign, d - ?0, 1, 1, full, frac_off)
+  end
+
+  defp parse_dec_frac_zero_start(_, _sign, _full, _frac_off), do: :error
+
+  defp parse_dec_frac_zero_lead(<<>>, sign, scale, _full, _frac_off) do
+    {:int_dec, 0, scale, 1 + scale, 1, sign < 0}
+  end
+
+  defp parse_dec_frac_zero_lead(<<"0", rest::binary>>, sign, scale, full, frac_off) do
+    parse_dec_frac_zero_lead(rest, sign, scale + 1, full, frac_off)
+  end
+
+  defp parse_dec_frac_zero_lead(<<d, rest::binary>>, sign, scale, full, frac_off)
+       when d >= ?1 and d <= ?9 do
+    parse_dec_frac_zero_sig(rest, sign, d - ?0, 1, scale + 1, full, frac_off)
+  end
+
+  defp parse_dec_frac_zero_lead(_, _sign, _scale, _full, _frac_off), do: :error
+
+  defp parse_dec_frac_zero_sig(<<>>, sign, acc, sig, scale, _full, _frac_off) do
+    {:int_dec, sign * acc, scale, 1 + scale, sig, sign < 0}
+  end
+
+  defp parse_dec_frac_zero_sig(<<d, rest::binary>>, sign, acc, sig, scale, full, frac_off)
+       when d >= ?0 and d <= ?9 do
+    if sig < 16 do
+      parse_dec_frac_zero_sig(rest, sign, acc * 10 + (d - ?0), sig + 1, scale + 1, full, frac_off)
     else
-      parse_dec_frac_big(rest, digits + 1)
+      parse_dec_frac_zero_big(rest, sign, sig + 1, scale + 1, full, frac_off)
     end
   end
 
-  defp parse_dec_frac(_, _sign, _acc, _digits, _scale), do: :error
+  defp parse_dec_frac_zero_sig(_, _sign, _acc, _sig, _scale, _full, _frac_off), do: :error
 
-  defp parse_dec_frac_big_start(<<d, rest::binary>>, digits) when d >= ?0 and d <= ?9 do
-    parse_dec_frac_big(rest, digits + 1)
+  defp parse_dec_frac_zero_big(<<>>, sign, sig, scale, full, frac_off) do
+    total = 1 + scale
+    if total > 1024, do: Budget.refuse()
+    sig_off = frac_off + (scale - sig)
+    frac_val = :erlang.binary_to_integer(:binary.part(full, sig_off, sig))
+    {:int_dec, sign * frac_val, scale, total, sig, sign < 0}
   end
 
-  defp parse_dec_frac_big_start(_, _digits), do: :error
-
-  defp parse_dec_frac_big(<<>>, digits), do: {:big, digits}
-
-  defp parse_dec_frac_big(<<d, rest::binary>>, digits) when d >= ?0 and d <= ?9 do
-    parse_dec_frac_big(rest, digits + 1)
+  defp parse_dec_frac_zero_big(<<d, rest::binary>>, sign, sig, scale, full, frac_off)
+       when d >= ?0 and d <= ?9 do
+    parse_dec_frac_zero_big(rest, sign, sig + 1, scale + 1, full, frac_off)
   end
 
-  defp parse_dec_frac_big(_, _digits), do: :error
+  defp parse_dec_frac_zero_big(_, _sign, _sig, _scale, _full, _frac_off), do: :error
 
   defp exact_numeric?(v) when is_integer(v), do: true
   defp exact_numeric?(%Decimal{}), do: true
-  defp exact_numeric?(v) when is_binary(v), do: parse_decimal_string(v) != :error
+  defp exact_numeric?(v) when is_binary(v), do: scan_decimal_syntax(v) != :error
   defp exact_numeric?(_), do: false
 
   # ---- Path lookup & update (O(1) fast path for string & existing atom keys) ----
@@ -2062,6 +2702,14 @@ defmodule Selecto.Rule.FastEvaluator do
     do: count_unicode_scalars(rest, n + 1)
 
   defp count_unicode_scalars(<<_::utf8, rest::binary>>, n), do: count_unicode_scalars(rest, n + 1)
+
+  defp nonblank_binary?(<<>>), do: false
+
+  defp nonblank_binary?(<<b, rest::binary>>) when b == ?\s or (b >= ?\t and b <= ?\r),
+    do: nonblank_binary?(rest)
+
+  defp nonblank_binary?(<<b, _::binary>>) when b < 128, do: true
+  defp nonblank_binary?(bin), do: String.trim(bin) != ""
 
   defp primitive_scalar?(v)
        when is_binary(v) or is_integer(v) or is_boolean(v) or is_nil(v),

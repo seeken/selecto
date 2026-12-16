@@ -1,6 +1,7 @@
 defmodule Selecto.Rule.CompiledPlan do
   @moduledoc false
 
+  alias Selecto.Analytics.Native
   alias Selecto.Rule.{Budget, Pattern}
 
   @scopes ~w(input action_input candidate transaction evidence)
@@ -25,10 +26,30 @@ defmodule Selecto.Rule.CompiledPlan do
     1_000_000_000_000_000,
     10_000_000_000_000_000,
     100_000_000_000_000_000,
-    1_000_000_000_000_000_000
+    1_000_000_000_000_000_000,
+    10_000_000_000_000_000_000,
+    100_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000,
+    1_000_000_000_000_000_000_000_000_000_000_000_000,
+    10_000_000_000_000_000_000_000_000_000_000_000_000,
+    100_000_000_000_000_000_000_000_000_000_000_000_000
   }
 
-  defstruct [:binding_count, :by_scope_op, :by_scope_first]
+  defstruct [:binding_count, :by_scope_op, :by_scope_first, :native_ref]
 
   def build(%{bindings: bindings}) when map_size(bindings) == 0 or map_size(bindings) > 1000,
     do: nil
@@ -57,9 +78,30 @@ defmodule Selecto.Rule.CompiledPlan do
           matched = Enum.filter(sorted_bindings, &matches_scope_op?(&1, scope, op)),
           matched != [],
           into: %{} do
-        norm_locs = build_norm_locs(matched)
         has_action_filter = scope == "action_input" and Enum.any?(matched, &(&1.action != nil))
-        {{scope, op}, {matched, norm_locs, has_action_filter}}
+
+        val =
+          if has_action_filter do
+            actions =
+              matched
+              |> Enum.map(& &1.action)
+              |> Enum.reject(&is_nil/1)
+              |> Enum.uniq()
+
+            action_map =
+              Map.new(actions, fn act ->
+                bs = Enum.filter(matched, &(&1.action == nil or &1.action == act))
+                {act, build_group_entry(bs)}
+              end)
+
+            nil_bs = Enum.filter(matched, &(&1.action == nil))
+            fallback_entry = if nil_bs == [], do: nil, else: build_group_entry(nil_bs)
+            {:by_action, action_map, fallback_entry}
+          else
+            {:direct, build_group_entry(matched)}
+          end
+
+        {{scope, op}, val}
       end
 
     by_scope_first =
@@ -179,8 +221,10 @@ defmodule Selecto.Rule.CompiledPlan do
       normalizer: cnorm,
       test: cdef.test,
       test_cost: cdef.artifact_cost,
+      test_pf: compile_preflight_meta(cdef.test),
       condition: compiled_cond,
       condition_cost: cond_cost,
+      cond_pf: if(compiled_cond, do: compile_preflight_meta(compiled_cond), else: nil),
       has_pattern?:
         has_pattern?(cdef.test) or (compiled_cond != nil and has_pattern?(compiled_cond)),
       default_msg: cdef.message_default,
@@ -297,10 +341,13 @@ defmodule Selecto.Rule.CompiledPlan do
     cost = measure_value_cost(paths)
 
     fast_keys =
-      if Enum.all?(paths, &match?([_], &1)) do
-        Enum.map(paths, fn [k] -> k end)
-      else
-        nil
+      case paths do
+        [[k1]] -> {:k1, k1}
+        [[k1], [k2]] -> {:k2, k1, k2}
+        [[k1], [k2a, k2b]] -> {:k1_k2, k1, k2a, k2b}
+        [[k1a, k1b], [k2]] -> {:k2_k1, k1a, k1b, k2}
+        [p1, p2] -> {:p2, p1, p2}
+        _ -> nil
       end
 
     {:coll_unique_by, paths, fast_keys, cost}
@@ -389,20 +436,271 @@ defmodule Selecto.Rule.CompiledPlan do
   defp compile_num(%{decimal: %Decimal{coef: coef, exp: exp, sign: sign} = d, value: str}) do
     digits = digit_count(coef)
     size = if exp < 0, do: max(digits, 1 - exp) + 2, else: digits + exp
+    signed = if sign < 0, do: -coef, else: coef
 
     cond do
       exp == 0 and coef <= @max_small_int ->
-        signed = if sign < 0, do: -coef, else: coef
         {:small_int, signed, d, str, size}
 
-      exp < 0 and -exp <= 18 and coef <= @max_small_int ->
+      exp <= 0 ->
         scale = -exp
-        signed = if sign < 0, do: -coef, else: coef
-        {:small_dec, signed, scale, elem(@pow10, scale), d, str, size}
+        pow = if scale <= 38, do: elem(@pow10, scale), else: nil
+        {:int_dec, signed, scale, pow, d, str, size}
 
       true ->
-        {:big_dec, d, str, size}
+        scaled = signed * pow10(exp)
+        {:int_dec, scaled, 0, 1, d, str, size}
     end
+  end
+
+  defp pow10(n) when n <= 38, do: elem(@pow10, n)
+  defp pow10(n), do: Integer.pow(10, n)
+
+  defp build_group_entry(bindings) do
+    norm_locs = build_norm_locs(bindings)
+    batch_meta = build_batch_meta(bindings)
+    all_passed = Enum.map(bindings, & &1.passed_outcome)
+    all_pending = Enum.map(bindings, & &1.pending_obligation)
+    all_pending_disp = if Enum.any?(bindings, & &1.required?), do: :pending, else: :passed
+    native_ref = compile_native_group(bindings, norm_locs, batch_meta)
+    {bindings, norm_locs, batch_meta, native_ref, all_passed, all_pending, all_pending_disp}
+  end
+
+  defp compile_native_group(bindings, norm_locs, {_count, _sum, any_lim?}) do
+    if Native.loaded?() do
+      try do
+        {path_ids, unique_count} =
+          Enum.reduce(bindings, {%{}, 0}, fn cb, {acc, idx} ->
+            if Map.has_key?(acc, cb.path) do
+              {acc, idx}
+            else
+              {Map.put(acc, cb.path, idx), idx + 1}
+            end
+          end)
+
+        loc_ids =
+          norm_locs
+          |> Enum.with_index()
+          |> Map.new(fn {loc, idx} -> {loc.location, idx} end)
+
+        norm_specs =
+          Enum.map(norm_locs, fn loc ->
+            step_codes =
+              Enum.map(loc.normalizer.steps, fn
+                :trim -> 1
+                :uppercase -> 2
+                :lowercase -> 3
+                :nfc -> 4
+                :line_endings -> 5
+                :empty_to_null -> 6
+                _ -> throw(:unsupported)
+              end)
+
+            {loc.path, stage_id!(loc.stage), bool_int(loc.requires_authority?),
+             cost_int(loc.normalizer.artifact_cost), step_codes}
+          end)
+
+        binding_specs =
+          Enum.map(bindings, fn cb ->
+            pgid = Map.fetch!(path_ids, cb.path)
+            nl_idx = Map.get(loc_ids, cb.location, -1)
+
+            {cb.path, pgid, nl_idx, stage_id!(cb.stage), bool_int(cb.required?),
+             bool_int(cb.requires_authority?), cost_int(cb.test_cost),
+             cost_int(cb.condition_cost), encode_pf(cb.test_pf),
+             cb.cond_pf && encode_pf(cb.cond_pf), encode_ast!(cb.test),
+             cb.condition && encode_ast!(cb.condition)}
+          end)
+
+        spec = {binding_specs, norm_specs, unique_count, bool_int(any_lim?)}
+
+        case Native.compile_rules_group(spec) do
+          {:ok, ref} -> ref
+          _ -> nil
+        end
+      catch
+        :unsupported -> nil
+      end
+    else
+      nil
+    end
+  end
+
+  defp stage_id!("input"), do: 0
+  defp stage_id!("action_input"), do: 1
+  defp stage_id!("candidate"), do: 2
+  defp stage_id!("transaction"), do: 3
+  defp stage_id!("evidence"), do: 4
+  defp stage_id!(_), do: throw(:unsupported)
+
+  defp bool_int(true), do: 1
+  defp bool_int(_), do: 0
+
+  defp cost_int(:limit_exceeded), do: -1
+  defp cost_int(n) when is_integer(n), do: n
+
+  defp encode_pf({n, d, p, deep?}), do: {n, d, p, bool_int(deep?)}
+
+  defp encode_num!({:small_int, _signed, _d, str, size}), do: {str, size}
+  defp encode_num!({:int_dec, _signed, _scale, _pow, _d, str, size}), do: {str, size}
+  defp encode_num!(_), do: throw(:unsupported)
+
+  defp encode_ast!({:presence_required}), do: {:presence_required}
+  defp encode_ast!({:presence_non_null}), do: {:presence_non_null}
+  defp encode_ast!({:presence_absent}), do: {:presence_absent}
+
+  defp encode_ast!({:type_is, kind}) do
+    code =
+      case kind do
+        :text -> 0
+        :integer -> 1
+        :decimal -> 2
+        :boolean -> 3
+        :collection -> 4
+        :object -> 5
+        _ -> throw(:unsupported)
+      end
+
+    {:type_is, code}
+  end
+
+  defp encode_ast!({:text_nonblank}), do: {:text_nonblank}
+  defp encode_ast!({:text_length, ex, mn, mx}), do: {:text_length, ex, mn, mx}
+
+  defp encode_ast!({:text_pattern, %Pattern{} = pat, "full"}) when is_binary(pat.dfa_full) do
+    {:text_pattern, pat.dfa_full, pat.accept_full, pat.state_count, 0}
+  end
+
+  defp encode_ast!({:text_pattern, %Pattern{} = pat, "search"}) when is_binary(pat.dfa_search) do
+    {:text_pattern, pat.dfa_search, pat.accept_search, pat.state_count, 1}
+  end
+
+  defp encode_ast!({:text_prefix, s}), do: {:text_prefix, s}
+  defp encode_ast!({:text_suffix, s}), do: {:text_suffix, s}
+  defp encode_ast!({:text_contains, s}), do: {:text_contains, s}
+
+  defp encode_ast!({:num_cmp, op, bound}) do
+    code =
+      case op do
+        :gt -> 0
+        :gte -> 1
+        :lt -> 2
+        :lte -> 3
+      end
+
+    {:num_cmp, code, encode_num!(bound)}
+  end
+
+  defp encode_ast!({:num_range, mn, mx, inc_mn, inc_mx}) do
+    {:num_range, encode_num!(mn), encode_num!(mx), bool_int(inc_mn), bool_int(inc_mx)}
+  end
+
+  defp encode_ast!({:num_integer}), do: {:num_integer}
+  defp encode_ast!({:num_multiple_of, factor}), do: {:num_multiple_of, encode_num!(factor)}
+
+  defp encode_ast!({:value_eq, expected, cost}) do
+    if not nif_scalar?(expected), do: throw(:unsupported)
+    {:value_eq, expected, cost_int(cost)}
+  end
+
+  defp encode_ast!({:value_neq, expected, cost}) do
+    if not nif_scalar?(expected), do: throw(:unsupported)
+    {:value_neq, expected, cost_int(cost)}
+  end
+
+  defp encode_ast!({:membership_in, values, cost, _fast_set}) do
+    if not Enum.all?(values, &nif_scalar?/1), do: throw(:unsupported)
+    {:membership_in, values, cost_int(cost)}
+  end
+
+  defp encode_ast!({:membership_not_in, values, cost, _fast_set}) do
+    if not Enum.all?(values, &nif_scalar?/1), do: throw(:unsupported)
+    {:membership_not_in, values, cost_int(cost)}
+  end
+
+  defp encode_ast!({:coll_count, ex, mn, mx}), do: {:coll_count, ex, mn, mx}
+
+  defp encode_ast!({:coll_sum, path, _sk, ex, mn, mx}) do
+    {:coll_sum, path, ex && encode_num!(ex), mn && encode_num!(mn), mx && encode_num!(mx)}
+  end
+
+  defp encode_ast!({:coll_unique_by, paths, _fk, cost}) do
+    {:coll_unique_by, paths, cost_int(cost)}
+  end
+
+  defp encode_ast!({:compare_path, path, _sk, cmp}) do
+    code =
+      case cmp do
+        :eq -> 0
+        :neq -> 1
+        :gt -> 2
+        :gte -> 3
+        :lt -> 4
+        :lte -> 5
+      end
+
+    {:compare_path, path, code}
+  end
+
+  defp encode_ast!({:path_test, path, _sk, nested}) do
+    {:path_test, path, encode_ast!(nested)}
+  end
+
+  defp encode_ast!({:all, kids}), do: {:all, Enum.map(kids, &encode_ast!/1)}
+  defp encode_ast!({:any, kids}), do: {:any, Enum.map(kids, &encode_ast!/1)}
+  defp encode_ast!({:not, kid}), do: {:not, encode_ast!(kid)}
+  defp encode_ast!(_), do: throw(:unsupported)
+
+  defp nif_scalar?(v) when is_binary(v) or is_boolean(v) or is_nil(v), do: true
+
+  defp nif_scalar?(v) when is_integer(v),
+    do: v >= -9_223_372_036_854_775_808 and v <= 9_223_372_036_854_775_807
+
+  defp nif_scalar?(_), do: false
+
+  defp build_batch_meta(bindings) do
+    {count, cost_sum, limit?} =
+      Enum.reduce(bindings, {0, 0, false}, fn cb, {c, s, lim} ->
+        if lim or cb.test_cost == :limit_exceeded or cb.condition_cost == :limit_exceeded do
+          {c + 1, s, true}
+        else
+          {c + 1, s + cb.test_cost + cb.condition_cost, false}
+        end
+      end)
+
+    {count, cost_sum, limit?}
+  end
+
+  defp compile_preflight_meta(test) do
+    {nodes, decs, pats, deep?} = preflight_stats(test)
+    {nodes, decs, pats, deep?}
+  end
+
+  defp preflight_stats({:all, kids}), do: sum_preflight_stats(kids, {1, 0, 0, false})
+  defp preflight_stats({:any, kids}), do: sum_preflight_stats(kids, {1, 0, 0, false})
+
+  defp preflight_stats({:not, kid}) do
+    {n, d, p, deep?} = preflight_stats(kid)
+    {n + 1, d, p, deep?}
+  end
+
+  defp preflight_stats({:path_test, _, _, _}), do: {1, 0, 0, true}
+  defp preflight_stats({:object_shape, _, _, _, _}), do: {1, 0, 0, true}
+  defp preflight_stats({:coll_sum, _, _, _, _, _}), do: {1, 0, 0, true}
+  defp preflight_stats({:compare_path, _, _, _}), do: {1, 0, 0, true}
+  defp preflight_stats({:num_cmp, _, _}), do: {1, 1, 0, false}
+  defp preflight_stats({:num_range, _, _, _, _}), do: {1, 1, 0, false}
+  defp preflight_stats({:num_integer}), do: {1, 1, 0, false}
+  defp preflight_stats({:num_multiple_of, _}), do: {1, 1, 0, false}
+  defp preflight_stats({:type_is, :decimal}), do: {1, 1, 0, false}
+  defp preflight_stats({:text_pattern, _, _}), do: {1, 0, 1, false}
+  defp preflight_stats(_), do: {1, 0, 0, false}
+
+  defp sum_preflight_stats([], acc), do: acc
+
+  defp sum_preflight_stats([kid | rest], {n, d, p, deep?}) do
+    {kn, kd, kp, kdeep?} = preflight_stats(kid)
+    sum_preflight_stats(rest, {n + kn, d + kd, p + kp, deep? or kdeep?})
   end
 
   defp digit_count(0), do: 1

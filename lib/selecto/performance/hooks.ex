@@ -158,6 +158,51 @@ defmodule Selecto.Performance.Hooks do
   defp do_with_hooks(selecto, execution_fn, options) do
     compiled = Keyword.get(options, :compiled)
 
+    if compiled != nil and not Keyword.get(options, :cache, false) and not any_hooks_registered?() do
+      fast_with_hooks(selecto, execution_fn, compiled, options)
+    else
+      full_with_hooks(selecto, execution_fn, compiled, options)
+    end
+  end
+
+  defp fast_with_hooks(selecto, execution_fn, compiled, options) do
+    %{sql: sql, params: params, aliases: aliases, built_at: query_built_at} = compiled
+
+    context =
+      if Keyword.get(options, :include_aliases, false),
+        do: %{aliases: aliases},
+        else: %{}
+
+    execution_result = invoke_execution_fn(execution_fn, selecto, sql, params, context)
+
+    if Selecto.Telemetry.has_exact_handlers?([[:selecto, :query, :complete]]) do
+      completed_at = System.monotonic_time(:millisecond)
+      started_at = compiled_started_at(compiled)
+
+      :telemetry.execute(
+        [:selecto, :query, :complete],
+        %{
+          duration: completed_at - started_at,
+          execution_time: completed_at - query_built_at
+        },
+        %{
+          query_id: current_query_id(),
+          cache_hit: false
+        }
+      )
+    end
+
+    execution_result
+  end
+
+  defp any_hooks_registered? do
+    case :ets.whereis(@hooks_table) do
+      :undefined -> false
+      table -> :ets.info(table, :size) > 0
+    end
+  end
+
+  defp full_with_hooks(selecto, execution_fn, compiled, options) do
     context = %{
       selecto: Selecto.ReadClock.release(selecto),
       options: options,
@@ -582,17 +627,19 @@ defmodule Selecto.Performance.Hooks do
   end
 
   defp record_metrics(context) do
-    :telemetry.execute(
-      [:selecto, :query, :complete],
-      %{
-        duration: context.total_time,
-        execution_time: context.execution_time
-      },
-      %{
-        query_id: context.query_id,
-        cache_hit: context[:cache_hit] || false
-      }
-    )
+    if Selecto.Telemetry.has_exact_handlers?([[:selecto, :query, :complete]]) do
+      :telemetry.execute(
+        [:selecto, :query, :complete],
+        %{
+          duration: context.total_time,
+          execution_time: context.execution_time
+        },
+        %{
+          query_id: context.query_id,
+          cache_hit: context[:cache_hit] || false
+        }
+      )
+    end
   end
 
   defp format_analysis(analysis) do

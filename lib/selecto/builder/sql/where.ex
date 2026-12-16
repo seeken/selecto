@@ -563,14 +563,16 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {field, {comp, value}})
        when is_binary(field) and
               comp in [:gt, :lt, :gte, :lte, :eq, :ne, :=, :!=, :<, :>, :<=, :>=] do
-    domain = selecto.config
+    if :binary.match(field, ".") == :nomatch do
+      build_regular_comparison(selecto, field, comp, value)
+    else
+      case Json.parse_field_reference(field, selecto.config) do
+        {:json_path, column, path} ->
+          build_json_comparison(selecto, column, path, comp, value)
 
-    case Json.parse_field_reference(field, domain) do
-      {:json_path, column, path} ->
-        build_json_comparison(selecto, column, path, comp, value)
-
-      {:regular, _} ->
-        build_regular_comparison(selecto, field, comp, value)
+        {:regular, _} ->
+          build_regular_comparison(selecto, field, comp, value)
+      end
     end
   end
 
@@ -619,28 +621,16 @@ defmodule Selecto.Builder.Sql.Where do
 
   # Structured-value path with :in operator.
   defp do_build(selecto, {field, {:in, list}}) when is_binary(field) and is_list(list) do
-    domain = selecto.config
+    if :binary.match(field, ".") == :nomatch do
+      build_regular_in(selecto, field, list)
+    else
+      case Json.parse_field_reference(field, selecto.config) do
+        {:json_path, column, path} ->
+          build_json_in(selecto, column, path, list)
 
-    case Json.parse_field_reference(field, domain) do
-      {:json_path, column, path} ->
-        build_json_in(selecto, column, path, list)
-
-      {:regular, _} ->
-        conf = field_conf(selecto, field)
-        {sel, join, param} = Select.prep_selector(selecto, field)
-        typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
-
-        in_clause =
-          identity_list(selecto, conf, field, sel, typed_values, false) ||
-            build_list_clause(
-              selecto,
-              sel,
-              typed_values,
-              false,
-              exact?(selecto, conf, field)
-            )
-
-        {List.wrap(conf.requires_join) ++ List.wrap(join), in_clause, param}
+        {:regular, _} ->
+          build_regular_in(selecto, field, list)
+      end
     end
   end
 
@@ -864,25 +854,16 @@ defmodule Selecto.Builder.Sql.Where do
 
   # Generic field equality with structured-value dot notation.
   defp do_build(selecto, {field, value}) when is_binary(field) do
-    domain = selecto.config
+    if :binary.match(field, ".") == :nomatch do
+      build_regular_equality(selecto, field, value)
+    else
+      case Json.parse_field_reference(field, selecto.config) do
+        {:json_path, column, path} ->
+          build_json_equality(selecto, column, path, value)
 
-    case Json.parse_field_reference(field, domain) do
-      {:json_path, column, path} ->
-        build_json_equality(selecto, column, path, value)
-
-      {:regular, _} ->
-        conf = field_conf(selecto, field)
-        {sel, join, param} = Select.prep_selector(selecto, field)
-
-        {List.wrap(conf.requires_join) ++ List.wrap(join),
-         comparison_clause(
-           selecto,
-           conf,
-           field,
-           sel,
-           "=",
-           {:param, to_field_value(selecto, conf, value)}
-         ), param}
+        {:regular, _} ->
+          build_regular_equality(selecto, field, value)
+      end
     end
   end
 
@@ -1061,9 +1042,37 @@ defmodule Selecto.Builder.Sql.Where do
     {[], [" ", extraction, " BETWEEN ", {:param, min}, " AND ", {:param, max}, " "], []}
   end
 
+  defp build_regular_equality(selecto, field, value) do
+    {conf, sel, joins, param} = prep_regular_field(selecto, field)
+
+    {joins,
+     comparison_clause(
+       selecto,
+       conf,
+       field,
+       sel,
+       "=",
+       {:param, to_field_value(selecto, conf, value)}
+     ), param}
+  end
+
+  defp build_regular_in(selecto, field, list) do
+    {conf, sel, joins, param} = prep_regular_field(selecto, field)
+    typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
+
+    in_clause =
+      if ExactCompare.in_scope?() do
+        identity_list(selecto, conf, field, sel, typed_values, false) ||
+          build_list_clause(selecto, sel, typed_values, false, exact?(selecto, conf, field))
+      else
+        build_list_clause(selecto, sel, typed_values, false, false)
+      end
+
+    {joins, in_clause, param}
+  end
+
   defp build_regular_comparison(selecto, field, comp, value) do
-    conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {conf, sel, joins, param} = prep_regular_field(selecto, field)
 
     sql_op =
       case comp do
@@ -1076,7 +1085,7 @@ defmodule Selecto.Builder.Sql.Where do
         other -> to_string(other)
       end
 
-    {List.wrap(conf.requires_join) ++ List.wrap(join),
+    {joins,
      comparison_clause(
        selecto,
        conf,
@@ -1085,6 +1094,24 @@ defmodule Selecto.Builder.Sql.Where do
        sql_op,
        {:param, to_field_value(selecto, conf, value)}
      ), param}
+  end
+
+  defp prep_regular_field(selecto, field) do
+    set = Map.get(selecto, :set)
+    dynamic_columns = if is_map(set), do: Map.get(set, :dynamic_columns, %{}), else: %{}
+
+    with true <- map_size(dynamic_columns) == 0,
+         %{} = conf <- fast_config_column(selecto, field),
+         nil <- Map.get(conf, :select),
+         :selecto_root <- conf.requires_join do
+      sel = [build_selector_string(selecto, :selecto_root, conf.field)]
+      {conf, sel, [:selecto_root], []}
+    else
+      _ ->
+        conf = field_conf(selecto, field)
+        {sel, join, param} = Select.prep_selector(selecto, field)
+        {conf, sel, List.wrap(conf.requires_join) ++ List.wrap(join), param}
+    end
   end
 
   defp get_root_alias(selecto) do
@@ -1313,6 +1340,31 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
+  defp to_field_value(_selecto, %{type: type} = conf, value)
+       when type in [:id, :integer] and is_integer(value) and
+              not is_map_key(conf, :presentation_type) and
+              not is_map_key(conf, "presentation_type") do
+    value
+  end
+
+  defp to_field_value(selecto, %{type: type} = conf, value)
+       when type in [:string, :text] and is_binary(value) and
+              not is_map_key(conf, :presentation_type) and
+              not is_map_key(conf, "presentation_type") do
+    raw_literal!(selecto, conf, value)
+
+    if String.valid?(value) and :binary.match(value, <<0>>) == :nomatch,
+      do: value,
+      else: invalid_filter_value!(type, "Filter value is not valid text")
+  end
+
+  defp to_field_value(_selecto, %{type: :boolean} = conf, value)
+       when is_boolean(value) and
+              not is_map_key(conf, :presentation_type) and
+              not is_map_key(conf, "presentation_type") do
+    value
+  end
+
   defp to_field_value(selecto, conf, value) do
     # 2 FINAL: a scope literal is checked as written, before the declared
     # type parses it (" 1", "+1" and "-0" would otherwise become 1 and 0).
@@ -1492,27 +1544,31 @@ defmodule Selecto.Builder.Sql.Where do
   # A host, trusted, required or tenant comparison on a column stored as
   # TIMESTAMP compiles zone-independently (ExactCompare.storage_kind/4); every other comparison renders as before.
   defp comparison_clause(selecto, conf, field, sel, operator, {:param, typed} = right) do
-    value = plain_value(typed)
+    if ExactCompare.in_scope?() do
+      value = plain_value(typed)
 
-    case identity_kind(selecto, conf, field) do
-      :duck_text ->
-        ExactCompare.bytes_compare(sel, operator, value)
+      case identity_kind(selecto, conf, field) do
+        :duck_text ->
+          ExactCompare.bytes_compare(sel, operator, value)
 
-      :timestamp ->
-        ExactCompare.unix_compare(sel, operator, value)
+        :timestamp ->
+          ExactCompare.unix_compare(sel, operator, value)
 
-      # Character storage compares utf8mb4 bytes under every operator,
-      # whatever the declared type (an integer-declared VARCHAR
-      # never matches '01' or ' 1').
-      :mysql_text ->
-        ExactCompare.binary_compare(sel, operator, value)
+        # Character storage compares utf8mb4 bytes under every operator,
+        # whatever the declared type (an integer-declared VARCHAR
+        # never matches '01' or ' 1').
+        :mysql_text ->
+          ExactCompare.binary_compare(sel, operator, value)
 
-      :unresolved ->
-        unresolved!()
+        :unresolved ->
+          unresolved!()
 
-      _plain ->
-        exact_literals!(selecto, conf, field, [value])
-        plain_comparison_clause(selecto, conf, field, sel, operator, right)
+        _plain ->
+          exact_literals!(selecto, conf, field, [value])
+          plain_comparison_clause(selecto, conf, field, sel, operator, right)
+      end
+    else
+      TypedOperator.compare(selecto, sel, operator, right)
     end
   end
 
@@ -1870,6 +1926,9 @@ defmodule Selecto.Builder.Sql.Where do
       nil ->
         nil
 
+      %{requires_join: _, field: _} = value ->
+        value
+
       value ->
         value
         |> Map.put_new(:requires_join, :selecto_root)
@@ -2112,33 +2171,29 @@ defmodule Selecto.Builder.Sql.Where do
   defp escape_like_literal(value),
     do: String.replace(value, ~r/[!%_\[]/u, fn character -> "!" <> character end)
 
+  defp build_conjunction(_selecto, _conj, []), do: {[], [], []}
+
+  defp build_conjunction(selecto, _conj, [f]) do
+    {j, c, p} = build(selecto, f)
+    {[j], ["(", ["(", c, ")"], ")"], p}
+  end
+
   defp build_conjunction(selecto, conj, filters) do
-    # Handle empty filter list - return empty result to avoid empty WHERE clauses
-    if Enum.empty?(filters) do
-      {[], [], []}
-    else
-      {joins, clauses, param_chunks} =
-        Enum.reduce(filters, {[], [], []}, fn
-          f, {joins, clauses, param_chunks} ->
-            {j, c, p} = build(selecto, f)
-            {[j | joins], [c | clauses], [p | param_chunks]}
-        end)
+    conj_str = if conj == "and", do: " and ", else: " #{conj} "
+    {joins, clause_parts, params} = build_conjunction_loop(selecto, conj_str, filters, [], [], [])
+    {joins, ["(", clause_parts, ")"], params}
+  end
 
-      joins = Enum.reverse(joins)
-      clauses = Enum.reverse(clauses)
-      params = param_chunks |> Enum.reverse() |> List.flatten()
+  defp build_conjunction_loop(_selecto, _conj_str, [], joins, clauses, params) do
+    {Enum.reverse(joins), Enum.reverse(clauses), Enum.reverse(params)}
+  end
 
-      clause_parts = Enum.map(clauses, fn c -> ["(", c, ")"] end)
-      conj_str = " #{conj} "
-
-      final_clause = [
-        "(",
-        Enum.intersperse(clause_parts, conj_str),
-        ")"
-      ]
-
-      {joins, final_clause, params}
-    end
+  defp build_conjunction_loop(selecto, conj_str, [f | rest], joins, clauses, params) do
+    {j, c, p} = build(selecto, f)
+    part = ["(", c, ")"]
+    clauses = if clauses == [], do: [part], else: [part, conj_str | clauses]
+    params = if p == [], do: params, else: Enum.reverse(p, params)
+    build_conjunction_loop(selecto, conj_str, rest, [j | joins], clauses, params)
   end
 
   defp same_field_scalars([{field, value} | _] = filters)

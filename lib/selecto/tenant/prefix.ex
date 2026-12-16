@@ -2,6 +2,8 @@ defmodule Selecto.Tenant.Prefix do
   @moduledoc false
 
   # A prefix is read routing metadata, never portable write authority.
+  def attached(%{tenant: nil}), do: nil
+  def attached(%{tenant: %{prefix: prefix}}), do: prefix
   def attached(selecto), do: (Selecto.Tenant.tenant(selecto) || %{})[:prefix]
 
   def identifier(nil), do: :ok
@@ -13,6 +15,8 @@ defmodule Selecto.Tenant.Prefix do
   end
 
   def identifier(_), do: error(:invalid_identifier, "invalid SQL identifier")
+
+  def execution(%{tenant: nil}, []), do: :ok
 
   def execution(selecto, opts) do
     prefix = attached(selecto)
@@ -64,7 +68,14 @@ defmodule Selecto.Tenant.Prefix do
        do: false
 
   defp prefix_present?([]), do: false
-  defp prefix_present?(list) when is_list(list), do: Enum.any?(list, &prefix_present?/1)
+
+  defp prefix_present?([head | tail]),
+    do: prefix_present?(head) or prefix_present?(tail)
+
+  defp prefix_present?({a, b})
+       when (is_binary(a) or is_atom(a) or is_number(a)) and
+              (is_binary(b) or is_atom(b) or is_number(b)),
+       do: false
 
   defp prefix_present?({a, b}), do: prefix_present?(a) or prefix_present?(b)
 
@@ -78,9 +89,14 @@ defmodule Selecto.Tenant.Prefix do
   defp prefix_present?(map) when is_map(map) and map_size(map) == 0, do: false
 
   defp prefix_present?(map) when is_map(map),
-    do: Enum.any?(map, fn {_key, value} -> prefix_present?(value) end)
+    do: prefix_present_iter?(:maps.next(:maps.iterator(map)))
 
   defp prefix_present?(_), do: false
+
+  defp prefix_present_iter?(:none), do: false
+
+  defp prefix_present_iter?({_key, value, next}),
+    do: prefix_present?(value) or prefix_present_iter?(:maps.next(next))
 
   defp tuple_prefix_present?(_tuple, index) when index < 0, do: false
 

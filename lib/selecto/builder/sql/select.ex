@@ -1145,7 +1145,7 @@ defmodule Selecto.Builder.Sql.Select do
       when is_binary(selector) or is_atom(selector) do
     selector = if is_atom(selector), do: Atom.to_string(selector), else: selector
 
-    if regular_selector?(selector, selecto.config) do
+    if :binary.match(selector, ".") == :nomatch or regular_selector?(selector, selecto.config) do
       prep_regular_selector(selecto, selector, retarget_aliases)
     else
       case Json.parse_field_reference(selector, selecto.config) do
@@ -1309,18 +1309,28 @@ defmodule Selecto.Builder.Sql.Select do
   # Standard field resolution for non-JSON paths.
   defp prep_regular_selector(selecto, selector, retarget_aliases) do
     # First check if it's a dynamic column (from UNNEST, CTE, etc.)
-    set = Map.get(selecto, :set) || %{}
+    set = Map.get(selecto, :set)
     dynamic_columns = if is_map(set), do: Map.get(set, :dynamic_columns, %{}), else: %{}
 
-    conf = fast_field_config(selecto, selector, dynamic_columns)
+    if map_size(dynamic_columns) > 0 and Map.has_key?(dynamic_columns, selector) do
+      {[Provenance.reference(selector)], :selecto_root, []}
+    else
+      conf =
+        case lookup_config_column(selecto, selector) do
+          nil -> Selecto.field(selecto, selector)
+          found -> found
+        end
 
-    # Handle case where field configuration doesn't exist
-    if conf == nil do
-      raise build_missing_field_error(selecto, selector, dynamic_columns)
+      if conf == nil do
+        raise build_missing_field_error(selecto, selector, dynamic_columns)
+      end
+
+      prep_configured_selector(selecto, selector, retarget_aliases, conf)
     end
-
-    prep_configured_selector(selecto, selector, retarget_aliases, conf, dynamic_columns)
   end
+
+  defp display_fallback_sql(_selecto, :selecto_root, _join_alias, _field, _retarget_aliases),
+    do: nil
 
   defp display_fallback_sql(selecto, join_id, join_alias, field, retarget_aliases) do
     joins = selecto.config.joins || %{}
@@ -1352,47 +1362,18 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
-  defp fast_field_config(selecto, selector, dynamic_columns) do
-    if Map.has_key?(dynamic_columns, selector) do
-      %{
-        name: selector,
-        field: selector,
-        requires_join: nil,
-        select: nil
-      }
-    else
-      case fast_config_column(selecto, selector) do
-        nil -> Selecto.field(selecto, selector)
-        conf -> conf
-      end
-    end
-  end
-
-  defp fast_config_column(selecto, selector) do
+  defp lookup_config_column(selecto, selector) do
     columns = Map.get(selecto.config, :columns, %{})
 
-    conf =
-      Map.get(columns, selector) ||
+    case Map.get(columns, selector) do
+      nil ->
         case safe_existing_atom(selector) do
           nil -> nil
           atom_key -> Map.get(columns, atom_key)
         end
 
-    normalize_fast_column_conf(conf, selector)
-  end
-
-  defp normalize_fast_column_conf(nil, _selector), do: nil
-
-  defp normalize_fast_column_conf(conf, selector) do
-    conf
-    |> Map.put_new(:requires_join, :selecto_root)
-    |> Map.put_new(:field, fallback_field_name(conf, selector))
-  end
-
-  defp fallback_field_name(conf, selector) do
-    case Map.get(conf, :field) do
-      nil -> Map.get(conf, :name, selector)
-      value -> value
+      conf ->
+        conf
     end
   end
 
@@ -2325,21 +2306,29 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp host_exact_field(_selecto, _field), do: nil
 
-  defp prep_configured_selector(selecto, selector, retarget_aliases, conf, dynamic_columns) do
+  defp prep_configured_selector(selecto, selector, retarget_aliases, conf) do
     case Map.get(conf, :select) do
       nil ->
         # Use the database field name (field property) instead of display name (name property)
-        field_name = Map.get(conf, :field) || Map.get(conf, :name)
+        field_name = Map.get(conf, :field) || Map.get(conf, :name, selector)
+        requires_join = Map.get(conf, :requires_join, :selecto_root)
 
-        # For dynamic columns, use them directly without table qualification
-        prep_column_selector(
-          selecto,
-          selector,
-          retarget_aliases,
-          conf,
-          dynamic_columns,
-          field_name
-        )
+        join_alias =
+          if map_size(retarget_aliases) == 0,
+            do: requires_join,
+            else: Map.get(retarget_aliases, requires_join, requires_join)
+
+        field_iodata =
+          display_fallback_sql(
+            selecto,
+            requires_join,
+            join_alias,
+            field_name,
+            retarget_aliases
+          ) ||
+            [build_selector_string(selecto, join_alias, field_name)]
+
+        {field_iodata, requires_join, []}
 
       sub when is_binary(sub) ->
         # If the select value is a string, treat it as literal SQL
@@ -2347,40 +2336,11 @@ defmodule Selecto.Builder.Sql.Select do
         unless Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\z/, sub),
           do: Provenance.mark()
 
-        {[sub], conf.requires_join || :selecto_root, []}
+        {[sub], Map.get(conf, :requires_join) || :selecto_root, []}
 
       sub ->
         # For other selector types, process recursively
         prep_selector(selecto, sub, retarget_aliases)
-    end
-  end
-
-  defp prep_column_selector(
-         selecto,
-         selector,
-         retarget_aliases,
-         conf,
-         dynamic_columns,
-         field_name
-       ) do
-    if Map.has_key?(dynamic_columns, selector) do
-      # Dynamic columns from UNNEST don't need table qualification
-      {[Provenance.reference(field_name)], :selecto_root, []}
-    else
-      # Check if retargeting remaps this join alias.
-      join_alias = Map.get(retarget_aliases, conf.requires_join, conf.requires_join)
-
-      field_iodata =
-        display_fallback_sql(
-          selecto,
-          conf.requires_join,
-          join_alias,
-          field_name,
-          retarget_aliases
-        ) ||
-          [build_selector_string(selecto, join_alias, field_name)]
-
-      {field_iodata, conf.requires_join, []}
     end
   end
 

@@ -78,13 +78,72 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
   @spec analyze(Selecto.t(), keyword()) :: analysis_result()
   def analyze(selecto, opts \\ []), do: do_analyze(selecto, opts, :resolve)
 
+  defp simple_complexity_result(join_count) do
+    {:ok,
+     %__MODULE__{
+       score: join_count * 10,
+       warnings: [],
+       blocking_issues: [],
+       recommendations: [],
+       details: %{
+         max_score: @max_complexity_score,
+         max_joins: @max_joins,
+         max_in_clause_size: 0,
+         join_count: join_count,
+         subselect_count: 0,
+         leading_wildcard_count: 0,
+         post_retarget_filter_count: 0,
+         group_by_count: 0
+       }
+     }}
+  end
+
   @doc false
   # analyze/2 for a query whose joins were already resolved while compiling
   # it (`joins_in_order` from `Selecto.Builder.Sql.build_with_joins/2`), so
   # they are not resolved a second time. The result is the same as analyze/2.
   @spec analyze_resolved(Selecto.t(), list(), keyword()) :: analysis_result()
+  def analyze_resolved(
+        %{set: %{filtered: [_ | _] = filtered, group_by: []} = set} = selecto,
+        joins_in_order,
+        opts
+      )
+      when joins_in_order in [[], [:selecto_root]] do
+    if default_complexity_opts?(opts) and
+         Map.get(set, :active_joins, []) == [] and
+         Map.get(set, :subselected, []) == [] and
+         Map.get(set, :post_retarget_filters, []) == [] and
+         simple_filters_clean?(filtered) do
+      simple_complexity_result(if(joins_in_order == [], do: 0, else: 1))
+    else
+      do_analyze(selecto, opts, {:resolved, joins_in_order})
+    end
+  end
+
   def analyze_resolved(selecto, joins_in_order, opts) when is_list(joins_in_order),
     do: do_analyze(selecto, opts, {:resolved, joins_in_order})
+
+  defp default_complexity_opts?([]), do: true
+
+  defp default_complexity_opts?(opts) do
+    not Keyword.has_key?(opts, :max_complexity) and
+      not Keyword.has_key?(opts, :max_joins) and
+      not Keyword.has_key?(opts, :max_in_clause_size) and
+      not Keyword.has_key?(opts, :block_on_warnings)
+  end
+
+  defp simple_filters_clean?([]), do: true
+
+  defp simple_filters_clean?([{_field, {:in, values}} | _rest]) when is_list(values), do: false
+
+  defp simple_filters_clean?([{_field, {:like, value}} | _rest]) when is_binary(value), do: false
+
+  defp simple_filters_clean?([{_field, {op, value}} | _rest])
+       when op in [:text_contains, :ends_with] and is_binary(value),
+       do: false
+
+  defp simple_filters_clean?([%{"comp" => _} | _rest]), do: false
+  defp simple_filters_clean?([_filter | rest]), do: simple_filters_clean?(rest)
 
   defp do_analyze(selecto, opts, joins) do
     max_score = Keyword.get(opts, :max_complexity, @max_complexity_score)

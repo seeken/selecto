@@ -253,10 +253,10 @@ defmodule Selecto.Builder.Sql do
 
   defp build_standard_query_iodata_with_joins(selecto, opts) do
     # Phase 4: All SQL builders now use iodata parameterization.
-    {aliases, sel_joins, select_iodata, select_params} =
+    {aliases, sel_joins, select_iodata, _select_params} =
       build_select_with_subselects(selecto, %{}, opts)
 
-    {window_joins, window_iodata, window_params} =
+    {window_joins, window_iodata, _window_params} =
       Window.build_window_functions(selecto)
 
     {window_clause_joins, window_clause_iodata, _window_clause_params} =
@@ -267,26 +267,25 @@ defmodule Selecto.Builder.Sql do
 
     # An emulated QUALIFY orders outside its derived table, by the table's
     # columns (Window.qualify_outer_order/1), so the inner query is unordered.
-    emulated_qualify? = Window.qualify?(selecto) and not Window.native_qualify?(selecto)
+    qualify? = Window.qualify?(selecto)
+    emulated_qualify? = qualify? and not Window.native_qualify?(selecto)
 
     {order_by_joins, order_by_iodata, _order_by_params} =
       if emulated_qualify?, do: {[], [], []}, else: build_order_by(selecto)
 
     joins_in_order =
-      Selecto.Builder.Join.get_join_order(
-        Selecto.joins(selecto),
-        collect_requested_joins(selecto, [
-          sel_joins,
-          window_joins,
-          window_clause_joins,
-          filter_joins,
-          group_by_joins,
-          order_by_joins
-        ])
+      resolve_standard_joins(
+        selecto,
+        sel_joins,
+        window_joins,
+        window_clause_joins,
+        filter_joins,
+        group_by_joins,
+        order_by_joins
       )
 
     # Phase 1: Enhanced FROM builder with CTE detection
-    {from_iodata, from_params, required_ctes} = build_from_with_ctes(selecto, joins_in_order)
+    {from_iodata, _from_params, required_ctes} = build_from_with_ctes(selecto, joins_in_order)
 
     # Add VALUES clauses as CTEs
     values_ctes = build_values_clauses_as_ctes(selecto, joins_in_order)
@@ -295,28 +294,43 @@ defmodule Selecto.Builder.Sql do
     user_ctes =
       standard_user_ctes(opts, selecto)
 
-    all_required_ctes = required_ctes ++ values_ctes ++ user_ctes
+    all_required_ctes =
+      case {required_ctes, values_ctes, user_ctes} do
+        {[], [], []} -> []
+        _ -> required_ctes ++ values_ctes ++ user_ctes
+      end
 
     # Add LATERAL joins to FROM clause
-    {lateral_join_iodata, lateral_join_params} = build_lateral_joins(selecto)
+    {lateral_join_iodata, _lateral_join_params} = build_lateral_joins(selecto)
 
     # Add UNNEST operations to FROM clause
-    {unnest_iodata, unnest_params} = build_unnest_operations(selecto)
+    {unnest_iodata, _unnest_params} = build_unnest_operations(selecto)
 
     combined_from_iodata =
       combine_from_with_lateral_and_unnest(from_iodata, lateral_join_iodata, unnest_iodata)
 
-    {where_section, where_finalized_params} =
-      standard_where_section(where_iolist, selecto)
+    has_where? = where_iolist not in [[], ["()"], "()"]
 
-    {group_by_section, group_by_finalized_params} =
-      standard_group_section(group_by_iodata, selecto)
+    {group_by_section, is_rollup_query} =
+      if group_by_iodata in [[], [""]] do
+        {"", false}
+      else
+        {section, _params} = standard_group_section(group_by_iodata, selecto)
+        {section, String.contains?(section, "rollup")}
+      end
 
-    # Check if this is a rollup query to determine ORDER BY format
-    is_rollup_query = group_by_section != "" and String.contains?(group_by_section, "rollup")
+    {has_order_by?, rollup_order_section} =
+      cond do
+        order_by_iodata in [[], [""]] ->
+          {false, ""}
 
-    {order_by_section, order_by_finalized_params} =
-      finalize_standard_order(selecto, order_by_iodata, is_rollup_query)
+        is_rollup_query ->
+          {section, _params} = finalize_rollup_order(selecto, order_by_iodata)
+          {section != "", section}
+
+        true ->
+          {true, ""}
+      end
 
     # Phase 4: Build complete iodata structure - all SQL clauses converted
     # Combine regular select fields with window functions
@@ -335,7 +349,7 @@ defmodule Selecto.Builder.Sql do
 
     # Convert sections to iodata
     where_iodata_section =
-      if where_section == "", do: [], else: ["\n        where ", where_iolist, "\n      "]
+      if has_where?, do: ["\n        where ", where_iolist, "\n      "], else: []
 
     group_by_iodata_section =
       if group_by_section == "",
@@ -344,7 +358,7 @@ defmodule Selecto.Builder.Sql do
 
     order_by_iodata_section =
       pagination_order_iodata(
-        order_by_section,
+        has_order_by?,
         order_by_iodata,
         requires_order_for_pagination?,
         selecto
@@ -359,8 +373,6 @@ defmodule Selecto.Builder.Sql do
       if window_clause_iodata == [],
         do: [],
         else: ["\n        ", window_clause_iodata, "\n      "]
-
-    qualify? = Window.qualify?(selecto)
 
     if qualify? and is_rollup_query,
       do:
@@ -378,7 +390,7 @@ defmodule Selecto.Builder.Sql do
         else: []
 
     # Build base query iodata
-    rollup_sort_fix_enabled? = rollup_sort_fix_enabled?(selecto)
+    rollup_sort_fix_enabled? = is_rollup_query and rollup_sort_fix_enabled?(selecto)
 
     base_query_iodata =
       if emulated_qualify? do
@@ -412,13 +424,19 @@ defmodule Selecto.Builder.Sql do
           offset_iodata_section
         ]
       else
+        post_group_iodata =
+          case {group_by_iodata_section, window_clause_section, qualify_section} do
+            {[], [], []} -> []
+            _ -> [group_by_iodata_section, window_clause_section, qualify_section]
+          end
+
         build_base_query_iodata(
-          group_by_section,
-          order_by_section,
+          is_rollup_query,
+          rollup_order_section,
           rollup_sort_fix_enabled?,
           base_iodata,
           where_iodata_section,
-          group_by_iodata_section ++ window_clause_section ++ qualify_section,
+          post_group_iodata,
           order_by_iodata_section,
           limit_iodata_section,
           offset_iodata_section
@@ -426,28 +444,22 @@ defmodule Selecto.Builder.Sql do
       end
 
     # Phase 1: Integrate CTEs with main query
-    all_base_params =
-      select_params ++
-        window_params ++
-        from_params ++
-        lateral_join_params ++
-        unnest_params ++
-        where_finalized_params ++ group_by_finalized_params ++ order_by_finalized_params
+    final_query_iodata =
+      if all_required_ctes == [] do
+        base_query_iodata
+      else
+        {iodata, _cte_integrated_params} =
+          Cte.integrate_ctes_with_query(all_required_ctes, base_query_iodata, [], adapter)
 
-    {final_query_iodata, _cte_integrated_params} =
-      Cte.integrate_ctes_with_query(
-        all_required_ctes,
-        base_query_iodata,
-        all_base_params,
-        adapter
-      )
+        iodata
+      end
 
     {final_query_iodata, aliases, joins_in_order}
   end
 
   defp build_base_query_iodata(
-         group_by_section,
-         order_by_section,
+         is_rollup_query,
+         rollup_order_section,
          rollup_sort_fix_enabled?,
          base_iodata,
          where_iodata_section,
@@ -456,8 +468,7 @@ defmodule Selecto.Builder.Sql do
          limit_iodata_section,
          offset_iodata_section
        ) do
-    if group_by_section != "" and String.contains?(group_by_section, "rollup") and
-         order_by_section != "" and rollup_sort_fix_enabled? do
+    if is_rollup_query and rollup_order_section != "" and rollup_sort_fix_enabled? do
       # Rollup case: wrap in subquery
       [
         "select * from (",
@@ -465,17 +476,96 @@ defmodule Selecto.Builder.Sql do
         where_iodata_section,
         group_by_iodata_section,
         ") as rollupfix",
-        order_by_section,
+        rollup_order_section,
         limit_iodata_section,
         offset_iodata_section
       ]
     else
-      # Normal case: combine all sections
-      base_iodata ++
-        where_iodata_section ++
-        group_by_iodata_section ++
-        order_by_iodata_section ++ limit_iodata_section ++ offset_iodata_section
+      # Normal case: combine all sections as iodata without intermediate list copies
+      [
+        base_iodata,
+        where_iodata_section,
+        group_by_iodata_section,
+        order_by_iodata_section,
+        limit_iodata_section,
+        offset_iodata_section
+      ]
     end
+  end
+
+  defp resolve_standard_joins(
+         %{set: set} = selecto,
+         sel_joins,
+         window_joins,
+         window_clause_joins,
+         filter_joins,
+         group_by_joins,
+         order_by_joins
+       ) do
+    if Map.get(set, :active_joins) in [nil, []] and
+         Map.get(set, :json_selects) in [nil, []] and
+         Map.get(set, :json_filters) in [nil, []] and
+         Map.get(set, :json_order_by) in [nil, []] do
+      case scan_root_only_joins(
+             [
+               sel_joins,
+               window_joins,
+               window_clause_joins,
+               filter_joins,
+               group_by_joins,
+               order_by_joins
+             ],
+             false
+           ) do
+        {:ok, true} ->
+          [:selecto_root]
+
+        {:ok, false} ->
+          []
+
+        :other ->
+          Selecto.Builder.Join.get_join_order(
+            Selecto.joins(selecto),
+            collect_requested_joins(selecto, [
+              sel_joins,
+              window_joins,
+              window_clause_joins,
+              filter_joins,
+              group_by_joins,
+              order_by_joins
+            ])
+          )
+      end
+    else
+      Selecto.Builder.Join.get_join_order(
+        Selecto.joins(selecto),
+        collect_requested_joins(selecto, [
+          sel_joins,
+          window_joins,
+          window_clause_joins,
+          filter_joins,
+          group_by_joins,
+          order_by_joins
+        ])
+      )
+    end
+  end
+
+  defp scan_root_only_joins([], seen_root?), do: {:ok, seen_root?}
+  defp scan_root_only_joins(:selecto_root, _seen_root?), do: {:ok, true}
+  defp scan_root_only_joins(nil, seen_root?), do: {:ok, seen_root?}
+
+  defp scan_root_only_joins([head | tail], seen_root?) do
+    case scan_root_only_joins(head, seen_root?) do
+      {:ok, next_seen?} -> scan_root_only_joins(tail, next_seen?)
+      :other -> :other
+    end
+  end
+
+  defp scan_root_only_joins(_other, _seen_root?), do: :other
+
+  defp build_query_iodata_with_joins(%{set: %{group_by: []}} = selecto, opts) do
+    build_standard_query_iodata_with_joins(selecto, opts)
   end
 
   defp build_query_iodata_with_joins(selecto, opts) do
@@ -803,12 +893,50 @@ defmodule Selecto.Builder.Sql do
   @spec build_where(Selecto.Types.t()) ::
           {Selecto.Types.join_dependencies(), Selecto.Types.iodata_with_markers(),
            Selecto.Types.sql_params()}
-  defp build_where(selecto) do
+  defp build_where(%{set: set} = selecto) do
+    raw_filtered = set.filtered
+    domain_required_filters = Map.get(Selecto.domain(selecto), :required_filters, [])
+    set_required_filters = Map.get(set, :required_filters, [])
+    engine_filters = Selecto.Tenant.engine_filters(selecto)
+    host_filtered = Map.get(set, :host_filtered)
+
+    if domain_required_filters == [] and
+         set_required_filters == [] and
+         engine_filters == [] and
+         host_filtered in [nil, []] and
+         Map.get(set, :json_filters) in [nil, []] and
+         Map.get(set, :array_filters) in [nil, []] and
+         is_nil(Map.get(set, :retarget_state)) and
+         not has_binary_filter?(raw_filtered) do
+      Where.build(selecto, {:and, raw_filtered})
+    else
+      build_where_full(
+        selecto,
+        raw_filtered,
+        domain_required_filters,
+        set_required_filters,
+        engine_filters,
+        List.wrap(host_filtered)
+      )
+    end
+  end
+
+  defp has_binary_filter?([]), do: false
+  defp has_binary_filter?([filter | _]) when is_binary(filter), do: true
+  defp has_binary_filter?([_ | rest]), do: has_binary_filter?(rest)
+
+  defp build_where_full(
+         selecto,
+         raw_filtered,
+         domain_required_filters,
+         set_required_filters,
+         engine_filters,
+         host_filtered
+       ) do
     # Combine regular filters with JSON and array filters
     # Filter out any bucket_ranges strings that shouldn't be filters
     set_filters =
-      selecto.set.filtered
-      |> Enum.reject(fn
+      Enum.reject(raw_filtered, fn
         filter when is_binary(filter) ->
           # Check if this looks like a bucket range string
           String.match?(filter, ~r/^\d+-\d+,\d+\+$|^\d+,\d+-\d+|\d+\+/)
@@ -817,19 +945,13 @@ defmodule Selecto.Builder.Sql do
           false
       end)
 
-    domain_required_filters = Map.get(Selecto.domain(selecto), :required_filters, [])
-    set_required_filters = Map.get(selecto.set, :required_filters, [])
-
     # A trusted engine tenant is bound onto the root of every read.
     # Scope filters (required, trusted, engine tenant, and caller filters the
     # read boundary recorded as host evidence or a query member authored)
     # are marked by provenance, so their comparisons compile exactly on the
     # adapter's storage while the caller's own keep native semantics.
-    host_filtered = List.wrap(Map.get(selecto.set, :host_filtered))
     scope = &{:selecto_scope, &1}
-
-    scoped =
-      domain_required_filters ++ set_required_filters ++ Selecto.Tenant.engine_filters(selecto)
+    scoped = domain_required_filters ++ set_required_filters ++ engine_filters
 
     # Scope is admitted once; caller conjunctions retain call/parameter order,
     # including repetitions. A predicate equal to authority keeps its provenance.
@@ -879,6 +1001,8 @@ defmodule Selecto.Builder.Sql do
   @spec build_group_by(Selecto.Types.t()) ::
           {Selecto.Types.join_dependencies(), Selecto.Types.iodata_with_markers(),
            Selecto.Types.sql_params()}
+  defp build_group_by(%{set: %{group_by: []}}), do: {[], [], []}
+
   defp build_group_by(selecto) do
     Group.build(selecto)
   end
@@ -906,19 +1030,32 @@ defmodule Selecto.Builder.Sql do
   @spec build_order_by(Selecto.Types.t()) ::
           {Selecto.Types.join_dependencies(), Selecto.Types.iodata_with_markers(),
            Selecto.Types.sql_params()}
-  defp build_order_by(selecto) do
+  defp build_order_by(%{set: %{order_by: []} = set} = selecto) do
+    if Map.get(set, :json_order_by) in [nil, []] do
+      {[], [], []}
+    else
+      build_order_by_full(selecto)
+    end
+  end
+
+  defp build_order_by(selecto), do: build_order_by_full(selecto)
+
+  defp build_order_by_full(selecto) do
     # Build regular ORDER BY clauses
     {order_joins, order_iodata, order_params} = Order.build(selecto)
 
     # Build JSON ORDER BY clauses if they exist
-    {json_order_joins, json_order_iodata, json_order_params} =
-      case Map.get(selecto.set, :json_order_by) do
-        nil ->
-          {[], [], []}
+    case Map.get(selecto.set, :json_order_by) do
+      nil ->
+        {order_joins, order_iodata, order_params}
 
-        json_sorts when is_list(json_sorts) ->
-          json_builder_opts = json_builder_opts(selecto)
+      [] ->
+        {order_joins, order_iodata, order_params}
 
+      json_sorts when is_list(json_sorts) ->
+        json_builder_opts = json_builder_opts(selecto)
+
+        {json_order_joins, json_order_iodata, json_order_params} =
           json_sorts
           |> Enum.map(fn {spec, direction} ->
             build_json_order_clause(selecto, spec, direction, json_builder_opts)
@@ -929,47 +1066,64 @@ defmodule Selecto.Builder.Sql do
           |> then(fn {joins, clauses, params} ->
             {Enum.reverse(joins), Enum.reverse(clauses), Enum.reverse(params)}
           end)
-      end
 
-    # Combine regular and JSON ORDER BY clauses
-    all_joins = order_joins ++ json_order_joins
+        # Combine regular and JSON ORDER BY clauses
+        all_joins = order_joins ++ json_order_joins
 
-    all_iodata =
-      if order_iodata != [] and json_order_iodata != [] do
-        order_iodata ++ [", "] ++ Enum.intersperse(json_order_iodata, ", ")
-      else
-        order_iodata ++ json_order_iodata
-      end
+        all_iodata =
+          if order_iodata != [] and json_order_iodata != [] do
+            order_iodata ++ [", "] ++ Enum.intersperse(json_order_iodata, ", ")
+          else
+            order_iodata ++ json_order_iodata
+          end
 
-    all_params = order_params ++ json_order_params
+        all_params = order_params ++ json_order_params
 
-    {all_joins, all_iodata, all_params}
+        {all_joins, all_iodata, all_params}
+    end
   end
 
   # Phase 4: SELECT now uses iodata by default
   defp build_select(selecto, retarget_aliases, opts) do
     {aliases, joins, selects_iodata, params} =
-      selecto.set.selected
-      |> Enum.map(fn s -> Select.build(selecto, s, retarget_aliases) end)
-      |> Enum.reduce(
-        {[], [], [], []},
-        fn {select_iodata, j, p, as}, {aliases, joins, selects, params} ->
-          {[as | aliases], [j | joins], [select_iodata | selects], Enum.reverse(p, params)}
-        end
-      )
-
-    aliases = Enum.reverse(aliases)
-    joins = Enum.reverse(joins)
+      build_select_loop(selecto, retarget_aliases, selecto.set.selected, [], [], [], [])
 
     selects_iodata =
-      selects_iodata |> Enum.reverse() |> maybe_alias_projections(selecto, opts, aliases)
-
-    params = Enum.reverse(params)
+      if opts == [],
+        do: selects_iodata,
+        else: maybe_alias_projections(selects_iodata, selecto, opts, aliases)
 
     # SELECT clauses are now native iodata, just intersperse with commas
     final_select_iodata = Enum.intersperse(selects_iodata, ", ")
 
     {aliases, joins, final_select_iodata, params}
+  end
+
+  defp build_select_loop(_selecto, _retarget_aliases, [], aliases, joins, selects, params) do
+    {Enum.reverse(aliases), Enum.reverse(joins), Enum.reverse(selects), Enum.reverse(params)}
+  end
+
+  defp build_select_loop(
+         selecto,
+         retarget_aliases,
+         [s | rest],
+         aliases,
+         joins,
+         selects,
+         params
+       ) do
+    {select_iodata, j, p, as} = Select.build(selecto, s, retarget_aliases)
+    params = if p == [], do: params, else: Enum.reverse(p, params)
+
+    build_select_loop(
+      selecto,
+      retarget_aliases,
+      rest,
+      [as | aliases],
+      [j | joins],
+      [select_iodata | selects],
+      params
+    )
   end
 
   defp maybe_alias_projections(selects_iodata, selecto, opts, aliases) do
@@ -992,6 +1146,13 @@ defmodule Selecto.Builder.Sql do
   end
 
   # Phase 1: Enhanced FROM builder with CTE detection and hierarchy support
+  defp build_from_with_ctes(selecto, [:selecto_root]) do
+    root_table = Selecto.source_table(selecto)
+    quoted_table = relation_identifier(selecto, root_table)
+    sample = Selecto.Reproducibility.from_clause(selecto)
+    {[[quoted_table, " selecto_root", sample]], [], []}
+  end
+
   defp build_from_with_ctes(selecto, joins) do
     joins_config = Selecto.joins(selecto)
 
@@ -1179,26 +1340,31 @@ defmodule Selecto.Builder.Sql do
   def check_outer_joins!(selecto) do
     adapter = Selecto.AdapterSQL.adapter(selecto)
 
-    absent? =
-      selecto
-      |> Selecto.joins()
-      |> Enum.any?(fn {_id, config} ->
-        outer_join_feature_absent?(config, adapter)
-      end)
-
-    if absent? do
-      try do
-        _ = build_iodata_with_joins(selecto, [])
-        :ok
-      rescue
-        refusal in Selecto.Builder.ScopeRefusal ->
-          if outer_join_refusal?(refusal), do: reraise(refusal, __STACKTRACE__), else: :ok
-
-        _other ->
-          :ok
-      end
-    else
+    if Selecto.AdapterSupport.supports_feature?(adapter, :right_join) and
+         Selecto.AdapterSupport.supports_feature?(adapter, :full_join) do
       :ok
+    else
+      absent? =
+        selecto
+        |> Selecto.joins()
+        |> Enum.any?(fn {_id, config} ->
+          outer_join_feature_absent?(config, adapter)
+        end)
+
+      if absent? do
+        try do
+          _ = build_iodata_with_joins(selecto, [])
+          :ok
+        rescue
+          refusal in Selecto.Builder.ScopeRefusal ->
+            if outer_join_refusal?(refusal), do: reraise(refusal, __STACKTRACE__), else: :ok
+
+          _other ->
+            :ok
+        end
+      else
+        :ok
+      end
     end
   end
 
@@ -1967,27 +2133,6 @@ defmodule Selecto.Builder.Sql do
     end
   end
 
-  defp finalize_standard_order(selecto, order_by_iodata, is_rollup_query) do
-    cond do
-      order_by_iodata in [[], [""]] ->
-        {"", []}
-
-      is_rollup_query ->
-        # For rollup queries, check if we're already using literal positions
-        # If so, the order_by_iodata should already be correct
-        # Otherwise convert to use positions
-        finalize_rollup_order(selecto, order_by_iodata)
-
-      true ->
-        {order_by_sql, order_by_sql_params} =
-          Params.finalize(order_by_iodata,
-            adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-          )
-
-        {"\n        order by #{order_by_sql}\n      ", order_by_sql_params}
-    end
-  end
-
   defp build_json_selects(selecto) do
     case Map.get(selecto.set, :json_selects) do
       nil ->
@@ -2229,19 +2374,6 @@ defmodule Selecto.Builder.Sql do
     end
   end
 
-  defp standard_where_section(where_iolist, selecto) do
-    if where_iolist in [[], ["()"], "()"] do
-      {"", []}
-    else
-      {where_sql, where_sql_params} =
-        Params.finalize(where_iolist,
-          adapter: Map.get(selecto, :adapter, Selecto.AdapterSupport.default_adapter())
-        )
-
-      {"\n        where #{where_sql}\n      ", where_sql_params}
-    end
-  end
-
   defp standard_group_section(group_by_iodata, selecto) do
     if group_by_iodata in [[], [""]] do
       {"", []}
@@ -2274,13 +2406,13 @@ defmodule Selecto.Builder.Sql do
   end
 
   defp pagination_order_iodata(
-         order_by_section,
+         has_order_by?,
          order_by_iodata,
          requires_order_for_pagination?,
          selecto
        ) do
     cond do
-      order_by_section != "" ->
+      has_order_by? ->
         ["\n        order by ", order_by_iodata, "\n      "]
 
       requires_order_for_pagination? and
