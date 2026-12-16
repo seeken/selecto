@@ -188,13 +188,19 @@ static ERL_NIF_TERM T_ALL;
 static ERL_NIF_TERM T_ANY;
 static ERL_NIF_TERM T_NOT;
 
-/* Compiled structures */
+/* Compiled structures.
+ * ERTS enif_alloc/enif_realloc/enif_alloc_resource only guarantee 8-byte
+ * alignment on 64-bit Linux, whereas __int128 has 16-byte ABI alignment on
+ * x86-64 (causing GCC -O3 to emit aligned movaps instructions that SIGSEGV on
+ * 8-byte-aligned ERTS heap blocks). Pack `coef` to 8-byte alignment so every
+ * NIF-allocated struct has alignment <= 8. */
 typedef struct {
-    i128_t coef;
+    i128_t coef __attribute__((packed, aligned(8)));
+    int64_t cost;
     uint8_t scale;
     uint8_t is_small_int;
-    int64_t cost;
 } dec128_t;
+_Static_assert(_Alignof(dec128_t) <= 8, "dec128_t alignment must be <= 8 for enif_alloc");
 
 typedef struct {
     uint8_t kind;
@@ -290,6 +296,7 @@ typedef struct {
         } not_op;
     } u;
 } r_node_t;
+_Static_assert(_Alignof(r_node_t) <= 8, "r_node_t alignment must be <= 8 for enif_alloc");
 
 typedef struct {
     r_path_t path;
