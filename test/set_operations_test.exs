@@ -49,6 +49,14 @@ defmodule SetOperationsTest do
     assert length(Map.get(result.set, :set_operations, [])) == 2
   end
 
+  test "a long chain is built and compiled without walking its operands again", %{q1: q1, q2: q2} do
+    chain = Enum.reduce(1..50, q1, fn _, query -> Selecto.union(query, q2) end)
+
+    {sql, params} = Selecto.to_sql(chain)
+    assert length(String.split(sql, "UNION")) == 51
+    assert length(params) == 51
+  end
+
   test "generates SQL for union", %{q1: q1, q2: q2} do
     result = Selecto.union(q1, q2)
     {sql, params} = Selecto.to_sql(result)

@@ -526,10 +526,10 @@ defmodule Selecto.Executor do
   def defined_names(query), do: statement_names(query) -- generated_cte_names(query)
 
   defp set_operation_members(query) do
-    (Map.get(query, :set) || %{})
-    |> Map.get(:set_operations, [])
-    |> List.wrap()
-    |> Enum.flat_map(&[&1.left_query, &1.right_query])
+    case Selecto.Builder.SetOperations.latest(query) do
+      nil -> []
+      operation -> [operation.left_query, operation.right_query]
+    end
   end
 
   defp retarget_origins(query) do
@@ -719,22 +719,12 @@ defmodule Selecto.Executor do
   # Every query compiled into this one: set operation operands and a
   # retarget origin, recursively.
   def set_operands(selecto) do
-    set = Map.get(selecto, :set) || %{}
-
-    operands =
-      set
-      |> Map.get(:set_operations, [])
-      |> Enum.flat_map(&[&1.left_query, &1.right_query])
-
     # A retargeted query compiles its origin (the scope it narrows from)
     # into the same statement.
-    origin =
-      case Map.get(set, :retarget_state) do
-        %{origin: %{} = origin} -> [origin]
-        _ -> []
-      end
-
-    Enum.flat_map(operands ++ origin, &[&1 | set_operands(&1)])
+    Enum.flat_map(
+      set_operation_members(selecto) ++ retarget_origins(selecto),
+      &[&1 | set_operands(&1)]
+    )
   end
 
   # An adapter may load what compiling a read needs from the database first

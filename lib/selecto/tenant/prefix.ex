@@ -95,6 +95,12 @@ defmodule Selecto.Tenant.Prefix do
 
   defp prefix_present_iter?(:none), do: false
 
+  # The left operand of the latest operation holds the ones before it.
+  defp prefix_present_iter?({:set_operations, [_ | _] = operations, next}) do
+    %{left_query: left, right_query: right} = List.last(operations)
+    prefix_present?(left) or prefix_present?(right) or prefix_present_iter?(:maps.next(next))
+  end
+
   defp prefix_present_iter?({_key, value, next}),
     do: prefix_present?(value) or prefix_present_iter?(:maps.next(next))
 

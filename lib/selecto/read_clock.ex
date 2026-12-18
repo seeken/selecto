@@ -348,19 +348,19 @@ defmodule Selecto.ReadClock do
         do: %{query | runtime: scoped, connection: scoped.connection},
         else: query
 
-    case query.set[:set_operations] do
-      operations when is_list(operations) ->
-        operations =
-          Enum.map(operations, fn operation ->
-            operation
-            |> Map.update!(:left_query, &scope_set_branches(&1, original, scoped))
-            |> Map.update!(:right_query, &scope_set_branches(&1, original, scoped))
-          end)
-
-        put_in(query.set[:set_operations], operations)
-
-      _ ->
+    case Selecto.Builder.SetOperations.latest(query) do
+      nil ->
         query
+
+      operation ->
+        left = scope_set_branches(operation.left_query, original, scoped)
+        right = scope_set_branches(operation.right_query, original, scoped)
+        preceding = Map.get(left.set, :set_operations, [])
+
+        put_in(
+          query.set[:set_operations],
+          preceding ++ [%{operation | left_query: left, right_query: right}]
+        )
     end
   end
 

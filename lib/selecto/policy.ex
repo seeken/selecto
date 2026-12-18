@@ -388,8 +388,17 @@ defmodule Selecto.Policy do
   end
 
   defp find_unsafe_query_term(map, path, selecto) when is_map(map) do
-    Enum.find_value(map, fn {key, value} ->
-      find_unsafe_query_term(value, path ++ [key], selecto)
+    Enum.find_value(map, fn
+      # The latest operation holds the ones before it.
+      {:set_operations, [_ | _] = operations} ->
+        find_unsafe_query_term(
+          List.last(operations),
+          path ++ [:set_operations, length(operations) - 1],
+          selecto
+        )
+
+      {key, value} ->
+        find_unsafe_query_term(value, path ++ [key], selecto)
     end)
   end
 

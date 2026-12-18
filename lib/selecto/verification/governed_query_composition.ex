@@ -449,14 +449,10 @@ defmodule Selecto.Verification.GovernedQueryComposition do
   defp expected_rejection_type(:mixed_attached_tenant_union), do: :mixed_tenant_scopes
 
   defp query_branches(query) do
-    nested =
-      query.set
-      |> Map.get(:set_operations, [])
-      |> Enum.flat_map(fn spec ->
-        query_branches(spec.left_query) ++ query_branches(spec.right_query)
-      end)
-
-    [query | nested]
+    case Selecto.Builder.SetOperations.latest(query) do
+      nil -> [query]
+      spec -> [query | query_branches(spec.left_query) ++ query_branches(spec.right_query)]
+    end
   end
 
   defp base_query(policy_mode, tenant_mode), do: base_query(policy_mode, tenant_mode, "tenant-a")

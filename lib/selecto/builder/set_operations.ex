@@ -16,18 +16,20 @@ defmodule Selecto.Builder.SetOperations do
   and params contains the bound parameters from all participating queries.
   """
   def build_set_operations(selecto, opts \\ []) do
-    set_operations = Map.get(selecto.set, :set_operations, [])
-
-    case set_operations do
-      [] ->
-        {[], []}
-
-      operations ->
-        # The latest left operand contains the complete preceding chain and
-        # any ordering/paging applied before this operation was appended.
-        build_single_set_operation(List.last(operations), opts, storage(selecto))
+    case latest(selecto) do
+      nil -> {[], []}
+      operation -> build_single_set_operation(operation, opts, storage(selecto))
     end
   end
+
+  @doc false
+  # The latest set operation of a query. Its left operand holds the complete
+  # preceding chain, with any ordering or paging applied before it was appended,
+  # so a walk of a chain must follow this one only: each earlier entry of
+  # `set_operations` is in that operand again.
+  @spec latest(Selecto.t() | map()) :: Selecto.SetOperations.Spec.t() | nil
+  def latest(%{set: %{set_operations: [_ | _] = operations}}), do: List.last(operations)
+  def latest(_query), do: nil
 
   # Storage types an adapter loaded for the read (Selecto.Executor.prepare_read/1)
   # reach every operand, so its scope comparisons compile the same way.
@@ -286,7 +288,7 @@ defmodule Selecto.Builder.SetOperations do
   # silently ignored.
   defp unsupported_post_set_changes(selecto) do
     set_operations = Map.fetch!(selecto.set, :set_operations)
-    latest_operation = List.last(set_operations)
+    latest_operation = latest(selecto)
     expected_set = comparable_set(latest_operation.left_query.set)
     actual_set = comparable_set(selecto.set)
 
@@ -297,19 +299,14 @@ defmodule Selecto.Builder.SetOperations do
       |> Enum.filter(&(Map.get(selecto, &1) != Map.get(latest_operation.left_query, &1)))
       |> Enum.map(&to_string/1)
 
-    chain_changes =
-      set_operations
-      |> Enum.drop(1)
-      |> Enum.with_index(1)
-      |> Enum.flat_map(fn {operation, index} ->
-        expected_prefix = Enum.take(set_operations, index)
+    # The left operand compares the operations before its own when it is built.
+    index = length(set_operations) - 1
 
-        if Map.get(operation.left_query.set, :set_operations, []) == expected_prefix do
-          []
-        else
-          ["set_operations[#{index}].left_query"]
-        end
-      end)
+    chain_changes =
+      if Map.get(latest_operation.left_query.set, :set_operations, []) ==
+           Enum.take(set_operations, index),
+         do: [],
+         else: ["set_operations[#{index}].left_query"]
 
     Enum.sort(set_changes ++ metadata_changes ++ chain_changes)
   end
