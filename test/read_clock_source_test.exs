@@ -50,6 +50,11 @@ defmodule Selecto.ReadClockSourceTest do
     "lib/selecto/helpers/date.ex" => %{zone_text: 3},
     # When a result was exported.
     "lib/selecto/output/transformers/json.ex" => %{utc_now: 1},
+    # When a declarative schema plan was applied to the _selecto_schema ledger.
+    "lib/selecto/physical_schema/apply.ex" => %{utc_now: 1},
+    # DDL column default normalization and SQLite DEFAULT CURRENT_TIMESTAMP rendering (not query reads).
+    "lib/selecto/physical_schema/expression.ex" => %{sql: 3},
+    "lib/selecto/physical_schema/renderer/sqlite.ex" => %{sql: 2},
     # The zone that naive storage is read in, as metadata.
     "lib/selecto/presentation.ex" => %{zone_text: 1},
     # When a statistical provenance envelope was built (host metadata, not

@@ -27,6 +27,11 @@ filter_input_aliases() {
         lib/selecto/builder/exact_compare.ex:'                     utc_datetime_usec timestamp timestamptz epoch_datetime json jsonb map' | \
         lib/selecto/builder/exact_compare.ex:'                     utc_datetime_usec timestamp timestamptz epoch_datetime)' | \
         lib/selecto/builder/exact_compare.ex:'                     binary bytes blob bytea varbinary)') continue ;;
+        # A physical-schema manifest reads this historical alias for json.
+        lib/selecto/physical_schema/type.ex:'    "jsonb" => "json"') continue ;;
+        # The declarative-schema DDL renderer's portable-to-native type names.
+        lib/selecto/physical_schema/renderer/postgresql.ex:'    "json" => "jsonb",' | \
+        lib/selecto/physical_schema/renderer/postgresql.ex:'    "binary" => "bytea"') continue ;;
         # JSON domain decoding recognizes cross-dialect input type identifiers.
         lib/selecto/domain/json_runtime.ex:'    real double date time utc_datetime naive_datetime datetime timestamp timestamptz binary') continue ;;
         # JSON domain decoding recognizes cross-dialect input type identifiers.
