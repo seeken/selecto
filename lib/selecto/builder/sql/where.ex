@@ -178,7 +178,7 @@ defmodule Selecto.Builder.Sql.Where do
     query_iodata = selecto_subquery_to_iodata(query_selecto)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
-     in_subquery_clause(selecto, conf, field, sel, in_subquery_fragment(query_iodata), fn mode ->
+     in_subquery_clause(selecto, conf, field, sel, ["(", query_iodata, ")"], fn mode ->
        exact_subquery_iodata(query_selecto, mode)
      end), param}
   end

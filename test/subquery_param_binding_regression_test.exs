@@ -37,6 +37,24 @@ defmodule Selecto.SubqueryParamBindingRegressionTest do
     assert params == ["silver", "delivered"]
   end
 
+  test "an IN subquery that is a set operation without parameters is parenthesized whole" do
+    ids =
+      Selecto.configure!(@domain, :compile_only,
+        adapter: SelectoDBPostgreSQL.Adapter,
+        validate: false
+      )
+      |> Selecto.select(["customer_id"])
+
+    {sql, []} =
+      ids
+      |> Selecto.filter({"customer_id", {:subquery, :in, Selecto.except(ids, ids)}})
+      |> Selecto.to_sql()
+
+    sql = String.replace(sql, ~r/\s+/, " ")
+    operand = "\\( ?select subq_\\w+\\.customer_id from orders subq_\\w+ ?\\)"
+    assert sql =~ ~r/ in \(\s*#{operand} except #{operand}\s*\)/i
+  end
+
   test "parameterized EXISTS subquery keeps its params and placeholder ordering" do
     query =
       Selecto.configure!(@domain, :mock_connection, validate: false)
