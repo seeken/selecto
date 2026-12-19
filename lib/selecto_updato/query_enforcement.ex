@@ -46,6 +46,7 @@ defmodule SelectoUpdato.QueryEnforcement do
         ),
       tenant_filters: Enum.uniq(required ++ tenant_filters(selecto)),
       host_limits: Enum.uniq(tenant ++ required ++ limits),
+      db_context: Selecto.DBContext.required(selecto),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
       field_definitions: field_definitions(filters, selecto),
       source: %{
@@ -197,6 +198,26 @@ defmodule SelectoUpdato.QueryEnforcement do
       do: Enum.drop(required, length(domain_required)),
       else: required
   end
+
+  @doc false
+  # A connection that requires a database context limits the query's rows by
+  # policies of the database, which only a write under the same ones follows.
+  @spec same_db_context(Operation.t(), Selecto.t()) :: :ok | {:error, Error.t()}
+  def same_db_context(%Operation{query_enforcement: %{} = evidence}, target) do
+    required = for %{db_context: %{} = context} <- guards(evidence), do: context
+
+    if Enum.all?(required, &(&1 == Selecto.DBContext.required(target))),
+      do: :ok,
+      else:
+        error(
+          :query_source_mismatch,
+          "the enforced query's connection requires a database context that the write's does not: " <>
+            "run the write on a connection with the same declarations",
+          %{fields: [:db_context]}
+        )
+  end
+
+  def same_db_context(%Operation{}, _target), do: :ok
 
   @spec compile(Operation.t(), WriteContract.t()) :: {:ok, term() | nil} | {:error, Error.t()}
   def compile(%Operation{} = operation, %WriteContract{} = contract) do

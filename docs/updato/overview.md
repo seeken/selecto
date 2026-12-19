@@ -207,7 +207,14 @@ trusted context requirement.
 The query may come from another engine than the one the write runs on. The limits
 that a host put on the query's engine, such as a bound tenant or a `host_filter/2`,
 then hold for the write too, for its new values and for its nested children. A
-query on another relation is refused with `:query_source_mismatch`.
+query on another relation is refused with `:query_source_mismatch`, and so is one
+whose connection requires a `db_context`, by `db_context: :required` or a
+`tenant_binding`, unless the write's connection has the same declarations: the
+database's policies limit its rows. Only the declarations are compared. The write
+takes the context of its own execution, so pass it the one that the query was read
+with: under another tenant's it can change rows that the query did not show. An
+optional context is not checked at all, so declare it as `:required`. See
+[database context](../db_context.md).
 
 A write repeats only the query's filters on the written table. A query whose rows
 depend on anything else is refused before any SQL, with
@@ -225,6 +232,11 @@ write with a query that filters by them:
 ids = Enum.map(rows, & &1.id)
 guard = Selecto.filter(selecto, {"id", {:in, ids}})
 ```
+
+Select no other field called `id`, such as `lines.id`: a row has one value under
+each name, and it would replace the key. If the query's domain itself requires an
+inner join, with `required_selected` for instance, build the guard from a domain of
+the same table that doesn't.
 
 Skip the write when the query returned no row: an empty list is refused. A database
 limits the parameters of one statement (SQLite usually to 32,766, PostgreSQL to

@@ -214,14 +214,25 @@ defmodule Selecto.DBContext do
       end)
 
   @doc false
+  # The declarations of a connection that reads nothing without a context.
+  @spec required(map()) :: map() | nil
+  def required(selecto) do
+    case declared(selecto) do
+      %{mode: mode, tenant_binding: binding} = config when mode == :required or binding != nil ->
+        Map.delete(config, :identity)
+
+      _optional ->
+        nil
+    end
+  end
+
+  defp declared(%{runtime: %Context{metadata: %{db_context_config: config}}}), do: config
+  defp declared(_selecto), do: nil
+
+  @doc false
   @spec prepare(map(), keyword()) :: {:ok, keyword()} | {:error, Selecto.Error.t()}
   def prepare(selecto, opts) do
-    config =
-      case Map.get(selecto, :runtime) do
-        %Context{metadata: %{db_context_config: config}} -> config
-        _ -> nil
-      end
-
+    config = declared(selecto)
     db_context = Keyword.get(opts, :db_context)
 
     if is_nil(config) and is_nil(db_context) do

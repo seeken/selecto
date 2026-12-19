@@ -37,7 +37,8 @@ defmodule SelectoUpdato.Executor do
   def bind_engine_tenant(%Operation{} = operation, %Selecto{} = selecto, opts) do
     limits = QueryEnforcement.engine_limits(selecto)
 
-    with {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
+    with :ok <- QueryEnforcement.same_db_context(operation, selecto),
+         {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
          definitions = QueryEnforcement.field_definitions(limits.filters, selecto),
          :ok <- QueryEnforcement.same_fields(definitions, operation.domain) do
       engine = Selecto.Tenant.tenant(selecto) || %{}
@@ -67,7 +68,9 @@ defmodule SelectoUpdato.Executor do
   def engine_tenant_opts(%Operation{} = operation, %Selecto{} = selecto, opts) do
     engine = Selecto.Tenant.tenant(selecto) || %{}
     tenant_id = Map.get(engine, :tenant_id)
-    declared = declared_tenant_field(operation)
+    engine_field = Map.get(engine, :tenant_field) || "tenant_id"
+    # A root that declares no tenant has children that do.
+    declared = declared_tenant_field(operation) || engine_field
     context = Keyword.get(opts, :context, %{})
     # Read the context tenant the way the trusted-context resolver does, so a
     # tenant nested under :tenant counts as present and is not injected twice.
@@ -75,10 +78,10 @@ defmodule SelectoUpdato.Executor do
       execution_context_tenant_id(context)
 
     cond do
-      is_nil(tenant_id) or is_nil(declared) ->
+      is_nil(tenant_id) ->
         {:ok, opts}
 
-      to_string(Map.get(engine, :tenant_field) || "tenant_id") != to_string(declared) ->
+      to_string(engine_field) != to_string(declared) ->
         {:error,
          Error.new(:missing_tenant_scope, "the engine tenant does not name the tenant field",
            details: %{field: declared}

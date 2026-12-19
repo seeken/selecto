@@ -327,7 +327,7 @@ whose domain has no `site_id` is refused with `:trusted_scope_unbound_child`, ev
 for an empty list, and each new child must name the site.
 
 The filters of `with_tenant/2` take every form that a query does, such as
-`{"site_id", {:in, sites}}`; those of the `context` and of the option compare with
+`{"site_id", {:in, sites}}` or `{"tenant_id", {:!=, 7}}`; those of the `context` and of the option compare with
 one value. They also limit every write of a batch and each direct write.
 
 A filter of `Selecto.Tenant.require_tenant_filter/2,3` limits each child that has
@@ -336,16 +336,39 @@ column, or the write is refused with `:query_rule_not_evaluable`.
 
 A `host_filter/2` and the `required_filters` of a domain reach children only on the
 root's tenant columns, and there the same columns of a child as a bound tenant: the
-`tenant_field` that the child declares and the column with the root's name. On another column they describe the root: an order's
-`status` says nothing about the `status` of its lines. To limit children by such a
-column as well, put the filter into `with_tenant/2`.
+`tenant_field` that the child declares and the column with the root's name. On
+another column, such as an order's `status`, they say nothing about its lines. To
+limit children by such a column as well, put the filter into `with_tenant/2`.
 
 A host that binds no tenant and filters the root only by such columns is trusted
-with the children of every tenant. Bind the tenant to limit them. When the host
-filters the root by a column that a child declares as its `tenant_field`, but the
-root's domain declares none or another one, the nested write is refused with
-`:unbound_child_tenant`. Bind the tenant, or declare the root's `tenant_field` and
-filter by it.
+with the children of every tenant. Bind the tenant to limit them. When the host or
+the root's domain filters the root by a column that a child declares as its
+`tenant_field`, but the root's domain declares none or another one, the nested write
+is refused with `:unbound_child_tenant` before any SQL, unless the child can only be
+written within that filter:
+
+- The child takes the bound tenant, and from a root with another `tenant_field` the
+  ids that the host allows there. Each of them has to be among the ids of the
+  filter. Under `{"tenant_id", 8}` a child bound to 8 is written, and one bound to 7
+  is refused. Both sides have to name their ids, with a value or an `:in` list: no
+  child lies within `{"tenant_id", {:>, 7}}`.
+- Where the child takes none, a trusted filter may name them: one of `with_tenant/2`
+  with a value or an `:in` list, or one of the `context` or the option with a value.
+  The child is then limited by that filter and by the root's, together.
+
+To limit the children without that, declare the child's tenant column as the
+root's `tenant_field` too, and filter by it.
+
+Only the host and the domain of the root limit children this way. The
+`required_filters` of a child's own domain limit that child, but not the children
+below it: bind the tenant to limit those.
+
+A root that declares no tenant takes a bound one for its children alone. Name the
+column, as in `Selecto.with_tenant(engine, %{tenant_id: 8, tenant_field: "tenant_id"})`;
+without a name it is `tenant_id`, and `with_tenant(engine, 8)` raises. Each child is
+limited on the column of that name, if it has one, and on the tenant column that it
+declares itself. The root is not limited: a write still changes another tenant's
+order, also in a batch, unless the host filters the orders as well.
 
 ## Raw fragments
 

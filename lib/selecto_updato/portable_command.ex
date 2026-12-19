@@ -497,13 +497,15 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   @doc false
-  # The root's declared tenant columns and the host's filters. One on another column,
-  # which a child declares as its tenant, was meant as the tenant's.
+  # The root's declared tenant columns, and the filters of the host and of the root's
+  # domain. One on another column, which a child declares as its tenant, was meant as
+  # the tenant's.
   @spec graph_host_limits(Operation.t(), WriteContract.t()) ::
           {[String.t()], [Selecto.Types.filter()]}
   def graph_host_limits(%Operation{} = operation, contract) do
-    limits = operation |> host_limits(:host_limits) |> Enum.flat_map(&conjuncts/1)
-    {tenant_columns(contract), limits}
+    domain = List.wrap(map_value(operation.domain, :required_filters))
+    limits = Enum.uniq(domain ++ host_limits(operation, :host_limits))
+    {tenant_columns(contract), Enum.flat_map(limits, &conjuncts/1)}
   end
 
   # The limits of the query that a write was built from and, where it wasn't built
@@ -551,8 +553,9 @@ defmodule SelectoUpdato.PortableCommand do
     end)
   end
 
-  defp conjuncts({:and, filters}) when is_list(filters), do: Enum.flat_map(filters, &conjuncts/1)
-  defp conjuncts(filter), do: [filter]
+  @doc false
+  def conjuncts({:and, filters}) when is_list(filters), do: Enum.flat_map(filters, &conjuncts/1)
+  def conjuncts(filter), do: [filter]
 
   # A condition that reads anything but the column cannot be carried.
   defp rename_column({junction, filters}, column, name)
@@ -3112,10 +3115,13 @@ defmodule SelectoUpdato.PortableCommand do
   def graph_root_tenant(%Operation{} = operation, context, known \\ nil) do
     # The root tenant column is source.tenant_field, else the write scope's
     # tenant field: a root tenanted only by
-    # writes.scope.tenant still checks its children's tenant columns.
+    # writes.scope.tenant still checks its children's tenant columns. For a root
+    # that declares neither it is the column that the trusted tenant names.
     with {:ok, contract} <- compile_contract(operation.domain, known),
          declared when not is_nil(declared) <-
-           map_value(contract.source, :tenant_field) || get_in(contract.scope, [:tenant, :field]) do
+           map_value(contract.source, :tenant_field) ||
+             get_in(contract.scope, [:tenant, :field]) ||
+             trusted_tenant_column(context) do
       effective = effective_tenant_contract(contract, operation, context)
       pin = effective.scope[:site_pin] || %{}
 
@@ -3127,6 +3133,10 @@ defmodule SelectoUpdato.PortableCommand do
     else
       _ -> nil
     end
+  end
+
+  defp trusted_tenant_column(context) do
+    if context[:tenant_id], do: context[:tenant_field] || "tenant_id"
   end
 
   defp site_child?(nil, _declared), do: false
@@ -3358,7 +3368,10 @@ defmodule SelectoUpdato.PortableCommand do
   # compared with the tenant fields, bare or as a qualified name's last
   # segment. Over-matching only tightens the post-image.
   @doc false
-  def reads_field?(filters, field), do: Enum.any?(filters, &reads_tenant_field?(&1, [field]))
+  def reads_field?(filter, field), do: reads_tenant_field?(filter, [field])
+
+  @doc false
+  def reads_only_field?(filter, field), do: rename_column(filter, field, field) != :error
 
   defp reads_tenant_field?(_filter, []), do: false
 

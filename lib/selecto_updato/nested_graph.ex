@@ -1179,8 +1179,8 @@ defmodule SelectoUpdato.NestedGraph do
         with {:ok, contract} <- compile_contract(domain),
              {:ok, limits} <- carried_limits(contract, opts, path),
              {:ok, filters} <- carried_filters(contract, opts, path),
-             :ok <- tenant_of_child(contract, limits, filters, opts, path) do
-          limit_domain(domain, contract, limits ++ filters)
+             {:ok, others} <- tenant_of_child(contract, limits, filters, opts, path) do
+          limit_domain(domain, contract, limits ++ filters ++ others)
         end
 
       _other ->
@@ -1224,40 +1224,98 @@ defmodule SelectoUpdato.NestedGraph do
      )}
   end
 
-  # A host that limits the root but binds no tenant has to limit the tenant that
-  # a child declares, or the write would reach other tenants' children.
+  # What the host says about a column of the root that a child declares as its
+  # tenant was meant for the child too. The ids that the child is held to, by the
+  # bound tenant or by the root's own tenant column, have to lie within it.
+  # Without any, a trusted filter that allows only some ids of the column holds
+  # the child, together with the host's. Anything else is refused.
   defp tenant_of_child(contract, limits, filters, opts, path) do
-    context = Keyword.get(opts, :context, %{})
     {declared, host} = Keyword.fetch!(opts, :graph_host_limits)
+    columns = PortableCommand.tenant_columns(contract)
 
     trusted =
       SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts) ++
         Keyword.get(opts, :graph_engine_filters, [])
 
+    # The trusted filters reach the child by themselves.
+    host = host -- Enum.flat_map(trusted, &PortableCommand.conjuncts/1)
+
     # A root that declares no tenant has none to carry.
-    {left, carried} =
-      if declared == [], do: {host, []}, else: {host -- filters, limits ++ filters}
+    {left, named} =
+      if declared == [], do: {host, trusted}, else: {host -- filters, trusted ++ filters}
 
-    column =
-      Enum.find(PortableCommand.tenant_columns(contract) -- declared, fn column ->
-        PortableCommand.reads_field?(left, column) and
-          not PortableCommand.reads_field?(trusted, column) and
-          match?({[], _rest}, Selecto.Tenant.column_conditions(carried, column))
-      end)
+    root = Keyword.get(opts, :graph_root_tenant) || %{}
+    held = limits ++ bound_tenant(columns, root[:field], Keyword.get(opts, :context, %{}))
 
-    if is_nil(column) or not is_nil(context_value(context, :tenant_id)) do
-      :ok
-    else
-      {:error,
-       Error.new(
-         :missing_tenant_scope,
-         "the host's filters on the root do not limit the tenant of " <>
-           "#{inspect(Enum.map_join(path, ".", &to_string/1))}; bind the tenant with " <>
-           "Selecto.with_tenant/2 or the write's context, or declare the root's " <>
-           "tenant_field and filter by it",
-         details: %{code: :unbound_child_tenant, path: path, fields: [column]}
-       )}
+    Enum.reduce_while(columns -- declared, {:ok, []}, fn column, {:ok, carried} ->
+      limits = Enum.filter(host, &PortableCommand.reads_field?(&1, column))
+      carry = Enum.filter(left, &(&1 in limits))
+
+      cond do
+        limits == [] ->
+          {:cont, {:ok, carried}}
+
+        ids = allowed_ids(held, column) ->
+          if Enum.all?(limits, &within?(ids, &1, column)),
+            do: {:cont, {:ok, carried}},
+            else: {:halt, unbound_tenant(column, declared, path)}
+
+        allowed_ids(named, column) &&
+            Enum.all?(carry, &PortableCommand.reads_only_field?(&1, column)) ->
+          {:cont, {:ok, carried ++ carry}}
+
+        true ->
+          {:halt, unbound_tenant(column, declared, path)}
+      end
+    end)
+  end
+
+  # The bound tenant holds the child's own tenant column and the root's.
+  defp bound_tenant(columns, root_column, context) do
+    case context_value(context, :tenant_id) do
+      nil -> []
+      id -> for column <- columns, column in [hd(columns), root_column], do: {column, id}
     end
+  end
+
+  # The ids that the filters allow, or nil where they name none.
+  defp allowed_ids(filters, column) do
+    case Selecto.Tenant.column_conditions(filters, column) do
+      {[], _rest} ->
+        nil
+
+      {sets, _rest} ->
+        sets
+        |> Enum.map(&MapSet.new(&1, fn id -> id(id) end))
+        |> Enum.reduce(&MapSet.intersection/2)
+    end
+  end
+
+  defp within?(ids, limit, column) do
+    match?({_sets, []}, Selecto.Tenant.column_conditions([limit], column)) and
+      MapSet.subset?(ids, allowed_ids([limit], column))
+  end
+
+  # The same id, as a number and as text.
+  defp id(id) when is_integer(id), do: Integer.to_string(id)
+  defp id(id), do: id
+
+  defp unbound_tenant(column, declared, path) do
+    remedy =
+      if declared == [],
+        do:
+          "bind the tenant with Selecto.with_tenant(engine, %{tenant_id: id, " <>
+            "tenant_field: #{inspect(column)}}) or the write's context, or declare " <>
+            "#{column} as the root's tenant_field and filter by it",
+        else: "declare #{column} as the tenant of the root too, and filter by it"
+
+    {:error,
+     Error.new(
+       :missing_tenant_scope,
+       "the filters on the root do not limit the tenant of " <>
+         "#{inspect(Enum.map_join(path, ".", &to_string/1))}; #{remedy}",
+       details: %{code: :unbound_child_tenant, path: path, fields: [column]}
+     )}
   end
 
   defp limit_domain(domain, contract, []), do: {:ok, domain, contract}
