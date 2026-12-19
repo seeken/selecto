@@ -140,6 +140,27 @@ defmodule SelectoUpdato.PostImageTest do
     end
   end
 
+  test "the limits of a guarding query's engine bound the post-image" do
+    for {limit, expected} <- [
+          {&Selecto.with_tenant(&1, "T1"), {:eq, {:field, "org_key"}, {:literal, "T1"}}},
+          {&Selecto.Tenant.host_filter(&1, {"site", "S1"}),
+           {:eq, {:field, "site"}, {:literal, "S1"}}}
+        ] do
+      domain = domain(tenant: true)
+
+      image =
+        domain
+        |> SelectoUpdato.new()
+        |> SelectoUpdato.filter({:id, 1})
+        |> SelectoUpdato.update(%{name: "u"})
+        |> SelectoUpdato.enforce_query(limit.(host_query(domain, [{"status", "open"}])))
+        |> compile()
+        |> post_image()
+
+      assert image.predicate == expected
+    end
+  end
+
   test "an insert is checked against its full guard" do
     required = domain(required: [{"status", "open"}])
 

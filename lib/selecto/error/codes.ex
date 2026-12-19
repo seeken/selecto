@@ -619,6 +619,7 @@ defmodule Selecto.Error.Codes do
     query_rule_not_evaluable
     query_rule_unsupported_field
     query_rule_unsupported_predicate
+    query_rule_unsupported_source
     query_rule_violation
     query_segment_cycle
     query_segment_not_found

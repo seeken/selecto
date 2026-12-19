@@ -414,17 +414,7 @@ defmodule SelectoUpdato.PortableCommand do
           |> Enum.map(&{:eq, {:field, &1}, {:literal, tenant_id}})
       end
 
-    host =
-      case operation.query_enforcement do
-        # Evidence captured before scope provenance existed keeps every
-        # captured filter (stricter).
-        %{host_scope: true} = evidence ->
-          List.wrap(Map.get(evidence, :scope_filters, Map.get(evidence, :filters, [])))
-
-        _ ->
-          []
-      end
-
+    host = captured(operation, :scope_filters)
     trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
 
     # Tenant-pin rule: a domain required filter that reads the declared tenant field
@@ -472,12 +462,9 @@ defmodule SelectoUpdato.PortableCommand do
     columns = tenant_columns(contract)
 
     host =
-      case operation.query_enforcement do
-        %{host_scope: true} = evidence -> Map.get(evidence, :filters, [])
-        _ -> []
-      end
-
-    host = host ++ Keyword.get(operation.opts || [], :engine_filters, [])
+      captured(operation, :host_scope_filters) ++
+        captured(operation, :host_limits) ++
+        Keyword.get(operation.opts || [], :engine_filters, [])
 
     limits =
       (List.wrap(map_value(operation.domain, :required_filters)) ++ host)
@@ -521,10 +508,14 @@ defmodule SelectoUpdato.PortableCommand do
 
   # The limits of the query that a write was built from and, where it wasn't built
   # from the engine's, those of the engine.
-  defp host_limits(%Operation{query_enforcement: evidence, opts: opts}, key) do
+  defp host_limits(%Operation{opts: opts} = operation, key) do
     engine = Keyword.get(opts || [], :engine_limits, %{})
-    Enum.uniq(Map.get(evidence || %{}, key, []) ++ Map.get(engine, key, []))
+    Enum.uniq(captured(operation, key) ++ Map.get(engine, key, []))
   end
+
+  # What the queries that guard a write hold it to.
+  defp captured(%Operation{query_enforcement: evidence}, key),
+    do: Map.get(evidence || %{}, key, [])
 
   defp mixed?(limit, columns),
     do: Enum.all?(columns, &(rename_column(limit, &1, &1) == :error))
@@ -2307,14 +2298,9 @@ defmodule SelectoUpdato.PortableCommand do
   # query. Such a predicate decides tenant identity even on a domain without
   # tenant_field. The caller's own write filters are not host scope.
   defp host_fields(%Operation{} = operation) do
-    evidence =
-      case operation.query_enforcement do
-        %{} = captured -> Map.get(captured, :filters, [])
-        _ -> []
-      end
-
     (List.wrap(map_value(operation.domain, :required_filters)) ++
-       Keyword.get(operation.opts || [], :trusted_required_filters, []) ++ List.wrap(evidence))
+       Keyword.get(operation.opts || [], :trusted_required_filters, []) ++
+       captured(operation, :filters))
     |> Enum.flat_map(&ExactCompare.comparison_fields/1)
     |> Enum.map(&(&1 |> String.split(".") |> List.last()))
   end
@@ -3155,14 +3141,9 @@ defmodule SelectoUpdato.PortableCommand do
   # query enforced as the host's trusted scope. Caller filters on the write
   # and ordinary query evidence never pin a site.
   defp trusted_site_values(%Operation{} = operation, field) do
-    enforced =
-      case operation.query_enforcement do
-        %{host_scope: true} = evidence -> Map.get(evidence, :filters, [])
-        _ -> []
-      end
-
     (List.wrap(map_value(operation.domain, :required_filters)) ++
-       enforced ++ Keyword.get(operation.opts || [], :trusted_required_filters, []))
+       captured(operation, :host_scope_filters) ++
+       Keyword.get(operation.opts || [], :trusted_required_filters, []))
     |> site_values(field)
   end
 

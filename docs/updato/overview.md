@@ -204,6 +204,49 @@ zero rows and the declared cardinality check reports the stale or ineligible
 write. Query predicates narrow canonical tenant scope; they never replace its
 trusted context requirement.
 
+The query may come from another engine than the one the write runs on. The limits
+that a host put on the query's engine, such as a bound tenant or a `host_filter/2`,
+then hold for the write too, for its new values and for its nested children. A
+query on another relation is refused with `:query_source_mismatch`.
+
+A write repeats only the query's filters on the written table. A query whose rows
+depend on anything else is refused before any SQL, with
+`:query_rule_unsupported_source` and the part in the message: a join other than a
+left one (also one that only its columns or order need, those that its domain
+requires, and one that a left join hangs on), a set operation, grouping, an
+aggregate, a function that is not known to return one value for each row,
+`QUALIFY`, a JSON or array filter, `UNNEST`, a retarget, or a sample. A
+left join that no filter uses is accepted, and so is grouping by the whole primary
+key. To write what such a query shows, read its primary keys first and guard the
+write with a query that filters by them:
+
+```elixir
+{:ok, rows} = Selecto.Context.all(joined_orders)
+ids = Enum.map(rows, & &1.id)
+guard = Selecto.filter(selecto, {"id", {:in, ids}})
+```
+
+Skip the write when the query returned no row: an empty list is refused. A database
+limits the parameters of one statement (SQLite usually to 32,766, PostgreSQL to
+65,535), so split a long list over several writes of one transaction.
+
+A write guarded by several queries keeps to all of them.
+
+Raw SQL in the selection (`{:raw_sql, "count(*)"}`, `{:custom_sql, ...}`) is not
+read. Don't guard a write with a query whose raw SQL aggregates or expands rows.
+
+The query has to filter by stored columns under their own names, not by fields that
+its domain computes or maps to another column. It may use another domain of the same
+table when both declare those columns with the same type and storage.
+`:query_source_mismatch` names the fields that differ.
+
+`Selecto.write/1` takes only the host's limits from its engine. It raises the same
+error for an engine that carries ordinary filters or any of the parts above: start
+it from the engine without them, and put the condition into
+`SelectoUpdato.filter/2` or into a guarding query. The engine's columns and order
+shape what is read from it, so an inner join that only they need does not limit the
+write.
+
 Domain `required_filters` also constrain every write without requiring
 `enforce_query/2`. Updates and deletes combine them with caller filters and
 trusted tenant scope in the atomic write predicate. Owned-set synchronization

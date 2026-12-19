@@ -5,12 +5,17 @@ defmodule SelectoUpdato.QueryEnforcement do
   alias Selecto.Domain.WriteContract
   alias SelectoUpdato.ColumnCatalog
   alias SelectoUpdato.{Error, Operation}
-  alias SelectoUpdato.QueryEnforcement.Scalar
+  alias SelectoUpdato.QueryEnforcement.{RowSources, Scalar}
 
   @comparison_operators [:eq, :neq, :gt, :gte, :lt, :lte]
   @deferrable [:not_evaluable_in_process, :untyped_candidate_value, :untyped_predicate_value]
 
-  @spec capture(Selecto.t()) :: map()
+  @doc false
+  # What a guarding query holds a write to. The write may run on another engine
+  # than the query's, so the limits of the query's engine, its tenant among them,
+  # are kept for the new values and the children. Only a host's trusted scope
+  # (`host_scope: true`) may pin a two-column domain's sites.
+  @spec capture(Selecto.t(), keyword()) :: map()
   def capture(%Selecto{} = selecto, opts \\ []) do
     if Selecto.Tenant.Prefix.attached(selecto) do
       raise Selecto.Error.new(
@@ -23,13 +28,26 @@ defmodule SelectoUpdato.QueryEnforcement do
 
     domain = selecto.domain || %{}
     source = map_value(domain, :source) || %{}
+    filters = filters(selecto, opts)
+    required = required_by_tenant(selecto)
+    limits = host_limits(selecto)
+    tenant = Selecto.Tenant.engine_filters(selecto)
+    host_scope? = Keyword.get(opts, :host_scope) == true
 
     %{
-      filters: Selecto.query_filters(selecto, Keyword.take(opts, [:include_engine_tenant])),
-      scope_filters: scope_filters(selecto, opts),
-      tenant_filters: tenant_filters(selecto),
-      host_limits: host_limits(selecto),
+      filters: filters,
+      row_sources: row_sources(selecto, opts),
+      host_scope_filters: if(host_scope?, do: filters, else: []),
+      # Without the caller's filters.
+      scope_filters:
+        if(host_scope?,
+          do: scope_filters(selecto, opts),
+          else: Enum.filter(filters, &(&1 in (required ++ limits ++ tenant)))
+        ),
+      tenant_filters: Enum.uniq(required ++ tenant_filters(selecto)),
+      host_limits: Enum.uniq(tenant ++ required ++ limits),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
+      field_definitions: field_definitions(filters, selecto),
       source: %{
         domain_name: map_value(domain, :name),
         relation: relation(source),
@@ -38,6 +56,64 @@ defmodule SelectoUpdato.QueryEnforcement do
       },
       applied_query_library: Selecto.applied_query_library(selecto)
     }
+  end
+
+  @doc false
+  # Two queries that guard one write: the rows of both. Each is checked alone.
+  @spec combine(map() | nil, map()) :: map()
+  def combine(nil, evidence), do: evidence
+
+  def combine(first, second) do
+    [:filters, :tenant_filters, :host_limits, :host_scope_filters, :scope_filters]
+    |> Enum.reduce(second, fn key, both ->
+      Map.update!(both, key, &Enum.uniq(Map.fetch!(first, key) ++ &1))
+    end)
+    |> Map.put(:guards, guards(first) ++ [second])
+  end
+
+  defp guards(evidence), do: Map.get(evidence, :guards, [evidence])
+
+  defp required_by_tenant(selecto),
+    do: List.wrap(Map.get(Selecto.Tenant.tenant(selecto) || %{}, :required_filters))
+
+  @doc false
+  # Whether a query limits the rows of a write that it guards.
+  def limits_rows?(%Selecto{} = selecto, opts \\ []),
+    do: filters(selecto, opts) != [] or row_sources(selecto, opts) != []
+
+  # A host's scope is an engine, so only what was added to it counts.
+  defp row_sources(selecto, opts) do
+    if Keyword.get(opts, :host_scope) == true,
+      do: RowSources.added(selecto),
+      else: RowSources.read(selecto)
+  end
+
+  # A retargeted query has no filters of its root alone, and guards no write.
+  defp filters(selecto, opts) do
+    opts = Keyword.take(opts, [:include_engine_tenant, :validate_tenant])
+    if Selecto.Retarget.has_retarget?(selecto), do: [], else: Selecto.query_filters(selecto, opts)
+  end
+
+  @doc false
+  # A write takes the host's limits of its engine. What else limits the engine's
+  # rows would be ignored without a word.
+  def ensure_write_engine!(%Selecto{} = selecto) do
+    filters = if caller_filters(selecto) == [], do: [], else: ["an ordinary filter"]
+
+    case filters ++ RowSources.added(selecto) do
+      [] ->
+        :ok
+
+      parts ->
+        raise Selecto.Error.new(
+                :query_enforcement,
+                "a write does not take #{Enum.join(parts, ", ")} from its engine: " <>
+                  "start it from the engine without, and put the condition into " <>
+                  "SelectoUpdato.filter/2 or guard the write with SelectoUpdato.enforce_query/2",
+                code: :query_rule_unsupported_source,
+                details: %{code: :query_rule_unsupported_source, parts: parts}
+              )
+    end
   end
 
   # The captured filters a host may install as its scope, by provenance: the
@@ -60,17 +136,26 @@ defmodule SelectoUpdato.QueryEnforcement do
     |> Enum.uniq()
   end
 
+  # The query's ordinary filters, without the host's.
+  defp caller_filters(selecto) do
+    set = Map.get(selecto, :set) || %{}
+    host = Selecto.required_filters(selecto) ++ List.wrap(Map.get(set, :host_filtered))
+
+    (List.wrap(Map.get(set, :filtered)) ++ List.wrap(Map.get(set, :post_retarget_filters)))
+    |> Enum.uniq()
+    |> Enum.reject(&(&1 in host))
+  end
+
   @doc false
   # What a host limits an engine by, for the writes that were not built from its
   # query: every filter, and those that its children take.
   @spec engine_limits(Selecto.t()) :: map()
   def engine_limits(%Selecto{} = selecto) do
-    tenant = Selecto.Tenant.tenant(selecto) || %{}
     limits = host_limits(selecto)
-    required = List.wrap(Map.get(tenant, :required_filters))
 
     %{
-      filters: (required ++ limits) |> Enum.uniq() |> without_bound_tenant(selecto),
+      filters:
+        (required_by_tenant(selecto) ++ limits) |> Enum.uniq() |> without_bound_tenant(selecto),
       tenant_filters: tenant_filters(selecto),
       host_limits: limits
     }
@@ -93,10 +178,8 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   # The filters of require_tenant_filter/2. Those of with_tenant/2 limit every
   # write as trusted filters.
-  defp tenant_filters(selecto) do
-    tenant = Selecto.Tenant.tenant(selecto) || %{}
-    host_required_filters(selecto) -- List.wrap(Map.get(tenant, :required_filters))
-  end
+  defp tenant_filters(selecto),
+    do: host_required_filters(selecto) -- required_by_tenant(selecto)
 
   # Every filter of the host's own on the query.
   defp host_limits(selecto) do
@@ -143,11 +226,10 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   defp captured_predicate(%Operation{query_enforcement: evidence} = operation, contract)
        when is_map(evidence) do
-    filters = Map.get(evidence, :filters, [])
-
-    with :ok <- validate_source(evidence, operation.domain, contract),
-         :ok <- require_filters(filters) do
-      compile_root_filters(filters, contract, field_types(operation.domain))
+    with :ok <- validate_guards(guards(evidence), operation.domain, contract) do
+      evidence
+      |> Map.get(:filters, [])
+      |> compile_root_filters(contract, field_types(operation.domain))
     end
   end
 
@@ -155,6 +237,99 @@ defmodule SelectoUpdato.QueryEnforcement do
     error(
       :invalid_query_enforcement,
       "query enforcement evidence must be captured from a Selecto query"
+    )
+  end
+
+  defp validate_guards(guards, domain, contract) do
+    Enum.find_value(guards, :ok, fn evidence ->
+      with :ok <- validate_source(evidence, domain, contract),
+           :ok <- repeatable_sources(Map.get(evidence, :row_sources, [])),
+           :ok <- require_filters(Map.get(evidence, :filters, [])),
+           :ok <- same_fields(Map.get(evidence, :field_definitions, %{}), domain),
+           do: nil
+    end)
+  end
+
+  @doc false
+  # How a query reads the fields of its filters, and the key it is grouped by:
+  # `:computed` is any field but a stored column under its own name. One that the
+  # query's domain doesn't declare is left out, as an engine may run writes of other
+  # tables, or have no domain: the write takes it as its own stored column.
+  def field_definitions(filters, %Selecto{} = selecto) do
+    grouped? = List.wrap(Map.get(Map.get(selecto, :set) || %{}, :group_by)) != []
+    key = if grouped?, do: selecto.domain |> map_value(:source) |> primary_key(), else: []
+
+    filtered =
+      for [_ | _] <- [filters],
+          {:ok, predicate} <- [compile_filter_group(filters, field_types(selecto.domain))],
+          field <- predicate_fields(predicate),
+          do: field
+
+    for field <- filtered ++ Enum.map(List.wrap(key), &to_string/1),
+        definition = field_definition(selecto, field),
+        into: %{},
+        do: {field, definition}
+  end
+
+  defp field_definition(selecto, field) do
+    column =
+      case selecto.config do
+        %{columns: %{^field => column}} -> column
+        %{source: %{}} -> Selecto.field(selecto, field)
+        _unconfigured -> Map.get(field_types(selecto.domain), field)
+      end
+
+    cond do
+      is_nil(column) ->
+        nil
+
+      to_string(Map.get(column, :field) || field) == field and
+          Map.get(column, :select) in [nil, field, {:field, field}] ->
+        definition(column)
+
+      true ->
+        :computed
+    end
+  end
+
+  @doc false
+  # A write reads a filter with its own domain. The query's domain may compute a
+  # field with the name of a stored column, or read that column as another type.
+  def same_fields(definitions, domain) do
+    types = field_types(domain)
+
+    fields =
+      for {field, definition} <- definitions,
+          is_map_key(types, field),
+          definition != definition(types[field]),
+          do: field
+
+    if fields == [],
+      do: :ok,
+      else:
+        error(
+          :query_source_mismatch,
+          "the query reads #{Enum.join(Enum.sort(fields), ", ")} in another way than the write: " <>
+            "filter by a stored column that both domains declare with the same type and storage",
+          %{fields: Enum.sort(fields)}
+        )
+  end
+
+  defp definition(column) do
+    [:type, :storage, :datetime_storage, :epoch_storage]
+    |> Map.new(&{&1, normalized_identity(map_value(column, &1))})
+    |> Map.put(:date_like, Selecto.Temporal.date_like_type(column))
+  end
+
+  defp repeatable_sources([]), do: :ok
+
+  defp repeatable_sources(parts) do
+    error(
+      :query_rule_unsupported_source,
+      "the query's rows also depend on #{Enum.join(parts, ", ")}, which a write can't repeat: " <>
+        "guard it with a query that only filters the written table, such as by the " <>
+        "primary keys that this one returns",
+      %{parts: parts}
     )
   end
 
@@ -405,14 +580,17 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   # The declared columns of a domain's source, by field name, with the
   # domain's top-level `columns` settings (presentation_type, datetime and
-  # epoch storage) merged over them, as Selecto's read configures a column.
+  # epoch storage, but no type) merged over them, as Selecto's read configures
+  # a column.
   defp field_types(domain) do
     source = domain |> map_value(:source) |> map_value(:columns)
     overrides = map_value(domain, :columns)
 
     source
     |> by_name()
-    |> Map.merge(by_name(overrides), fn _field, base, override -> Map.merge(base, override) end)
+    |> Map.merge(by_name(overrides), fn _field, base, override ->
+      Map.merge(base, Map.drop(override, [:type, "type"]))
+    end)
   end
 
   defp by_name(columns) when is_map(columns) do

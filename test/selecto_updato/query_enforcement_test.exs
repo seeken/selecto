@@ -48,6 +48,31 @@ defmodule SelectoUpdato.QueryEnforcementTest do
 
   defp verified(opts \\ []), do: Keyword.put(opts, :column_metadata, @catalog)
 
+  test "a query whose rows depend on more than its filters guards no write" do
+    guarded = query([{:status, "planned"}])
+    set = fn key, value -> put_in(guarded.set[key], value) end
+
+    for {part, guard} <- [
+          {"a retarget", set.(:retarget_state, %{target_schema: :owners})},
+          {"a sample", Selecto.tablesample(guarded, method: :system, percent: 50)},
+          {"an array filter", set.(:array_filters, [:any])},
+          {"an UNNEST join", set.(:unnest, [:any])},
+          {"the cross lateral join \"tag\"",
+           set.(:lateral_joins, [%{join_type: :cross, alias: "tag"}])}
+        ] do
+      assert {part, {:error, %Error{details: %{code: :query_rule_unsupported_source} = details}}} =
+               {part,
+                @domain
+                |> SelectoUpdato.new()
+                |> SelectoUpdato.update(%{name: "Taken"})
+                |> SelectoUpdato.filter({:id, 42})
+                |> SelectoUpdato.enforce_query(guard)
+                |> PortableCommand.compile(verified())}
+
+      assert part in details.parts
+    end
+  end
+
   test "an update atomically reuses the predicates from the query that selected the row" do
     eligibility_query =
       query([
@@ -225,6 +250,25 @@ defmodule SelectoUpdato.QueryEnforcementTest do
       assert {:ok, %Command{predicate: predicate}, _context} = PortableCommand.compile(operation)
       assert inspect(predicate) =~ ~s({:eq, {:field, "tenant_id"}, {:literal, 7}})
     end
+  end
+
+  test "an engine's limit on a field that it doesn't declare is read by the write's domain" do
+    operation = @domain |> SelectoUpdato.new() |> SelectoUpdato.update(%{name: "renamed"})
+    other = update_in(@domain, [:source, :columns], &Map.delete(&1, :status))
+    other = update_in(other, [:source, :fields], &List.delete(&1, :status))
+    retyped = put_in(@domain, [:source, :columns, :status, :type], :integer)
+
+    bind = fn engine ->
+      engine = Selecto.Tenant.require_tenant_filter(engine, {"status", "active"})
+      SelectoUpdato.Executor.bind_engine_tenant(operation, engine, [])
+    end
+
+    for engine <- [%Selecto{adapter: SQLiteAdapter, set: %{}}, query([], other)] do
+      assert {:ok, limited, _opts} = bind.(engine)
+      assert limited.opts[:engine_filters] == [{"status", "active"}]
+    end
+
+    assert {:error, %Error{details: %{code: :query_source_mismatch}}} = bind.(query([], retyped))
   end
 
   test "an enforced query must be a supported, non-empty root predicate" do

@@ -530,6 +530,9 @@ defmodule Selecto.Builder.Sql.Where do
     {List.wrap(join), [" ", rendered, " "], params}
   end
 
+  defp do_build(selecto, {field, {:neq, value}}) when is_binary(field) or is_atom(field),
+    do: do_build(selecto, {field, {:ne, value}})
+
   defp do_build(selecto, {field, {comp, {:ref, ref_field}}})
        when comp in [:=, :!=, :<, :>, :<=, :>=, :gt, :lt, :gte, :lte, :eq, :ne] do
     conf = field_conf(selecto, field)

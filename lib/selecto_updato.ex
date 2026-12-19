@@ -104,6 +104,7 @@ defmodule SelectoUpdato do
   def new(domain, opts \\ [])
 
   def new(%Selecto{} = engine, opts) do
+    SelectoUpdato.QueryEnforcement.ensure_write_engine!(engine)
     operation = new(engine.domain, opts)
     required = engine_required_filters(engine)
 
@@ -135,9 +136,9 @@ defmodule SelectoUpdato do
 
   defp enforce_engine_scope(operation, engine, required) do
     evidence =
-      SelectoUpdato.QueryEnforcement.capture(engine)
-      |> Map.put(:filters, required)
-      |> Map.put(:host_scope, true)
+      engine
+      |> SelectoUpdato.QueryEnforcement.capture(host_scope: true)
+      |> Map.merge(%{filters: required, host_scope_filters: required, row_sources: []})
 
     %{operation | query_enforcement: evidence}
   end
@@ -213,6 +214,14 @@ defmodule SelectoUpdato do
   defdelegate filter(operation, condition), to: Operation
   defdelegate filters(operation, conditions), to: Operation
   defdelegate enforce_query(operation, selecto, opts \\ []), to: Operation
+
+  @doc """
+  Whether a query limits the rows of a write that `enforce_query/3` guards with it:
+  by filters, or by a part such as an inner join, under which the write is refused.
+  An unlimited query guards nothing and can be left out.
+  """
+  @spec limits_rows?(Selecto.t(), keyword()) :: boolean()
+  defdelegate limits_rows?(selecto, opts \\ []), to: SelectoUpdato.QueryEnforcement
   defdelegate returning(operation, fields), to: Operation
   defdelegate expected_cardinality(operation, expected), to: Operation
   defdelegate row_revision(operation, token), to: Operation

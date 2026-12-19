@@ -1645,9 +1645,9 @@ defmodule SelectoUpdato.ActionPlanner do
   # enforce_query/2 on ordinary writes. Capture it before the plan is sealed
   # so the single-use action grant binds the same predicate that executes.
   defp enforce_input_query(operation, %Selecto{} = input) do
-    if Selecto.query_filters(input) == [],
-      do: operation,
-      else: SelectoUpdato.enforce_query(operation, input)
+    if SelectoUpdato.QueryEnforcement.limits_rows?(input),
+      do: SelectoUpdato.enforce_query(operation, input),
+      else: operation
   end
 
   defp enforce_input_query(operation, _input), do: operation

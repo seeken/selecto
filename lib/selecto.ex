@@ -952,6 +952,12 @@ defmodule Selecto do
   Uses the `SelectoUpdato` modules bundled with `selecto`. Compose with its native
   insert/update/delete/upsert helpers, then call `SelectoUpdato.execute/1`
   or `SelectoUpdato.preview/1` without repeating the engine.
+
+  The write keeps to the limits of the host on the engine. Its projection, order,
+  limit and offset are ignored. An engine with ordinary filters, joins other than
+  left ones, set operations or grouping raises a `Selecto.Error` with the code
+  `:query_rule_unsupported_source`: put such conditions into `SelectoUpdato.filter/2`
+  or guard the write with `SelectoUpdato.enforce_query/2`.
   """
   def write(%Selecto{} = selecto), do: updato_call(:new, [selecto])
 

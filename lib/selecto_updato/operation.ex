@@ -6,7 +6,7 @@ defmodule SelectoUpdato.Operation do
   then compiled into portable intent for a configured Selecto adapter.
   """
 
-  alias SelectoUpdato.DomainInput
+  alias SelectoUpdato.{DomainInput, QueryEnforcement}
 
   defstruct [
     :domain,
@@ -100,19 +100,13 @@ defmodule SelectoUpdato.Operation do
   write predicate. For inserts, they are evaluated against the final candidate
   values before a command is dispatched. Projection, ordering, limit, and
   offset do not affect write enforcement.
+
+  Queries add up: the operation has to remain eligible under each of them.
   """
   @spec enforce_query(t(), Selecto.t(), keyword()) :: t()
   def enforce_query(%__MODULE__{} = op, %Selecto{} = selecto, opts \\ []) do
-    evidence = SelectoUpdato.QueryEnforcement.capture(selecto, opts)
-
-    # Query evidence never adds tenant authority. Only a host's trusted scope
-    # (`host_scope: true`) may pin a two-column domain's sites.
-    evidence =
-      if Keyword.get(opts, :host_scope) == true,
-        do: Map.put(evidence, :host_scope, true),
-        else: evidence
-
-    %{op | query_enforcement: evidence}
+    evidence = QueryEnforcement.capture(selecto, opts)
+    %{op | query_enforcement: QueryEnforcement.combine(op.query_enforcement, evidence)}
   end
 
   @doc """

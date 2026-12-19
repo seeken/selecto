@@ -9,6 +9,7 @@ defmodule SelectoUpdato.NativeAction do
   bound engine's transaction process and lifetime, as `SelectoUpdato` does.
   """
   alias SelectoUpdato.{ActionExecutionAdapter, Error, Operation}
+  alias SelectoUpdato.QueryEnforcement.RowSources
 
   @enforce_keys [:engine, :name]
   defstruct [:engine, :name, :target, inputs: %{}]
@@ -44,11 +45,11 @@ defmodule SelectoUpdato.NativeAction do
     end
   end
 
-  # Optional read filters are not action authority. Preserve the bound tenant
-  # and required host predicates before the native plan is sealed.
+  # Optional read filters, columns and orders are not action authority. Preserve
+  # the bound tenant and required host predicates before the native plan is sealed.
   defp required_scope(engine) do
-    set = engine.set |> Map.put(:filtered, []) |> Map.put(:post_retarget_filters, [])
-    %{engine | set: set}
+    engine = RowSources.without_projection(engine)
+    %{engine | set: Map.merge(engine.set, %{filtered: [], post_retarget_filters: []})}
   end
 
   defp bound_context(engine, opts) do

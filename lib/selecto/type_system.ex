@@ -292,6 +292,15 @@ defmodule Selecto.TypeSystem do
     :or => :boolean
   }
 
+  @aggregate_names Enum.map(Map.keys(@aggregate_return_types), &Atom.to_string/1)
+  @scalar_names Enum.map(Map.keys(@scalar_function_return_types), &Atom.to_string/1)
+
+  @doc false
+  def aggregate_function?(name), do: name in @aggregate_names
+
+  @doc false
+  def scalar_function?(name), do: name in @scalar_names
+
   @doc """
   Infer the SQL type of an expression.
 

@@ -90,15 +90,18 @@ defmodule SelectoUpdato.CommonNativeApiTest do
   end
 
   test "only required engine filters can establish independent host scope" do
-    engine =
-      engine()
-      |> Selecto.require_tenant_filter("site_id", 42)
-      |> Selecto.filter({"name", "Optional"})
-
+    engine = Selecto.require_tenant_filter(engine(), "site_id", 42)
     operation = Selecto.write(engine)
     assert operation.query_enforcement.filters == [{"site_id", 42}]
-    assert operation.query_enforcement.host_scope
-    refute {"name", "Optional"} in operation.query_enforcement.filters
+    assert operation.query_enforcement.host_scope_filters == [{"site_id", 42}]
+
+    error =
+      assert_raise Selecto.Error, fn ->
+        engine |> Selecto.filter({"name", "Optional"}) |> Selecto.write()
+      end
+
+    assert error.code == :query_rule_unsupported_source
+    assert error.message =~ "an ordinary filter"
   end
 
   test "actions preserve compound required host scope without promoting optional read filters" do
@@ -123,6 +126,30 @@ defmodule SelectoUpdato.CommonNativeApiTest do
     filters = inspect(command)
     assert filters =~ "Eligible"
     refute filters =~ "Optional"
+  end
+
+  test "actions keep to the host's filters and refuse joins of their engine" do
+    engine = Selecto.with_tenant(engine(), 8)
+    options = [capability_resolver: fn _, _, _ -> :enabled end]
+    archive = &(&1 |> Selecto.action(:archive) |> SelectoUpdato.target(1))
+
+    limited = Selecto.Tenant.host_filter(engine, {"site_id", 42})
+    assert {:ok, _} = limited |> archive.() |> SelectoUpdato.execute(options)
+    assert_receive {:write, command}
+    assert inspect(command.predicate) =~ ~s({:eq, {:field, "site_id"}, {:literal, 42}})
+
+    joined =
+      Selecto.join(engine, :found,
+        source: "found",
+        type: :inner,
+        on: [%{left: "id", right: "id"}],
+        fields: %{id: %{type: :integer}}
+      )
+
+    assert {:error, %{code: :query_rule_unsupported_source}} =
+             joined |> archive.() |> SelectoUpdato.execute(options)
+
+    refute_receive {:write, _command}
   end
 
   test "actions keep to the required filters of with_tenant" do

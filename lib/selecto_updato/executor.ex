@@ -35,12 +35,15 @@ defmodule SelectoUpdato.Executor do
   @spec bind_engine_tenant(Operation.t(), Selecto.t(), keyword()) ::
           {:ok, Operation.t(), keyword()} | {:error, Error.t()}
   def bind_engine_tenant(%Operation{} = operation, %Selecto{} = selecto, opts) do
-    with {:ok, opts} <- engine_tenant_opts(operation, selecto, opts) do
+    limits = QueryEnforcement.engine_limits(selecto)
+
+    with {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
+         definitions = QueryEnforcement.field_definitions(limits.filters, selecto),
+         :ok <- QueryEnforcement.same_fields(definitions, operation.domain) do
       engine = Selecto.Tenant.tenant(selecto) || %{}
       filters = List.wrap(Map.get(engine, :required_filters))
 
-      {:ok, limit_by_engine(operation, QueryEnforcement.engine_limits(selecto)),
-       Keyword.put(opts, :graph_engine_filters, filters)}
+      {:ok, limit_by_engine(operation, limits), Keyword.put(opts, :graph_engine_filters, filters)}
     end
   end
 
