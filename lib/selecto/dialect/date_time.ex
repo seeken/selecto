@@ -7,6 +7,8 @@ defmodule Selecto.Dialect.DateTime.Operation do
     timezone_hour timezone_minute weekday_sunday_one
   )a
 
+  @truncate_units ~w(second minute hour day week month quarter year)a
+
   @enforce_keys [:operation, :clause]
   defstruct [:operation, :clause, :expression, :second_expression, :part, options: %{}]
 
@@ -25,6 +27,18 @@ defmodule Selecto.Dialect.DateTime.Operation do
           part: atom() | nil,
           options: map()
         }
+
+  @doc """
+  Normalizes a `date_trunc` unit: `second`, `minute`, `hour`, `day`, `week`
+  (starting on Monday), `month`, `quarter` or `year`.
+  """
+  @spec normalize_truncate_unit(term()) :: {:ok, atom()} | {:error, term()}
+  def normalize_truncate_unit(unit) do
+    case normalize_part(unit) do
+      {:ok, unit} when unit in @truncate_units -> {:ok, unit}
+      _other -> {:error, {:unsupported_truncate_unit, unit}}
+    end
+  end
 
   @spec normalize_part(term()) :: {:ok, atom()} | {:error, term()}
   def normalize_part({:literal, part}), do: normalize_part(part)

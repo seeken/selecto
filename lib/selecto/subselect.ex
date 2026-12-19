@@ -37,6 +37,15 @@ defmodule Selecto.Subselect do
 
   alias Selecto.Types
 
+  @order_directions [
+    :asc,
+    :desc,
+    :asc_nulls_first,
+    :asc_nulls_last,
+    :desc_nulls_first,
+    :desc_nulls_last
+  ]
+
   @doc """
   Add subselect fields to return related data as aggregated arrays.
 
@@ -260,7 +269,7 @@ defmodule Selecto.Subselect do
 
       limit
       when is_integer(limit) and limit > 0 and
-             config.format == :json_agg ->
+             config.format in [:json_agg, :array_agg] ->
         if Map.get(config, :order_by, []) != [] do
           :ok
         else
@@ -268,7 +277,8 @@ defmodule Selecto.Subselect do
         end
 
       _ ->
-        {:error, "per-parent collection limit requires a positive JSON aggregation limit"}
+        {:error,
+         "per-parent collection limit requires a positive limit on a json_agg or array_agg collection"}
     end
   end
 
@@ -311,7 +321,7 @@ defmodule Selecto.Subselect do
   defp valid_cursor_order?(orders, fields) when is_list(orders) and orders != [] do
     Enum.all?(orders, fn
       {direction, field}
-      when direction in [:asc, :desc] and (is_atom(field) or is_binary(field)) ->
+      when direction in @order_directions and (is_atom(field) or is_binary(field)) ->
         Enum.any?(fields, &(to_string(&1) == to_string(field)))
 
       field when is_atom(field) or is_binary(field) ->

@@ -6,6 +6,7 @@ defmodule SelectoUpdato.PortableCommand do
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.Domain.WriteContract
+  alias Selecto.Tenant.Scope
   alias Selecto.Write.{Command, RecordRequest, SharedContract}
 
   alias SelectoUpdato.{
@@ -432,16 +433,11 @@ defmodule SelectoUpdato.PortableCommand do
     # operator (ranges, OR arms, NOT, a nested AND given as one filter), is a
     # tenant field. Every other required filter bounds the pre-image only (an
     # open -> closed update must apply).
-    tenant_fields =
-      [get_in(contract.scope, [:tenant, :field]), Core.map_value(contract.source, :tenant_field)]
-      |> Enum.filter(&field_name?/1)
-      |> Enum.map(&field_id/1)
-
     tenant_pins =
       operation.domain
       |> map_value(:required_filters)
       |> List.wrap()
-      |> Enum.filter(&reads_tenant_field?(&1, tenant_fields))
+      |> Enum.filter(&reads_tenant_field?(&1, tenant_columns(contract)))
 
     with {:ok, trusted} <- QueryEnforcement.compile_scope_filters(trusted, operation.domain),
          {:ok, host} <- QueryEnforcement.compile_scope_filters(host, operation.domain),
@@ -449,6 +445,123 @@ defmodule SelectoUpdato.PortableCommand do
       {:ok, tenant ++ Enum.reject([trusted, host, pins], &is_nil/1)}
     end
   end
+
+  # The declared tenant columns, source.tenant_field first. Under a trusted
+  # tenant the contract's scope names that one, and the other is the site pin.
+  defp tenant_columns(contract) do
+    [
+      Core.map_value(contract.source, :tenant_field),
+      get_in(contract.scope, [:tenant, :field]),
+      get_in(contract.scope, [:site_pin, :field])
+    ]
+    |> Enum.filter(&field_name?/1)
+    |> Enum.map(&field_id/1)
+    |> Enum.uniq()
+  end
+
+  @doc false
+  # What limits the root of a graph on its tenant columns, for its children: the
+  # columns, and each condition of the domain or the host that reads one. The
+  # trusted context's required filters bind the children on their own. Where one
+  # id settles a column, a condition on other columns besides needs no carrying.
+  @spec graph_tenant_limits(Operation.t(), WriteContract.t(), map() | keyword()) ::
+          {[String.t()], [Selecto.Types.filter()]}
+  def graph_tenant_limits(%Operation{} = operation, contract, context) do
+    columns = tenant_columns(contract)
+
+    host =
+      case operation.query_enforcement do
+        %{host_scope: true} = evidence -> Map.get(evidence, :filters, [])
+        _ -> []
+      end
+
+    limits =
+      (List.wrap(map_value(operation.domain, :required_filters)) ++ host)
+      |> Enum.flat_map(&conjuncts/1)
+      |> Enum.filter(&reads_tenant_field?(&1, columns))
+      |> Enum.uniq()
+
+    engine = if id = context[:tenant_id], do: columns |> Enum.take(1) |> Enum.map(&{&1, id})
+    ids = limits ++ List.wrap(engine)
+    settled = Enum.filter(columns, &Scope.settled?(ids, contract.source, &1))
+
+    case Enum.split_with(limits, &(mixed?(&1, columns) and reads_only?(&1, columns, settled))) do
+      {[], limits} -> {columns, limits}
+      {_settled, limits} -> {columns, Enum.uniq(limits ++ List.wrap(engine))}
+    end
+  end
+
+  defp mixed?(limit, columns),
+    do: Enum.all?(columns, &(rename_column(limit, &1, &1) == :error))
+
+  defp reads_only?(limit, columns, settled),
+    do: not reads_tenant_field?(limit, columns -- settled)
+
+  @doc false
+  # The same limits for a child: on its column of the same name, else on the one
+  # it declares in the same role. A child with neither belongs to its parent.
+  @spec carry_tenant_limits({[String.t()], [Selecto.Types.filter()]}, WriteContract.t()) ::
+          {:ok, [Selecto.Types.filter()]} | {:error, String.t()}
+  def carry_tenant_limits({columns, limits}, contract) do
+    fields = contract.source |> Core.relation_fields() |> Enum.map(&to_string/1)
+    own = tenant_columns(contract)
+
+    pairs =
+      for {column, role} <- Enum.with_index(columns), into: %{} do
+        declared = Enum.at(own, role)
+
+        cond do
+          column in fields -> {column, column}
+          declared in columns -> {column, nil}
+          true -> {column, declared}
+        end
+      end
+
+    Enum.reduce_while(limits, {:ok, []}, fn limit, {:ok, carried} ->
+      case Enum.find(pairs, fn {column, _own} -> reads_tenant_field?(limit, [column]) end) do
+        {_column, nil} ->
+          {:cont, {:ok, carried}}
+
+        {column, own} ->
+          case rename_column(limit, column, own) do
+            {:ok, limit} -> {:cont, {:ok, carried ++ [limit]}}
+            :error -> {:halt, {:error, own}}
+          end
+      end
+    end)
+  end
+
+  defp conjuncts({:and, filters}) when is_list(filters), do: Enum.flat_map(filters, &conjuncts/1)
+  defp conjuncts(filter), do: [filter]
+
+  # A condition that reads anything but the column cannot be carried.
+  defp rename_column({junction, filters}, column, name)
+       when junction in [:and, :or] and is_list(filters) do
+    filters
+    |> Enum.reduce_while([], fn filter, renamed ->
+      case rename_column(filter, column, name) do
+        {:ok, filter} -> {:cont, [filter | renamed]}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> case do
+      :error -> :error
+      renamed -> {:ok, {junction, Enum.reverse(renamed)}}
+    end
+  end
+
+  defp rename_column({:not, filter}, column, name) do
+    with {:ok, filter} <- rename_column(filter, column, name), do: {:ok, {:not, filter}}
+  end
+
+  defp rename_column({field, value}, column, name) when is_atom(field) or is_binary(field),
+    do: if(tenant_field?(field, column), do: {:ok, {name, value}}, else: :error)
+
+  defp rename_column({field, comparator, value}, column, name)
+       when is_atom(field) or is_binary(field),
+       do: if(tenant_field?(field, column), do: {:ok, {name, comparator, value}}, else: :error)
+
+  defp rename_column(_filter, _column, _name), do: :error
 
   defp post_image_key(contract) do
     case Core.map_value(contract.source, :primary_key) do

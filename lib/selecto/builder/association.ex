@@ -7,6 +7,7 @@ defmodule Selecto.Builder.Association do
   alias Selecto.Builder.Sql.Where
   alias Selecto.Builder.TypedOperator
   alias Selecto.Domain.JoinConditions
+  alias Selecto.Tenant.Nested
 
   # Association predicates are domain-owned. Keep policy values bound while
   # sharing exactly the same relation boundary for flat joins and collections.
@@ -20,6 +21,9 @@ defmodule Selecto.Builder.Association do
       Map.put_new_lazy(relations, :target, fn ->
         target_relation(selecto, value(association, :queryable))
       end)
+
+    source = {relations[:source], Map.get(relations, :source_alias, source_alias)}
+    :ok = Nested.ensure_reach!(selecto, source, {relations[:target], target_alias})
 
     key =
       case value(association, :through) do
@@ -72,6 +76,12 @@ defmodule Selecto.Builder.Association do
 
     unless is_binary(table) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, table),
       do: raise(ArgumentError, "association through table must be a declared relation name")
+
+    bridge_relation = ExactCompare.relation_for_table(selecto, table)
+    source = {relations[:source], Map.get(relations, :source_alias, source_alias)}
+
+    for relation <- ExactCompare.relations_for_table(selecto.domain, table),
+        do: :ok = Nested.ensure_reach!(selecto, source, {relation, bridge_alias})
 
     keys = value(association, :aggregate_owner_keys) || [value(through, :owner_key)]
 
@@ -128,13 +138,14 @@ defmodule Selecto.Builder.Association do
           bridge_alias,
           target_alias,
           source_alias,
-          Map.put(relations, :bridge, ExactCompare.relation_for_table(selecto, table))
+          Map.put(relations, :bridge, bridge_relation)
         ) ++
+        bridge_tenant(selecto, through, bridge_alias, relations[:source]) ++
         policies(
           selecto,
           bridge_alias,
           value(through, :where, %{}),
-          relations[:bridge] || %{source_table: table}
+          bridge_relation || %{source_table: table}
         )
 
     [
@@ -147,6 +158,22 @@ defmodule Selecto.Builder.Association do
       ")"
     ]
   end
+
+  # A bridge table the domain declares as a tenant relation carries the query's
+  # tenant like any other, unless authored scope keys already pair its tenant
+  # field with the source's.
+  defp bridge_tenant(selecto, through, bridge_alias, source) do
+    source_paired? =
+      same_name?(value(through, :source_scope_key), value(source || %{}, :tenant_field))
+
+    selecto
+    |> ExactCompare.table_tenant_fields(value(through, :table))
+    |> Enum.reject(&(source_paired? and same_name?(value(through, :through_scope_key), &1)))
+    |> Enum.flat_map(&carried(selecto, &1, bridge_alias))
+  end
+
+  defp same_name?(left, right),
+    do: not is_nil(left) and not is_nil(right) and to_string(left) == to_string(right)
 
   # MySQL and MariaDB have no TEXT or INTEGER cast target; their dialects
   # render the canonical computed-value cast instead.
@@ -214,15 +241,18 @@ defmodule Selecto.Builder.Association do
 
   @doc false
   # The condition binding a tenant relation reached across an untenanted hop
-  # to the query's admitted tenants, or [] for an unscoped query.
+  # to the query's admitted tenants, or [] for an unscoped query. An unscoped
+  # query nested in a tenant-limited one is refused (Selecto.Tenant.Nested).
   #
   # A scoped root that declares tenant_field pairs the target with the root
   # row: with the root's tenant_field in a one-column domain, by name in a
   # two-column domain. A retargeted query of a scoped origin binds the target
   # to the origin's admitted values of that column. A scoped query that can do
-  # neither is refused.
+  # neither is refused, and so is one the host limited although its root
+  # declares no tenant_field.
   def carried_tenant(selecto, target_alias, field) do
     field = to_string(field)
+    :ok = Nested.ensure_unlimited!(selecto)
 
     cond do
       scope = selecto.set[:related_row_tenant_scope] ->
@@ -233,8 +263,7 @@ defmodule Selecto.Builder.Association do
         |> OwnerKey.rename("selecto_root", alias_name)
         |> OwnerKey.rename("selecto_rr_carried_target", target_alias)
 
-      selecto.set[:related_row_condition] == true and is_map(selecto.tenant) and
-        not is_nil(selecto.tenant[:tenant_id]) and not Selecto.Tenant.scoped?(selecto) ->
+      bound_by_value?(selecto) ->
         ExactCompare.eq(
           column(selecto, target_alias, field),
           {:param, selecto.tenant.tenant_id},
@@ -249,6 +278,7 @@ defmodule Selecto.Builder.Association do
               "and the query's tenant predicate cannot be carried onto it"
 
       not Selecto.Tenant.scoped?(selecto) ->
+        :ok = Nested.ensure_no_relation!(selecto, target_alias, field)
         []
 
       column = Selecto.Tenant.source_tenant_column(selecto, field) ->
@@ -281,6 +311,16 @@ defmodule Selecto.Builder.Association do
             "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
               "and the query tenant scope cannot be carried onto it"
     end
+  end
+
+  # A tenant attached to a shared root has no root column to pair with: it is
+  # compared with each tenant relation the query reads by related_exists.
+  defp bound_by_value?(selecto) do
+    not is_nil(Selecto.Tenant.attached_tenant_id(selecto)) and
+      (selecto.set[:related_row_condition] == true or
+         (is_nil(Selecto.Tenant.domain_tenant_field(selecto)) and
+            is_nil(Selecto.Tenant.retarget_origin(selecto)))) and
+      not Selecto.Tenant.scoped?(selecto)
   end
 
   defp bridge_scope(selecto, through, bridge_alias, target_alias, source_alias, relations) do

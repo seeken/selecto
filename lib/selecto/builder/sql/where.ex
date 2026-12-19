@@ -14,7 +14,10 @@ defmodule Selecto.Builder.Sql.Where do
 
   alias Selecto.AdapterSQL
   alias Selecto.AdapterSupport
+  alias Selecto.Advanced.JsonOperations, as: JsonIntent
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.FilterExpression
+  alias Selecto.Builder.JsonOperations
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql
@@ -206,9 +209,10 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, comp, {:subquery, agg, %Selecto{} = query_selecto}})
        when agg in [:any, :all] do
+    :ok = ensure_quantified_comparison!(selecto, agg)
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
-    query_iodata = selecto_subquery_to_iodata(query_selecto)
+    query_iodata = quantified_subquery_to_iodata(query_selecto, agg)
     operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
@@ -217,6 +221,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query, params}})
        when agg in [:any, :all] do
+    :ok = ensure_quantified_comparison!(selecto, agg)
     Provenance.mark()
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
@@ -228,6 +233,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query}}) when agg in [:any, :all] do
+    :ok = ensure_quantified_comparison!(selecto, agg)
     Provenance.mark()
     query = verbatim_fragment(selecto, query)
     conf = field_conf(selecto, field)
@@ -340,6 +346,9 @@ defmodule Selecto.Builder.Sql.Where do
      [" ", expression_predicate_sql(selecto, rendered, predicate), " "], params ++ dialect_params}
   end
 
+  defp do_build(selecto, {expression, {:between, [min, max]}}) when is_tuple(expression),
+    do: build_regular_between(selecto, expression, min, max)
+
   # Handle :between with list format [{min, max}]
   # For datetime types, use >= start AND < end for better boundary handling
   defp do_build(selecto, {field, {:between, [min, max]}}) do
@@ -362,10 +371,10 @@ defmodule Selecto.Builder.Sql.Where do
              selecto,
              sel,
              ">=",
-             {:param, to_field_value(selecto, conf, min)}
+             operand(selecto, conf, min)
            ),
            " and ",
-           TypedOperator.compare(selecto, sel, "<", {:param, to_field_value(selecto, conf, max)}),
+           TypedOperator.compare(selecto, sel, "<", operand(selecto, conf, max)),
            ") "
          ], []}
       else
@@ -374,8 +383,8 @@ defmodule Selecto.Builder.Sql.Where do
          TypedOperator.between(
            selecto,
            build_selector_string(selecto, conf.requires_join, field_name),
-           {:param, to_field_value(selecto, conf, min)},
-           {:param, to_field_value(selecto, conf, max)}
+           operand(selecto, conf, min),
+           operand(selecto, conf, max)
          ), []}
       end
     end
@@ -600,7 +609,7 @@ defmodule Selecto.Builder.Sql.Where do
        field,
        sel,
        sql_op,
-       {:param, to_field_value(selecto, conf, value)}
+       operand(selecto, conf, value)
      ), param}
   end
 
@@ -615,7 +624,7 @@ defmodule Selecto.Builder.Sql.Where do
        field,
        sel,
        comp,
-       {:param, to_field_value(selecto, conf, value)}
+       operand(selecto, conf, value)
      ), param}
   end
 
@@ -633,6 +642,9 @@ defmodule Selecto.Builder.Sql.Where do
       end
     end
   end
+
+  defp do_build(selecto, {expression, {:in, list}}) when is_tuple(expression) and is_list(list),
+    do: build_expression_list(selecto, expression, list, false)
 
   defp do_build(selecto, {field, {:in, list}}) when is_list(list) do
     conf = field_conf(selecto, field)
@@ -653,6 +665,10 @@ defmodule Selecto.Builder.Sql.Where do
     {List.wrap(conf.requires_join) ++ List.wrap(join), in_clause, param}
   end
 
+  defp do_build(selecto, {expression, {:not_in, list}})
+       when is_tuple(expression) and is_list(list),
+       do: build_expression_list(selecto, expression, list, true)
+
   defp do_build(selecto, {field, {:not_in, list}}) when is_list(list) do
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
@@ -671,6 +687,9 @@ defmodule Selecto.Builder.Sql.Where do
 
     {List.wrap(conf.requires_join) ++ List.wrap(join), not_in_clause, param}
   end
+
+  defp do_build(selecto, {expression, list}) when is_tuple(expression) and is_list(list),
+    do: build_expression_list(selecto, expression, list, false)
 
   defp do_build(selecto, {field, list}) when is_list(list) do
     conf = field_conf(selecto, field)
@@ -792,6 +811,21 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
+  # `{:json_path_exists, column, path}`, as `Selecto.json_filter/2` takes it.
+  defp do_build(selecto, {:json_path_exists, column, path}) when is_binary(path) do
+    conf = field_conf(selecto, column)
+    spec = JsonIntent.create_json_operation(:json_path_exists, to_string(column), path: path)
+
+    exists =
+      JsonOperations.build_json_filter(spec,
+        adapter: Map.fetch!(selecto, :adapter),
+        table_alias: get_root_alias(selecto),
+        selecto: selecto
+      )
+
+    {List.wrap(conf.requires_join), [" ", exists, " "], []}
+  end
+
   # JSON key/path existence.
   defp do_build(selecto, {field, :exists}) do
     domain = selecto.config
@@ -878,7 +912,7 @@ defmodule Selecto.Builder.Sql.Where do
        field,
        sel,
        "=",
-       {:param, to_field_value(selecto, conf, value)}
+       operand(selecto, conf, value)
      ), param}
   end
 
@@ -918,6 +952,21 @@ defmodule Selecto.Builder.Sql.Where do
   # A tenant/site column on an exact-compare adapter (MySQL, MariaDB, SQLite,
   # SQL Server) matches its stored bytes, not its collation
   # (Selecto.Builder.ExactCompare).
+  defp build_expression_list(selecto, expression, list, negate?) do
+    conf = field_conf(selecto, expression)
+    {sel, join, params} = Select.prep_selector(selecto, expression)
+
+    clause =
+      if AdapterSQL.array_any_comparison?(selecto) do
+        typed_values = Enum.map(list, &to_field_value(selecto, conf, &1))
+        TypedOperator.any_array(sel, {:param, typed_values}, negate?)
+      else
+        TypedOperator.in_list(selecto, sel, Enum.map(list, &operand(selecto, conf, &1)), negate?)
+      end
+
+    {List.wrap(join), clause, params}
+  end
+
   defp build_list_clause(_selecto, selector, typed_values, negate?, mode)
        when mode in [true, :bytes, :server, :sqlite, :mssql, :mssql_guarded] do
     placeholders = Enum.map(typed_values, fn value -> {:param, plain_value(value)} end)
@@ -1052,7 +1101,7 @@ defmodule Selecto.Builder.Sql.Where do
        field,
        sel,
        "=",
-       {:param, to_field_value(selecto, conf, value)}
+       operand(selecto, conf, value)
      ), param}
   end
 
@@ -1092,7 +1141,7 @@ defmodule Selecto.Builder.Sql.Where do
        field,
        sel,
        sql_op,
-       {:param, to_field_value(selecto, conf, value)}
+       operand(selecto, conf, value)
      ), param}
   end
 
@@ -1178,6 +1227,13 @@ defmodule Selecto.Builder.Sql.Where do
     {case_iodata, all_joins ++ List.wrap(else_joins), all_params ++ else_params}
   end
 
+  defp build_regular_between(selecto, expression, min, max) when is_tuple(expression) do
+    conf = field_conf(selecto, expression)
+    {sel, join, params} = Select.prep_selector(selecto, expression)
+    {_join, clause, []} = between_clause(selecto, conf, sel, min, max)
+    {List.wrap(join), clause, params}
+  end
+
   defp build_regular_between(selecto, field, min, max) do
     conf = field_conf(selecto, field)
     # Extract actual field name, not display name
@@ -1194,14 +1250,17 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp plain_regular_between(selecto, conf, field_name, min, max) do
     sel = build_selector_string(selecto, conf.requires_join, field_name)
+    between_clause(selecto, conf, sel, min, max)
+  end
 
+  defp between_clause(selecto, conf, sel, min, max) do
     if date_like_type(conf) do
       {conf.requires_join,
        [
          " (",
-         TypedOperator.compare(selecto, sel, ">=", {:param, to_field_value(selecto, conf, min)}),
+         TypedOperator.compare(selecto, sel, ">=", operand(selecto, conf, min)),
          " and ",
-         TypedOperator.compare(selecto, sel, "<", {:param, to_field_value(selecto, conf, max)}),
+         TypedOperator.compare(selecto, sel, "<", operand(selecto, conf, max)),
          ") "
        ], []}
     else
@@ -1210,8 +1269,8 @@ defmodule Selecto.Builder.Sql.Where do
        TypedOperator.between(
          selecto,
          sel,
-         {:param, to_field_value(selecto, conf, min)},
-         {:param, to_field_value(selecto, conf, max)}
+         operand(selecto, conf, min),
+         operand(selecto, conf, max)
        ), []}
     end
   end
@@ -1339,6 +1398,12 @@ defmodule Selecto.Builder.Sql.Where do
         invalid_filter_value!(type, "Filter value is not an integer")
     end
   end
+
+  # The value bound to a comparison with a field or an expression.
+  defp operand(selecto, %{expression: true} = conf, value),
+    do: FilterExpression.operand(selecto, conf.type, to_field_value(selecto, conf, value))
+
+  defp operand(selecto, conf, value), do: {:param, to_field_value(selecto, conf, value)}
 
   defp to_field_value(_selecto, %{type: type} = conf, value)
        when type in [:id, :integer] and is_integer(value) and
@@ -1571,6 +1636,9 @@ defmodule Selecto.Builder.Sql.Where do
       TypedOperator.compare(selecto, sel, operator, right)
     end
   end
+
+  defp comparison_clause(selecto, _conf, _field, sel, operator, right),
+    do: TypedOperator.compare(selecto, sel, operator, right)
 
   # a scope comparison that keeps the native compare on
   # a non-text storage type binds only literals the type represents
@@ -1905,6 +1973,9 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp column_name(_conf, field), do: to_string(field)
 
+  defp field_conf(selecto, expression) when is_tuple(expression),
+    do: FilterExpression.conf!(selecto, expression)
+
   defp field_conf(selecto, field) do
     case fast_config_column(selecto, field) do
       nil -> Selecto.field(selecto, field)
@@ -2038,9 +2109,38 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp selecto_subquery_to_iodata(%Selecto{} = query_selecto) do
     {sql, params} = Selecto.to_sql(query_selecto)
+    rebind_subquery(query_selecto, sql, params)
+  end
 
+  defp quantified_subquery_to_iodata(%Selecto{} = query_selecto, quantifier) do
+    {sql, aliases, params} = Selecto.gen_sql(query_selecto, [])
+
+    unless length(aliases) == 1 do
+      raise Error.validation_error(
+              "#{String.upcase(to_string(quantifier))} compares with a subquery of exactly one column",
+              %{columns: length(aliases)}
+            )
+    end
+
+    rebind_subquery(query_selecto, sql, params)
+  end
+
+  defp rebind_subquery(query_selecto, sql, params) do
     sql = rewrite_subquery_root_alias(sql, build_subquery_root_alias(query_selecto))
     Params.rebind_finalized(sql, params, query_selecto.adapter)
+  end
+
+  defp ensure_quantified_comparison!(selecto, quantifier) do
+    if AdapterSupport.adapter_name(Map.get(selecto, :adapter)) == :sqlite do
+      ScopeRefusal.unsupported!(
+        Error.validation_error(
+          "#{String.upcase(to_string(quantifier))} subquery comparisons are not supported by the sqlite adapter",
+          %{unsupported_feature: :quantified_comparison, adapter: :sqlite}
+        )
+      )
+    end
+
+    :ok
   end
 
   @doc false
@@ -2086,7 +2186,7 @@ defmodule Selecto.Builder.Sql.Where do
     normalized =
       case operator do
         value when value in [:eq, :==] -> "="
-        value when value in [:neq, :!=] -> "!="
+        value when value in [:neq, :ne, :!=] -> "!="
         :gt -> ">"
         :gte -> ">="
         :lt -> "<"

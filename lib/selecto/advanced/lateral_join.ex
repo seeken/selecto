@@ -55,7 +55,7 @@ defmodule Selecto.Advanced.LateralJoin do
       preserve_projection_aliases: false
     ]
 
-    @type join_type :: :left | :inner | :right | :full
+    @type join_type :: :left | :inner | :cross | :right | :full
     @type correlation_ref :: {:ref, String.t()}
 
     @type json_table_column :: %{
@@ -106,7 +106,7 @@ defmodule Selecto.Advanced.LateralJoin do
 
   ## Parameters
 
-  - `join_type` - Type of join (:left, :inner, :right, :full)
+  - `join_type` - Type of join (:left, :inner, :cross, :right, :full)
   - `subquery_builder` - Function that builds the correlated subquery
   - `alias_name` - Alias for the LATERAL join results
   - `opts` - Additional options
@@ -132,6 +132,13 @@ defmodule Selecto.Advanced.LateralJoin do
       )
   """
   def create_lateral_join(join_type, subquery_builder_or_function, alias_name, opts \\ [])
+
+  def create_lateral_join(join_type, _source, _alias_name, _opts)
+      when join_type not in [:left, :inner, :cross, :right, :full] do
+    raise ArgumentError,
+          "lateral join type must be :left, :inner, :cross, :right or :full, " <>
+            "got: #{inspect(join_type, limit: 5)}"
+  end
 
   def create_lateral_join(join_type, subquery_builder, alias_name, opts)
       when is_function(subquery_builder) do
@@ -263,6 +270,7 @@ defmodule Selecto.Advanced.LateralJoin do
   defp validate_subquery_correlations(%Spec{} = spec, base_selecto) do
     # Create a dummy subquery to extract correlation references
     dummy_subquery = spec.subquery_builder.(base_selecto)
+    :ok = Selecto.Tenant.Nested.ensure!(base_selecto, dummy_subquery)
     correlation_refs = extract_subquery_correlations(dummy_subquery)
 
     available_fields = get_available_fields(base_selecto)
@@ -292,6 +300,9 @@ defmodule Selecto.Advanced.LateralJoin do
        }}
     end
   rescue
+    refusal in Selecto.Builder.ScopeRefusal ->
+      reraise refusal, __STACKTRACE__
+
     error ->
       {:error,
        %CorrelationError{

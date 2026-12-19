@@ -171,9 +171,8 @@ defmodule Selecto.SQL.Functions do
     prep_datetime_operation(selecto, :current_timestamp, [])
   end
 
-  def prep_advanced_selector(selecto, {:date_trunc, part, field}) do
-    prep_datetime_operation(selecto, :truncate, [field], part: part)
-  end
+  def prep_advanced_selector(selecto, {:date_trunc, _unit, _value} = selector),
+    do: Selecto.Builder.Sql.Select.prep_selector(selecto, selector)
 
   def prep_advanced_selector(selecto, {:interval, spec}) do
     prep_interval(selecto, spec)

@@ -216,7 +216,7 @@ defmodule Selecto.AssociationAggregate do
         association,
         "selecto_aggregate_target",
         "selecto_aggregate_owner",
-        %{source: source, target: target}
+        %{source: source, target: target, source_alias: to_string(owner_alias)}
       )
       |> OwnerKey.rename("selecto_aggregate_target", "selecto_root")
 
@@ -227,7 +227,7 @@ defmodule Selecto.AssociationAggregate do
           [Provenance.generated_filter({:raw_sql_filter, correlation})]
       )
 
-    {sql, _aliases} = Sql.build_iodata(inner, [])
+    {sql, _aliases} = Sql.build_iodata(inner, declared: true)
     alias_name = "selecto_aggregate_" <> to_string(name)
 
     sql =

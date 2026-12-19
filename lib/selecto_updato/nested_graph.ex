@@ -92,6 +92,10 @@ defmodule SelectoUpdato.NestedGraph do
            |> Keyword.put(
              :graph_root_tenant,
              PortableCommand.graph_root_tenant(root_operation, context, known)
+           )
+           |> Keyword.put(
+             :graph_tenant_limits,
+             PortableCommand.graph_tenant_limits(root_operation, contract, context)
            ),
          {:ok, child_nodes} <-
            compile_relationships(
@@ -248,8 +252,7 @@ defmodule SelectoUpdato.NestedGraph do
             SelectoUpdato.RuleValidation.relationship_rules?(contract, name, operation)) and
            not MapSet.member?(submitted, to_string(name)) do
         result =
-          with {:ok, domain} <- child_domain(spec, path),
-               {:ok, child_contract} <- compile_contract(domain),
+          with {:ok, domain, child_contract} <- child_domain(spec, opts, path),
                {:ok, relation} <- relation([], child_contract, path),
                {:ok, key} <- child_key(spec, path),
                {:ok, identity} <- identity_fields(spec, domain, operation, path),
@@ -335,8 +338,7 @@ defmodule SelectoUpdato.NestedGraph do
              representation,
              path
            ),
-         {:ok, child_domain} <- child_domain(spec, path),
-         {:ok, child_contract} <- compile_contract(child_domain),
+         {:ok, child_domain, child_contract} <- child_domain(spec, opts, path),
          :ok <- readonly_child(child_contract, relationship, parent_operation, path),
          {:ok, child_required} <-
            QueryEnforcement.compile(%Operation{domain: child_domain}, child_contract),
@@ -1131,10 +1133,16 @@ defmodule SelectoUpdato.NestedGraph do
       else: :ok
   end
 
-  defp child_domain(spec, path) do
+  # The limits of the root on its tenant columns are required filters of each
+  # child that has such a column, so it is read, written and cleaned up under
+  # them.
+  defp child_domain(spec, opts, path) do
     case value(spec, :domain) do
       domain when is_map(domain) ->
-        {:ok, domain}
+        with {:ok, contract} <- compile_contract(domain),
+             {:ok, limits} <- carried_limits(contract, opts, path) do
+          limit_domain(domain, contract, limits)
+        end
 
       _other ->
         {:error,
@@ -1144,6 +1152,30 @@ defmodule SelectoUpdato.NestedGraph do
            details: %{path: path, required: [:domain]}
          )}
     end
+  end
+
+  defp carried_limits(contract, opts, path) do
+    limits = Keyword.fetch!(opts, :graph_tenant_limits)
+
+    with {:error, column} <- PortableCommand.carry_tenant_limits(limits, contract) do
+      {:error,
+       Error.new(
+         :missing_tenant_scope,
+         "a graph child cannot be bound to a tenant limit that reads other columns too",
+         details: %{code: :trusted_scope_unbound_child, path: path, fields: [column]}
+       )}
+    end
+  end
+
+  defp limit_domain(domain, contract, []), do: {:ok, domain, contract}
+
+  defp limit_domain(domain, _contract, limits) do
+    key =
+      if Map.has_key?(domain, "required_filters"), do: "required_filters", else: :required_filters
+
+    domain = Map.update(domain, key, limits, &Enum.uniq(List.wrap(&1) ++ limits))
+
+    with {:ok, contract} <- compile_contract(domain), do: {:ok, domain, contract}
   end
 
   defp child_key(spec, path) do

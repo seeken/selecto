@@ -281,12 +281,11 @@ defmodule Selecto.QueryMembers.Data do
         validate: Selecto.Policy.strict?(selecto)
       )
 
-    # A member over a tenant-scoped relation is marked so the root's tenant
-    # scope can be applied when the root is compiled (see scope_member/2).
-    case Selecto.Tenant.domain_tenant_field(domain) do
-      nil -> member
-      field -> put_in(member.set[:query_member_tenant_field], field)
-    end
+    # A member is marked with the tenant field of its relation, if any, so the
+    # root's tenant scope can be applied when the root is compiled (see
+    # scope_member/2). It belongs to the query that reads it
+    # (Selecto.Tenant.Nested), also without one.
+    put_in(member.set[:query_member_tenant_field], Selecto.Tenant.domain_tenant_field(domain))
   end
 
   @doc false
@@ -295,7 +294,23 @@ defmodule Selecto.QueryMembers.Data do
   # root's tenant conditions are re-expressed on that field and required of the
   # member. A scoped root whose tenant condition cannot be carried fails closed
   # rather than reading every tenant's rows.
-  def scope_member(%Selecto{set: %{query_member_tenant_field: field}} = member, root) do
+  # Where that field is the second tenant column of the root's domain, the first
+  # one, if the member's relation has it, is required of it too.
+  def scope_member(%Selecto{set: %{query_member_tenant_field: field}} = member, root)
+      when not is_nil(field) do
+    %{domain: %{name: name, source: relation}} = member
+    source = {root.domain.source, "selecto_root"}
+    left_out = Selecto.Tenant.left_out_column(root, relation)
+
+    :ok =
+      Selecto.Tenant.Nested.ensure_reach!(root, source, {relation, name}, not is_nil(left_out))
+
+    Enum.reduce([field | List.wrap(left_out)], member, &carry_tenant(&2, root, &1))
+  end
+
+  def scope_member(member, _root), do: member
+
+  defp carry_tenant(member, root, field) do
     case Selecto.Tenant.carry_conditions(root, field) do
       :unscoped ->
         member
@@ -310,8 +325,6 @@ defmodule Selecto.QueryMembers.Data do
             "query member #{member.domain.name} reads a tenant-scoped relation but the root tenant scope cannot be applied to it"
     end
   end
-
-  def scope_member(member, _root), do: member
 
   defp apply_query(selecto, query, previous) do
     selecto

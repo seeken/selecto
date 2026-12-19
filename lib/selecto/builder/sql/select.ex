@@ -18,6 +18,7 @@ defmodule Selecto.Builder.Sql.Select do
   alias Selecto.Builder.Sql.Where
   alias Selecto.Builder.Statistics
   alias Selecto.Builder.Subselect
+  alias Selecto.DateTrunc
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
@@ -345,6 +346,10 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(_selecto, val, _retarget_aliases) when is_boolean(val) do
     {{:param, val}, :selecto_root, [val]}
+  end
+
+  def prep_selector(selecto, %Decimal{} = val, retarget_aliases) do
+    prep_selector(selecto, {:literal, val}, retarget_aliases)
   end
 
   def prep_selector(selecto, {:ref, field_ref}, retarget_aliases) when is_binary(field_ref) do
@@ -775,6 +780,12 @@ defmodule Selecto.Builder.Sql.Select do
     {[Float.to_string(value)], :selecto_root, []}
   end
 
+  # Decimal literals - typed, for a whole number alone would be an integer
+  def prep_selector(selecto, {:literal, %Decimal{} = value}, retarget_aliases) do
+    literal = ["literal", Decimal.to_string(value, :normal), "decimal"]
+    prep_selector(selecto, {:computed_value, literal}, retarget_aliases)
+  end
+
   # Boolean literals - render as SQL boolean literals
   def prep_selector(_selecto, {:literal, true}, _retarget_aliases) do
     {["TRUE"], :selecto_root, []}
@@ -793,6 +804,22 @@ defmodule Selecto.Builder.Sql.Select do
   def prep_selector(_selecto, {:literal_position, value}, _retarget_aliases)
       when is_integer(value) do
     {[Integer.to_string(value)], :selecto_root, []}
+  end
+
+  def prep_selector(selecto, {:date_trunc, unit, value}, retarget_aliases),
+    do: prep_selector(selecto, {:date_trunc, unit, value, %{}}, retarget_aliases)
+
+  def prep_selector(selecto, {:date_trunc, unit, value, options}, retarget_aliases)
+      when is_map(options) do
+    {expression, joins, params} = prep_selector(selecto, value, retarget_aliases)
+    fragment = DateTrunc.fragment!(selecto, unit, value, options, expression)
+
+    render_selector_fragment!(
+      Selecto.DialectSupport.render_datetime_operation(selecto.adapter, fragment, selecto),
+      joins,
+      params,
+      :date_trunc
+    )
   end
 
   def prep_selector(selecto, {:datetime_format, field, format, options}, retarget_aliases)
@@ -1084,8 +1111,10 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:computed_value, expression}, retarget_aliases) do
-    {:ok, normalized} = ComputedValues.normalize(expression)
+    normalized = ComputedValues.normalize!(expression)
     {iodata, joins, params} = compile_value(selecto, normalized, retarget_aliases)
+    # A value without a field still needs the root to select from.
+    joins = if List.flatten(List.wrap(joins)) == [], do: :selecto_root, else: joins
     {["(", iodata, ")"], joins, params}
   end
 
@@ -1731,33 +1760,26 @@ defmodule Selecto.Builder.Sql.Select do
   @clock_free_functions ~w(count sum avg min max upper lower trim ltrim rtrim length
                            abs ceil floor round sqrt power mod)
 
-  defp sql_function_name(selecto, :stddev) do
-    case Selecto.DialectSupport.aggregate_function_name(selecto.adapter, :stddev, selecto) do
-      name when is_binary(name) ->
-        check_string(name)
-
-      :not_implemented ->
-        "stddev"
-    end
-  end
-
-  defp sql_function_name(selecto, :variance) do
-    case Selecto.DialectSupport.aggregate_function_name(selecto.adapter, :variance, selecto) do
-      name when is_binary(name) ->
-        check_string(name)
-
-      :not_implemented ->
-        "variance"
-    end
-  end
-
-  defp sql_function_name(_selecto, func_name) do
+  defp sql_function_name(selecto, func_name) do
     name = func_name |> to_string() |> check_string()
 
-    if String.downcase(name) not in @clock_free_functions,
-      do: Selecto.ReadClock.require_clock!()
+    cond do
+      function = Statistics.dispersion_function(name) ->
+        dispersion_name(selecto, function, name)
 
-    name
+      String.downcase(name) in @clock_free_functions ->
+        name
+
+      true ->
+        Selecto.ReadClock.require_clock!()
+        name
+    end
+  end
+
+  # As written, unless the adapter needs another name for that estimator.
+  defp dispersion_name(selecto, function, written) do
+    name = Statistics.dispersion_name!(selecto, function)
+    if name == String.downcase(written), do: written, else: check_string(name)
   end
 
   defp regular_selector?(selector, domain) when is_binary(selector) do
@@ -1983,6 +2005,17 @@ defmodule Selecto.Builder.Sql.Select do
     {["COALESCE(", Enum.intersperse(parts, ", "), ")"], joins, params}
   end
 
+  defp compile_value(selecto, ["nullif" | values], retarget_aliases) do
+    values = if collates?(selecto), do: Enum.map(values, &uncast_text/1), else: values
+    {[value, null], joins, params} = compile_values(selecto, values, retarget_aliases)
+    {["NULLIF(", value, ", ", null, ")"], joins, params}
+  end
+
+  defp compile_value(selecto, ["text", value], retarget_aliases) do
+    {param, _join, params} = prep_selector(selecto, {:param, value}, retarget_aliases)
+    {param, [], params}
+  end
+
   defp compile_value(selecto, ["concat" | values], retarget_aliases) do
     {parts, joins, params} = compile_values(selecto, values, retarget_aliases)
 
@@ -2132,6 +2165,15 @@ defmodule Selecto.Builder.Sql.Select do
       {parts ++ [sql], joins ++ j, params ++ p}
     end)
   end
+
+  # A cast gives text a binary collation on MySQL and MariaDB. Compared without
+  # one, it goes by the collation of the column, as in a filter.
+  defp collates?(selecto),
+    do: Selecto.AdapterSupport.adapter_name(selecto.adapter) in [:mysql, :mariadb]
+
+  defp uncast_text(["literal", value, "string"]), do: ["text", value]
+  defp uncast_text(["coalesce" | values]), do: ["coalesce" | Enum.map(values, &uncast_text/1)]
+  defp uncast_text(value), do: value
 
   defp calendar_field_sql(selecto, field, expression) when is_binary(field) do
     conf = Selecto.field(selecto, field)

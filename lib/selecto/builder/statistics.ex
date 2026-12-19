@@ -257,6 +257,45 @@ defmodule Selecto.Builder.Statistics do
     normalized.operands ++ order ++ bounds
   end
 
+  @doc "The dispersion aggregate a function name spells, in any case, or `nil`."
+  @spec dispersion_function(String.t()) :: atom() | nil
+  def dispersion_function(name) do
+    name = String.downcase(name)
+    Enum.find([:stddev, :variance | @dispersion], &(Atom.to_string(&1) == name))
+  end
+
+  @doc """
+  The SQL name of a dispersion aggregate on the query's adapter.
+
+  `:stddev` and `:variance` are the sample estimators everywhere. MySQL and
+  MariaDB read a bare `STDDEV` or `VARIANCE` as the population form, so there
+  the sample form is named. SQLite has none of them and is refused.
+  """
+  @spec dispersion_name!(Selecto.Types.t(), atom()) :: String.t()
+  def dispersion_name!(selecto, function)
+      when function in [:stddev, :variance] or function in @dispersion do
+    adapter = Map.get(selecto, :adapter) || AdapterSupport.default_adapter()
+    ensure_supported!(selecto, %{kind: :dispersion, function: function})
+
+    case generic_dispersion_name(adapter, function, selecto) do
+      name when is_binary(name) -> name
+      :not_implemented -> portable_dispersion_name(AdapterSupport.adapter_name(adapter), function)
+    end
+  end
+
+  defp generic_dispersion_name(adapter, function, selecto) when function in [:stddev, :variance],
+    do: Selecto.DialectSupport.aggregate_function_name(adapter, function, selecto)
+
+  defp generic_dispersion_name(_adapter, _function, _selecto), do: :not_implemented
+
+  defp portable_dispersion_name(adapter, :stddev) when adapter in [:mysql, :mariadb],
+    do: "stddev_samp"
+
+  defp portable_dispersion_name(adapter, :variance) when adapter in [:mysql, :mariadb],
+    do: "var_samp"
+
+  defp portable_dispersion_name(_adapter, function), do: Atom.to_string(function)
+
   @doc "Compile a statistical selector to `{iodata, joins, params}`."
   @spec prep_selector(Selecto.Types.t(), tuple(), map()) :: {iodata(), list(), list()}
   def prep_selector(selecto, selector, retarget_aliases) do

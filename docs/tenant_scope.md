@@ -34,7 +34,9 @@ PostgreSQL and SQLite; integer, decimal, binary, boolean and temporal columns
 already compare exactly. Host scope is the declared tenant columns plus
 filters installed through one of:
 
-- domain or query `required_filters`, or `Selecto.Tenant.require_tenant_filter/2,3`;
+- domain or query `required_filters`, or `Selecto.Tenant.require_tenant_filter/2,3`
+  (compared exactly, but a tenant limit only on a root that declares its
+  `tenant_field`; see [below](#a-root-without-a-tenant-field));
 - `Selecto.with_tenant/2` (the tenant and a context's `required_filters`);
 - `Selecto.Tenant.require_read_boundary/2`, which records every filter the
   query already holds when it accepts the boundary (the API engine handler,
@@ -55,8 +57,260 @@ An ad-hoc join, `Selecto.join(selecto, id, source: "table", ...)`, carries no
 domain metadata, so Selecto applies no tenant scope to its table: under
 `Selecto.with_tenant/2` the root is filtered and the joined table is not. The
 host must filter the joined table itself, or use a join declared on the domain,
-whose tables the tenant scope covers. A `join_subquery` keeps the inner query's
-own tenant scope and its domain's required filters.
+whose tables the tenant scope covers. A `join_subquery` is a nested query, and
+keeps its domain's required filters.
+
+## Nested queries and tenant scope
+
+A query built with Selecto and placed inside another is bound to its tenant
+separately. When the outer query is limited to a tenant and the nested query's
+domain declares a `tenant_field`, the nested query must carry a limit of its own:
+on each tenant column that the outer query limits and the nested table also has,
+with the same or fewer values. Otherwise it is refused:
+
+```elixir
+billed =
+  Selecto.configure!(invoices_domain, connection)
+  |> Selecto.with_tenant(tenant_id)
+  |> Selecto.select(["account_id"])
+
+Selecto.configure!(accounts_domain, connection)
+|> Selecto.with_tenant(tenant_id)
+|> Selecto.filter(Expr.subquery_in("id", billed))
+```
+
+The rule covers `IN`, `NOT IN`, `ANY`, `ALL` and `EXISTS` filters,
+`Selecto.with_cte/4`, `with_ctes/3`, both halves of `with_recursive_cte/5`,
+`join_subquery/4` and `lateral_join/5`, at every depth.
+
+| Nested query | Answer |
+| --- | --- |
+| bound to the same tenant, under any column name | accepted |
+| not bound to a tenant | refused, `:missing_tenant_scope` |
+| bound to another tenant, or to more tenants | refused, `:tenant_scope_mismatch` |
+| limited on one tenant column, where the outer query limits two that its table has | refused, `:missing_tenant_scope` |
+| limited on a tenant column by conditions that leave neither one id nor plain lists of ids, or under an outer limit like that | refused, `:missing_tenant_scope` |
+| reaching a relation with a `tenant_field`, from a source limited on it | accepted; the relation is limited on its `tenant_field` only, also where the outer query limits a second column |
+| reading only relations without a `tenant_field` | accepted as shared tables, except for the next row |
+| on a table, or reaching a relation, that declares no tenant but has a field called like a tenant column of the outer query | refused, `:missing_tenant_scope`, unless the field is its primary key |
+| on a table that its domain declares with a `tenant_field` under `schemas` only | refused, `:missing_tenant_scope` |
+| on a shared root that reaches a tenant relation, not bound to a tenant | refused, `:missing_tenant_scope` |
+
+It is checked when the nested query is added and again when the SQL is built, so
+the order of `with_tenant/2` and the nesting does not matter. The refusal raises
+`Selecto.Builder.ScopeRefusal`; `Selecto.execute/2` answers it as a
+`%Selecto.Error{type: :validation_error}`. A query is limited to a tenant by
+`with_tenant/2`, or by any filter on its tenant column: required, recorded as host
+scope, or ordinary. A required filter or host scope on the tenant column of a
+joined relation, such as `"invoices.org_id"`, limits it too. On a root that
+declares no `tenant_field`, a tenant attached together with its field does.
+
+With a schema prefix the whole statement reads that schema, so a nested query
+needs no binding of its own.
+Tenant ids are compared as values of the nested query's tenant column: `1` and
+`"1"` are one tenant for an integer column, `1` and `"1.0"` for a decimal one.
+
+All conditions on one tenant column are read together. The limit is the ids that
+each id and each `{:in, ids}` admits, also inside `:and`. If that is a single id, it
+is the limit whatever other conditions name the column, for those can only remove
+rows of that tenant. Otherwise another condition, such as `{"tenant_id", {:gt, 0}}`,
+`{:not, {"tenant_id", 2}}`, an `:or` or a `nil` among the ids, makes the limit one
+that cannot be compared, and nesting or combining the query is refused, even with a
+query under the very same condition. So it is when no id is left. Each of two tenant
+columns is judged on its own. Name the tenants with `{:in, ids}`. Text in a
+`raw_sql_filter` is not read for tenant columns.
+
+A table may have two tenant columns, its `tenant_field` and a different
+`writes.scope.tenant.field`. Columns of two domains are matched by that role, not
+by name or value: the `tenant_field` of one with the `tenant_field` of the other.
+On the same table a column is matched with itself. Where one name is the
+`tenant_field` of one domain and the write scope of another, the query is
+refused; declare the column alike in both. That goes for two domains that declare
+the same two columns the other way around as well. Limit the second column of the
+nested query with `Selecto.Tenant.require_tenant_filter(query, "parent_id", value)`. If the nested
+table declares none of the columns the outer query limits, it is refused.
+
+### A column with the same name
+
+Selecto never limits a table on a column because of its name. Shipments with
+`tenant_field: :owner_id` may have a `company_id` too, that of the carrier. Nested
+in a query on customers limited on their `company_id`, they are limited on
+`owner_id` alone, and the customers' tenant is compared with that.
+
+A table that declares no tenant, but has a field called like the tenant column of
+the outer query, may hold tenants or anything else. Selecto cannot tell, so it does
+not limit it, nor read it without a limit: the query is refused. That goes for the
+nested query's own table, also when its domain declares no tenant anywhere, and for
+every relation it reaches, by a join, `related_exists`, a related collection, an
+association aggregate, a retarget or a query member. Declare the `tenant_field` of
+the table. If the field means something else, declare the column that is the tenant.
+For a shared table that has no tenant at all, use a domain that does not list the
+field.
+
+This is not asked of
+
+- a field that is the whole primary key of its table, as long as the outer query
+  reads another table. Organisations with `tenant_field: :id` can hold a query on
+  countries, or on orders, that have an `id` of their own. So declare the tenant of
+  a table whose primary key is a tenant's id; Selecto does not ask for it;
+- a name that the outer query is limited on but its domain does not declare;
+- the relations and query members that the outer query's own domain declares. They
+  are read as they are without a nested query, and so are the relations of a set
+  operand that has a tenant.
+
+### Relations and the second column
+
+**A relation is limited by its `tenant_field` only**, as in a plain join. That holds
+for every relation a query reaches through an association its domain declares: by a
+join, `related_exists`, a related collection, an association aggregate or a
+retarget. Selecto does not look at the relation's other columns, whatever their
+names. Where the outer query is limited on `tenant_id` and `parent_id`, a nested
+query that joins a relation with both reads the tenant's rows of every parent in it.
+Filter the relation yourself where that matters, or nest a query on the relation
+whose domain declares both, which is held to both. A relation whose `tenant_field`
+is the write scope column of the nested query's domain is refused.
+
+A domain with `writes.scope.tenant` and no `tenant_field` reads without a tenant
+of its own: an attached tenant limits its writes, not its reads. Nested in or
+combined with a limited query its column counts all the same. Bind it with
+`Selecto.Tenant.require_tenant_filter(query, "tenant_id", tenant_id)`;
+`with_tenant/2` cannot. **At the top level such a query still reads the
+rows of every tenant in the relations it joins**, also when its own column is
+filtered. Declare the `tenant_field` too where the host limits reads to a tenant.
+
+A retargeted query is judged by its target and by the root it came from. A limit
+before the retarget holds for the rows reached from that root. A limit on the
+target alone is enough where the root is a shared table and the path crosses no
+other tenant relation, or where the root and every relation on the path declare a
+`tenant_field`. Limits before and after a retarget of one query intersect.
+
+A nested query that reads no relation with a declared tenant, and no field called
+like the limited column, is outside the rule, also when its table does hold
+tenants: Selecto cannot know. Declare the field.
+
+A shared table stops being one when the nested query reaches a tenant relation
+from it: through a join, `related_exists`, a related collection, an association
+aggregate, a bridge table or a retarget, at any depth. `with_tenant/2` with an
+id alone needs a root that declares the tenant field, so root the nested query
+on the tenant relation, or name the field and read the relation only through
+`related_exists`, which then binds each relation and bridge table that declares a
+`tenant_field`:
+
+```elixir
+Selecto.configure!(regions_domain, connection)
+|> Selecto.with_tenant(%{tenant_id: tenant_id, tenant_field: "org_id"})
+|> Selecto.filter(Expr.related_exists("invoices"))
+|> Selecto.select(["account_id"])
+```
+
+### A root without a tenant field
+
+Declare `source.tenant_field` on every domain whose root holds a tenant column.
+The query then binds each tenant relation it reaches by itself.
+
+Without it, and without `writes.scope.tenant`, Selecto cannot tell which column is
+the tenant. A query on such a root that the host limits therefore reads shared
+relations only. The host limits it with `Selecto.Tenant.require_tenant_filter/2,3`,
+with the `required_filters` of `with_tenant/2`, with `host_filter/2`, or with any
+filter the query holds when `require_read_boundary/2` or `mark_host_scope/1`
+accepts it, as an API engine does before it applies a request. The query is refused with `:missing_tenant_scope` when it
+
+- reaches a relation that declares a `tenant_field`, by a join,
+  `related_exists`, a related collection, an association aggregate, a bridge
+  table or a retarget;
+- holds a nested query on a tenant relation, even when both name the same id;
+- is nested in a query limited to a tenant, unless its own filter limits the field
+  of that column's name to the same ids;
+- is combined in a set operation with anything but a query under the same
+  filters (`Selecto.PolicyViolation`, `:mixed_tenant_scopes`).
+
+The same holds after a retarget to a relation without a `tenant_field`, whether
+the filter was added before or after it.
+
+Filters that the domain itself declares in `required_filters`, and ordinary
+filters, do not limit such a query: they restrict its root and nothing else. Set
+operands whose domain filters name `tenant_id` must still name the same value.
+
+A bridge table that the domain declares with a `tenant_field` is bound like any
+other tenant relation.
+
+### Two tenant columns in a query of its own
+
+A join or `related_exists` from a domain with two tenant columns pairs the one
+that the relation declares as its `tenant_field`. It does not carry the other: a
+query limited on `tenant_id` and `parent_id` that joins a relation with both
+reads the tenant's rows of every parent there. Filter the relation too where
+that matters. The same holds for each operand of a set operation, as long as the
+operands are limited alike. A relation that has the `tenant_field` column of the
+query's domain, but declares the second one as its own `tenant_field`, is
+refused under a tenant, for nothing would hold it to that. Declare the same
+column in both. A query member that the domain declares as data is held to both
+instead.
+
+### The tenants a user may see
+
+A filter such as `tenant_id IN (subquery)` does not say which tenants it admits.
+A nested query on a tenant relation, that subquery included, is therefore
+refused. Use one of these instead:
+
+```elixir
+# A list of ids; nested queries may be bound to any of them.
+Selecto.filter(accounts, {"tenant_id", {:in, tenant_ids}})
+
+# A subquery whose domain declares no tenant_field.
+visible =
+  Selecto.configure!(memberships_domain, connection)
+  |> Selecto.filter({"user_id", user_id})
+  |> Selecto.select(["tenant_id"])
+
+Selecto.filter(accounts, Expr.subquery_in("tenant_id", visible))
+```
+
+With the subquery, the outer query cannot also hold a nested query on a tenant
+relation; with the list it can.
+
+### What Selecto cannot check
+
+These carry no domain, so Selecto does not know that they read a tenant's rows.
+Filter them yourself:
+
+- tables joined by name, with `Selecto.join(query, id, source: "table")`
+- joins a domain declares with `non_assoc: true`
+- `unnest`
+- `VALUES` lists
+- table functions
+- raw SQL
+
+### Builders and set operations
+
+The rule holds for the SQL being nested. A query that a CTE or lateral builder
+runs for itself, to look something up, is a statement of its own.
+
+When the host binds one operand of a union, intersection or difference, the
+others must be bound to the same tenants too, on every tenant column both tables
+have, or read only shared tables; a mix raises `Selecto.PolicyViolation` with
+`:mixed_tenant_scopes`, and the message names the column or condition that
+differs. An ordinary filter on one operand says nothing about the others, in
+either order.
+
+An outer query without a tenant places no demand on the queries inside it. Query
+members that a domain declares as data, and its associations, take the root's
+tenant on their own; a query member written as a function must bind it, with
+`with_tenant/2`, like any nested query.
+
+## Writes under a host's limit
+
+What limits an engine on its tenant columns limits what `Selecto.write/1` starts
+from it: the domain's and the query's required filters and, like them, a
+`Selecto.Tenant.host_filter/2`. Any condition counts, also
+`{:not, {"tenant_id", 7}}` or a range. A row outside is not changed, and an insert
+or update that would leave one is refused and rolled back. An upsert under such a
+filter is refused.
+
+In a nested write the same limits hold for each child relation that has the
+column, under its own name or as its `tenant_field`. A condition that reads other
+columns as well cannot be carried to a child, and the write is refused, unless one
+id, also that of the trusted tenant, settles the tenant column.
 
 ## Raw fragments
 

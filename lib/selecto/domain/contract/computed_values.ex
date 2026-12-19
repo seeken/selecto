@@ -7,6 +7,7 @@ defmodule Selecto.Domain.Contract.ComputedValues do
       ["field", "site.name"]
       ["literal", 100] / ["literal", 100, "decimal"]
       ["coalesce", value, value, ...]
+      ["nullif", value, value]
       ["case", [filter, value], ..., ["else", value]]
       ["add" | "subtract" | "multiply" | "divide", value, value]
       ["cast", value, type]
@@ -37,6 +38,14 @@ defmodule Selecto.Domain.Contract.ComputedValues do
   def validate(expression) do
     with {:ok, normalized} <- normalize(expression) do
       {:ok, normalized, dependencies(normalized)}
+    end
+  end
+
+  @doc "Like `normalize/1`, raising `ArgumentError` for an invalid expression."
+  def normalize!(expression) do
+    case normalize(expression) do
+      {:ok, normalized} -> normalized
+      {:error, message} -> raise ArgumentError, "invalid computed value: #{message}"
     end
   end
 
@@ -82,6 +91,11 @@ defmodule Selecto.Domain.Contract.ComputedValues do
       do: normalize_all(op, arguments),
       else: {:error, "#{op} requires at least two values"}
   end
+
+  defp normalize_node("nullif", [_value, _null] = arguments),
+    do: normalize_all("nullif", arguments)
+
+  defp normalize_node("nullif", _arguments), do: {:error, "nullif requires exactly two values"}
 
   defp normalize_node(op, [_left, _right] = arguments) when op in @arithmetic,
     do: normalize_all(op, arguments)
@@ -257,6 +271,9 @@ defmodule Selecto.Domain.Contract.ComputedValues do
 
   defp infer!(["coalesce" | values], resolve),
     do: common(Enum.map(values, &infer!(&1, resolve)), "coalesce")
+
+  defp infer!(["nullif" | values], resolve),
+    do: common(Enum.map(values, &infer!(&1, resolve)), "nullif")
 
   defp infer!([op, left, right], resolve) when op in @arithmetic do
     categories = [infer!(left, resolve), infer!(right, resolve)]

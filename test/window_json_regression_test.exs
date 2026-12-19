@@ -272,7 +272,7 @@ defmodule Selecto.WindowJsonRegressionTest do
     assert sql =~ "\"metadata\" @> '{\"price_band\":\"premium\"}'::jsonb"
 
     assert sql =~
-             "where (( selecto_root.active = $1 ) and ( \"metadata\" @> '{\"price_band\":\"premium\"}'::jsonb ))"
+             "where (( selecto_root.active = $1 ) and ( \"selecto_root\".\"metadata\" @> '{\"price_band\":\"premium\"}'::jsonb ))"
 
     assert sql =~
              "order by selecto_root.price desc, \"metadata\"#>>ARRAY['warehouse', 'zone'] asc"

@@ -116,7 +116,10 @@ defmodule Selecto.Query do
         |> Map.put(:required_filters, required_filters)
       end
 
-    %{selecto | set: updated_set}
+    # Checked against the filtered query: the same filters may hold its tenant.
+    selecto = %{selecto | set: updated_set}
+    :ok = Selecto.Tenant.Nested.ensure!(selecto, normalized_filters)
+    selecto
   end
 
   @spec filter(Selecto.Types.t(), Selecto.Types.filter()) :: Selecto.Types.t()

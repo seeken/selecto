@@ -105,6 +105,29 @@ defmodule Selecto.SQLiteNullableCollectionOrderTest do
            ]
   end
 
+  test "an order can place NULLs itself, also from page to page", %{base: base} do
+    for {direction, ids} <- [
+          asc_nulls_first: [1, 4, 2, 5, 3],
+          asc_nulls_last: [2, 5, 3, 1, 4],
+          desc_nulls_first: [1, 4, 3, 2, 5],
+          desc_nulls_last: [3, 2, 5, 1, 4]
+        ] do
+      order = [{direction, :name}]
+      assert ids(base, order ++ [{:asc, :id}]) == ids
+      assert ids(base, order, limit: 2) == Enum.take(ids, 2)
+
+      for {id, index} <- Enum.with_index(ids, 1) do
+        name = %{1 => nil, 4 => nil, 3 => "Beta"} |> Map.get(id, "Alpha ' 雪")
+        page = ids(base, order, limit: 5, after: %{parent_key: 101, values: [name, id]})
+        assert {direction, id, page} == {direction, id, Enum.drop(ids, index)}
+      end
+    end
+
+    assert_raise ArgumentError, ~r/invalid collection order direction: :descending/, fn ->
+      ids(base, [{:descending, :name}])
+    end
+  end
+
   test "cursor parent boundaries, tenant scope, raw NULL cells and empty collections survive", %{
     base: base
   } do

@@ -14,9 +14,11 @@ defmodule Selecto.Builder.Window do
   """
 
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.FilterExpression
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.{Helpers, Select, Where}
+  alias Selecto.Builder.Statistics
   alias Selecto.Dialect.Window.FrameBoundary
   alias Selecto.Error
   alias Selecto.Window.{Frame, Named, Spec}
@@ -498,6 +500,7 @@ defmodule Selecto.Builder.Window do
     end
 
     ref = quote_alias(selecto, name)
+    param = &FilterExpression.operand(selecto, nil, &1)
 
     case condition do
       nil ->
@@ -510,30 +513,30 @@ defmodule Selecto.Builder.Window do
         [ref, " IS NOT NULL"]
 
       {:between, low, high} ->
-        ["(", ref, " BETWEEN ", {:param, low}, " AND ", {:param, high}, ")"]
+        ["(", ref, " BETWEEN ", param.(low), " AND ", param.(high), ")"]
 
       {:in, values} ->
-        in_list(ref, values)
+        in_list(ref, values, param)
 
       values when is_list(values) ->
-        in_list(ref, values)
+        in_list(ref, values, param)
 
       {op, value} ->
-        comparison(ref, Selecto.Window.qualify_op!(op), value)
+        comparison(ref, Selecto.Window.qualify_op!(op), value, param)
 
       value ->
-        [ref, " = ", {:param, value}]
+        [ref, " = ", param.(value)]
     end
   end
 
-  defp in_list(ref, values),
-    do: [ref, " IN (", values |> Enum.map(&{:param, &1}) |> Enum.intersperse(", "), ")"]
+  defp in_list(ref, values, param),
+    do: [ref, " IN (", values |> Enum.map(param) |> Enum.intersperse(", "), ")"]
 
-  defp comparison(ref, op, nil) when op in [:=, :==], do: [ref, " IS NULL"]
-  defp comparison(ref, op, nil) when op in [:!=, :<>], do: [ref, " IS NOT NULL"]
-  defp comparison(ref, op, value) when op in [:=, :==], do: [ref, " = ", {:param, value}]
-  defp comparison(ref, op, value) when op in [:!=, :<>], do: [ref, " <> ", {:param, value}]
-  defp comparison(ref, op, value), do: [ref, " ", Atom.to_string(op), " ", {:param, value}]
+  defp comparison(ref, op, nil, _param) when op in [:=, :==], do: [ref, " IS NULL"]
+  defp comparison(ref, op, nil, _param) when op in [:!=, :<>], do: [ref, " IS NOT NULL"]
+  defp comparison(ref, op, value, param) when op in [:=, :==], do: [ref, " = ", param.(value)]
+  defp comparison(ref, op, value, param) when op in [:!=, :<>], do: [ref, " <> ", param.(value)]
+  defp comparison(ref, op, value, param), do: [ref, " ", Atom.to_string(op), " ", param.(value)]
 
   @doc false
   # The outer ORDER BY of an emulated QUALIFY: each ordering is a window alias
@@ -961,29 +964,9 @@ defmodule Selecto.Builder.Window do
     end
   end
 
-  defp aggregate_function_name(selecto, :stddev) do
-    adapter = Map.get(selecto, :adapter, AdapterSupport.default_adapter())
-
-    case Selecto.DialectSupport.aggregate_function_name(adapter, :stddev, selecto) do
-      name when is_binary(name) ->
-        name
-
-      :not_implemented ->
-        "STDDEV"
-    end
-  end
-
-  defp aggregate_function_name(selecto, :variance) do
-    adapter = Map.get(selecto, :adapter, AdapterSupport.default_adapter())
-
-    case Selecto.DialectSupport.aggregate_function_name(adapter, :variance, selecto) do
-      name when is_binary(name) ->
-        name
-
-      :not_implemented ->
-        "VARIANCE"
-    end
-  end
+  defp aggregate_function_name(selecto, function)
+       when function in [:stddev, :variance, :stddev_samp, :stddev_pop, :var_samp, :var_pop],
+       do: selecto |> Statistics.dispersion_name!(function) |> String.upcase()
 
   defp aggregate_function_name(_selecto, func), do: String.upcase(to_string(func))
 

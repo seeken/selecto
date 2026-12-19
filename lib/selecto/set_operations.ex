@@ -4,7 +4,8 @@ defmodule Selecto.SetOperations do
 
   Set operations allow combining results from multiple Selecto queries using
   standard SQL set operations. All participating queries must have compatible
-  column counts and types.
+  column counts and types. Columns combine by position, not by name: two queries
+  that select the same names in a different order are refused.
 
   ## Examples
 
@@ -54,10 +55,12 @@ defmodule Selecto.SetOperations do
       :right_query,
       # Operation options (all: true/false, etc.)
       :options,
-      # Optional column mapping for incompatible schemas
+      # Optional `{left, right}` column names the caller says are paired
       :column_mapping,
       # Boolean indicating if schemas have been validated
-      :validated
+      :validated,
+      # What the operands combined so far say about tenants
+      tenant_scopes: []
     ]
 
     @type set_operation :: :union | :intersect | :except
@@ -73,7 +76,8 @@ defmodule Selecto.SetOperations do
             right_query: Selecto.t(),
             options: operation_options(),
             column_mapping: [{String.t(), String.t()}] | nil,
-            validated: boolean()
+            validated: boolean(),
+            tenant_scopes: [Selecto.Tenant.Scope.t()]
           }
   end
 
@@ -86,7 +90,11 @@ defmodule Selecto.SetOperations do
       defexception [:type, :message, :query1_info, :query2_info]
 
       @type t :: %__MODULE__{
-              type: :column_count_mismatch | :type_incompatibility | :mapping_error,
+              type:
+                :column_count_mismatch
+                | :column_order_mismatch
+                | :type_incompatibility
+                | :mapping_error,
               message: String.t(),
               query1_info: map(),
               query2_info: map()
@@ -102,7 +110,8 @@ defmodule Selecto.SetOperations do
       with {:ok, left_columns} <- extract_query_columns(spec.left_query),
            {:ok, right_columns} <- extract_query_columns(spec.right_query),
            :ok <- validate_column_count(left_columns, right_columns),
-           :ok <- validate_column_types(left_columns, right_columns, spec.column_mapping) do
+           :ok <- validate_column_order(left_columns, right_columns, spec.column_mapping),
+           :ok <- validate_column_types(left_columns, right_columns) do
         {:ok, %{spec | validated: true}}
       else
         {:error, reason} -> {:error, reason}
@@ -210,157 +219,74 @@ defmodule Selecto.SetOperations do
       end
     end
 
-    # Validate column types are compatible
-    defp validate_column_types(left_columns, right_columns, column_mapping) do
-      paired_columns = apply_column_mapping(left_columns, right_columns, column_mapping)
+    # SQL combines columns by position, whatever they are called.
+    defp validate_column_types(left_columns, right_columns) do
+      left_columns
+      |> Enum.zip(right_columns)
+      |> Enum.with_index(1)
+      |> Enum.find(fn {{left, right}, _position} ->
+        not types_compatible?(left.type, right.type)
+      end)
+      |> case do
+        nil ->
+          :ok
 
-      incompatible =
-        paired_columns
-        |> Enum.with_index()
-        |> Enum.filter(fn {{left_col, right_col}, _index} ->
-          not types_compatible?(left_col.type, right_col.type)
-        end)
+        {{left, right}, position} ->
+          {:error,
+           %SchemaError{
+             type: :type_incompatibility,
+             message:
+               "Column #{position}: '#{left.name}' (#{left.type}) incompatible with '#{right.name}' (#{right.type})",
+             query1_info: %{column: left.name, type: left.type},
+             query2_info: %{column: right.name, type: right.type}
+           }}
+      end
+    end
 
-      if Enum.empty?(incompatible) do
-        :ok
-      else
-        # Show first incompatible pair
-        [{_columns, index}] = Enum.take(incompatible, 1)
-        {{left_col, right_col}, _} = Enum.at(paired_columns, index)
+    # The same names in another order would put one column's values under the
+    # other's name. `column_mapping` states that the pairing is meant.
+    defp validate_column_order(left_columns, right_columns, nil) do
+      left_names = Enum.map(left_columns, &normalize_name(&1.name))
+      right_names = Enum.map(right_columns, &normalize_name(&1.name))
 
+      if left_names != right_names and Enum.sort(left_names) == Enum.sort(right_names) do
         {:error,
          %SchemaError{
-           type: :type_incompatibility,
+           type: :column_order_mismatch,
            message:
-             "Column #{index + 1}: '#{left_col.name}' (#{left_col.type}) incompatible with '#{right_col.name}' (#{right_col.type})",
-           query1_info: %{column: left_col.name, type: left_col.type},
-           query2_info: %{column: right_col.name, type: right_col.type}
+             "Both queries select #{Enum.join(left_names, ", ")}, but in a different order; " <>
+               "select them in the same order, or pass column_mapping to pair them as written",
+           query1_info: %{columns: Enum.map(left_columns, & &1.name)},
+           query2_info: %{columns: Enum.map(right_columns, & &1.name)}
          }}
-      end
-    end
-
-    # Apply column mapping if provided, otherwise pair by position
-    defp apply_column_mapping(left_columns, right_columns, nil) do
-      # No explicit mapping - try intelligent name-based matching first
-      case try_name_based_mapping(left_columns, right_columns) do
-        {:ok, paired} -> paired
-        :fallback -> Enum.zip(left_columns, right_columns)
-      end
-    end
-
-    defp apply_column_mapping(left_columns, right_columns, mapping) when is_list(mapping) do
-      # Explicit column mapping provided: [{left_name, right_name}, ...]
-      # Build a lookup map from left column names to right column names
-      mapping_lookup =
-        Map.new(mapping, fn {left_name, right_name} ->
-          {normalize_name(left_name), normalize_name(right_name)}
-        end)
-
-      # Create paired columns based on the mapping
-      Enum.map(left_columns, fn left_col ->
-        left_name = normalize_name(left_col.name)
-
-        case Map.get(mapping_lookup, left_name) do
-          nil ->
-            # No explicit mapping - try to find by same name or position
-            find_matching_right_column(left_col, right_columns)
-
-          right_name ->
-            # Find the right column with the mapped name
-            right_col =
-              Enum.find(right_columns, fn rc ->
-                normalize_name(rc.name) == right_name
-              end)
-
-            if right_col do
-              {left_col, right_col}
-            else
-              # Mapping target not found - fall back to position
-              find_matching_right_column(left_col, right_columns)
-            end
-        end
-      end)
-    end
-
-    defp apply_column_mapping(left_columns, right_columns, mapping) when is_map(mapping) do
-      # Convert map to list format and recurse
-      apply_column_mapping(left_columns, right_columns, Map.to_list(mapping))
-    end
-
-    # Try to match columns by name (exact or similar)
-    defp try_name_based_mapping(left_columns, right_columns) do
-      # Build a lookup of normalized right column names
-      right_lookup =
-        Map.new(right_columns, fn col ->
-          {normalize_name(col.name), col}
-        end)
-
-      # Also create a list of alternative name mappings (common patterns)
-      alternatives = build_alternative_names(right_columns)
-
-      # Try to pair each left column with a right column by name
-      paired =
-        Enum.map(left_columns, fn left_col ->
-          left_name = normalize_name(left_col.name)
-
-          cond do
-            # Exact name match
-            Map.has_key?(right_lookup, left_name) ->
-              {left_col, Map.get(right_lookup, left_name)}
-
-            # Alternative name match (e.g., full_name -> name, email_address -> email)
-            Map.has_key?(alternatives, left_name) ->
-              {left_col, Map.get(alternatives, left_name)}
-
-            true ->
-              nil
-          end
-        end)
-
-      # Check if we matched all columns
-      if Enum.all?(paired, & &1) do
-        {:ok, paired}
       else
-        :fallback
+        :ok
       end
     end
 
-    # Build alternative name mappings for common patterns
-    defp build_alternative_names(columns) do
-      columns
-      |> Enum.flat_map(fn col ->
-        name = normalize_name(col.name)
-        alternatives = generate_name_alternatives(name)
-        Enum.map(alternatives, fn alt -> {alt, col} end)
+    defp validate_column_order(left_columns, right_columns, mapping) do
+      left_names = Enum.map(left_columns, &normalize_name(&1.name))
+      right_names = Enum.map(right_columns, &normalize_name(&1.name))
+
+      mapping
+      |> Enum.find(fn {left, right} ->
+        {normalize_name(left), normalize_name(right)} not in Enum.zip(left_names, right_names)
       end)
-      |> Map.new()
-    end
+      |> case do
+        nil ->
+          :ok
 
-    # Generate alternative names for a column
-    defp generate_name_alternatives(name) do
-      base_alternatives = [
-        # Remove common prefixes
-        String.replace_prefix(name, "full_", ""),
-        String.replace_prefix(name, "company_", ""),
-        String.replace_prefix(name, "contact_", ""),
-        String.replace_prefix(name, "user_", ""),
-        String.replace_prefix(name, "customer_", ""),
-        # Remove common suffixes
-        String.replace_suffix(name, "_address", ""),
-        String.replace_suffix(name, "_name", ""),
-        String.replace_suffix(name, "_id", ""),
-        # Common substitutions
-        name |> String.replace("email_address", "email"),
-        name |> String.replace("phone_number", "phone"),
-        name |> String.replace("full_name", "name"),
-        name |> String.replace("company_name", "name"),
-        name |> String.replace("product_name", "name")
-      ]
-
-      # Filter out unchanged names and empty strings
-      base_alternatives
-      |> Enum.reject(fn alt -> alt == name or alt == "" end)
-      |> Enum.uniq()
+        {left, right} ->
+          {:error,
+           %SchemaError{
+             type: :mapping_error,
+             message:
+               "column_mapping pairs '#{left}' with '#{right}', but the queries do not select " <>
+                 "them at the same position",
+             query1_info: %{columns: Enum.map(left_columns, & &1.name)},
+             query2_info: %{columns: Enum.map(right_columns, & &1.name)}
+           }}
+      end
     end
 
     # Normalize column name for comparison
@@ -371,27 +297,6 @@ defmodule Selecto.SetOperations do
       |> String.downcase()
       |> String.replace(~r/[^a-z0-9_]/, "_")
       |> String.trim("_")
-    end
-
-    # Find a matching right column for a left column
-    defp find_matching_right_column(left_col, right_columns) do
-      left_name = normalize_name(left_col.name)
-
-      # Try exact match first
-      case Enum.find(right_columns, fn rc -> normalize_name(rc.name) == left_name end) do
-        nil ->
-          # Fall back to position-based (use the first unmatched column)
-          # This handles cases where columns are in different orders
-          index =
-            Enum.find_index(right_columns, fn rc ->
-              normalize_name(rc.name) == left_name
-            end) || 0
-
-          {left_col, Enum.at(right_columns, index, List.first(right_columns))}
-
-        right_col ->
-          {left_col, right_col}
-      end
     end
 
     # Check if two types are compatible for set operations
@@ -437,7 +342,8 @@ defmodule Selecto.SetOperations do
   ## Options
 
   - `:all` - Use UNION ALL to include duplicates (default: false)
-  - `:column_mapping` - Map columns between incompatible schemas
+  - `:column_mapping` - `{left, right}` names of columns that are paired. Columns
+    always combine by position; a pair at different positions is refused
 
   ## Examples
 
@@ -467,7 +373,8 @@ defmodule Selecto.SetOperations do
   ## Options
 
   - `:all` - Use INTERSECT ALL to include duplicate intersections (default: false)
-  - `:column_mapping` - Map columns between incompatible schemas
+  - `:column_mapping` - `{left, right}` names of columns that are paired. Columns
+    always combine by position; a pair at different positions is refused
   """
   def intersect(left_query, right_query, opts \\ []) do
     create_set_operation(:intersect, left_query, right_query, opts)
@@ -481,15 +388,16 @@ defmodule Selecto.SetOperations do
   ## Options
 
   - `:all` - Use EXCEPT ALL to include duplicates in difference (default: false)
-  - `:column_mapping` - Map columns between incompatible schemas
+  - `:column_mapping` - `{left, right}` names of columns that are paired. Columns
+    always combine by position; a pair at different positions is refused
   """
   def except(left_query, right_query, opts \\ []) do
     create_set_operation(:except, left_query, right_query, opts)
   end
 
   # Create a set operation specification
-  defp create_set_operation(operation, left_query, right_query, opts) do
-    :ok = Selecto.Policy.ensure_set_operation_compatible!(left_query, right_query)
+  defp create_set_operation(operation, %Selecto{} = left_query, %Selecto{} = right_query, opts) do
+    tenant_scopes = Selecto.Policy.ensure_set_operation_compatible!(left_query, right_query)
 
     options = %{
       all: Keyword.get(opts, :all, false),
@@ -503,7 +411,8 @@ defmodule Selecto.SetOperations do
       right_query: right_query,
       options: options,
       column_mapping: options.column_mapping,
-      validated: false
+      validated: false,
+      tenant_scopes: tenant_scopes
     }
 
     # Validate schema compatibility
@@ -515,6 +424,13 @@ defmodule Selecto.SetOperations do
       {:error, validation_error} ->
         raise validation_error
     end
+  end
+
+  defp create_set_operation(operation, left_query, right_query, _opts) do
+    operand = Enum.find([left_query, right_query], &(not is_struct(&1, Selecto)))
+
+    raise ArgumentError,
+          "#{operation} combines two configured Selecto queries, got: #{inspect(operand, limit: 5)}"
   end
 
   # Generate unique ID for set operation

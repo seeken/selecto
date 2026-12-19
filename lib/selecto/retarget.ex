@@ -104,6 +104,7 @@ defmodule Selecto.Retarget do
       primary_key: plan.primary_key,
       scope_keys: plan.scope_keys,
       policy: plan.policy,
+      tenant_paired?: plan.tenant_paired?,
       strategy: strategy,
       origin: selecto
     })
@@ -279,9 +280,24 @@ defmodule Selecto.Retarget do
         :json_order_by,
         :array_operations
       ])
+      |> Map.put(:retarget_context, if(Selecto.Tenant.root_scoped?(selecto), do: join))
 
-    %{origin | set: set}
+    %{origin | set: set, tenant_limits: Selecto.Tenant.tenant_limits(selecto)}
   end
+
+  @doc false
+  # Whether `query` is the context of a retargeted query that is itself bound to
+  # a tenant: the context then reaches no row of the target that the query does
+  # not limit.
+  @spec bound_context?(Types.t()) :: boolean()
+  def bound_context?(%{set: %{retarget_context: join}}), do: not is_nil(join)
+  def bound_context?(_query), do: false
+
+  @doc false
+  # Whether `target_alias` is the target in such a context.
+  @spec bound_target?(Types.t(), String.t()) :: boolean()
+  def bound_target?(query, target_alias),
+    do: bound_context?(query) and to_string(query.set.retarget_context) == to_string(target_alias)
 
   @doc false
   # The WHERE condition that restricts a retargeted query to the target rows
@@ -528,9 +544,17 @@ defmodule Selecto.Retarget do
       primary_key: primary_key,
       scope_keys: target_scope_keys(List.last(hops), primary_key),
       policy: target_policy(List.last(hops)),
+      tenant_paired?: tenant_paired?(domain, hops),
       relation: relation,
       domain: target_domain(domain, relation, join_subtree(domain, path))
     }
+  end
+
+  # Whether every hop pairs the tenant of one relation with that of the next, so
+  # that a limit on the target holds for the root too.
+  defp tenant_paired?(domain, hops) do
+    length(Selecto.Tenant.domain_tenant_columns(domain)) == 1 and
+      Enum.all?(hops, &Selecto.Tenant.domain_tenant_field(%{source: &1.relation}))
   end
 
   defp targets_or_nil(domain), do: declared_targets(domain)
@@ -797,6 +821,7 @@ defmodule Selecto.Retarget do
           :json_order_by,
           :array_operations
         ])
+        |> Map.put(:retarget_context, nil)
 
       {:ok, %{origin | set: set}}
     else

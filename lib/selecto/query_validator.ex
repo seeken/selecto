@@ -6,10 +6,12 @@ defmodule Selecto.QueryValidator do
   alias Selecto.Advanced.ArrayOperations.Spec, as: ArraySpec
   alias Selecto.Advanced.CaseExpression.Spec, as: CaseSpec
   alias Selecto.Advanced.JsonOperations.Spec, as: JsonSpec
+  alias Selecto.Builder.FilterExpression
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.Statistics
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
+  alias Selecto.Domain.Contract.ComputedValues
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Window.Spec, as: WindowSpec
 
@@ -248,6 +250,19 @@ defmodule Selecto.QueryValidator do
     validate_field_selector!(selecto, selector)
   end
 
+  defp validate_selector!(selecto, {:date_trunc, unit, field}),
+    do: validate_selector!(selecto, {:date_trunc, unit, field, %{}})
+
+  defp validate_selector!(selecto, {:date_trunc, unit, field, options}) when is_map(options) do
+    :ok = Selecto.DateTrunc.validate!(unit, options)
+    validate_selector!(selecto, field)
+  end
+
+  defp validate_selector!(_selecto, {:computed_value, expression}) do
+    _normalized = ComputedValues.normalize!(expression)
+    :ok
+  end
+
   defp validate_selector!(selecto, {:datetime_format, field, format, options})
        when is_binary(format) and format != "" and is_map(options) do
     validate_selector!(selecto, field)
@@ -476,6 +491,11 @@ defmodule Selecto.QueryValidator do
     validate_field_reference!(selecto, field)
   end
 
+  defp validate_filter!(selecto, {:json_path_exists, column, path})
+       when (is_binary(column) or is_atom(column)) and is_binary(path) do
+    validate_field_reference!(selecto, column)
+  end
+
   defp validate_filter!(_selecto, {:exists, _query}), do: :ok
   defp validate_filter!(_selecto, {:exists, _query, _params}), do: :ok
   defp validate_filter!(_selecto, {:raw_sql_filter, _filter_iodata}), do: :ok
@@ -507,7 +527,25 @@ defmodule Selecto.QueryValidator do
     validate_field_reference!(selecto, field)
   end
 
+  # A governed selector expression on the left side: `{date_trunc(...), {:gte, at}}`.
+  defp validate_filter!(selecto, {expression, _value})
+       when is_tuple(expression) and tuple_size(expression) > 0,
+       do: validate_filter_expression!(selecto, expression)
+
+  defp validate_filter!(selecto, {expression, _operator, _value})
+       when is_tuple(expression) and tuple_size(expression) > 0,
+       do: validate_filter_expression!(selecto, expression)
+
   defp validate_filter!(_selecto, _filter), do: :ok
+
+  defp validate_filter_expression!(selecto, expression) do
+    unless FilterExpression.supported?(expression) do
+      raise ArgumentError,
+            "unsupported expression on the left side of a filter: #{inspect(expression, limit: 5)}"
+    end
+
+    validate_selector!(selecto, expression)
+  end
 
   defp validate_order_spec!(selecto, {{:case, _when_clauses, _else_clause} = case_spec, dir})
        when dir in @order_directions do

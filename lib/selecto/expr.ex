@@ -20,6 +20,9 @@ defmodule Selecto.Expr do
   @typedoc "A helper expression that normalizes into Selecto's existing AST."
   @type expr :: term()
 
+  @comparisons [:eq, :ne, :gt, :gte, :lt, :lte]
+  @cast_types [:string, :integer, :decimal, :boolean, :date, :utc_datetime]
+
   @doc "Some row reachable along a declared association path satisfies the optional target-relative filter."
   @spec related_exists(atom() | String.t()) :: {:related_exists, atom() | String.t()}
   def related_exists(path), do: {:related_exists, path}
@@ -117,6 +120,8 @@ defmodule Selecto.Expr do
   def normalize({:array_overlap, field, values}), do: array_overlap(field, values)
   def normalize({:array_eq, field, values}), do: array_eq(field, values)
   def normalize({:json_contains, column, value}), do: json_contains(column, value)
+  def normalize({:compare_any, op, left, query}), do: compare_any(op, left, query)
+  def normalize({:compare_all, op, left, query}), do: compare_all(op, left, query)
   def normalize({:json_path_exists, column, path}), do: json_path_exists(column, path)
   def normalize({:exists, query}), do: exists(query)
   def normalize({:exists, query, params}), do: exists(query, params)
@@ -263,6 +268,115 @@ defmodule Selecto.Expr do
   @doc "Builds a `VARIANCE(...)` selector."
   @spec variance(term()) :: tuple()
   def variance(value), do: func(:variance, [value])
+
+  @doc "Builds the sample standard deviation, `STDDEV_SAMP` (what `stddev/1` means)."
+  @spec stddev_samp(expr()) :: tuple()
+  def stddev_samp(value), do: {:stddev_samp, normalize_selector_input(value)}
+
+  @doc "Builds the population standard deviation, `STDDEV_POP`."
+  @spec stddev_pop(expr()) :: tuple()
+  def stddev_pop(value), do: {:stddev_pop, normalize_selector_input(value)}
+
+  @doc "Builds the sample variance, `VAR_SAMP` (what `variance/1` means)."
+  @spec var_samp(expr()) :: tuple()
+  def var_samp(value), do: {:var_samp, normalize_selector_input(value)}
+
+  @doc "Builds the population variance, `VAR_POP`."
+  @spec var_pop(expr()) :: tuple()
+  def var_pop(value), do: {:var_pop, normalize_selector_input(value)}
+
+  @doc """
+  Truncates a date or timestamp to the start of its `unit`.
+
+  `unit` is `:second`, `:minute`, `:hour`, `:day`, `:week` (from Monday),
+  `:month`, `:quarter` or `:year`. The result keeps the field's timestamp type;
+  a date becomes midnight. The expression works in `Selecto.select/2`,
+  `Selecto.group_by/2`, `Selecto.order_by/2` and on the left side of a filter.
+
+  An instant (`:utc_datetime`) is truncated in `timezone:` when given, else in
+  the zone of the read, else in the database session's zone.
+
+      month = Expr.date_trunc(:month, "placed_at")
+
+      query
+      |> Selecto.select([Expr.as(month, "month"), Expr.sum("total")])
+      |> Selecto.filter(Expr.gte(month, ~N[2026-01-01 00:00:00]))
+      |> Selecto.group_by([month])
+  """
+  @spec date_trunc(atom() | String.t(), expr(), keyword()) :: tuple()
+  def date_trunc(unit, value, opts \\ [])
+
+  def date_trunc(unit, value, []), do: {:date_trunc, unit, normalize_selector_input(value)}
+
+  def date_trunc(unit, value, timezone: timezone),
+    do: {:date_trunc, unit, normalize_selector_input(value), %{timezone: timezone}}
+
+  @doc """
+  Converts a value to `:string`, `:integer`, `:decimal`, `:boolean`, `:date` or
+  `:utc_datetime`.
+
+  Like the arithmetic helpers, it builds a computed value: operands are field
+  names, numbers, `Expr.lit/1` values and other computed values.
+  """
+  @spec cast(expr(), atom()) :: {:computed_value, list()}
+  def cast(value, type) when Kernel.in(type, @cast_types),
+    do: {:computed_value, ["cast", computed_operand(value), Atom.to_string(type)]}
+
+  @doc "Builds `left + right`."
+  @spec add(expr(), expr()) :: {:computed_value, list()}
+  def add(left, right), do: arithmetic("add", left, right)
+
+  @doc "Builds `left - right`."
+  @spec subtract(expr(), expr()) :: {:computed_value, list()}
+  def subtract(left, right), do: arithmetic("subtract", left, right)
+
+  @doc "Builds `left * right`."
+  @spec multiply(expr(), expr()) :: {:computed_value, list()}
+  def multiply(left, right), do: arithmetic("multiply", left, right)
+
+  @doc """
+  Builds a decimal `left / right`.
+
+  A zero divisor is the database's to answer; `divide(x, nullif(y, {:literal, 0}))`
+  gives `NULL` everywhere.
+  """
+  @spec divide(expr(), expr()) :: {:computed_value, list()}
+  def divide(left, right), do: arithmetic("divide", left, right)
+
+  defp arithmetic(op, left, right),
+    do: {:computed_value, [op, computed_operand(left), computed_operand(right)]}
+
+  defp computed_operand({:computed_value, expression}), do: expression
+  defp computed_operand({:literal, value}), do: computed_literal(value)
+  defp computed_operand({:field, field}), do: computed_operand(field)
+  defp computed_operand(value) when is_number(value), do: computed_literal(value)
+
+  defp computed_operand(field) when is_binary(field), do: ["field", field]
+
+  defp computed_operand(field) when is_atom(field) and field != nil,
+    do: ["field", Atom.to_string(field)]
+
+  defp computed_operand({function, values})
+       when Kernel.in(function, [:coalesce, :nullif]) and is_list(values),
+       do: [Atom.to_string(function) | Enum.map(values, &computed_operand/1)]
+
+  defp computed_operand(value) do
+    raise ArgumentError,
+          "a computed value takes field names, literals and computed values, " <>
+            "got: #{inspect(value, limit: 5)}"
+  end
+
+  # The type is the Elixir value's own. Without one, a computed value reads text
+  # that looks like a number as that number, and "00701" is not 701.
+  defp computed_literal(value) when is_binary(value), do: ["literal", value, "string"]
+  defp computed_literal(value) when is_boolean(value), do: ["literal", value, "boolean"]
+  defp computed_literal(value) when is_integer(value), do: ["literal", value, "integer"]
+  defp computed_literal(value) when is_float(value), do: ["literal", value, "decimal"]
+
+  defp computed_literal(%Decimal{} = value),
+    do: ["literal", Decimal.to_string(value, :normal), "decimal"]
+
+  defp computed_literal(value), do: ["literal", value]
 
   @doc "Builds a `COALESCE(...)` selector."
   @spec coalesce([term()]) :: tuple()
@@ -544,7 +658,12 @@ defmodule Selecto.Expr do
   @spec json_contains(term(), term()) :: tuple()
   def json_contains(column, value), do: {:json_contains, column, value}
 
-  @doc "Builds a JSON path-exists filter for `Selecto.json_filter/2`."
+  @doc """
+  Builds a JSON path-exists filter for `Selecto.filter/2` and `Selecto.json_filter/2`.
+
+  The path is written `"$.specs.sizes[0]"`. A path holding JSON `null` exists.
+  A number names an array element or an object key, whichever the value there has.
+  """
   @spec json_path_exists(term(), term()) :: tuple()
   def json_path_exists(column, path), do: {:json_path_exists, column, path}
 
@@ -561,6 +680,24 @@ defmodule Selecto.Expr do
 
   def subquery_in(field, query, []), do: {field, {:subquery, :in, query}}
   def subquery_in(field, query, params), do: {field, {:subquery, :in, query, params}}
+
+  @doc """
+  True when the comparison holds for at least one value of a one-column query.
+
+  `op` is `:eq`, `:ne`, `:gt`, `:gte`, `:lt` or `:lte`. The query is governed on
+  its own: attach its tenant to it as for a top-level read.
+  """
+  @spec compare_any(atom(), expr(), Selecto.t()) :: tuple()
+  def compare_any(op, left, %Selecto{} = query) when Kernel.in(op, @comparisons),
+    do: {normalize_selector_input(left), op, {:subquery, :any, query}}
+
+  @doc """
+  True when the comparison holds for every value of a one-column query, and
+  therefore when the query returns no row. See `compare_any/3`.
+  """
+  @spec compare_all(atom(), expr(), Selecto.t()) :: tuple()
+  def compare_all(op, left, %Selecto{} = query) when Kernel.in(op, @comparisons),
+    do: {normalize_selector_input(left), op, {:subquery, :all, query}}
 
   @doc "Builds an ascending order spec."
   @spec asc(term()) :: tuple()

@@ -129,7 +129,11 @@ defmodule SelectoUpdato do
     tenant = Selecto.tenant(engine) || %{}
     field = Selecto.Tenant.domain_tenant_field(engine)
 
-    Enum.reject(Selecto.required_filters(engine), fn
+    host = List.wrap(engine.set[:host_filtered])
+
+    (Selecto.required_filters(engine) ++ host)
+    |> Enum.uniq()
+    |> Enum.reject(fn
       {key, value} when is_atom(key) or is_binary(key) ->
         to_string(key) == field and value === Map.get(tenant, :tenant_id) and not is_nil(value)
 

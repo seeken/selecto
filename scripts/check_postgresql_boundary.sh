@@ -20,6 +20,7 @@ filter_input_aliases() {
         lib/selecto/json.ex:'      %{type: type} when type in [:json, :jsonb] -> true' | \
         lib/selecto/domain/contract/computed_values.ex:'      t when t in ~w(utc_datetime datetime naive_datetime timestamp timestamptz epoch_datetime) ->' | \
         lib/selecto/domain/contract/computed_values.ex:'      t when t in ~w(jsonb json) ->' | \
+        lib/selecto/date_trunc.ex:'  @instant_types ~w(utc_datetime utc_datetime_usec timestamptz)a' | \
         lib/selecto/dialect/instant.ex:'          source_type: :utc_datetime | :timestamptz | :epoch_datetime,' | \
         lib/selecto/builder/sql/where.ex:'    unless type in ~w(utc_datetime timestamptz epoch_datetime) and' | \
         lib/selecto/builder/exact_compare.ex:'                 nchar_varying citext clob enum set bpchar)' | \

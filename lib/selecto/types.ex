@@ -141,6 +141,8 @@ defmodule Selecto.Types do
           | {:custom_sql, String.t(), map()}
           | {:subquery, term(), [term()]}
           | {:computed_value | :computed_predicate, [term()]}
+          | {:date_trunc, atom_or_string(), selector()}
+          | {:date_trunc, atom_or_string(), selector(), map()}
           | {:datetime_format, selector(), String.t(), map()}
           | {:datetime_extract, selector(), atom_or_string(), map()}
           | {:text_normalize, selector(), map()}

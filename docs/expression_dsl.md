@@ -78,17 +78,45 @@ filter_ast = ~SELECTO"total >= ^min_total and starts_with(customer.name, ^prefix
 - `like/2`, `ilike/2`, `contains/2`, `starts_with/2`, `ends_with/2`
 - `between/3`, `in/2`, `is_null/1`, `not_null/1`
 - `and/1`, `or/1`, `not/1`
-- `exists/1,2`, `subquery_in/2,3`
+- `exists/1,2`, `subquery_in/2,3`, `compare_any/3`, `compare_all/3`
+- `json_path_exists/2`
 - `when_present/2`, `maybe/2`, `compact_and/1`, `compact_or/1`
 
 ### Selectors
 
 - `field/1`, `lit/1`, `as/2`
 - `count/1`, `sum/1`, `avg/1`, `min/1`, `max/1`
+- `stddev/1`, `variance/1` (the sample estimators), `stddev_samp/1`,
+  `stddev_pop/1`, `var_samp/1`, `var_pop/1`
+- `date_trunc/2,3`
+- `cast/2`, `add/2`, `subtract/2`, `multiply/2`, `divide/2`
 - `coalesce/1`, `case_when/2`
 - `window/3`, `frame/3`
 - `json_extract/3`, `json_extract_text/3`, `json_agg/2`, `json_object_agg/3`
 - wrapper selectors like `greatest`, `least`, `nullif`, and `concat`
+
+`date_trunc`, `cast`, the arithmetic helpers, `coalesce` and `nullif` also stand
+on the left of a comparison:
+
+```elixir
+month = Expr.date_trunc(:month, "placed_at")
+
+query
+|> Selecto.select([Expr.as(month, "month"), Expr.sum("total")])
+|> Selecto.filter(Expr.gte(month, ~N[2026-01-01 00:00:00]))
+|> Selecto.group_by([month])
+|> Selecto.order_by([month])
+```
+
+A literal in a computed value keeps the type of its Elixir value: `lit("00701")`
+is text and `lit(701)` an integer; floats and `Decimal` values are decimals. In a
+`{:computed_value, ast}` written by hand, `["literal", "00701"]` without a type is
+still read as a number; write `["literal", "00701", "string"]` there.
+
+`NOT IN` and `<> ALL` follow SQL's `NULL` rules, so they match nothing when the
+query returns a `NULL`. MySQL and MariaDB can do that for an `INTERSECT` too, and
+MariaDB for an `EXCEPT`, when only an operand holds the `NULL` and the result does
+not. Keep `NULL` out of each operand with a `{"column", :not_null}` filter.
 
 ### Ordering
 

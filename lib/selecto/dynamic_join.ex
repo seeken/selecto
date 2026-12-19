@@ -227,6 +227,7 @@ defmodule Selecto.DynamicJoin do
   def join_subquery(selecto, join_id, join_selecto, options \\ []) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :join_subquery)
     :ok = Selecto.Policy.ensure_subquery_join_allowed!(selecto, join_id, options)
+    :ok = Selecto.Tenant.Nested.ensure!(selecto, join_selecto)
     public_options = Selecto.Policy.strip_internal_options(options)
     join_type = Keyword.get(public_options, :type, :left)
     on_conditions = Keyword.get(public_options, :on, [])

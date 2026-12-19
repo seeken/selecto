@@ -96,22 +96,9 @@ defmodule Selecto.TestDialect.Json do
      })}
   end
 
-  def key_exists(:postgresql, %KeyExists{path: [key]} = fragment) do
-    {:ok, [column_ref(:postgresql, fragment), " ? '", escape(key), "'"]}
-  end
-
   def key_exists(:postgresql, %KeyExists{} = fragment) do
-    {parent, [key]} = Enum.split(fragment.path, -1)
-
-    {:ok, extraction} =
-      extraction(:postgresql, %Extraction{
-        column: fragment.column,
-        path: parent,
-        as_text: false,
-        table_alias: fragment.table_alias
-      })
-
-    {:ok, [extraction, " ? '", escape(key), "'"]}
+    path = Enum.map_intersperse(fragment.path, ", ", &["'", escape(to_string(&1)), "'"])
+    {:ok, [column_ref(:postgresql, fragment), " #> ARRAY[", path, "] IS NOT NULL"]}
   end
 
   def key_exists(:mysql, %KeyExists{} = fragment) do

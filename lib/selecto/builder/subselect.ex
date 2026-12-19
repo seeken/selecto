@@ -445,7 +445,8 @@ defmodule Selecto.Builder.Subselect do
     adapter = Map.get(selecto, :adapter)
 
     AdapterSupport.supports_feature?(adapter, :correlated_derived_table) or
-      (config.format == :json_agg and AdapterSupport.supports_feature?(adapter, :json_agg_limit))
+      (json_rendered?(selecto, config) and
+         AdapterSupport.supports_feature?(adapter, :json_agg_limit))
   end
 
   # A dialect whose ordered JSON aggregate is a full-frame window function
@@ -454,7 +455,7 @@ defmodule Selecto.Builder.Subselect do
   defp windowed_aggregate_limit(selecto, config) do
     {order_by_sql, []} = build_subquery_order_by(selecto, config, "selecto_window_order")
 
-    if config.format == :json_agg and order_by_sql != [] and
+    if json_rendered?(selecto, config) and order_by_sql != [] and
          AdapterSupport.supports_feature?(Map.get(selecto, :adapter), :windowed_json_agg),
        do: " LIMIT 1",
        else: []
@@ -612,13 +613,15 @@ defmodule Selecto.Builder.Subselect do
     |> unwrap_dialect_fragment!()
   end
 
-  defp render_collection_aggregate!(selecto, operation, expression, opts \\ []) do
+  defp render_collection_aggregate!(selecto, operation, expression, opts) do
+    {order_by, opts} = Keyword.pop(opts, :order_by, [])
+
     fragment = %CollectionOperation{
       operation: operation,
       clause: :select,
       column: expression,
       distinct: false,
-      order_by: [],
+      order_by: order_by,
       options: Map.new(opts)
     }
 
@@ -1394,12 +1397,9 @@ defmodule Selecto.Builder.Subselect do
             {direction, field} ->
               field_name = adapter_quote_identifier(selecto, to_string(field))
 
-              direction_sql =
-                collection_order_direction(direction)
-
               collection_order_term(
                 [target_alias, ".", field_name],
-                direction_sql,
+                collection_order_direction(direction),
                 postgresql_nulls?
               )
 
@@ -1418,11 +1418,31 @@ defmodule Selecto.Builder.Subselect do
   end
 
   defp collection_order_term(column, nil, false), do: column
-  defp collection_order_term(column, direction, false), do: [column, " ", direction]
-  defp collection_order_term(column, nil, true), do: collection_order_term(column, "ASC", true)
 
-  defp collection_order_term(column, direction, true),
-    do: ["(", column, " IS NULL) ", direction, ", ", column, " ", direction]
+  defp collection_order_term(column, nil, true),
+    do: collection_order_term(column, {:asc, nil}, true)
+
+  defp collection_order_term(column, {direction, nil}, false),
+    do: [column, " ", order_sql(direction)]
+
+  # PostgreSQL places NULL last for ASC and first for DESC.
+  defp collection_order_term(column, {direction, nulls}, _postgresql_nulls?) do
+    [
+      null_key(column),
+      " ",
+      order_sql(nulls || direction),
+      ", ",
+      column,
+      " ",
+      order_sql(direction)
+    ]
+  end
+
+  # Orders NULL last when ascending, first when descending, on every database.
+  defp null_key(column), do: ["(", column, " IS NULL)"]
+
+  defp order_sql(:asc), do: "ASC"
+  defp order_sql(:desc), do: "DESC"
 
   defp stable_collection_order(selecto, config) do
     orders = Map.get(config, :order_by, [])
@@ -1479,6 +1499,7 @@ defmodule Selecto.Builder.Subselect do
         field ->
           {[child_alias, ".", adapter_quote_identifier(selecto, to_string(field))], :asc}
       end)
+      |> Enum.map(fn {column, direction} -> {column, collection_order_direction(direction)} end)
 
     seek_terms =
       order_columns
@@ -1512,15 +1533,17 @@ defmodule Selecto.Builder.Subselect do
     {clause, extract_params(clause)}
   end
 
-  # PostgreSQL places NULL last for ASC and first for DESC by default.
-  defp cursor_after_comparison(_column, :asc, nil), do: "FALSE"
-  defp cursor_after_comparison(column, :desc, nil), do: [column, " IS NOT NULL"]
+  defp cursor_after_comparison(column, {direction, nulls}, value) do
+    case {nulls || direction, value} do
+      {:asc, nil} -> "FALSE"
+      {:desc, nil} -> [column, " IS NOT NULL"]
+      {:asc, value} -> ["(", after_value(column, direction, value), " OR ", column, " IS NULL)"]
+      {:desc, value} -> after_value(column, direction, value)
+    end
+  end
 
-  defp cursor_after_comparison(column, :asc, value),
-    do: ["(", column, " > ", {:param, value}, " OR ", column, " IS NULL)"]
-
-  defp cursor_after_comparison(column, :desc, value),
-    do: [column, " < ", {:param, value}]
+  defp after_value(column, :asc, value), do: [column, " > ", {:param, value}]
+  defp after_value(column, :desc, value), do: [column, " < ", {:param, value}]
 
   defp build_filter_conditions(selecto, filters, target_alias) do
     # Use existing filter building logic, adapted for subquery context
@@ -1658,10 +1681,16 @@ defmodule Selecto.Builder.Subselect do
         end
 
       :array_agg ->
-        # Simplify for now
-        [field] = subselect_config.fields
-        field_name = adapter_quote_identifier(selecto, to_string(field))
-        render_collection_aggregate!(selecto, :array_agg, [target_alias, ".", field_name])
+        field = array_field!(subselect_config)
+        value = [target_alias, ".", adapter_quote_identifier(selecto, to_string(field))]
+
+        if json_rendered?(selecto, subselect_config) do
+          render_json_aggregate!(selecto, value, subselect_config, target_alias)
+        else
+          render_collection_aggregate!(selecto, :array_agg, value,
+            order_by: array_aggregate_order(selecto, subselect_config, target_alias)
+          )
+        end
 
       :string_agg ->
         # Simplify for now
@@ -1686,13 +1715,57 @@ defmodule Selecto.Builder.Subselect do
     end
   end
 
-  defp collection_order_direction(direction) do
-    case direction do
-      :asc -> "ASC"
-      :desc -> "DESC"
-      _ -> "ASC"
+  defp array_field!(%{fields: [field]}), do: field
+
+  defp array_field!(%{fields: fields}) do
+    raise ArgumentError,
+          "an array_agg collection takes exactly one field, got: #{inspect(fields)}"
+  end
+
+  # SQLite aggregates an ordered derived table (`collection_from_clause/5`).
+  defp array_aggregate_order(selecto, config, target_alias) do
+    if AdapterSupport.adapter_name(Map.get(selecto, :adapter)) == :sqlite do
+      []
+    else
+      Enum.flat_map(stable_collection_order(selecto, config), fn
+        {direction, field} ->
+          column = [target_alias, ".", adapter_quote_identifier(selecto, field)]
+
+          case collection_order_direction(direction) do
+            {direction, nil} -> [{column, direction}]
+            {direction, nulls} -> [{null_key(column), nulls}, {column, direction}]
+          end
+
+        field ->
+          [{[target_alias, ".", adapter_quote_identifier(selecto, field)], :asc}]
+      end)
     end
   end
+
+  # MySQL and MariaDB arrays are JSON arrays: their ordered array aggregate is
+  # the ordered JSON aggregate.
+  defp json_rendered?(_selecto, %{format: :json_agg}), do: true
+
+  defp json_rendered?(selecto, %{format: :array_agg} = config) do
+    adapter = Map.get(selecto, :adapter)
+
+    Map.get(config, :order_by, []) != [] and
+      (AdapterSupport.supports_feature?(adapter, :windowed_json_agg) or
+         AdapterSupport.supports_feature?(adapter, :json_agg_limit))
+  end
+
+  defp json_rendered?(_selecto, _config), do: false
+
+  # The direction, and that of `null_key/1` where the order places NULL itself.
+  defp collection_order_direction(:asc), do: {:asc, nil}
+  defp collection_order_direction(:desc), do: {:desc, nil}
+  defp collection_order_direction(:asc_nulls_first), do: {:asc, :desc}
+  defp collection_order_direction(:asc_nulls_last), do: {:asc, :asc}
+  defp collection_order_direction(:desc_nulls_first), do: {:desc, :desc}
+  defp collection_order_direction(:desc_nulls_last), do: {:desc, :asc}
+
+  defp collection_order_direction(direction),
+    do: raise(ArgumentError, "invalid collection order direction: #{inspect(direction)}")
 
   defp ensure_collection_key_order(orders, primary_key) do
     if Enum.any?(orders, fn
@@ -1727,7 +1800,7 @@ defmodule Selecto.Builder.Subselect do
           AdapterSupport.supports_feature?(adapter, :correlated_derived_table) ->
         limited_collection_rowset(selecto, config, table, target_alias, where_clause, limit)
 
-      config.format == :json_agg and
+      json_rendered?(selecto, config) and
           AdapterSupport.supports_feature?(adapter, :json_agg_limit) ->
         # The JSON aggregate carries the ordered limit.
         [table, " ", target_alias, " WHERE ", where_clause]

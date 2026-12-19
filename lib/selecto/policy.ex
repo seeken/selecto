@@ -9,6 +9,8 @@ defmodule Selecto.Policy do
 
   alias Selecto.Builder.Provenance
   alias Selecto.PolicyViolation
+  alias Selecto.Tenant.Nested
+  alias Selecto.Tenant.Prefix
 
   @modes [:permissive, :strict]
   @domain_sql_modes [:declared, :forbid]
@@ -262,7 +264,8 @@ defmodule Selecto.Policy do
     end
   end
 
-  @spec ensure_set_operation_compatible!(Selecto.t(), Selecto.t()) :: :ok
+  # Returns the tenant scopes of the operands, for the next operation to compare.
+  @spec ensure_set_operation_compatible!(Selecto.t(), Selecto.t()) :: [Selecto.Tenant.Scope.t()]
   def ensure_set_operation_compatible!(left, right) do
     if strict?(left) != strict?(right) do
       violation!(
@@ -271,18 +274,23 @@ defmodule Selecto.Policy do
       )
     end
 
-    left_scope = Selecto.Tenant.set_operation_scope(left)
-    right_scope = Selecto.Tenant.set_operation_scope(right)
-
-    if left_scope != right_scope do
-      violation!(
-        :mixed_tenant_scopes,
-        "set operations cannot mix tenant scopes: left=#{inspect(left_scope)}, right=#{inspect(right_scope)}"
-      )
+    with :ok <- compare_prefixes(Prefix.attached(left), Prefix.attached(right)),
+         {:ok, scopes} <- Nested.combine(left, right) do
+      scopes
+    else
+      {:error, difference} ->
+        violation!(
+          :mixed_tenant_scopes,
+          "set operations cannot mix tenant scopes: #{difference}"
+        )
     end
-
-    :ok
   end
+
+  defp compare_prefixes(prefix, prefix), do: :ok
+
+  defp compare_prefixes(left, right),
+    do:
+      {:error, "the tenant prefix is #{inspect(left)} on one and #{inspect(right)} on the other"}
 
   @spec ensure_nested_query_allowed!(Selecto.t(), Selecto.t(), atom(), String.t()) :: :ok
   def ensure_nested_query_allowed!(outer, nested, kind, member_name) do
@@ -362,6 +370,8 @@ defmodule Selecto.Policy do
        do:
          {:internal_selector_forbidden, path,
           "strict mode prohibits query-authored internal selectors"}
+
+  defp find_unsafe_query_term(%Selecto.Tenant.Scope{}, _path, _root), do: nil
 
   defp find_unsafe_query_term(%Selecto{} = nested, path, _root) do
     validate_query!(nested)

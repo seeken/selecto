@@ -41,6 +41,8 @@ defmodule Selecto.Tenant do
   @default_tenant_field "tenant_id"
   @default_namespace "tenant"
 
+  @typep column_conditions :: {[[term()]], [Selecto.Types.filter()]}
+
   @type tenant_context :: %{
           optional(:tenant_id) => term(),
           optional(:tenant_mode) => atom() | String.t(),
@@ -289,7 +291,7 @@ defmodule Selecto.Tenant do
           ),
         else: set
 
-    append_required_filter(%{selecto | set: set}, filter)
+    %{selecto | set: set} |> record_limits([filter]) |> append_required_filter(filter)
   end
 
   defp append_required_filter(selecto, filter) do
@@ -437,13 +439,15 @@ defmodule Selecto.Tenant do
   # the query reads outside its own joins: a retarget target or a query member.
   #
   # Conjuncts carry by value: in a one-column domain from the root tenant
-  # field, in a two-column domain only from the same-named column. A retargeted query whose origin is scoped carries the origin's
-  # admitted values of that column as a subquery. `:unscoped` when
-  # the query has no scope at all; `:error` when it is scoped (or has required
-  # filters) but its scope cannot be carried onto `target_field`.
+  # field, in a two-column domain only from the same-named column. A retargeted
+  # query whose origin is scoped carries the origin's admitted values of that
+  # column as a subquery. `:unscoped` when the query has no scope at all; `:error`
+  # when it is scoped (or has required filters) but its scope cannot be carried
+  # onto `target_field`.
   @spec carry_conditions(Selecto.Types.t(), atom() | String.t()) ::
           {:ok, [Selecto.Types.filter()]} | :unscoped | :error
   def carry_conditions(selecto, target_field) do
+    :ok = Selecto.Tenant.Nested.ensure_unlimited!(selecto)
     target_field = normalize_field(target_field)
     required = scope_filters(selecto)
 
@@ -500,14 +504,129 @@ defmodule Selecto.Tenant do
   # the domain's tenant columns, or it is a retarget of a scoped origin.
   @spec scoped?(Selecto.Types.t()) :: boolean()
   def scoped?(selecto) do
-    filters = scope_filters(selecto)
-
-    (not is_nil(domain_tenant_field(selecto)) and
-       Enum.any?(domain_tenant_columns(selecto), &tenant_conjunct?(filters, &1))) or
+    root_scoped?(selecto) or
       case retarget_origin(selecto) do
         nil -> false
         origin -> scoped?(origin)
       end
+  end
+
+  @doc false
+  # Whether the query's own root filters bound a tenant column.
+  @spec root_scoped?(Selecto.Types.t()) :: boolean()
+  def root_scoped?(selecto) do
+    filters = scope_filters(selecto)
+
+    not is_nil(domain_tenant_field(selecto)) and
+      Enum.any?(domain_tenant_columns(selecto), &tenant_conjunct?(filters, &1))
+  end
+
+  @doc false
+  # The filters that limit a query to a tenant. `:host` ones are required, bound
+  # by the engine or recorded as host scope; `:all` adds the ordinary ones.
+  @spec conditions(Selecto.Types.t(), :host | :all) :: [Selecto.Types.filter()]
+  def conditions(selecto, :all), do: scope_filters(selecto)
+
+  def conditions(selecto, :host) do
+    host = Map.get(Map.get(selecto, :set) || %{}, :host_filtered)
+    Selecto.Query.required_filters(selecto) ++ engine_filters(selecto) ++ List.wrap(host)
+  end
+
+  @doc false
+  # What `filters` say about `column`: the value set of each positive conjunct,
+  # and every other condition that mentions the column.
+  @spec column_conditions([Selecto.Types.filter()], String.t()) :: column_conditions()
+  def column_conditions(filters, column) do
+    mentions = filters |> conjuncts() |> Enum.filter(&mentions_column?(&1, [column]))
+    {positive, rest} = Enum.split_with(mentions, &conjunct?(&1, column))
+    {Enum.flat_map(positive, &conjunct_value_sets(&1, column)), rest}
+  end
+
+  @doc false
+  # The same for the host's conditions on tenant columns of joined relations, if
+  # any of the query's `conditions` reads a joined relation at all.
+  @spec joined_conditions(Selecto.Types.t(), [Selecto.Types.filter()]) ::
+          [{String.t(), column_conditions()}]
+  def joined_conditions(selecto, conditions) do
+    if joined_filter?(conditions) do
+      filters = selecto |> conditions(:host) |> conjuncts() |> Enum.filter(&joined_filter?/1)
+
+      for column <- schema_tenant_fields(selecto),
+          mentions = Enum.filter(filters, &mentions_joined?(&1, column)),
+          mentions != [] do
+        {positive, rest} = Enum.split_with(mentions, &joined_conjunct?/1)
+        {column, {Enum.flat_map(positive, &conjunct_value_sets(&1, field_of(&1))), rest}}
+      end
+    else
+      []
+    end
+  end
+
+  defp conjuncts(filters) do
+    Enum.flat_map(filters, fn
+      {:and, nested} when is_list(nested) -> conjuncts(nested)
+      filter -> [filter]
+    end)
+  end
+
+  defp joined_filter?({:related_exists, _path, _condition}), do: true
+  defp joined_filter?(term) when is_binary(term), do: String.contains?(term, ".")
+  defp joined_filter?(term) when is_tuple(term), do: term |> Tuple.to_list() |> joined_filter?()
+  defp joined_filter?(terms) when is_list(terms), do: Enum.any?(terms, &joined_filter?/1)
+  defp joined_filter?(_term), do: false
+
+  defp mentions_joined?({:related_exists, _path, condition}, column),
+    do: mentions_column?(condition, [column]) or mentions_joined?(condition, column)
+
+  defp mentions_joined?(term, column) when is_binary(term),
+    do: String.ends_with?(term, "." <> column)
+
+  defp mentions_joined?(term, column) when is_tuple(term),
+    do: term |> Tuple.to_list() |> mentions_joined?(column)
+
+  defp mentions_joined?(terms, column) when is_list(terms),
+    do: Enum.any?(terms, &mentions_joined?(&1, column))
+
+  defp mentions_joined?(_term, _column), do: false
+
+  defp joined_conjunct?({field, _value} = filter) when is_binary(field),
+    do: conjunct?(filter, field)
+
+  defp joined_conjunct?(_filter), do: false
+
+  defp field_of({field, _value}), do: field
+
+  defp schema_tenant_fields(selecto) do
+    schemas = selecto |> Selecto.domain() |> lenient_get(:schemas)
+
+    for {_name, schema} <- schemas || %{},
+        field = lenient_get(schema, :tenant_field),
+        uniq: true,
+        do: normalize_field(field)
+  end
+
+  @doc false
+  # The column an attached tenant names.
+  @spec context_field(Selecto.Types.t()) :: String.t()
+  def context_field(selecto), do: tenant_field(selecto, [])
+
+  @doc false
+  # The tenant id attached to the query, whether or not its root can bind it.
+  @spec attached_tenant_id(Selecto.Types.t()) :: term() | nil
+  def attached_tenant_id(selecto) do
+    tenant_id = Map.get(tenant(selecto) || %{}, :tenant_id)
+    if defined_scalar?(tenant_id), do: tenant_id
+  end
+
+  @doc false
+  # The filters a host required of a query whose root declares no tenant field,
+  # before or after it was retargeted. Such a query reads shared tables only.
+  @spec tenant_limits(Selecto.Types.t()) :: [Selecto.Types.filter()]
+  def tenant_limits(%Selecto{tenant_limits: own} = selecto) do
+    case retarget_origin(selecto) do
+      nil -> Enum.sort(own)
+      origin -> Enum.sort(uniq_filters(own ++ tenant_limits(origin)))
+    end
   end
 
   # The filters that scope a read: required, engine-bound and host-applied
@@ -551,8 +670,9 @@ defmodule Selecto.Tenant do
 
   defp mentions_column?(_term, _columns), do: false
 
-  defp retarget_origin(%{set: %{retarget_state: %{origin: %Selecto{} = origin}}}), do: origin
-  defp retarget_origin(_selecto), do: nil
+  @doc false
+  def retarget_origin(%{set: %{retarget_state: %{origin: %Selecto{} = origin}}}), do: origin
+  def retarget_origin(_selecto), do: nil
 
   defp root_declares?(selecto, field) do
     selecto
@@ -593,6 +713,39 @@ defmodule Selecto.Tenant do
   def domain_tenant_columns(_domain), do: []
 
   @doc false
+  # The tenant column of a root that declares only `writes.scope.tenant`. An
+  # attached tenant does not limit its reads, but a query nested in, or combined
+  # with, a limited one needs a limit on it (Selecto.Tenant.Scope).
+  @spec write_only_tenant_field(Selecto.Types.t()) :: String.t() | nil
+  def write_only_tenant_field(%{domain: domain} = selecto) do
+    field = if is_nil(domain_tenant_field(domain)), do: domain_write_tenant_field(domain)
+    if not is_nil(field) and root_declares?(selecto, field), do: field
+  end
+
+  @doc false
+  # The tenant column of a two-column domain, where the query is limited on it and
+  # `relation` has it too but declares the domain's other one as its tenant field.
+  @spec left_out_column(Selecto.Types.t(), map()) :: String.t() | nil
+  def left_out_column(selecto, relation) do
+    with [tenant, scope] <- domain_tenant_columns(selecto),
+         ^scope <- domain_tenant_field(%{source: relation}),
+         true <- Enum.any?(relation[:fields] || [], &(normalize_field(&1) == tenant)),
+         [_ | _] <- Enum.filter(scope_filters(selecto), &mentions_column?(&1, [tenant])) do
+      tenant
+    else
+      _none -> nil
+    end
+  end
+
+  @doc false
+  # Whether the domain declares no tenant column, on its root or elsewhere.
+  @spec tenantless?(Selecto.Types.t()) :: boolean()
+  def tenantless?(%{domain: domain} = selecto) do
+    is_nil(domain_tenant_field(domain)) and is_nil(domain_write_tenant_field(domain)) and
+      schema_tenant_fields(selecto) == []
+  end
+
+  @doc false
   # The engine tenant bound onto the root of every read: the
   # attached trusted tenant on the root's DECLARED tenant_field, when the
   # tenant context names that field. Anything else is unbindable and refused.
@@ -610,9 +763,11 @@ defmodule Selecto.Tenant do
        else: []
   end
 
+  @doc false
   # A trusted tenant the root cannot bind: no declared tenant_field (a shared
   # root), or a context naming another column.
-  defp unbindable_tenant?(selecto) do
+  @spec unbindable_tenant?(Selecto.Types.t()) :: boolean()
+  def unbindable_tenant?(selecto) do
     context = tenant(selecto) || %{}
 
     defined_scalar?(Map.get(context, :tenant_id)) and engine_filters(selecto) == [] and
@@ -789,7 +944,21 @@ defmodule Selecto.Tenant do
   defp record_host_filters(selecto, filters) do
     set = Map.get(selecto, :set) || %{}
     host = uniq_filters(List.wrap(Map.get(set, :host_filtered, [])) ++ filters)
-    Map.put(selecto, :set, Map.put(set, :host_filtered, host))
+
+    # Filters the domain declares itself say nothing about the host's tenant.
+    declared = Map.get(selecto.domain, :required_filters) || []
+
+    selecto
+    |> Map.put(:set, Map.put(set, :host_filtered, host))
+    |> record_limits(filters -- declared)
+  end
+
+  # A root that declares no tenant field cannot say what the host's filters
+  # bind, so they are recorded for tenant_limits/1.
+  defp record_limits(selecto, filters) do
+    if is_nil(domain_tenant_field(selecto)) and is_nil(write_only_tenant_field(selecto)),
+      do: %{selecto | tenant_limits: uniq_filters(selecto.tenant_limits ++ filters)},
+      else: selecto
   end
 
   @doc """

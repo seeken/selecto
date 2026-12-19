@@ -12,7 +12,10 @@ defmodule Selecto do
     :set,
     :extensions,
     :tenant,
-    :policy
+    :policy,
+    # Required filters the host put on a root that declares no tenant field
+    # (Selecto.Tenant.tenant_limits/1).
+    tenant_limits: []
   ]
 
   @doc "Bind a validated ISO date, timestamp or symbolic date token to all relative reads in this query."
@@ -1953,7 +1956,8 @@ defmodule Selecto do
   ## Options
 
   - `:all` - Use UNION ALL to include duplicates (default: false)
-  - `:column_mapping` - Map columns between incompatible schemas
+  - `:column_mapping` - `{left, right}` names of columns that are paired. Columns
+    always combine by position; a pair at different positions is refused
 
   ## Examples
 
@@ -1987,7 +1991,8 @@ defmodule Selecto do
   ## Options
 
   - `:all` - Use INTERSECT ALL to include duplicate intersections (default: false)
-  - `:column_mapping` - Map columns between incompatible schemas
+  - `:column_mapping` - `{left, right}` names of columns that are paired. Columns
+    always combine by position; a pair at different positions is refused
 
   ## Examples
 
@@ -2013,7 +2018,8 @@ defmodule Selecto do
   ## Options
 
   - `:all` - Use EXCEPT ALL to include duplicates in difference (default: false)
-  - `:column_mapping` - Map columns between incompatible schemas
+  - `:column_mapping` - `{left, right}` names of columns that are paired. Columns
+    always combine by position; a pair at different positions is refused
 
   ## Examples
 
@@ -2035,7 +2041,8 @@ defmodule Selecto do
 
   ## Parameters
 
-  - `join_type` - Type of join (:left, :inner, :right, :full)
+  - `join_type` - Type of join (`:left`, `:inner`, `:cross`, `:right`, `:full`).
+    `:cross` takes no join condition and drops rows whose subquery is empty
   - `subquery_builder_or_function` - Function that builds correlated subquery or table function tuple.
     A read that the function runs takes the outer read's clock and ignores its own `timezone`.
   - `alias_name` - Alias for the LATERAL join results

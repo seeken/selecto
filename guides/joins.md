@@ -299,6 +299,11 @@ LATERAL (
     LIMIT 3
 ) p;
 ```
+
+`Selecto.lateral_join/5` takes `:left`, `:inner`, `:right`, `:full` or `:cross`.
+`:cross` keeps only the rows for which the subquery returns one; `:left` keeps
+every outer row.
+
 This is supported in PostgreSQL and other modern databases. The `CROSS APPLY` and `OUTER APPLY` keywords in SQL Server provide similar functionality.
 
 ### Graph Traversal (Recursive CTEs)

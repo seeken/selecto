@@ -667,7 +667,7 @@ defmodule Selecto.ReadClock do
     previous = Process.put(@builder_key, true)
 
     try do
-      fun.()
+      Selecto.Tenant.Nested.apart(fun)
     after
       restore({@builder_key, previous})
     end
@@ -677,7 +677,7 @@ defmodule Selecto.ReadClock do
   # or log handler, is not part of that read and takes nothing from its clock.
   defp as_own_read(fun) do
     if Process.get(@builder_key) || is_nil(Process.get(@context_key)),
-      do: fun.(),
+      do: Selecto.Tenant.Nested.apart(fun),
       else: isolated(fun)
   end
 
@@ -687,7 +687,7 @@ defmodule Selecto.ReadClock do
           do: {key, Process.delete(key)}
 
     try do
-      fun.()
+      Selecto.Tenant.Nested.apart(fun)
     after
       Enum.each(outer, &restore/1)
     end

@@ -59,7 +59,7 @@ Temporal data processing:
 {:now}                                # Current timestamp
 
 # Date manipulation
-{:date_trunc, "month", "created_at"}  # Truncate to month
+{:date_trunc, "month", "created_at"}  # Start of the month, in select, group, order and filter
 {:age, "created_at"}                  # Age from current time
 {:age, "end_date", "start_date"}      # Age between dates
 {:date_part, "year", "created_at"}    # Extract date part
@@ -68,6 +68,12 @@ Temporal data processing:
 {:interval, "1 day"}                  # Time interval from string
 {:interval, {7, "days"}}              # Time interval from tuple
 ```
+
+`date_trunc` takes `second`, `minute`, `hour`, `day`, `week` (from Monday),
+`month`, `quarter` or `year`, and a date or timestamp field. The result keeps the
+field's timestamp type; a date becomes midnight. `Selecto.Expr.date_trunc/3`
+builds it and can name the zone an instant is truncated in. PostgreSQL, MySQL,
+MariaDB and DuckDB support it, a named zone PostgreSQL only; SQLite refuses it.
 
 ### Array Functions
 
@@ -240,7 +246,8 @@ Functions include built-in error handling:
 ```elixir
 # Safe division with fallback
 {:coalesce, [
-  {:nullif, {"revenue", :div, "quantity"}, 0},
+  {:computed_value,
+   ["divide", ["field", "revenue"], ["nullif", ["field", "quantity"], ["literal", 0]]]},
   {:literal, 0}
 ]}
 
@@ -269,28 +276,24 @@ selecto = Selecto.configure!(ecommerce_domain, connection)
   {:array_to_string, "tags", ", "}
 ])
 |> Selecto.filter([
-  {"created_at", :gte, {:date_trunc, "month", {:now}}}
+  {{:date_trunc, "month", "created_at"}, {:gte, ~N[2026-01-01 00:00:00]}}
 ])
 ```
 
 ### Financial Reporting  
 
 ```elixir
-# Monthly revenue trends with calculations
+# Monthly revenue
+month = {:date_trunc, "month", "transaction_date"}
+
 selecto = Selecto.configure!(finance_domain, connection)
 |> Selecto.select([
-  {:date_trunc, "month", "transaction_date", alias: "month"},
-  {:sum, "amount", alias: "total_revenue"},
-  {:window, {:lag, {:sum, "amount"}}, over: [
-    order_by: [{:date_trunc, "month", "transaction_date"}]
-  ], alias: "prev_month_revenue"},
-  {:round, {:mul, 
-    {:div, {:sub, {:sum, "amount"}, {:lag, {:sum, "amount"}}}, {:lag, {:sum, "amount"}}},
-    100
-  }, 2, alias: "growth_percentage"}
+  {:field, month, "month"},
+  {:field, {:sum, "amount"}, "total_revenue"},
+  {:field, {:stddev, "amount"}, "revenue_spread"}
 ])
-|> Selecto.group_by([{:date_trunc, "month", "transaction_date"}])
-|> Selecto.order_by([{:date_trunc, "month", "transaction_date"}])
+|> Selecto.group_by([month])
+|> Selecto.order_by([month])
 ```
 
 This comprehensive function support enables sophisticated data analysis and reporting directly in your Selecto queries, reducing the need for post-processing in application code.

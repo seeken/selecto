@@ -79,7 +79,9 @@ defmodule Selecto.Builder.Sql do
     # members, set operands) through the compile's storage context.
     Selecto.ReadClock.with_context(selecto, fn ->
       ExactCompare.with_storage_context(selecto, fn ->
-        build_iodata_with_joins_in_context(selecto, opts)
+        Selecto.Tenant.Nested.compile(selecto, Keyword.get(opts, :declared, false), fn ->
+          build_iodata_with_joins_in_context(selecto, opts)
+        end)
       end)
     end)
   end
@@ -968,7 +970,9 @@ defmodule Selecto.Builder.Sql do
           []
 
         json_specs when is_list(json_specs) ->
-          json_builder_opts = json_builder_opts(selecto)
+          # Qualified, so that a joined table may have a column of the same name.
+          json_builder_opts =
+            Keyword.put(json_builder_opts(selecto), :table_alias, "selecto_root")
 
           Enum.map(json_specs, fn spec ->
             Provenance.generated_filter(
@@ -1605,6 +1609,10 @@ defmodule Selecto.Builder.Sql do
     do: append_association_scope_to_on_clause(selecto, join, base_on, config)
 
   defp append_association_scope_to_on_clause(selecto, join, base_on, config) do
+    %{source: source, target: target} = join_relations(selecto, config)
+    source = {source, to_string(Map.get(config, :requires_join) || :selecto_root)}
+    :ok = Selecto.Tenant.Nested.ensure_reach!(selecto, source, {target, to_string(join)})
+
     base_on
     |> append_scope_keys_to_on_clause(selecto, join, config)
     |> append_tenant_scope_to_on_clause(selecto, join, config)
@@ -1648,12 +1656,15 @@ defmodule Selecto.Builder.Sql do
     end
   end
 
-  # The relations of a join edge: its parent (`from_source`) and the relation
-  # its table holds; either may be unknown (nil, counted as undeclared).
+  # The relations of a join edge: its parent (`from_source`) and the one it
+  # reads, which need not be the only one on its table. Either may be unknown
+  # (nil, counted as undeclared).
   defp join_relations(selecto, config) do
     %{
       source: Map.get(config, :from_source),
-      target: ExactCompare.relation_for_table(selecto, Map.get(config, :source))
+      target:
+        Map.get(config, :relation) ||
+          ExactCompare.relation_for_table(selecto, Map.get(config, :source))
     }
   end
 

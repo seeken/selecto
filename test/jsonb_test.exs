@@ -122,19 +122,16 @@ defmodule Selecto.JsonTest do
     assert String.contains?(contains, ~s("u"."attributes" @>))
     assert String.contains?(contains, "::jsonb")
 
-    assert ~s("attributes" ? 'color') ==
+    assert ~s("attributes" #> ARRAY['color'] IS NOT NULL) ==
              Json.build_key_exists("attributes", "color", adapter: SelectoDBPostgreSQL.Adapter)
 
-    assert ~s("attributes" ? 'color') ==
+    assert ~s("attributes" #> ARRAY['color'] IS NOT NULL) ==
              Json.build_key_exists("attributes", ["color"], adapter: SelectoDBPostgreSQL.Adapter)
 
-    nested =
-      Json.build_key_exists("attributes", ["dimensions", "length"],
-        adapter: SelectoDBPostgreSQL.Adapter
-      )
-
-    assert String.contains?(nested, "? 'length'")
-    assert String.contains?(nested, "->'dimensions'")
+    assert ~s("attributes" #> ARRAY['dimensions', 'length'] IS NOT NULL) ==
+             Json.build_key_exists("attributes", ["dimensions", "length"],
+               adapter: SelectoDBPostgreSQL.Adapter
+             )
   end
 
   test "mysql contains and key existence use mysql json functions" do

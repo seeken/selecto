@@ -282,6 +282,11 @@ defmodule Selecto.CteQuery do
   defp append_cte_spec(selecto, cte_spec), do: append_cte_specs(selecto, [cte_spec])
 
   defp append_cte_specs(selecto, cte_specs) when is_list(cte_specs) do
+    :ok =
+      Selecto.Tenant.Nested.ensure!(selecto, fn ->
+        Enum.flat_map(cte_specs, &Selecto.Executor.cte_bodies/1)
+      end)
+
     current_ctes = Map.get(selecto.set, :ctes, [])
     updated_ctes = current_ctes ++ cte_specs
 

@@ -645,6 +645,7 @@ defmodule Selecto.Schema.Join do
       owner_key: association.owner_key,
       my_key: association.related_key,
       source: queryable.source_table,
+      relation: queryable,
       id: id,
       name: Map.get(config, :name, id),
       # The join's authored type (normalized by JoinRules.normalize/1):

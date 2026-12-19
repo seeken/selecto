@@ -586,6 +586,10 @@ defmodule Selecto.Executor do
     end
   end
 
+  @doc false
+  # The queries of one CTE: its body, or both halves of a recursive one.
+  def cte_bodies(spec), do: cte_queries(spec)
+
   defp cte_queries(%{type: :recursive, name: name, base_query: base, recursive_query: step})
        when is_function(base, 0) and is_function(step, 1) do
     reference = CteSql.create_cte_reference(to_string(name))

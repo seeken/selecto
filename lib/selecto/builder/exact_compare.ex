@@ -1261,22 +1261,32 @@ defmodule Selecto.Builder.ExactCompare do
   # The domain relation (the root source or a schema) stored in `table`, or nil.
   def relation_for_table(%{domain: domain}, table), do: relation_for_table(domain, table)
 
-  def relation_for_table(domain, table) when is_map(domain) and not is_nil(table) do
+  def relation_for_table(domain, table), do: domain |> relations_for_table(table) |> List.first()
+
+  @doc false
+  # Each of them: several may declare the same table, with other tenant fields.
+  def relations_for_table(domain, table) when is_map(domain) and not is_nil(table) do
     table = to_string(table)
-
-    relations =
-      [get(domain, :source)] ++
-        case get(domain, :schemas) do
-          schemas when is_map(schemas) -> Map.values(schemas)
-          _ -> []
-        end
-
-    Enum.find(relations, fn relation ->
-      is_map(relation) and to_string(get(relation, :source_table) || "") == table
-    end)
+    domain |> relations() |> Enum.filter(&(to_string(get(&1, :source_table) || "") == table))
   end
 
-  def relation_for_table(_domain, _table), do: nil
+  def relations_for_table(_domain, _table), do: []
+
+  @doc false
+  # The tenant fields the domain's relations stored in `table` declare.
+  def table_tenant_fields(%{domain: domain}, table) do
+    for relation <- relations(domain),
+        to_string(get(relation, :source_table) || "") == to_string(table),
+        field = get(relation, :tenant_field),
+        uniq: true,
+        do: to_string(field)
+  end
+
+  defp relations(domain) do
+    schemas = get(domain, :schemas)
+    schemas = if is_map(schemas), do: Map.values(schemas), else: []
+    Enum.filter([get(domain, :source) | schemas], &is_map/1)
+  end
 
   defp declared_type(relation, field) when is_map(relation) and not is_nil(field) do
     case column_spec(relation, to_string(field)) do

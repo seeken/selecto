@@ -346,6 +346,7 @@ defmodule Selecto.TypeSystem do
   defp do_infer_type(_selecto, {:literal, val}) when is_float(val), do: :decimal
   defp do_infer_type(_selecto, {:literal, val}) when is_boolean(val), do: :boolean
   defp do_infer_type(_selecto, {:literal, val}) when is_binary(val), do: :string
+  defp do_infer_type(_selecto, {:literal, %Decimal{}}), do: :decimal
   defp do_infer_type(_selecto, {:literal, %Date{}}), do: :date
   defp do_infer_type(_selecto, {:literal, %Time{}}), do: :time
   defp do_infer_type(_selecto, {:literal, %DateTime{}}), do: :utc_datetime
@@ -499,6 +500,13 @@ defmodule Selecto.TypeSystem do
   # Extract returns numeric
   defp do_infer_type(_selecto, {:extract, _part, _field}), do: :decimal
   defp do_infer_type(_selecto, {:datetime_extract, _field, _part, _options}), do: :decimal
+  # Truncation keeps its operand's timestamp type; a date becomes midnight.
+  defp do_infer_type(selecto, {:date_trunc, _unit, value}),
+    do: Selecto.DateTrunc.result_type(operand_type(selecto, value))
+
+  defp do_infer_type(selecto, {:date_trunc, unit, value, _options}),
+    do: do_infer_type(selecto, {:date_trunc, unit, value})
+
   defp do_infer_type(_selecto, {:datetime_format, _field, _format, _options}), do: :string
   defp do_infer_type(_selecto, {:text_normalize, _field, _options}), do: :string
   defp do_infer_type(_selecto, {:bucket, _field, _spec}), do: :string

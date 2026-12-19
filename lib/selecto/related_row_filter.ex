@@ -144,6 +144,7 @@ defmodule Selecto.RelatedRowFilter do
     domain = Map.merge(domain, Map.take(query.domain, [:tenant_columns]))
     local = Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
     local = %{local | tenant: query.tenant}
+    local = put_in(local.set[:related_row_owner], true)
     local = put_in(local.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
     {local, scope_alias} = inherit_tenant_scope(query, local)
 
@@ -264,7 +265,7 @@ defmodule Selecto.RelatedRowFilter do
         inner.set.filtered ++ [Provenance.generated_filter({:raw_sql_filter, correlation})]
       )
 
-    {sql, _aliases} = Sql.build_iodata(inner, [])
+    {sql, _aliases} = Sql.build_iodata(inner, declared: true)
     alias_name = "selecto_rr_" <> Integer.to_string(System.unique_integer([:positive]))
 
     sql =
@@ -282,7 +283,8 @@ defmodule Selecto.RelatedRowFilter do
   def inherit_tenant_scope(query, inner) do
     existing = query.set[:related_row_tenant_scope]
 
-    if existing || Selecto.Tenant.scoped?(query) || Selecto.Tenant.unprovable_scope?(query) do
+    if existing || Selecto.Tenant.scoped?(query) || Selecto.Tenant.unprovable_scope?(query) ||
+         Selecto.Tenant.tenant_limits(query) != [] do
       alias_name = "selecto_rr_scope_" <> Integer.to_string(System.unique_integer([:positive]))
       scope = existing || {query, alias_name}
 
@@ -516,6 +518,9 @@ defmodule Selecto.RelatedRowFilter do
     not String.contains?(to_string(field), ".") and is_map(column) and
       is_nil(M.map_value(column, :computed))
   end
+
+  defp physical_root_field?(domain, {:field, field, _alias}),
+    do: physical_root_field?(domain, field)
 
   defp physical_root_field?(_, _), do: false
 

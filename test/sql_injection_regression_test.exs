@@ -20,7 +20,7 @@ defmodule Selecto.SqlInjectionRegressionTest do
              ~s("attributes"#>>ARRAY['outer', 'x'' OR TRUE --'])
 
     assert Json.build_key_exists("attributes", attack, adapter: SelectoDBPostgreSQL.Adapter) ==
-             ~s("attributes" ? 'x'' OR TRUE --')
+             ~s("attributes" #> ARRAY['x'' OR TRUE --'] IS NOT NULL)
 
     assert Json.build_array_contains("attributes", ["tags"], attack,
              adapter: SelectoDBPostgreSQL.Adapter
