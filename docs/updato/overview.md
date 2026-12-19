@@ -1,11 +1,11 @@
 # SelectoUpdato
 
-SelectoUpdato includes bounded formal-verification suites for write scope,
+SelectoUpdato includes bounded exhaustive state-space check suites for write scope,
 action planning, capability fail-closed behavior, authorization lifecycle
 traces, tenant non-interference, and atomic Multi composition. Run
 `mix selecto_updato.verify`; see
-[`docs/formal_verification.md`](formal_verification.md) for the precise
-proof boundary and JSON artifact support.
+[`docs/formal_verification.md`](formal_verification.md) for the exact
+model scope and JSON artifact support.
 
 See [`docs/portable_write_architecture.md`](portable_write_architecture.md)
 for package ownership, command flow, and the bulk-write safety boundary.

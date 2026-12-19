@@ -31,3 +31,7 @@ run = "scripts/ram-postgres test"
 [tasks.check]
 description = "Compile with warnings as errors and check formatting"
 run = ["mix compile --warnings-as-errors", "mix format --check-formatted"]
+
+[tasks."check:readme"]
+description = "Verify the README Quick Start against the running RAM PostgreSQL"
+run = "scripts/ram-postgres readme"

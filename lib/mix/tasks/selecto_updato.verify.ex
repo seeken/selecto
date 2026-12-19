@@ -1,11 +1,11 @@
 defmodule Mix.Tasks.SelectoUpdato.Verify do
   use Mix.Task
 
-  @shortdoc "Runs SelectoUpdato bounded formal-verification suites"
+  @shortdoc "Runs SelectoUpdato bounded exhaustive state-space check suites"
   @requirements ["app.start"]
 
   @moduledoc """
-  Runs the SelectoUpdato bounded formal-verification suites.
+  Runs the SelectoUpdato bounded exhaustive state-space check suites.
 
       mix selecto_updato.verify
       mix selecto_updato.verify --output tmp/updato-verification.json

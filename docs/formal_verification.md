@@ -1,8 +1,9 @@
-# Selecto Formal Verification
+# Selecto Bounded State-Space Checks
 
-Selecto ships deterministic bounded model checkers and five built-in proof
-suites. They provide stronger evidence than sampled tests: every invariant is
-checked against every state in an explicitly defined finite model.
+Selecto ships deterministic bounded state-space checkers covering five built-in
+invariant suites. Rather than random sampling alone, each invariant is checked
+exhaustively across every state in an explicitly defined finite model (not
+unbounded theorem proving).
 
 Run the suites with:
 
@@ -12,10 +13,10 @@ mise exec -- mix selecto.verify --output tmp/selecto-verification.json
 ```
 
 The command exits non-zero when it finds a counterexample. The optional JSON
-artifact records the proof level, model identity, state count, invariant count,
-check count, and any reproducible counterexamples.
+artifact records the check level (`bounded_exhaustive`), model identity, state
+count, invariant count, check count, and any reproducible counterexamples.
 
-## Current Proofs
+## Current State-Space Suites
 
 ### Query scope
 

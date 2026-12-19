@@ -208,6 +208,20 @@ cmd_test() {
     mix test "$@"
 }
 
+cmd_readme() {
+  load_state
+  if [ -z "$PG_URL" ]; then
+    echo "RAM PostgreSQL is not running. Run 'mise run pg:ram:start'." >&2
+    exit 1
+  fi
+  PGHOST=127.0.0.1 \
+    PGPORT="$PORT" \
+    PGUSER=postgres \
+    PGPASSWORD="" \
+    PGDATABASE=selecto_test \
+    scripts/check_readme_quick_start.sh
+}
+
 cmd_url() {
   load_state
   if [ -z "$PG_URL" ]; then
@@ -225,8 +239,9 @@ case "${1:-}" in
   url)     cmd_url ;;
   port)    cmd_port ;;
   test)    shift; cmd_test "$@" ;;
+  readme)  cmd_readme ;;
   *)
-    echo "Usage: $0 {start|stop|status|cleanup|url|port|test [mix test args]}" >&2
+    echo "Usage: $0 {start|stop|status|cleanup|url|port|test [mix test args]|readme}" >&2
     exit 2
     ;;
 esac

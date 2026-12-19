@@ -1,8 +1,9 @@
-# SelectoUpdato Formal Verification
+# SelectoUpdato Bounded State-Space Checks
 
-SelectoUpdato uses Selecto's deterministic bounded model checker to prove
+SelectoUpdato uses Selecto's deterministic bounded state-space checker to verify
 write-scope, action-planning, and capability-boundary invariants across finite,
-versioned models.
+versioned models (exhaustive over the declared model, not unbounded theorem
+proving).
 
 Run:
 
@@ -13,9 +14,9 @@ SELECTO_ECOSYSTEM_USE_LOCAL=1 mise exec -- \
 ```
 
 The command exits non-zero on any counterexample. JSON artifacts state the
-proof level and exact model sizes.
+check level and exact model sizes.
 
-## Current Proofs
+## Current State-Space Suites
 
 ### Write scope
 

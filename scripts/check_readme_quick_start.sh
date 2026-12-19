@@ -33,10 +33,10 @@ readme = File.read!(Path.join(System.fetch_env!("SELECTO_README_CORE_PATH"), "RE
 code = Regex.scan(~r/```elixir\n(.*?)```/s, quick_start, capture: :all_but_first)
        |> Enum.map_join("\n", &hd/1)
 {_, bindings} = Code.eval_string(code)
-[[2, total, "Acme"]] = bindings[:rows]
+[%{id: 2, total: total, customer: "Acme"}] = bindings[:orders]
 true = Decimal.equal?(total, Decimal.new("150.00"))
-3 = length(bindings[:columns])
-3 = length(bindings[:aliases])
+true = 7 in bindings[:params]
+nil = bindings[:redacted]
 IO.puts("README quick start passed in a fresh consumer without a default adapter")
 EX
 cd "$consumer_dir"

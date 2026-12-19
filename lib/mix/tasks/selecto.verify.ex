@@ -1,17 +1,17 @@
 defmodule Mix.Tasks.Selecto.Verify do
   use Mix.Task
 
-  @shortdoc "Runs Selecto bounded formal-verification suites"
+  @shortdoc "Runs Selecto bounded exhaustive state-space check suites"
 
   @moduledoc """
-  Runs the Selecto bounded formal-verification suites.
+  Runs the Selecto bounded exhaustive state-space check suites.
 
       mix selecto.verify
       mix selecto.verify --output tmp/selecto-verification.json
 
   Exit status is non-zero if any suite produces a counterexample. Reports state
-  the proof level and finite model size so bounded results cannot be confused
-  with unbounded theorem proving.
+  the finite model size so bounded exhaustive checks cannot be confused with
+  unbounded theorem proving.
   """
 
   alias Selecto.Verification.{

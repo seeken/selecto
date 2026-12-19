@@ -7,7 +7,8 @@ defmodule SelectoUpdato.NestedGraph do
   command compiler. This module never emits SQL or inspects an adapter.
   """
 
-  alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.{ExactCompare, ScopeRefusal}
+  alias Selecto.Builder.Sql.Where
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Domain.WriteContract
   alias Selecto.Rule.Contract, as: RuleContract
@@ -1250,17 +1251,18 @@ defmodule SelectoUpdato.NestedGraph do
     Enum.reduce_while(columns -- declared, {:ok, []}, fn column, {:ok, carried} ->
       limits = Enum.filter(host, &PortableCommand.reads_field?(&1, column))
       carry = Enum.filter(left, &(&1 in limits))
+      type = ExactCompare.declared_type_of(contract.source, column)
 
       cond do
         limits == [] ->
           {:cont, {:ok, carried}}
 
-        ids = allowed_ids(held, column) ->
-          if Enum.all?(limits, &within?(ids, &1, column)),
+        ids = allowed_ids(held, column, type) ->
+          if Enum.all?(limits, &within?(ids, &1, column, type)),
             do: {:cont, {:ok, carried}},
             else: {:halt, unbound_tenant(column, declared, path)}
 
-        allowed_ids(named, column) &&
+        allowed_ids(named, column, type) &&
             Enum.all?(carry, &PortableCommand.reads_only_field?(&1, column)) ->
           {:cont, {:ok, carried ++ carry}}
 
@@ -1271,34 +1273,52 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   # The bound tenant holds the child's own tenant column and the root's.
-  defp bound_tenant(columns, root_column, context) do
+  defp bound_tenant([], _root_column, _context), do: []
+
+  defp bound_tenant([first | _] = columns, root_column, context) do
     case context_value(context, :tenant_id) do
       nil -> []
-      id -> for column <- columns, column in [hd(columns), root_column], do: {column, id}
+      id -> for column <- columns, column in [first, root_column], do: {column, id}
     end
   end
 
   # The ids that the filters allow, or nil where they name none.
-  defp allowed_ids(filters, column) do
+  defp allowed_ids(filters, column, type) do
     case Selecto.Tenant.column_conditions(filters, column) do
       {[], _rest} ->
         nil
 
       {sets, _rest} ->
         sets
-        |> Enum.map(&MapSet.new(&1, fn id -> id(id) end))
+        |> Enum.map(&MapSet.new(&1, fn id -> typed_id(id, type) end))
         |> Enum.reduce(&MapSet.intersection/2)
     end
   end
 
-  defp within?(ids, limit, column) do
-    match?({_sets, []}, Selecto.Tenant.column_conditions([limit], column)) and
-      MapSet.subset?(ids, allowed_ids([limit], column))
+  defp within?(ids, limit, column, type) do
+    with {[_ | _], []} <- Selecto.Tenant.column_conditions([limit], column),
+         limit_ids when not is_nil(limit_ids) <- allowed_ids([limit], column, type) do
+      MapSet.subset?(ids, limit_ids)
+    else
+      _other -> false
+    end
   end
 
-  # The same id, as a number and as text.
-  defp id(id) when is_integer(id), do: Integer.to_string(id)
-  defp id(id), do: id
+  # Normalize tenant ids using the column's declared type (matching Selecto.Tenant.Scope).
+  defp typed_id(id, :decimal) do
+    case Decimal.cast(id) do
+      {:ok, decimal} -> Decimal.normalize(decimal)
+      :error -> id
+    end
+  end
+
+  defp typed_id(id, type) when type in [:string, :text] and is_number(id), do: to_string(id)
+
+  defp typed_id(id, type) do
+    Where.typed_value(type, id)
+  rescue
+    _refusal in ScopeRefusal -> id
+  end
 
   defp unbound_tenant(column, declared, path) do
     remedy =
