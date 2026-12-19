@@ -68,6 +68,7 @@ defmodule SelectoUpdato.NativeAction do
           do:
             Map.merge(context, %{
               tenant: Map.delete(tenant, :required_filters),
+              required_filters: SelectoUpdato.Tenant.context_required_filters(context),
               tenant_id: tenant.tenant_id,
               tenant_field: tenant.tenant_field
             }),

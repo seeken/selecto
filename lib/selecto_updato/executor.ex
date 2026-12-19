@@ -4,7 +4,7 @@ defmodule SelectoUpdato.Executor do
   alias Selecto.Domain.WriteContract, as: DomainWriteContract
   alias Selecto.Write.SharedContract
   alias Selecto.Write.UniqueKeys
-  alias SelectoUpdato.{Error, GovernedWrite, Operation, PortableCommand}
+  alias SelectoUpdato.{Error, GovernedWrite, Operation, PortableCommand, QueryEnforcement}
 
   @execute_event [:selecto_updato, :execute]
   @dry_run_event [:selecto_updato, :dry_run]
@@ -28,8 +28,9 @@ defmodule SelectoUpdato.Executor do
   # A trusted engine tenant attached to the target Selecto bounds the write
   # like an execution-context tenant. It must name the domain's
   # declared tenant_field and agree with any execution-context tenant.
-  # Its required filters limit nested children, and the operation itself where
-  # it wasn't built from the engine's query, as in a batch or a direct write.
+  # Its required filters limit nested children. Those and the host's other limits
+  # on the engine also limit the operation itself where it wasn't built from the
+  # engine's query, as in a batch or a direct write.
   @doc false
   @spec bind_engine_tenant(Operation.t(), Selecto.t(), keyword()) ::
           {:ok, Operation.t(), keyword()} | {:error, Error.t()}
@@ -38,13 +39,13 @@ defmodule SelectoUpdato.Executor do
       engine = Selecto.Tenant.tenant(selecto) || %{}
       filters = List.wrap(Map.get(engine, :required_filters))
 
-      {:ok, limit_by_engine(operation, filters),
+      {:ok, limit_by_engine(operation, QueryEnforcement.engine_limits(selecto)),
        Keyword.put(opts, :graph_engine_filters, filters)}
     end
   end
 
-  defp limit_by_engine(operation, filters) do
-    case filters -- Map.get(operation.query_enforcement || %{}, :filters, []) do
+  defp limit_by_engine(operation, limits) do
+    case limits.filters -- Map.get(operation.query_enforcement || %{}, :filters, []) do
       [] ->
         operation
 
@@ -52,6 +53,7 @@ defmodule SelectoUpdato.Executor do
         opts =
           (operation.opts || [])
           |> Keyword.put(:engine_filters, missing)
+          |> Keyword.put(:engine_limits, limits)
           |> Keyword.update(:trusted_required_filters, missing, &Enum.uniq(&1 ++ missing))
 
         %{operation | opts: opts}

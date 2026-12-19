@@ -669,6 +669,7 @@ defmodule Selecto.Error.Codes do
     transition_field_not_found
     trusted_required_filters_unapplied
     trusted_scope_unbound_child
+    unbound_child_tenant
     undeclared_write_identifier
     ungoverned_write
     unknown_action

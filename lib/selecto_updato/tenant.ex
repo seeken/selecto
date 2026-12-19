@@ -158,10 +158,23 @@ defmodule SelectoUpdato.Tenant do
   end
 
   defp trusted_required_filters(context, opts) do
-    List.wrap(map_get(context, :required_filters)) ++
+    context_required_filters(context) ++
       List.wrap(Keyword.get(opts, :required_filters, [])) ++
-      List.wrap(map_get(Keyword.get(opts, :context) || %{}, :required_filters))
+      context_required_filters(Keyword.get(opts, :context))
   end
+
+  @doc false
+  # A context names its filters beside its tenant, within it, or both.
+  @spec context_required_filters(map() | nil) :: [term()]
+  def context_required_filters(context) when is_map(context) do
+    List.wrap(map_get(context, :required_filters)) ++
+      case map_get(context, :tenant) do
+        tenant when is_map(tenant) -> List.wrap(map_get(tenant, :required_filters))
+        _tenant_id -> []
+      end
+  end
+
+  def context_required_filters(_context), do: []
 
   @doc """
   Return the execution scope metadata applied to the operation.

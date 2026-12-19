@@ -308,9 +308,10 @@ or update that would leave one is refused and rolled back. An upsert under such 
 filter is refused.
 
 In a nested write the same limits hold for each child relation that has the
-column, under its own name or as its `tenant_field`. A condition that reads other
-columns as well cannot be carried to a child, and the write is refused, unless one
-id, also that of the trusted tenant, settles the tenant column.
+column: on the `tenant_field` that the child declares, else under its own name. A
+condition that reads other columns as well cannot be carried to a child, and the
+write is refused, unless one id, also that of the trusted tenant, settles the
+tenant column.
 
 The trusted `required_filters` of a write limit every child too, on any column.
 They come from `Selecto.with_tenant/2`, from the write's `context` or from the
@@ -329,10 +330,22 @@ The filters of `with_tenant/2` take every form that a query does, such as
 `{"site_id", {:in, sites}}`; those of the `context` and of the option compare with
 one value. They also limit every write of a batch and each direct write.
 
+A filter of `Selecto.Tenant.require_tenant_filter/2,3` limits each child that has
+its column; a child without it belongs to its parent. A new child has to name the
+column, or the write is refused with `:query_rule_not_evaluable`.
+
 A `host_filter/2` and the `required_filters` of a domain reach children only on the
-root's tenant columns. On another column they describe the root: an order's
+root's tenant columns, and there the same columns of a child as a bound tenant: the
+`tenant_field` that the child declares and the column with the root's name. On another column they describe the root: an order's
 `status` says nothing about the `status` of its lines. To limit children by such a
 column as well, put the filter into `with_tenant/2`.
+
+A host that binds no tenant and filters the root only by such columns is trusted
+with the children of every tenant. Bind the tenant to limit them. When the host
+filters the root by a column that a child declares as its `tenant_field`, but the
+root's domain declares none or another one, the nested write is refused with
+`:unbound_child_tenant`. Bind the tenant, or declare the root's `tenant_field` and
+filter by it.
 
 ## Raw fragments
 

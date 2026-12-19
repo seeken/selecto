@@ -30,6 +30,9 @@ defmodule Selecto.Write.GraphTenantLimitsTest do
 
     assert carry([either], [:id, :org_id], [:org_id]) == {:ok, [renamed]}
     assert carry([{"parent_id", 3}], [:id, :org_id, :up], [:org_id, :up]) == {:ok, [{"up", 3}]}
+
+    # Where it has a column of that name besides, both hold, as under a bound tenant.
+    assert carry([either], [:id, :org_id, :tenant_id], [:org_id]) == {:ok, [renamed, either]}
   end
 
   test "a child without the column belongs to its parent" do

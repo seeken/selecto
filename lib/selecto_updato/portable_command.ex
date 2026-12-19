@@ -447,9 +447,10 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
+  @doc false
   # The declared tenant columns, source.tenant_field first. Under a trusted
   # tenant the contract's scope names that one, and the other is the site pin.
-  defp tenant_columns(contract) do
+  def tenant_columns(contract) do
     [
       Core.map_value(contract.source, :tenant_field),
       get_in(contract.scope, [:tenant, :field]),
@@ -476,6 +477,8 @@ defmodule SelectoUpdato.PortableCommand do
         _ -> []
       end
 
+    host = host ++ Keyword.get(operation.opts || [], :engine_filters, [])
+
     limits =
       (List.wrap(map_value(operation.domain, :required_filters)) ++ host)
       |> Enum.flat_map(&conjuncts/1)
@@ -492,6 +495,37 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
+  @doc false
+  # The host's tenant filters on other columns than the declared ones, such as a
+  # site, each with the root's columns that it reads.
+  @spec graph_tenant_filters(Operation.t(), WriteContract.t()) ::
+          [{Selecto.Types.filter(), [String.t()]}]
+  def graph_tenant_filters(%Operation{} = operation, contract) do
+    filters = host_limits(operation, :tenant_filters)
+    fields = contract.source |> Core.relation_fields() |> Enum.map(&to_string/1)
+
+    for filter <- Enum.flat_map(filters, &conjuncts/1),
+        not reads_tenant_field?(filter, tenant_columns(contract)),
+        do: {filter, Enum.filter(fields, &reads_tenant_field?(filter, [&1]))}
+  end
+
+  @doc false
+  # The root's declared tenant columns and the host's filters. One on another column,
+  # which a child declares as its tenant, was meant as the tenant's.
+  @spec graph_host_limits(Operation.t(), WriteContract.t()) ::
+          {[String.t()], [Selecto.Types.filter()]}
+  def graph_host_limits(%Operation{} = operation, contract) do
+    limits = operation |> host_limits(:host_limits) |> Enum.flat_map(&conjuncts/1)
+    {tenant_columns(contract), limits}
+  end
+
+  # The limits of the query that a write was built from and, where it wasn't built
+  # from the engine's, those of the engine.
+  defp host_limits(%Operation{query_enforcement: evidence, opts: opts}, key) do
+    engine = Keyword.get(opts || [], :engine_limits, %{})
+    Enum.uniq(Map.get(evidence || %{}, key, []) ++ Map.get(engine, key, []))
+  end
+
   defp mixed?(limit, columns),
     do: Enum.all?(columns, &(rename_column(limit, &1, &1) == :error))
 
@@ -499,8 +533,9 @@ defmodule SelectoUpdato.PortableCommand do
     do: not reads_tenant_field?(limit, columns -- settled)
 
   @doc false
-  # The same limits for a child: on its column of the same name, else on the one
-  # it declares in the same role. A child with neither belongs to its parent.
+  # The same limits for a child, on the columns that a bound tenant reaches: the one
+  # that it declares in the same role and the one of the same name. A child with
+  # neither belongs to its parent.
   @spec carry_tenant_limits({[String.t()], [Selecto.Types.filter()]}, WriteContract.t()) ::
           {:ok, [Selecto.Types.filter()]} | {:error, String.t()}
   def carry_tenant_limits({columns, limits}, contract) do
@@ -509,26 +544,19 @@ defmodule SelectoUpdato.PortableCommand do
 
     pairs =
       for {column, role} <- Enum.with_index(columns), into: %{} do
-        declared = Enum.at(own, role)
-
-        cond do
-          column in fields -> {column, column}
-          declared in columns -> {column, nil}
-          true -> {column, declared}
-        end
+        declared = own |> Enum.at(role) |> List.wrap()
+        {column, Enum.uniq((declared -- columns) ++ Enum.filter([column], &(&1 in fields)))}
       end
 
     Enum.reduce_while(limits, {:ok, []}, fn limit, {:ok, carried} ->
-      case Enum.find(pairs, fn {column, _own} -> reads_tenant_field?(limit, [column]) end) do
-        {_column, nil} ->
-          {:cont, {:ok, carried}}
+      {column, own} =
+        Enum.find(pairs, fn {column, _own} -> reads_tenant_field?(limit, [column]) end)
 
-        {column, own} ->
-          case rename_column(limit, column, own) do
-            {:ok, limit} -> {:cont, {:ok, carried ++ [limit]}}
-            :error -> {:halt, {:error, own}}
-          end
-      end
+      renamed = Enum.map(own, &rename_column(limit, column, &1))
+
+      if :error in renamed,
+        do: {:halt, {:error, hd(own)}},
+        else: {:cont, {:ok, carried ++ Enum.map(renamed, &elem(&1, 1))}}
     end)
   end
 
@@ -3348,6 +3376,9 @@ defmodule SelectoUpdato.PortableCommand do
   # in the term (filter keys, nested boolean groups, comparator tuples) is
   # compared with the tenant fields, bare or as a qualified name's last
   # segment. Over-matching only tightens the post-image.
+  @doc false
+  def reads_field?(filters, field), do: Enum.any?(filters, &reads_tenant_field?(&1, [field]))
+
   defp reads_tenant_field?(_filter, []), do: false
 
   defp reads_tenant_field?(filter, tenant_fields) do

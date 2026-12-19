@@ -126,20 +126,11 @@ defmodule SelectoUpdato do
 
   @doc false
   def engine_required_filters(engine) do
-    tenant = Selecto.tenant(engine) || %{}
-    field = Selecto.Tenant.domain_tenant_field(engine)
-
     host = List.wrap(engine.set[:host_filtered])
 
     (Selecto.required_filters(engine) ++ host)
     |> Enum.uniq()
-    |> Enum.reject(fn
-      {key, value} when is_atom(key) or is_binary(key) ->
-        to_string(key) == field and value === Map.get(tenant, :tenant_id) and not is_nil(value)
-
-      _ ->
-        false
-    end)
+    |> SelectoUpdato.QueryEnforcement.without_bound_tenant(engine)
   end
 
   defp enforce_engine_scope(operation, engine, required) do

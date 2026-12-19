@@ -27,6 +27,8 @@ defmodule SelectoUpdato.QueryEnforcement do
     %{
       filters: Selecto.query_filters(selecto, Keyword.take(opts, [:include_engine_tenant])),
       scope_filters: scope_filters(selecto, opts),
+      tenant_filters: tenant_filters(selecto),
+      host_limits: host_limits(selecto),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
       source: %{
         domain_name: map_value(domain, :name),
@@ -52,20 +54,65 @@ defmodule SelectoUpdato.QueryEnforcement do
         do: Selecto.Tenant.engine_filters(selecto),
         else: []
 
-    # The configured query starts its required filters with the domain's
-    # (Selecto.configure/3); the host's own required filters follow them.
-    domain_required = List.wrap(map_value(Map.get(selecto, :domain) || %{}, :required_filters))
-    required = List.wrap(Map.get(set, :required_filters))
-
-    host_required =
-      if Enum.take(required, length(domain_required)) == domain_required,
-        do: Enum.drop(required, length(domain_required)),
-        else: required
-
     (engine ++
-       host_required ++
+       host_required_filters(selecto) ++
        List.wrap(Map.get(set, :filtered)) ++ List.wrap(Map.get(set, :post_retarget_filters)))
     |> Enum.uniq()
+  end
+
+  @doc false
+  # What a host limits an engine by, for the writes that were not built from its
+  # query: every filter, and those that its children take.
+  @spec engine_limits(Selecto.t()) :: map()
+  def engine_limits(%Selecto{} = selecto) do
+    tenant = Selecto.Tenant.tenant(selecto) || %{}
+    limits = host_limits(selecto)
+    required = List.wrap(Map.get(tenant, :required_filters))
+
+    %{
+      filters: (required ++ limits) |> Enum.uniq() |> without_bound_tenant(selecto),
+      tenant_filters: tenant_filters(selecto),
+      host_limits: limits
+    }
+  end
+
+  @doc false
+  # The bound tenant's own condition comes from the write's tenant context.
+  def without_bound_tenant(filters, %Selecto{} = engine) do
+    tenant = Selecto.Tenant.tenant(engine) || %{}
+    field = Selecto.Tenant.domain_tenant_field(engine)
+
+    Enum.reject(filters, fn
+      {key, value} when is_atom(key) or is_binary(key) ->
+        to_string(key) == field and value === Map.get(tenant, :tenant_id) and not is_nil(value)
+
+      _ ->
+        false
+    end)
+  end
+
+  # The filters of require_tenant_filter/2. Those of with_tenant/2 limit every
+  # write as trusted filters.
+  defp tenant_filters(selecto) do
+    tenant = Selecto.Tenant.tenant(selecto) || %{}
+    host_required_filters(selecto) -- List.wrap(Map.get(tenant, :required_filters))
+  end
+
+  # Every filter of the host's own on the query.
+  defp host_limits(selecto) do
+    host_required_filters(selecto) ++
+      List.wrap(Map.get(Map.get(selecto, :set) || %{}, :host_filtered))
+  end
+
+  # The configured query starts its required filters with the domain's
+  # (Selecto.configure/3); the host's own required filters follow them.
+  defp host_required_filters(selecto) do
+    domain_required = List.wrap(map_value(Map.get(selecto, :domain) || %{}, :required_filters))
+    required = List.wrap(Map.get(Map.get(selecto, :set) || %{}, :required_filters))
+
+    if Enum.take(required, length(domain_required)) == domain_required,
+      do: Enum.drop(required, length(domain_required)),
+      else: required
   end
 
   @spec compile(Operation.t(), WriteContract.t()) :: {:ok, term() | nil} | {:error, Error.t()}

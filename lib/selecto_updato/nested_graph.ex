@@ -94,6 +94,14 @@ defmodule SelectoUpdato.NestedGraph do
              PortableCommand.graph_root_tenant(root_operation, context, known)
            )
            |> Keyword.put(
+             :graph_host_limits,
+             PortableCommand.graph_host_limits(root_operation, contract)
+           )
+           |> Keyword.put(
+             :graph_tenant_filters,
+             PortableCommand.graph_tenant_filters(root_operation, contract)
+           )
+           |> Keyword.put(
              :graph_tenant_limits,
              PortableCommand.graph_tenant_limits(root_operation, contract, context)
            ),
@@ -253,10 +261,14 @@ defmodule SelectoUpdato.NestedGraph do
            not MapSet.member?(submitted, to_string(name)) do
         result =
           with {:ok, domain, child_contract} <- child_domain(spec, opts, path),
+               {:ok, domain, child_contract} <-
+                 limit_by_engine(false, domain, child_contract, opts, path),
                {:ok, relation} <- relation([], child_contract, path),
                {:ok, key} <- child_key(spec, path),
                {:ok, identity} <- identity_fields(spec, domain, operation, path),
-               {:ok, scope} <- collection_scope_predicate(child_contract, domain, opts),
+               {:ok, trusted} <- trusted_scope(false, domain, opts, path),
+               {:ok, scope} <-
+                 collection_scope_predicate(child_contract, domain, opts, trusted.filters),
                {:ok, required} <-
                  QueryEnforcement.compile(%Operation{domain: domain}, child_contract) do
             scope = combine_scope_predicates(scope, required)
@@ -893,7 +905,11 @@ defmodule SelectoUpdato.NestedGraph do
 
   # The required filters of the engine's tenant are required filters of every
   # child that is written, in any form that a query takes.
-  defp limit_by_engine(false, domain, contract, _opts, _path), do: {:ok, domain, contract}
+  # A collection that isn't written is only checked, for what can limit it.
+  defp limit_by_engine(false, domain, contract, opts, path) do
+    with {:error, _unbound} <- limit_by_engine(true, domain, contract, opts, path),
+         do: {:ok, domain, contract}
+  end
 
   defp limit_by_engine(true, domain, contract, opts, path) do
     filters = Keyword.get(opts, :graph_engine_filters, [])
@@ -918,8 +934,10 @@ defmodule SelectoUpdato.NestedGraph do
 
   # The trusted filters for the stored rows that a collection is compared with
   # and for those that a sync deletes, the same as for the rows that it names.
-  defp trusted_scope(false, domain, _opts, _path),
-    do: {:ok, %Operation{domain: domain, filters: []}}
+  defp trusted_scope(false, domain, opts, path) do
+    with {:error, _unbound} <- trusted_scope(true, domain, opts, path),
+         do: {:ok, %Operation{domain: domain, filters: []}}
+  end
 
   defp trusted_scope(true, domain, opts, path),
     do: bind_trusted_scope(%Operation{domain: domain, filters: []}, domain, opts, path)
@@ -1159,8 +1177,10 @@ defmodule SelectoUpdato.NestedGraph do
     case value(spec, :domain) do
       domain when is_map(domain) ->
         with {:ok, contract} <- compile_contract(domain),
-             {:ok, limits} <- carried_limits(contract, opts, path) do
-          limit_domain(domain, contract, limits)
+             {:ok, limits} <- carried_limits(contract, opts, path),
+             {:ok, filters} <- carried_filters(contract, opts, path),
+             :ok <- tenant_of_child(contract, limits, filters, opts, path) do
+          limit_domain(domain, contract, limits ++ filters)
         end
 
       _other ->
@@ -1176,12 +1196,66 @@ defmodule SelectoUpdato.NestedGraph do
   defp carried_limits(contract, opts, path) do
     limits = Keyword.fetch!(opts, :graph_tenant_limits)
 
-    with {:error, column} <- PortableCommand.carry_tenant_limits(limits, contract) do
+    with {:error, column} <- PortableCommand.carry_tenant_limits(limits, contract),
+         do: unbound_limit([column], path)
+  end
+
+  # A child that has none of a filter's columns belongs to its parent.
+  defp carried_filters(contract, opts, path) do
+    fields = contract.source |> ContractCore.relation_fields() |> Enum.map(&to_string/1)
+
+    opts
+    |> Keyword.fetch!(:graph_tenant_filters)
+    |> Enum.reduce_while({:ok, []}, fn {filter, columns}, {:ok, carried} ->
+      case {columns -- fields, columns} do
+        {[], _columns} -> {:cont, {:ok, carried ++ [filter]}}
+        {columns, columns} -> {:cont, {:ok, carried}}
+        {_missing, columns} -> {:halt, unbound_limit(columns, path)}
+      end
+    end)
+  end
+
+  defp unbound_limit(columns, path) do
+    {:error,
+     Error.new(
+       :missing_tenant_scope,
+       "a graph child cannot be bound to a tenant limit that reads other columns too",
+       details: %{code: :trusted_scope_unbound_child, path: path, fields: columns}
+     )}
+  end
+
+  # A host that limits the root but binds no tenant has to limit the tenant that
+  # a child declares, or the write would reach other tenants' children.
+  defp tenant_of_child(contract, limits, filters, opts, path) do
+    context = Keyword.get(opts, :context, %{})
+    {declared, host} = Keyword.fetch!(opts, :graph_host_limits)
+
+    trusted =
+      SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts) ++
+        Keyword.get(opts, :graph_engine_filters, [])
+
+    # A root that declares no tenant has none to carry.
+    {left, carried} =
+      if declared == [], do: {host, []}, else: {host -- filters, limits ++ filters}
+
+    column =
+      Enum.find(PortableCommand.tenant_columns(contract) -- declared, fn column ->
+        PortableCommand.reads_field?(left, column) and
+          not PortableCommand.reads_field?(trusted, column) and
+          match?({[], _rest}, Selecto.Tenant.column_conditions(carried, column))
+      end)
+
+    if is_nil(column) or not is_nil(context_value(context, :tenant_id)) do
+      :ok
+    else
       {:error,
        Error.new(
          :missing_tenant_scope,
-         "a graph child cannot be bound to a tenant limit that reads other columns too",
-         details: %{code: :trusted_scope_unbound_child, path: path, fields: [column]}
+         "the host's filters on the root do not limit the tenant of " <>
+           "#{inspect(Enum.map_join(path, ".", &to_string/1))}; bind the tenant with " <>
+           "Selecto.with_tenant/2 or the write's context, or declare the root's " <>
+           "tenant_field and filter by it",
+         details: %{code: :unbound_child_tenant, path: path, fields: [column]}
        )}
     end
   end
@@ -2036,7 +2110,7 @@ defmodule SelectoUpdato.NestedGraph do
   # What limits the rows of a child collection to its tenant, with the trusted
   # `filters`: those that are read as rule candidates, and those that a sync
   # deletes.
-  defp collection_scope_predicate(contract, child_domain, opts, filters \\ []) do
+  defp collection_scope_predicate(contract, child_domain, opts, filters) do
     effective = effective_child_contract(contract, child_domain, opts)
     context = %{tenant_id: opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id)}
 
