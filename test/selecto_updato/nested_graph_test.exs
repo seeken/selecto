@@ -233,7 +233,7 @@ defmodule SelectoUpdato.NestedGraphTest do
              {:and,
               [
                 {:eq, {:field, :order_id}, {:generated, "root", "root", :id}},
-                {:eq, {:field, :tenant_id}, {:literal, 7}}
+                {:eq, {:field, "tenant_id"}, {:literal, 7}}
               ]}
 
     assert [
@@ -628,7 +628,7 @@ defmodule SelectoUpdato.NestedGraphTest do
                 {:eq, {:field, :order_id}, {:generated, "root", "root", :id}},
                 {:and,
                  [
-                   {:eq, {:field, :tenant_id}, {:literal, 7}},
+                   {:eq, {:field, "tenant_id"}, {:literal, 7}},
                    {:eq, {:field, "sku"}, {:literal, "visible"}}
                  ]}
               ]}

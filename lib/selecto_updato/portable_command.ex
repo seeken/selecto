@@ -69,6 +69,7 @@ defmodule SelectoUpdato.PortableCommand do
       :collection_path,
       :collection_delete_missing,
       :graph_root_tenant,
+      :graph_engine_filters,
       :rule_candidate_types,
       :rule_candidate_relation,
       :rule_candidate_dependency_fields,
@@ -605,15 +606,14 @@ defmodule SelectoUpdato.PortableCommand do
     )
     |> Map.put(
       :metadata,
-      operation
-      |> command_metadata(
+      command_metadata(
+        operation,
         contract,
         assignments,
         query_predicate,
         foreign_key_guards,
         insert_admission
       )
-      |> with_host_fields(operation)
     )
     |> Command.new()
   end
@@ -1310,6 +1310,27 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp trusted_tenant_filter?(_field, _value, _tenant_field, _tenant_id), do: false
 
+  @doc false
+  # The root columns that filters compare, in any form that a query takes.
+  def filter_columns(filters) when is_list(filters), do: Enum.flat_map(filters, &filter_columns/1)
+
+  def filter_columns({junction, filters}) when junction in [:and, :or],
+    do: filter_columns(filters)
+
+  def filter_columns({:not, filter}), do: filter_columns(filter)
+
+  def filter_columns(filter) when is_tuple(filter) and tuple_size(filter) > 1 do
+    case elem(filter, 0) do
+      field when is_atom(field) or is_binary(field) ->
+        [field |> to_string() |> String.split(".") |> List.last()]
+
+      expression ->
+        [inspect(expression)]
+    end
+  end
+
+  def filter_columns(filter), do: [inspect(filter)]
+
   defp filter_field({:or, children}), do: Enum.flat_map(children, &filter_field/1)
 
   defp filter_field({field, _value}) when is_atom(field) or is_binary(field),
@@ -1939,14 +1960,22 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp predicate(%Operation{filters: filters} = operation, contract, context, query_predicate)
        when operation.type in [:update, :delete] do
-    with {:ok, filters} <- bind_tenant_scope(filters, contract, context),
-         {:ok, filters} <- bind_site_pin(filters, contract),
-         filters = bind_root_tenant_column(filters, contract, context),
-         {:ok, predicates} <- compile_filters(filters) do
+    with {:ok, predicates} <- scope_predicates(filters, contract, context) do
       predicates =
         if is_nil(query_predicate), do: predicates, else: predicates ++ [query_predicate]
 
       predicate_result(predicates, operation, contract)
+    end
+  end
+
+  @doc false
+  # The filters of an update or delete with every condition that limits it to
+  # the rows of its tenant and site. A nested sync takes the conditions of its
+  # delete from here too, so it reaches no row that a single delete would not.
+  def scope_predicates(filters, contract, context) do
+    with {:ok, filters} <- bind_tenant_scope(filters, contract, context),
+         {:ok, filters} <- bind_site_pin(filters, contract) do
+      filters |> bind_root_tenant_column(contract, context) |> compile_filters()
     end
   end
 
@@ -2187,7 +2216,7 @@ defmodule SelectoUpdato.PortableCommand do
     }
 
     metadata =
-      case tenant_fields(contract) do
+      case scope_fields(operation, contract) do
         [] -> metadata
         fields -> Map.put(metadata, :tenant_fields, fields)
       end
@@ -2225,44 +2254,41 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  # The root's tenant and site columns. Backends whose collations can match
-  # tenant values case- or accent-insensitively (MySQL, MariaDB) compare these
-  # columns by their stored bytes; other backends ignore the list.
+  @doc false
+  # The columns that decide whose row a write touches. Adapters of databases
+  # whose collations can take different tenants as equal (SQLite, MySQL,
+  # MariaDB) compare them as they are stored, in write conditions, re-reads
+  # and admission, judged by declared type.
+  def scope_fields(%Operation{} = operation, contract),
+    do: Enum.uniq(tenant_fields(contract) ++ host_fields(operation))
+
   defp tenant_fields(contract) do
     [
       Core.map_value(contract.source, :tenant_field),
-      get_in(contract.scope, [:tenant, :field])
+      get_in(contract.scope, [:tenant, :field]),
+      contract.scope[:root_tenant_column],
+      get_in(contract.scope, [:site_pin, :field])
     ]
     |> Enum.filter(&field_name?/1)
     |> Enum.map(&field_id/1)
-    |> Enum.uniq()
   end
 
   # Every field a host-installed or trusted predicate compares with =, <>,
-  # !=, IN or NOT IN anywhere in its tree (through AND/OR/NOT) joins the
-  # tenant fields: the domain's required filters, the trusted context's
-  # required filters and the enforced query. Such a predicate decides tenant
-  # identity even on a domain without tenant_field. MySQL-family adapters
-  # compare those columns by their stored bytes (judged by declared type) in
-  # write conditions, re-reads and admission; other backends ignore the list.
-  # The caller's own write filters are not host scope.
-  defp with_host_fields(metadata, %Operation{} = operation) do
+  # !=, IN or NOT IN anywhere in its tree (through AND/OR/NOT): the domain's
+  # required filters, the trusted context's required filters and the enforced
+  # query. Such a predicate decides tenant identity even on a domain without
+  # tenant_field. The caller's own write filters are not host scope.
+  defp host_fields(%Operation{} = operation) do
     evidence =
       case operation.query_enforcement do
         %{} = captured -> Map.get(captured, :filters, [])
         _ -> []
       end
 
-    fields =
-      (List.wrap(map_value(operation.domain, :required_filters)) ++
-         Keyword.get(operation.opts || [], :trusted_required_filters, []) ++ List.wrap(evidence))
-      |> Enum.flat_map(&ExactCompare.comparison_fields/1)
-      |> Enum.map(&(&1 |> String.split(".") |> List.last()))
-
-    case Enum.uniq(Map.get(metadata, :tenant_fields, []) ++ fields) do
-      [] -> metadata
-      all -> Map.put(metadata, :tenant_fields, all)
-    end
+    (List.wrap(map_value(operation.domain, :required_filters)) ++
+       Keyword.get(operation.opts || [], :trusted_required_filters, []) ++ List.wrap(evidence))
+    |> Enum.flat_map(&ExactCompare.comparison_fields/1)
+    |> Enum.map(&(&1 |> String.split(".") |> List.last()))
   end
 
   # A reference guard's tenant binding. `tenant_exact: false` when the domain

@@ -72,11 +72,12 @@ defmodule Selecto.Write.Graph.Materializer do
         required_capabilities: [:delete],
         # A node compiled under a bound scope (engine tenant, trusted pin,
         # query enforcement) hands that on, so the adapter applies its
-        # bound-scope delete contract to the cleanup too.
+        # bound-scope delete contract to the cleanup too. With the tenant
+        # columns and the types, it compares tenants as it does for a row.
         metadata:
           Map.merge(
-            %{graph_cleanup: true, graph_node: node.id},
-            Map.take(node.metadata || %{}, [:bound_scope])
+            %{graph_cleanup: true, graph_node: node.id, field_types: node.field_types},
+            Map.take(node.metadata || %{}, [:bound_scope, :tenant_fields])
           )
       })
     end

@@ -125,6 +125,19 @@ defmodule SelectoUpdato.CommonNativeApiTest do
     refute filters =~ "Optional"
   end
 
+  test "actions keep to the required filters of with_tenant" do
+    context = %{tenant_id: 8, required_filters: [{"site_id", {:in, [42, 43]}}]}
+    action = engine() |> Selecto.with_tenant(context) |> Selecto.action(:archive)
+
+    assert {:ok, _} =
+             action
+             |> SelectoUpdato.target(1)
+             |> SelectoUpdato.execute(capability_resolver: fn _, _, _ -> :enabled end)
+
+    assert_receive {:write, command}
+    assert inspect(command.predicate) =~ ~s({:field, "site_id"}, [literal: 42, literal: 43])
+  end
+
   test "action helper uses fresh native authorization and refuses conflicting context" do
     observer = self()
 

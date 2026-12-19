@@ -340,14 +340,21 @@ defmodule SelectoUpdato.NestedGraph do
            ),
          {:ok, child_domain, child_contract} <- child_domain(spec, opts, path),
          :ok <- readonly_child(child_contract, relationship, parent_operation, path),
+         {:ok, strategy} <- strategy(spec, parent_operation, representation, path),
+         delete_missing? = strategy == :sync and delete_missing?(spec, representation),
+         strategy = if(strategy == :sync and not delete_missing?, do: :ordered, else: strategy),
+         written? = delete_missing? or entries != [],
+         {:ok, child_domain, child_contract} <-
+           limit_by_engine(written?, child_domain, child_contract, opts, path),
          {:ok, child_required} <-
            QueryEnforcement.compile(%Operation{domain: child_domain}, child_contract),
          {:ok, child_key} <- child_key(spec, path),
          {:ok, child_relation} <- relation([], child_contract, path),
          {:ok, identity_fields} <- identity_fields(spec, child_domain, parent_operation, path),
          {:ok, predicate_fields} <- predicate_fields(spec, identity_fields, path),
+         {:ok, scope} <- trusted_scope(written?, child_domain, opts, path),
          {:ok, collection_scope} <-
-           collection_scope_predicate(child_contract, child_domain, opts),
+           collection_scope_predicate(child_contract, child_domain, opts, scope.filters),
          collection_scope = combine_scope_predicates(collection_scope, child_required),
          collection_opts =
            opts
@@ -391,7 +398,6 @@ defmodule SelectoUpdato.NestedGraph do
              child_key,
              collection_opts
            ),
-         {:ok, strategy} <- strategy(spec, parent_operation, representation, path),
          node_id = path_id(path),
          {:ok, rows_and_nested} <-
            compile_rows(
@@ -437,9 +443,6 @@ defmodule SelectoUpdato.NestedGraph do
              child_key,
              collection_opts
            ),
-         delete_missing? =
-           strategy == :sync and delete_missing?(spec, representation),
-         strategy = if(strategy == :sync and not delete_missing?, do: :ordered, else: strategy),
          :ok <- validate_child_operations(spec, rows, path),
          :ok <- validate_delete_missing_policy(spec, delete_missing?, path),
          {:ok, sync_predicate} <-
@@ -467,6 +470,12 @@ defmodule SelectoUpdato.NestedGraph do
                mutation_mode: representation,
                identity_mapping?: identity_mapping?(spec)
              }
+             |> put_scope_fields(
+               PortableCommand.scope_fields(
+                 scope,
+                 effective_child_contract(child_contract, child_domain, opts)
+               )
+             )
              |> put_bound_scope(bound_cleanup?(collection_scope, rows, opts))
          },
          {:ok, descendant_nodes} <-
@@ -849,6 +858,10 @@ defmodule SelectoUpdato.NestedGraph do
   defp map_get(map, key) when is_map(map), do: Map.get(map, key, Map.get(map, to_string(key)))
   defp map_get(_map, _key), do: nil
 
+  # The cleanup has no row's command to take them from when the list is empty.
+  defp put_scope_fields(metadata, []), do: metadata
+  defp put_scope_fields(metadata, fields), do: Map.put(metadata, :tenant_fields, fields)
+
   defp put_bound_scope(metadata, true), do: Map.put(metadata, :bound_scope, true)
   defp put_bound_scope(metadata, false), do: metadata
 
@@ -861,49 +874,55 @@ defmodule SelectoUpdato.NestedGraph do
     filters = SelectoUpdato.Tenant.requested_required_filters(child, opts)
     source = Map.get(child_domain, :source, Map.get(child_domain, "source")) || %{}
 
-    fields =
-      source
-      |> ContractCore.relation_fields()
-      |> Enum.map(&to_string/1)
-      |> MapSet.new()
-
     unbound =
       filters
       |> Enum.flat_map(&ExactCompare.comparison_fields/1)
       |> Enum.map(&(&1 |> String.split(".") |> List.last()))
-      |> Enum.reject(&MapSet.member?(fields, &1))
-      |> Enum.uniq()
+      |> missing_fields(source)
 
-    cond do
-      filters == [] ->
-        {:ok, child}
+    if unbound == [] do
+      child = Enum.reduce(filters, child, &SelectoUpdato.Tenant.require_tenant_filter(&2, &1))
+      applied = Keyword.get(child.opts || [], :trusted_required_filters, [])
+      trusted = Enum.uniq(applied ++ filters ++ Keyword.get(opts, :graph_engine_filters, []))
 
-      unbound != [] ->
-        {:error,
-         Error.new(:missing_tenant_scope, "a graph child cannot be bound to the trusted scope",
-           details: %{
-             code: :trusted_scope_unbound_child,
-             path: path,
-             fields: Enum.sort(unbound)
-           }
-         )}
-
-      true ->
-        child = Enum.reduce(filters, child, &SelectoUpdato.Tenant.require_tenant_filter(&2, &1))
-        applied = Keyword.get(child.opts || [], :trusted_required_filters, [])
-
-        {:ok,
-         %{
-           child
-           | opts:
-               Keyword.put(
-                 child.opts || [],
-                 :trusted_required_filters,
-                 Enum.uniq(applied ++ filters)
-               )
-         }}
+      {:ok, %{child | opts: Keyword.put(child.opts || [], :trusted_required_filters, trusted)}}
+    else
+      unbound_child(unbound, path)
     end
   end
+
+  # The required filters of the engine's tenant are required filters of every
+  # child that is written, in any form that a query takes.
+  defp limit_by_engine(false, domain, contract, _opts, _path), do: {:ok, domain, contract}
+
+  defp limit_by_engine(true, domain, contract, opts, path) do
+    filters = Keyword.get(opts, :graph_engine_filters, [])
+
+    case filters |> PortableCommand.filter_columns() |> missing_fields(contract.source) do
+      [] -> limit_domain(domain, contract, filters)
+      unbound -> unbound_child(unbound, path)
+    end
+  end
+
+  defp missing_fields(names, source) do
+    fields = source |> ContractCore.relation_fields() |> Enum.map(&to_string/1)
+    names |> Enum.uniq() |> Enum.reject(&(&1 in fields)) |> Enum.sort()
+  end
+
+  defp unbound_child(fields, path) do
+    {:error,
+     Error.new(:missing_tenant_scope, "a graph child cannot be bound to the trusted scope",
+       details: %{code: :trusted_scope_unbound_child, path: path, fields: fields}
+     )}
+  end
+
+  # The trusted filters for the stored rows that a collection is compared with
+  # and for those that a sync deletes, the same as for the rows that it names.
+  defp trusted_scope(false, domain, _opts, _path),
+    do: {:ok, %Operation{domain: domain, filters: []}}
+
+  defp trusted_scope(true, domain, opts, path),
+    do: bind_trusted_scope(%Operation{domain: domain, filters: []}, domain, opts, path)
 
   defp child_operation(domain, attrs, :upsert, _identity_fields, _predicate_fields, _path) do
     {:ok, SelectoUpdato.upsert(SelectoUpdato.new(domain), attrs)}
@@ -2014,69 +2033,26 @@ defmodule SelectoUpdato.NestedGraph do
          representation: representation
        })}
 
-  # The candidate scope of a child collection follows the same tenant binding
-  # as its writes: the declared tenant_field bound to the
-  # trusted tenant, or a site-column child confined to the root's pinned sites.
-  defp collection_scope_predicate(contract, child_domain, opts) do
-    context = Keyword.get(opts, :context, %{})
-    tenant_id = context_value(context, :tenant_id)
+  # What limits the rows of a child collection to its tenant, with the trusted
+  # `filters`: those that are read as rule candidates, and those that a sync
+  # deletes.
+  defp collection_scope_predicate(contract, child_domain, opts, filters \\ []) do
+    effective = effective_child_contract(contract, child_domain, opts)
+    context = %{tenant_id: opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id)}
 
-    effective =
-      PortableCommand.effective_tenant_contract(
-        contract,
-        %Operation{domain: child_domain},
-        %{tenant_id: tenant_id},
-        opts
-      )
-
-    with {:ok, predicate} <- collection_tenant_predicate(effective.scope, tenant_id) do
-      # A child keeping its own tenancy also binds the root tenant column.
-      case {effective.scope[:root_tenant_column], tenant_id} do
-        {nil, _tenant_id} ->
-          {:ok, predicate}
-
-        {_field, nil} ->
-          {:ok, predicate}
-
-        {field, tenant_id} ->
-          {:ok,
-           combine_scope_predicates(predicate, {:eq, {:field, field}, {:literal, tenant_id}})}
-      end
-    end
+    with {:ok, predicates} <- PortableCommand.scope_predicates(filters, effective, context),
+         do: {:ok, Enum.reduce(predicates, nil, &combine_scope_predicates(&2, &1))}
   end
 
-  defp collection_tenant_predicate(scope, tenant_id) do
-    case scope do
-      %{site_pin: %{child: true, field: field, values: nil}} ->
-        {:error,
-         Error.new(:missing_tenant_scope, "site writes need a trusted site pin",
-           details: %{field: field}
-         )}
+  defp effective_child_contract(contract, child_domain, opts) do
+    tenant_id = opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id)
 
-      %{site_pin: %{child: true, field: field, values: []}} ->
-        {:error,
-         Error.new(:tenant_mismatch, "site pins do not intersect", details: %{field: field})}
-
-      %{site_pin: %{child: true, field: field, values: values}} ->
-        {:ok, {:in, {:field, field}, Enum.map(values, &{:literal, &1})}}
-
-      %{tenant: %{required: true, field: field}} ->
-        case tenant_id do
-          nil ->
-            {:error,
-             Error.new(
-               :missing_tenant_scope,
-               "tenant scope is required for collection candidates",
-               details: %{field: field}
-             )}
-
-          tenant_id ->
-            {:ok, {:eq, {:field, field}, {:literal, tenant_id}}}
-        end
-
-      _ ->
-        {:ok, nil}
-    end
+    PortableCommand.effective_tenant_contract(
+      contract,
+      %Operation{domain: child_domain},
+      %{tenant_id: tenant_id},
+      opts
+    )
   end
 
   defp sync_predicate(:ordered, _child_key, _parent_ref, _scope), do: {:ok, nil}

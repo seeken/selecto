@@ -185,6 +185,25 @@ defmodule SelectoUpdato.TrustedScopeBindingTest do
              })
   end
 
+  test "a sync deletes only rows within the trusted pin, however the context is given" do
+    sync =
+      &(&1
+        |> SelectoUpdato.filter({"id", 1})
+        |> SelectoUpdato.update(%{reference: "SO2", items: []}))
+
+    for ctx <- [context(), %{tenant: context()}] do
+      assert {:ok, %Graph{nodes: [_root, items]}, _} =
+               order(item())
+               |> SelectoUpdato.new()
+               |> sync.()
+               |> Tenant.apply_execution_scope(context: ctx)
+               |> PortableCommand.compile(context: ctx)
+
+      assert @site in conjuncts(items.sync_predicate)
+      assert "site" in items.metadata.tenant_fields
+    end
+  end
+
   test "a sync node under a bound scope marks its cleanup for the delete contract" do
     #
     sync =

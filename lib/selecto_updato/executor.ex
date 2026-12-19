@@ -28,6 +28,36 @@ defmodule SelectoUpdato.Executor do
   # A trusted engine tenant attached to the target Selecto bounds the write
   # like an execution-context tenant. It must name the domain's
   # declared tenant_field and agree with any execution-context tenant.
+  # Its required filters limit nested children, and the operation itself where
+  # it wasn't built from the engine's query, as in a batch or a direct write.
+  @doc false
+  @spec bind_engine_tenant(Operation.t(), Selecto.t(), keyword()) ::
+          {:ok, Operation.t(), keyword()} | {:error, Error.t()}
+  def bind_engine_tenant(%Operation{} = operation, %Selecto{} = selecto, opts) do
+    with {:ok, opts} <- engine_tenant_opts(operation, selecto, opts) do
+      engine = Selecto.Tenant.tenant(selecto) || %{}
+      filters = List.wrap(Map.get(engine, :required_filters))
+
+      {:ok, limit_by_engine(operation, filters),
+       Keyword.put(opts, :graph_engine_filters, filters)}
+    end
+  end
+
+  defp limit_by_engine(operation, filters) do
+    case filters -- Map.get(operation.query_enforcement || %{}, :filters, []) do
+      [] ->
+        operation
+
+      missing ->
+        opts =
+          (operation.opts || [])
+          |> Keyword.put(:engine_filters, missing)
+          |> Keyword.update(:trusted_required_filters, missing, &Enum.uniq(&1 ++ missing))
+
+        %{operation | opts: opts}
+    end
+  end
+
   @doc false
   def engine_tenant_opts(%Operation{} = operation, %Selecto{} = selecto, opts) do
     engine = Selecto.Tenant.tenant(selecto) || %{}
@@ -83,8 +113,8 @@ defmodule SelectoUpdato.Executor do
              operation,
              Selecto.AdapterSupport.adapter_name(selecto.adapter)
            ) do
-      case engine_tenant_opts(operation, selecto, opts) do
-        {:ok, opts} -> do_execute(operation, selecto, opts)
+      case bind_engine_tenant(operation, selecto, opts) do
+        {:ok, operation, opts} -> do_execute(operation, selecto, opts)
         {:error, _error} = error -> error
       end
     end
@@ -317,7 +347,7 @@ defmodule SelectoUpdato.Executor do
     with :ok <- readonly_source(operation),
          :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
          {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
-         {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
+         {:ok, operation, opts} <- bind_engine_tenant(operation, selecto, opts),
          known = DomainWriteContract.known(operation.domain),
          :ok <- preview_collection_rules(operation, known) do
       Selecto.DBContext.preview(selecto, opts, fn scoped, opts ->
@@ -417,7 +447,7 @@ defmodule SelectoUpdato.Executor do
     # Inspection follows execution: the target's engine tenant and the trusted
     # execution scope apply.
     with :ok <- readonly_source(operation),
-         {:ok, opts} <- engine_tenant_opts(operation, selecto, []),
+         {:ok, operation, opts} <- bind_engine_tenant(operation, selecto, []),
          operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts),
          {:ok, command, _context} <- PortableCommand.compile_internal(operation, opts),
          do: {:ok, command}

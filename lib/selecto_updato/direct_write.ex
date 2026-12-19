@@ -69,14 +69,31 @@ defmodule SelectoUpdato.DirectWrite do
          :ok <- SelectoUpdato.ReadOnlySource.check_graph_children(domain, values),
          :ok <- graph_values(domain, values, 0),
          :ok <- graph_adapter(target) do
+      columns = filtered_columns(domain, target)
+
       prepare = fn loader ->
-        prepare_graph(loader, domain, values, opts, target)
+        prepare_graph(loader, domain, values, opts ++ columns, target)
       end
 
       Selecto.Write.execute_prepared(target, prepare, Keyword.take(opts, [:db_context, :prefix]))
     else
       {:error, _} = error -> error
       _ -> invalid()
+    end
+  end
+
+  # The required filters of the target's tenant are checked against the columns'
+  # types, which are read before the graph's transaction holds the connection.
+  defp filtered_columns(domain, target) do
+    engine = Selecto.Tenant.tenant(target) || %{}
+
+    case List.wrap(Map.get(engine, :required_filters)) do
+      [] ->
+        []
+
+      filters ->
+        operation = domain |> Map.put(:required_filters, filters) |> SelectoUpdato.new()
+        SelectoUpdato.ColumnCatalog.put([], SelectoUpdato.insert(operation, %{}), target)
     end
   end
 
@@ -452,8 +469,9 @@ defmodule SelectoUpdato.DirectWrite do
            |> SelectoUpdato.insert(values),
          # The target's engine tenant bounds the graph like any other
          # write.
-         {:ok, compile_opts} <-
-           SelectoUpdato.Executor.engine_tenant_opts(operation, target,
+         {:ok, operation, compile_opts} <-
+           SelectoUpdato.Executor.bind_engine_tenant(operation, target,
+             column_metadata: Keyword.get(opts, :column_metadata, %{}),
              action_phase: :execute,
              storage_backend: Selecto.AdapterSupport.adapter_name(target.adapter),
              candidate_state_provider: loader,

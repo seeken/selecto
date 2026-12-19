@@ -72,7 +72,8 @@ defmodule SelectoUpdato.QueryEnforcement do
   def compile(%Operation{} = operation, %WriteContract{} = contract) do
     with {:ok, required} <- required_predicate(operation.domain, contract),
          {:ok, captured} <- captured_predicate(operation, contract),
-         predicate = combine_predicates(required, captured),
+         {:ok, engine} <- engine_predicate(operation, contract),
+         predicate = required |> combine_predicates(captured) |> combine_predicates(engine),
          :ok <- supported_operation(operation, predicate) do
       {:ok, predicate}
     end
@@ -108,6 +109,13 @@ defmodule SelectoUpdato.QueryEnforcement do
       :invalid_query_enforcement,
       "query enforcement evidence must be captured from a Selecto query"
     )
+  end
+
+  defp engine_predicate(%Operation{opts: opts, domain: domain}, contract) do
+    case Keyword.get(opts || [], :engine_filters, []) do
+      [] -> {:ok, nil}
+      filters -> compile_root_filters(filters, contract, field_types(domain))
+    end
   end
 
   defp compile_root_filters(filters, contract, types) do

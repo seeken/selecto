@@ -124,4 +124,45 @@ defmodule SelectoUpdato.GraphBoundPropagationTest do
     assert Enum.find(graph.nodes, &String.ends_with?(&1.id, "parts")).delete_missing?
     assert bound?(graph)
   end
+
+  # Adapters compare these columns exactly, whatever their collation.
+  test "every command of a graph names the columns that limit its relation" do
+    ctx = %{tenant_id: "T7", required_filters: [{"site_id", "S1"}]}
+
+    # Its own tenant is the department; it also holds the parent's columns.
+    items =
+      "items"
+      |> mk(true, [:order_id], %{}, @child_ops)
+      |> update_in([:source, :fields], &[:site_id, :dept_id | &1])
+      |> update_in(
+        [:source, :columns],
+        &Map.merge(&1, %{site_id: %{type: :string}, dept_id: %{type: :string}})
+      )
+      |> put_in([:source, :tenant_field], :dept_id)
+      |> put_in([:writes, :scope, :tenant, :field], :dept_id)
+      |> put_in([:writes, :fields, :dept_id], %{insertable: true})
+
+    orders =
+      "orders"
+      |> mk(true, [:site_id], %{items: rel(items, :order_id, %{})}, @root_ops)
+      |> put_in([:writes, :scope, :tenant, :field], :site_id)
+
+    for rows <- [[], [%{id: 1, note: "a"}]] do
+      assert {:ok, %Graph{nodes: [_root, node]}, _} =
+               orders
+               |> SelectoUpdato.new(tenant: ctx)
+               |> SelectoUpdato.filters([{"id", 50}])
+               |> SelectoUpdato.update(%{note: "seen", items: rows})
+               |> Tenant.apply_execution_scope(context: ctx)
+               |> PortableCommand.compile(context: ctx)
+
+      for metadata <- [node.metadata | Enum.map(node.rows, & &1.command.metadata)],
+          do: assert(Enum.sort(metadata.tenant_fields) == ["dept_id", "site_id", "tenant_id"])
+
+      # The delete of the rows left out is under each of their conditions.
+      {:and, conditions} = node.sync_predicate
+      sync = inspect(conditions)
+      for column <- ["dept_id", "site_id", "tenant_id"], do: assert(sync =~ inspect(column))
+    end
+  end
 end

@@ -590,8 +590,18 @@ defmodule SelectoUpdato.Tenant do
   end
 
   defp canonicalize_execution_context(execution_context, tenant_context) do
+    # A context names its filters beside its tenant or within it, and each
+    # child command of a graph takes them from here.
     canonical_tenant =
-      Map.take(tenant_context, [:tenant_id, :tenant_field, :required, :required_filters])
+      tenant_context
+      |> Map.take([:tenant_id, :tenant_field, :required])
+      |> Map.put(
+        :required_filters,
+        Enum.uniq(
+          List.wrap(map_get(execution_context, :required_filters)) ++
+            List.wrap(map_get(tenant_context, :required_filters))
+        )
+      )
 
     original_tenant = map_get(execution_context, :tenant)
 

@@ -60,13 +60,14 @@ defmodule SelectoUpdato.NativeAction do
          (Map.has_key?(context, :query_target) and context.query_target !== engine) do
       {:error, Error.new(:tenant_mismatch, "Action context conflicts with its bound engine")}
     else
+      # The engine's query carries its tenant's required filters into the plan.
       context = Map.put(context, :query_target, engine)
 
       context =
         if tenant,
           do:
             Map.merge(context, %{
-              tenant: tenant,
+              tenant: Map.delete(tenant, :required_filters),
               tenant_id: tenant.tenant_id,
               tenant_field: tenant.tenant_field
             }),

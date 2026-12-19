@@ -247,8 +247,8 @@ defmodule SelectoUpdato.Multi do
     members
     |> Enum.reduce_while({:ok, [], %{}}, fn {name, operation, known}, {:ok, commands, context} ->
       # A trusted engine tenant on the target bounds every batch member.
-      case SelectoUpdato.Executor.engine_tenant_opts(operation, selecto, opts) do
-        {:ok, opts} ->
+      case SelectoUpdato.Executor.bind_engine_tenant(operation, selecto, opts) do
+        {:ok, operation, opts} ->
           operation = SelectoUpdato.Tenant.apply_execution_scope(operation, opts)
           compile_member(name, operation, known, opts, protected?, commands, context)
 

@@ -312,6 +312,28 @@ column, under its own name or as its `tenant_field`. A condition that reads othe
 columns as well cannot be carried to a child, and the write is refused, unless one
 id, also that of the trusted tenant, settles the tenant column.
 
+The trusted `required_filters` of a write limit every child too, on any column.
+They come from `Selecto.with_tenant/2`, from the write's `context` or from the
+`:required_filters` option:
+
+```elixir
+engine = Selecto.with_tenant(engine, %{tenant_id: "acme", required_filters: [{"site_id", "S1"}]})
+```
+
+A nested write then reads, changes and deletes only children of that tenant at
+that site, also when a `sync` removes the rows that its list leaves out. A child
+whose domain has no `site_id` is refused with `:trusted_scope_unbound_child`, even
+for an empty list, and each new child must name the site.
+
+The filters of `with_tenant/2` take every form that a query does, such as
+`{"site_id", {:in, sites}}`; those of the `context` and of the option compare with
+one value. They also limit every write of a batch and each direct write.
+
+A `host_filter/2` and the `required_filters` of a domain reach children only on the
+root's tenant columns. On another column they describe the root: an order's
+`status` says nothing about the `status` of its lines. To limit children by such a
+column as well, put the filter into `with_tenant/2`.
+
 ## Raw fragments
 
 Tenant scope depends on a `raw_sql_filter` being well-formed: text that closes

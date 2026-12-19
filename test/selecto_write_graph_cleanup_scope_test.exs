@@ -26,6 +26,7 @@ defmodule Selecto.Write.GraphCleanupScopeTest do
       identity_fields: [:id],
       sync_predicate: {:eq, {:field, :order_id}, {:literal, 50}},
       delete_missing?: true,
+      field_types: %{id: :integer, tenant_id: :string},
       metadata: metadata
     }
   end
@@ -45,5 +46,14 @@ defmodule Selecto.Write.GraphCleanupScopeTest do
              Materializer.delete_missing_command(sync_node(%{relationship: "items"}), @results)
 
     refute Map.has_key?(metadata, :bound_scope)
+    refute Map.has_key?(metadata, :tenant_fields)
+  end
+
+  test "a cleanup names its tenant columns and types, also without a row" do
+    node = %{sync_node(%{tenant_fields: ["tenant_id"]}) | rows: []}
+
+    assert {:ok, %Command{metadata: metadata}} = Materializer.delete_missing_command(node, %{})
+    assert metadata.tenant_fields == ["tenant_id"]
+    assert metadata.field_types == %{id: :integer, tenant_id: :string}
   end
 end
