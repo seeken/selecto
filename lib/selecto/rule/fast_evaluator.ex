@@ -2717,8 +2717,11 @@ defmodule Selecto.Rule.FastEvaluator do
 
   defp primitive_scalar?(_), do: false
 
-  defp json_key(%Decimal{} = v),
-    do: {:decimal, v |> Decimal.normalize() |> Decimal.to_string(:normal)}
+  # The budget admits no number that has no key.
+  defp json_key(%Decimal{} = v) do
+    {:ok, key} = Selecto.DecimalText.key(v)
+    {:decimal, key}
+  end
 
   defp json_key(v) when is_map(v) and not is_struct(v),
     do: Map.new(v, fn {k, v} -> {to_str(k), json_key(v)} end)

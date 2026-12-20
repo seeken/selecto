@@ -174,6 +174,26 @@ defmodule Selecto.RulesReviewTest do
     assert :passed = Evaluator.evaluate_test(test, [%{product_id: 1}, %{product_id: "1"}])
   end
 
+  test "uniqueness compares every digit of a decimal" do
+    one = Decimal.new(1, 12_345_678_901_234_567_890_123_456_789_012_345_671, -1)
+    same = Decimal.new(1, one.coef * 10, -2)
+    other = Decimal.new(1, one.coef + 1, -1)
+    unique = &%{op: "collection.unique_by", paths: &1}
+
+    for paths <- [[[:price]], [[:price], [:sku]], [[:price], [:sku], [:size]]],
+        {second, duplicate?} <- [{same, true}, {other, false}] do
+      items = for price <- [one, second], do: %{price: price, sku: "a", size: 1}
+
+      {:ok, test} = Contract.compile_test(unique.(paths))
+      {:ok, contract} = Contract.compile_rules(rules(unique.(paths)))
+
+      assert Evaluator.evaluate_test(test, items) != :passed == duplicate?
+
+      assert Evaluator.evaluate(contract, :candidate, %{quantity: items}).disposition ==
+               if(duplicate?, do: :failed, else: :passed)
+    end
+  end
+
   test "finding 12 authored message never masks resource error" do
     r =
       rules(%{op: "text.pattern", pattern: "a*", profile: "ascii_v1", match: "full"})

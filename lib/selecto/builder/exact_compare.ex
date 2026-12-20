@@ -294,9 +294,11 @@ defmodule Selecto.Builder.ExactCompare do
     end
   end
 
-  defp exact_literal?({:decimal, scale}, %Decimal{} = value) do
-    Decimal.inf?(value) == false and Decimal.nan?(value) == false and
-      -Decimal.normalize(value).exp <= scale
+  defp exact_literal?({:decimal, scale}, %Decimal{coef: coef} = value) when is_integer(coef) do
+    case Selecto.DecimalText.normalize(value) do
+      {:ok, %Decimal{exp: exp}} -> -exp <= scale
+      :error -> false
+    end
   end
 
   defp exact_literal?(_kind, _value), do: false
