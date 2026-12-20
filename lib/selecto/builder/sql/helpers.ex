@@ -82,50 +82,59 @@ defmodule Selecto.Builder.Sql.Helpers do
   # The characters a table, column or alias name may contain.
   # Reserved words of every supported dialect (PostgreSQL, MySQL 8.4, MariaDB
   # 11.4, SQLite, DuckDB), lower case: a list name that is one, in any case, is
-  # quoted (plain_name?/1).
+  # quoted (plain_name?/1), and so is any other name that is one on MySQL and
+  # MariaDB, which refuse them bare.
   @dialect_reserved ~w(
-    abort accessible action add after all alter always analyse analyze and anti any array as
-    asc asensitive asof asymmetric attach authorization autoincrement before begin between
-    bigint binary bit blob boolean both by call cascade case cast change char character
-    check coalesce collate collation column commit concurrently condition conflict
-    constraint continue convert create cross cube cume_dist current current_catalog
-    current_date current_role current_schema current_time current_timestamp current_user
-    cursor database databases day_hour day_microsecond day_minute day_second dec decimal
-    declare default deferrable deferred delayed delete delete_domain_id dense_rank desc
-    describe detach deterministic distinct distinctrow div do do_domain_ids double drop dual
-    each else elseif empty enclosed end escape escaped except exclude exclusive exists exit
-    explain extract fail false fetch filter first first_value float float4 float8 following
-    for force foreign freeze from full fulltext function general generated get glob grant
-    greatest group grouping groups having high_priority hour_microsecond hour_minute
-    hour_second if ignore ignore_domain_ids ignore_server_ids ilike immediate in index
-    indexed infile initially inner inout insensitive insert instead int int1 int2 int3 int4
-    int8 integer intersect interval into io_after_gtids io_before_gtids is isnull iterate
-    join json json_array json_arrayagg json_exists json_object json_objectagg json_query
-    json_scalar json_serialize json_table json_value key keys kill lag last last_value
-    lateral lead leading least leave left like limit linear lines load localtime
-    localtimestamp lock long longblob longtext loop low_priority manual map master_bind
+    abort accessible action add after all alter always analyse analyze and anti any array
+    as asc asensitive asof asymmetric attach authorization autoincrement before begin
+    between bigint binary bit blob boolean both by call cascade case cast change char
+    character check coalesce collate collation column commit concurrently condition
+    conflict constraint continue convert create cross cube cume_dist current
+    current_catalog current_date current_role current_schema current_time current_timestamp
+    current_user cursor database databases day_hour day_microsecond day_minute day_second
+    dec decimal declare default deferrable deferred delayed delete delete_domain_id
+    dense_rank desc describe detach deterministic distinct distinctrow div do do_domain_ids
+    double drop dual each else elseif empty enclosed end escape escaped except exclude
+    exclusive exists exit explain extract fail false fetch filter first first_value float
+    float4 float8 following for force foreign freeze from full fulltext function general
+    generated get glob grant greatest group grouping groups having high_priority
+    hour_microsecond hour_minute hour_second if ignore ignore_domain_ids ignore_server_ids
+    ilike immediate in index indexed infile initially inner inout insensitive insert
+    instead int int1 int2 int3 int4 int8 integer intersect interval into io_after_gtids
+    io_before_gtids is isnull iterate join json json_array json_arrayagg json_exists
+    json_object json_objectagg json_query json_scalar json_serialize json_table json_value
+    key keys kill lag last last_value lateral lead leading least leave left like limit
+    linear lines load localtime localtimestamp lock long longblob longtext loop
+    low_priority manual map master_bind master_demote_to_replica master_demote_to_slave
     master_heartbeat_period master_ssl_verify_server_cert match materialized maxvalue
     mediumblob mediumint mediumtext merge_action middleint minute_microsecond minute_second
     mod modifies national natural nchar no no_write_to_binlog none normalize not nothing
     notnull nth_value ntile null nullif nulls numeric of offset on only optimize
     optimizer_costs option optionally or order others out outer outfile over overlaps
-    overlay page_checksum parallel parse_vcol_expr partition percent_rank pivot pivot_longer
-    pivot_wider placing plan position positional pragma preceding precision primary
-    procedure purge qualify query raise range rank read read_write reads real recursive
-    ref_system_id references regexp reindex release rename repeat replace require resignal
-    restrict return returning revoke right rlike rollback row row_number rownum rows
-    savepoint schema schemas second_microsecond select semi sensitive separator session_user
-    set setof show signal similar slow smallint some spatial specific sql sql_big_result
-    sql_calc_found_rows sql_small_result sqlexception sqlstate sqlwarning ssl starting
-    stats_auto_recalc stats_persistent stats_sample_pages stored straight_join struct
-    substring summarize symmetric system system_user table tablesample temp temporary
-    terminated then ties time timestamp tinyblob tinyint tinytext to trailing transaction
-    treat trigger trim true try_cast unbounded undo union unique unlock unpivot unsigned
-    update usage use user using utc_date utc_time utc_timestamp vacuum values varbinary
-    varchar varcharacter variadic varying vector verbose view virtual when where while
-    window with without write xmlattributes xmlconcat xmlelement xmlexists xmlforest
+    overlay page_checksum parallel parse_vcol_expr partition percent_rank pivot
+    pivot_longer pivot_wider placing plan portion position positional pragma preceding
+    precision primary procedure purge qualify query raise range rank read read_write reads
+    real recursive ref_system_id references regexp reindex release rename repeat replace
+    require resignal restrict return returning revoke right rlike rollback row row_number
+    rownum rows savepoint schema schemas second_microsecond select semi sensitive separator
+    session_user set setof show signal similar slow smallint some spatial specific sql
+    sql_after_gtids sql_before_gtids sql_big_result sql_buffer_result sql_cache
+    sql_calc_found_rows sql_no_cache sql_small_result sqlexception sqlstate sqlwarning ssl
+    starting stats_auto_recalc stats_persistent stats_sample_pages stored straight_join
+    struct substring summarize symmetric system system_user table tablesample temp
+    temporary terminated then ties time timestamp tinyblob tinyint tinytext to trailing
+    transaction treat trigger trim true try_cast unbounded undo union unique unlock unpivot
+    unsigned update usage use user using utc_date utc_time utc_timestamp vacuum values
+    varbinary varchar varcharacter variadic varying vector verbose view virtual when where
+    while window with without write xmlattributes xmlconcat xmlelement xmlexists xmlforest
     xmlnamespaces xmlparse xmlpi xmlroot xmlserialize xmltable xor year_month zerofill
   )
+
+  for word <- @dialect_reserved do
+    defp dialect_reserved?(unquote(word)), do: true
+  end
+
+  defp dialect_reserved?(_str), do: false
 
   # PostgreSQL's reserved and type/function-name keywords, which it refuses
   # as an unquoted table name.
@@ -151,7 +160,7 @@ defmodule Selecto.Builder.Sql.Helpers do
     lower = String.downcase(name)
 
     Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, name) and not needs_quoting?(lower) and
-      lower not in @dialect_reserved
+      not dialect_reserved?(lower)
   end
 
   def plain_name?(_name), do: false
@@ -412,7 +421,7 @@ defmodule Selecto.Builder.Sql.Helpers do
     bare_names? = Selecto.SqlName.bare_names?(adapter)
 
     # Only quote if necessary: by Selecto.SqlName's rule for an adapter that
-    # opts in, by needs_quoting?/1 otherwise. A name the rule leaves bare has
+    # opts in, by quote_when_needed/3 otherwise. A name the rule leaves bare has
     # only characters identifier_chars?/1 accepts, so it skips that scan.
     cond do
       bare_names? and Selecto.SqlName.bare?(str) ->
@@ -452,8 +461,11 @@ defmodule Selecto.Builder.Sql.Helpers do
   defp adapter_of(%{adapter: adapter}), do: adapter
   defp adapter_of(_selecto), do: Selecto.AdapterSupport.default_adapter()
 
+  defp mysql_names?(adapter),
+    do: Selecto.AdapterSupport.adapter_name(adapter) in [:mysql, :mariadb]
+
   defp quote_when_needed(selecto, adapter, str) do
-    if needs_quoting?(str) do
+    if needs_quoting?(str) or (mysql_names?(adapter) and dialect_reserved?(String.downcase(str))) do
       if Selecto.AdapterSupport.callback_available?(adapter, :quote_identifier, 1) do
         adapter.quote_identifier(str)
       else

@@ -3,6 +3,11 @@ defmodule Selecto.Builder.Sql.HelpersTest do
 
   alias Selecto.Builder.Sql.Helpers
 
+  defmodule QuotingAdapter do
+    def name, do: :mysql
+    def quote_identifier(name), do: "`#{name}`"
+  end
+
   test "maybe_quote_identifier escapes embedded ANSI identifier quotes" do
     assert Helpers.maybe_quote_identifier(~s(report"name)) == ~s("report""name")
   end
@@ -11,6 +16,18 @@ defmodule Selecto.Builder.Sql.HelpersTest do
     selecto = %{adapter: Selecto.DB.PostgreSQL}
 
     assert Helpers.quote_identifier(selecto, "Report Name") == ~s("Report Name")
+  end
+
+  test "quote_identifier quotes reserved words for MySQL and MariaDB alone" do
+    quoting = %{adapter: __MODULE__.QuotingAdapter}
+
+    for name <- ~w(lines groups rank rows keys window over order Lines RANK),
+        do: assert(Helpers.quote_identifier(quoting, name) == "`#{name}`")
+
+    for name <- ~w(orders line_items site),
+        do: assert(Helpers.quote_identifier(quoting, name) == name)
+
+    assert Helpers.quote_identifier(%{adapter: nil}, "lines") == "lines"
   end
 
   test "plain_name? quotes a word reserved in any supported dialect, in any case" do
