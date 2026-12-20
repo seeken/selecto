@@ -45,8 +45,9 @@ defmodule Selecto.SqlNameTest do
     end
 
     test "keywords of any of the three databases are not bare" do
-      for name <- ~w(user desc asc order group value name current_date current_user
-                      analyse analyze window lateral glob pragma pivot qualify asof) do
+      for name <-
+            ~w(user desc asc order group value name current_date current_user
+                      analyse analyze window lateral glob pragma pivot qualify asof lsn repack wait) do
         refute SqlName.bare?(name), name
       end
     end

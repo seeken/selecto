@@ -2,6 +2,7 @@ defmodule Selecto.HostBindings do
   @moduledoc "Trusted owner/audit bindings for governed writes; authored metadata remains immutable."
   alias Selecto.Domain.Contract.Shared.Core, as: M
   alias Selecto.Write.SharedContract
+  alias SelectoUpdato.QueryEnforcement
 
   def fields(%Selecto{domain: domain}), do: fields(domain)
   def fields(domain), do: domain |> M.map_value(:writes) |> M.map_value(:host_bound_fields) || %{}
@@ -122,7 +123,7 @@ defmodule Selecto.HostBindings do
     else
       additions =
         Enum.map(clocks, fn {field, _} ->
-          %{field: to_string(field), value: {:literal, {:system, :now}}}
+          %{field: to_string(field), value: {:literal, {:system, clock(operation, field)}}}
         end)
 
       {:ok,
@@ -132,6 +133,13 @@ defmodule Selecto.HostBindings do
            metadata: Map.put(command.metadata, :unique_keys, contract.unique_keys)
        }}
     end
+  end
+
+  # The session's zone must not reach a column that stores UTC without one.
+  defp clock(operation, field) do
+    column = operation.domain |> QueryEnforcement.field_types() |> Map.get(to_string(field))
+
+    if M.map_value(column, :storage) in [:naive_utc, "naive_utc"], do: :utc_now, else: :now
   end
 
   defp put_value(%{type: :insert} = operation, field, value),

@@ -2,6 +2,7 @@ defmodule SelectoUpdato.PortableCommand do
   @moduledoc false
 
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Instant
   alias Selecto.Domain
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Values, as: DomainValues
@@ -269,6 +270,7 @@ defmodule SelectoUpdato.PortableCommand do
              insert_admission,
              context
            ),
+         {:ok, command} <- bind_assigned_times(command, operation, opts),
          {:ok, command} <-
            finalize_storage_assignments(
              operation,
@@ -2108,6 +2110,17 @@ defmodule SelectoUpdato.PortableCommand do
   def bind_filter_times(predicate, operation, opts),
     do: FilterTimes.bind(predicate, QueryEnforcement.field_types(operation.domain), opts)
 
+  # After the rules, which judge the values that the caller sent.
+  defp bind_assigned_times(%Command{assignments: assignments} = command, operation, opts) do
+    with {:ok, assignments} <-
+           FilterTimes.bind_assignments(
+             assignments,
+             QueryEnforcement.field_types(operation.domain),
+             opts
+           ),
+         do: {:ok, %{command | assignments: assignments}}
+  end
+
   # A write-once field may be set by an update only while it is still null, so
   # the guard is part of the atomic mutation predicate rather than a prior read.
   # A row whose value is already set matches no row and fails the cardinality
@@ -2342,7 +2355,7 @@ defmodule SelectoUpdato.PortableCommand do
        ) do
     metadata = %{
       domain_fingerprint: contract.fingerprint,
-      field_types: portable_field_types(contract)
+      field_types: storage_field_types(operation, contract)
     }
 
     metadata =
@@ -2556,6 +2569,16 @@ defmodule SelectoUpdato.PortableCommand do
       nil -> []
       targets -> targets
     end
+  end
+
+  # An epoch is stored as a number, which in milliseconds needs 64 bits.
+  defp storage_field_types(operation, contract) do
+    columns = QueryEnforcement.field_types(operation.domain)
+
+    Map.new(portable_field_types(contract), fn {field, type} ->
+      epoch? = columns |> Map.get(to_string(field), %{type: type}) |> Instant.epoch?()
+      {field, if(epoch?, do: :bigint, else: type)}
+    end)
   end
 
   defp portable_field_types(contract) do

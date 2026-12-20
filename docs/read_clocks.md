@@ -109,6 +109,47 @@ with `storage: :naive_utc`.
 Text inside the hour that repeats in autumn names the later pass, in reads and
 writes alike. Give a `DateTime` or text with an offset to name the other.
 
+A date or time that a write assigns is stored as the instant that the same value
+names in a filter, so the row is found again with it. The host's
+`default_timezone:` applies; a write has no query zone. An epoch column holds
+whole units, so a part of one is dropped. Host-bound `created_at` and
+`modified_at` columns hold the database's current instant.
+
+#### Rows stored by earlier versions
+
+Versions up to 0.6.0 stored some assigned times wrongly. Nothing in the row tells, so
+choose the rows by who wrote them and when, try the statement on a copy, and run
+it once.
+
+- DuckDB, columns with `storage: :naive_utc`, written by a session outside UTC: the
+  session's local time was stored. The same holds on PostgreSQL for host-bound
+  `created_at` and `modified_at` columns. With the zone of that session:
+
+  ```sql
+  UPDATE orders SET created_at = (created_at AT TIME ZONE 'America/Denver') AT TIME ZONE 'UTC'
+  WHERE ...
+  ```
+
+  A time in the hour that repeats in autumn may come out an hour off. To find such
+  rows, compare the column with one that was right, such as a `TIMESTAMPTZ` that
+  the same write filled.
+- PostgreSQL, columns with `storage: :naive_utc` that were given a `DateTime` in
+  another zone: its local digits were stored. The same statement repairs them, with
+  the zone of the `DateTime`.
+- SQLite, text that was assigned as given. This drops fractions of a second:
+
+  ```sql
+  UPDATE orders SET created_at = strftime('%Y-%m-%dT%H:%M:%S', created_at)
+  WHERE created_at LIKE '%Z' OR created_at LIKE '% %' OR created_at GLOB '*[+-]??:??'
+  ```
+- MySQL and MariaDB, epoch columns in seconds, in a session in UTC. Multiply by 1000
+  for milliseconds:
+
+  ```sql
+  UPDATE orders SET paid_at = UNIX_TIMESTAMP(CAST(paid_at AS DATETIME))
+  WHERE paid_at >= 19000101000000
+  ```
+
 ### Filters of the host
 
 `required_filters`, `Selecto.Tenant.host_filter/2`, `require_tenant_filter/2,3`

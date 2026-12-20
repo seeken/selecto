@@ -1,8 +1,9 @@
 defmodule SelectoUpdato.FilterTimes do
   @moduledoc false
 
-  # Dates and times in the filters of updates and deletes. They bind as the same
-  # filter binds in a read, so the write changes the rows that the read shows.
+  # Dates and times in writes. In the filters of updates and deletes they bind as
+  # the same filter binds in a read, so the write changes the rows that the read
+  # shows. An assigned one stores what that filter then finds.
 
   alias Selecto.Builder.Instant
   alias Selecto.Builder.ScopeRefusal
@@ -86,6 +87,59 @@ defmodule SelectoUpdato.FilterTimes do
   rescue
     error in ScopeRefusal ->
       {:error, Error.new(:invalid_value, Exception.message(error))}
+  end
+
+  @doc """
+  The assignments with each date or time as its column stores it. A reading
+  without a zone means what it means in `bind/3`.
+  """
+  @spec bind_assignments([map()], %{String.t() => map()}, keyword()) ::
+          {:ok, [map()]} | {:error, Error.t()}
+  def bind_assignments(assignments, columns, opts) do
+    case Keyword.get(opts, :storage_backend) do
+      nil ->
+        {:ok, assignments}
+
+      backend ->
+        session = {backend, Keyword.get(opts, :default_timezone)}
+        {:ok, Enum.map(assignments, &bind_assignment(&1, columns, session))}
+    end
+  catch
+    {:invalid_time, field, type} ->
+      {:error,
+       Error.new(:invalid_value, "invalid ISO temporal write value",
+         details: %{field: field, type: type}
+       )}
+  end
+
+  defp bind_assignment(%{field: field, value: value} = assignment, columns, session) do
+    field = Core.field_id(field)
+
+    case Map.get(columns, field) do
+      nil -> assignment
+      conf -> %{assignment | value: assigned(value, field, conf, session)}
+    end
+  end
+
+  defp assigned(value, field, conf, session) do
+    case {value, Instant.epoch?(conf)} do
+      {{:literal, ""}, true} -> throw({:invalid_time, field, Map.get(conf, :type)})
+      {{:literal, value}, true} -> bind_operand({:literal, whole(value, conf)}, conf, session)
+      {value, _epoch?} -> bind_operand(value, conf, session)
+    end
+  rescue
+    ScopeRefusal -> throw({:invalid_time, field, Map.get(conf, :type)})
+  end
+
+  # An epoch column holds whole units, so a part of one is dropped.
+  defp whole(value, conf) do
+    unit = if Temporal.epoch_storage(conf) == :unix_milliseconds, do: :millisecond, else: :second
+
+    case Temporal.time(value) do
+      {:instant, instant} -> DateTime.truncate(instant, unit)
+      {:local, local} -> NaiveDateTime.truncate(local, unit)
+      :error -> value
+    end
   end
 
   defp bind_predicate({operator, predicates}, columns, session)

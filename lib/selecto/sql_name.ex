@@ -6,14 +6,14 @@ defmodule Selecto.SqlName do
   # (a wrapper that only delegates the call does not inherit it). For such an
   # adapter a name is written bare when it is lower-case ASCII letters, digits
   # and underscores, does not start with a digit, and is not a keyword of
-  # PostgreSQL 18, DuckDB 2.0.1 or SQLite 3.54; any other name is quoted by the
+  # PostgreSQL 19, DuckDB 2.0.1 or SQLite 3.54; any other name is quoted by the
   # adapter's `quote_identifier/1`. Every other adapter quotes every name, as
   # before. The public `quote_identifier/1` of an adapter always quotes.
   #
   # Each name is checked on every compile: a byte scan and a compiled match on
   # the keyword list, with no memo.
 
-  # Every keyword, reserved or not, of PostgreSQL 18, DuckDB 2.0.1 and
+  # Every keyword, reserved or not, of PostgreSQL 19, DuckDB 2.0.1 and
   # SQLite 3.54, one list for all three so a name looks the same on each.
   @keywords ~w(
     abort absent absolute access action add admin after aggregate all also alter always analyse
@@ -39,7 +39,7 @@ defmodule Selecto.SqlName do
     is isnull isolation join json json_array json_arrayagg json_exists json_object
     json_objectagg json_query json_scalar json_serialize json_table json_value keep key keys
     label lambda language large last lateral leading leakproof least left level like limit
-    listen load local localtime localtimestamp location lock locked logged macro map mapping
+    listen load local localtime localtimestamp location lock locked logged lsn macro map mapping
     match matched materialized maxvalue merge merge_action method microsecond microseconds
     millennia millennium millisecond milliseconds minute minutes minvalue mode month months move
     name names national natural nchar nearest nested new next nfc nfd nfkc nfkd no none
@@ -51,21 +51,21 @@ defmodule Selecto.SqlName do
     precision prepare prepared preserve primary prior privileges procedural procedure procedures
     program publication qualify quarter quarters query quote quotes raise range read real
     reassign recheck recursive ref references referencing refresh regexp register reindex
-    relative release rename repeatable replace replica reset resource resources respect restart
-    restrict return returning returns revoke right role rollback rollup routine routines row
-    rows rule sample savepoint scalar schema schemas scope scroll search second seconds secret
-    secure security select semi sequence sequences serializable server session session_user set
-    setof sets share show similar similarity simple skip smallint snapshot some sorted source
-    sql stable standalone start statement statistics stdin stdout storage stored strict string
-    strip struct subscription substring summarize support symmetric sysid system system_user
-    table tables tablesample tablespace target temp template temporary text then ties time
-    timestamp to trailing transaction transform treat trigger trim true truncate trusted
-    try_cast tuple type types uescape unbounded uncommitted unconditional unencrypted union
-    unique unknown unlisten unlogged unpack unpivot until update use user using vacuum valid
-    validate validator value values varchar variable variadic varying verbose version view views
-    virtual volatile week weeks when where whitespace window with within without work wrapper
-    write xml xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces xmlparse
-    xmlpi xmlroot xmlserialize xmltable year years yes zone
+    relative release rename repack repeatable replace replica reset resource resources respect
+    restart restrict return returning returns revoke right role rollback rollup routine routines
+    row rows rule sample savepoint scalar schema schemas scope scroll search second seconds
+    secret secure security select semi sequence sequences serializable server session
+    session_user set setof sets share show similar similarity simple skip smallint snapshot some
+    sorted source sql stable standalone start statement statistics stdin stdout storage stored
+    strict string strip struct subscription substring summarize support symmetric sysid system
+    system_user table tables tablesample tablespace target temp template temporary text then
+    ties time timestamp to trailing transaction transform treat trigger trim true truncate
+    trusted try_cast tuple type types uescape unbounded uncommitted unconditional unencrypted
+    union unique unknown unlisten unlogged unpack unpivot until update use user using vacuum
+    valid validate validator value values varchar variable variadic varying verbose version view
+    views virtual volatile wait week weeks when where whitespace window with within without work
+    wrapper write xml xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces
+    xmlparse xmlpi xmlroot xmlserialize xmltable year years yes zone
   )
 
   @doc false

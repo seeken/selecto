@@ -59,8 +59,16 @@ defmodule Selecto.Builder.CaseExpression do
     {column_sql, joins, column_params} =
       Select.prep_selector(selecto, spec.column, retarget_aliases)
 
-    # Build WHEN clauses
-    {when_clauses_sql, when_params} = build_simple_when_clauses(spec.when_clauses)
+    # A naive datetime column on SQLite is compared as its stored text.
+    when_clauses =
+      if Select.sqlite_naive?(selecto, spec.column),
+        do:
+          Enum.map(spec.when_clauses, fn {value, result} ->
+            {Select.naive_value(value), result}
+          end),
+        else: spec.when_clauses
+
+    {when_clauses_sql, when_params} = build_simple_when_clauses(when_clauses)
 
     # Build ELSE clause
     {else_sql, else_params} = build_else_clause(spec.else_clause)

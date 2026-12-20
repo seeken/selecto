@@ -8,6 +8,7 @@ defmodule Selecto.Builder.FilterExpression do
   alias Selecto.AdapterSupport
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.Instant
+  alias Selecto.SQL.TypedParam
 
   @functions [:coalesce, :nullif]
 
@@ -59,6 +60,15 @@ defmodule Selecto.Builder.FilterExpression do
          AdapterSupport.adapter_name(selecto.adapter) == :sqlite,
        do: ["CAST(", {:param, value}, " AS NUMERIC)"],
        else: {:param, value}
+  end
+
+  @doc "The same for a computed field that a filter names."
+  @spec typed_operand(Selecto.t(), term(), term()) :: term()
+  def typed_operand(selecto, type, value) do
+    if numeric_text?(type, value) and
+         AdapterSupport.adapter_name(selecto.adapter) == :sqlite,
+       do: %TypedParam{value: value, cast: :decimal},
+       else: value
   end
 
   defp numeric_text?(_type, %Decimal{}), do: true

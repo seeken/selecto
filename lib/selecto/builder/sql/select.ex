@@ -2671,7 +2671,8 @@ defmodule Selecto.Builder.Sql.Select do
   # text: a literal beside a naive operand, an expression included, is written in
   # that form, as a filter takes it. Where no operand's type is known, text that
   # names a time could only be compared as text, so it is refused.
-  defp naive_operands(selecto, func, fields) when func in [:greatest, :least] do
+  defp naive_operands(selecto, func, fields)
+       when func in [:greatest, :least, :coalesce, :nullif] do
     if Selecto.AdapterSupport.adapter_name(selecto.adapter) == :sqlite do
       types = for field <- fields, not match?({:literal, _value}, field), do: type(selecto, field)
 
@@ -2679,7 +2680,8 @@ defmodule Selecto.Builder.Sql.Select do
         Enum.any?(fields, &naive?(selecto, &1)) ->
           Enum.map(fields, &naive_literal/1)
 
-        Enum.all?(types, &(&1 == :unknown)) and Enum.any?(fields, &time_text?/1) ->
+        func in [:greatest, :least] and Enum.all?(types, &(&1 == :unknown)) and
+            Enum.any?(fields, &time_text?/1) ->
           ScopeRefusal.unsupported!(
             Selecto.Error.validation_error(
               "#{func} cannot tell the type of a date or time given as text here; " <>
@@ -2698,6 +2700,20 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   defp naive_operands(_selecto, _func, fields), do: fields
+
+  @doc false
+  # Whether a selector holds SQLite's stored text of a naive datetime.
+  def sqlite_naive?(selecto, selector),
+    do:
+      Selecto.AdapterSupport.adapter_name(selecto.adapter) == :sqlite and
+        naive?(selecto, selector)
+
+  @doc false
+  # A value as SQLite stores a naive datetime, read as a filter reads it.
+  def naive_value(value) do
+    {:literal, value} = naive_literal({:literal, value})
+    value
+  end
 
   defp naive?(selecto, {:field, field}), do: naive?(selecto, field)
 

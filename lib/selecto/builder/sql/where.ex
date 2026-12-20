@@ -362,45 +362,8 @@ defmodule Selecto.Builder.Sql.Where do
     do: build_regular_between(selecto, expression, min, max)
 
   # Handle :between with list format [{min, max}]
-  # For datetime types, use >= start AND < end for better boundary handling
-  defp do_build(selecto, {field, {:between, [min, max]}}) do
-    conf = field_conf(selecto, field)
-    # Extract actual field name, not display name
-    field_name = extract_database_field(field, conf)
-
-    selector = build_selector_string(selecto, conf.requires_join, field_name)
-
-    if identity = identity_between(selecto, conf, field, selector, min, max) do
-      {conf.requires_join, identity, []}
-    else
-      if date_like_type(conf) do
-        sel = build_selector_string(selecto, conf.requires_join, field_name)
-
-        {conf.requires_join,
-         [
-           " (",
-           TypedOperator.compare(
-             selecto,
-             sel,
-             ">=",
-             operand(selecto, conf, min)
-           ),
-           " and ",
-           TypedOperator.compare(selecto, sel, "<", operand(selecto, conf, max)),
-           ") "
-         ], []}
-      else
-        # Use standard BETWEEN for non-datetime types
-        {conf.requires_join,
-         TypedOperator.between(
-           selecto,
-           build_selector_string(selecto, conf.requires_join, field_name),
-           operand(selecto, conf, min),
-           operand(selecto, conf, max)
-         ), []}
-      end
-    end
-  end
+  defp do_build(selecto, {field, {:between, [min, max]}}),
+    do: build_regular_between(selecto, field, min, max)
 
   # Handle :between with separate bounds and structured-value dot notation.
   defp do_build(selecto, {field, {:between, min, max}}) when is_binary(field) do
@@ -1252,6 +1215,19 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp build_regular_between(selecto, field, min, max) do
     conf = field_conf(selecto, field)
+
+    if computed?(conf),
+      do: build_computed_between(selecto, conf, field, min, max),
+      else: build_column_between(selecto, conf, field, min, max)
+  end
+
+  defp build_computed_between(selecto, conf, field, min, max) do
+    {sel, join, params} = Select.prep_selector(selecto, field)
+    {requires_join, clause, []} = between_clause(selecto, conf, sel, min, max)
+    {List.wrap(requires_join) ++ List.wrap(join), clause, params}
+  end
+
+  defp build_column_between(selecto, conf, field, min, max) do
     # Extract actual field name, not display name
     field_name = extract_database_field(field, conf)
     selector = build_selector_string(selecto, conf.requires_join, field_name)
@@ -1421,14 +1397,19 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp operand(selecto, conf, value), do: {:param, to_field_value(selecto, conf, value)}
 
-  defp to_field_value(_selecto, %{type: type} = conf, value)
+  defp to_field_value(selecto, %{select: {:computed_value, _}, type: type} = conf, value),
+    do: FilterExpression.typed_operand(selecto, type, column_value(selecto, conf, value))
+
+  defp to_field_value(selecto, conf, value), do: column_value(selecto, conf, value)
+
+  defp column_value(_selecto, %{type: type} = conf, value)
        when type in [:id, :integer] and is_integer(value) and
               not is_map_key(conf, :presentation_type) and
               not is_map_key(conf, "presentation_type") do
     value
   end
 
-  defp to_field_value(selecto, %{type: type} = conf, value)
+  defp column_value(selecto, %{type: type} = conf, value)
        when type in [:string, :text] and is_binary(value) and
               not is_map_key(conf, :presentation_type) and
               not is_map_key(conf, "presentation_type") do
@@ -1439,14 +1420,14 @@ defmodule Selecto.Builder.Sql.Where do
       else: invalid_filter_value!(type, "Filter value is not valid text")
   end
 
-  defp to_field_value(_selecto, %{type: :boolean} = conf, value)
+  defp column_value(_selecto, %{type: :boolean} = conf, value)
        when is_boolean(value) and
               not is_map_key(conf, :presentation_type) and
               not is_map_key(conf, "presentation_type") do
     value
   end
 
-  defp to_field_value(selecto, conf, value) do
+  defp column_value(selecto, conf, value) do
     # 2 FINAL: a scope literal is checked as written, before the declared
     # type parses it (" 1", "+1" and "-0" would otherwise become 1 and 0).
     raw_literal!(selecto, conf, value)
@@ -1457,6 +1438,7 @@ defmodule Selecto.Builder.Sql.Where do
     else
       value = Selecto.Temporal.coerce_sql_param_value(conf, value)
       type = Map.get(conf, :type)
+      value = if type == :date, do: date_value(selecto, value), else: value
 
       # Adapters that store UUIDs as text (MySQL and MariaDB map :uuid and
       # :binary_id to CHAR(36); SQLite and DuckDB compare text) bind the string
@@ -1470,6 +1452,20 @@ defmodule Selecto.Builder.Sql.Where do
          else: to_type(type, value)
     end
   end
+
+  # PostgreSQL's driver takes a date for a date column, and no text.
+  defp date_value(selecto, value) when is_binary(value) do
+    if AdapterSupport.adapter_name(selecto.adapter) == :postgresql do
+      case Date.from_iso8601(value) do
+        {:ok, date} -> date
+        _error -> invalid_filter_value!(:date, "Filter value is not a date")
+      end
+    else
+      value
+    end
+  end
+
+  defp date_value(_selecto, value), do: value
 
   # A value compared with an instant names one too: without a zone it is a
   # reading in the effective zone. Beside a column alone that holds UTC without a
