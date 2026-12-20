@@ -20,6 +20,7 @@ defmodule Selecto.Builder.Sql.Select do
   alias Selecto.Builder.Statistics
   alias Selecto.Builder.Subselect
   alias Selecto.DateTrunc
+  alias Selecto.Temporal
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
@@ -448,6 +449,7 @@ defmodule Selecto.Builder.Sql.Select do
       when func in [:concat, :coalesce, :greatest, :least, :nullif] do
     fields = List.wrap(fields)
     processed_fields = if func == :concat, do: fields, else: Instant.operands(selecto, fields)
+    processed_fields = naive_operands(selecto, func, processed_fields)
     instants? = Instant.mixed?(selecto, processed_fields)
 
     {sel_parts, join, param} =
@@ -475,9 +477,7 @@ defmodule Selecto.Builder.Sql.Select do
     join = Enum.reverse(join)
     param = Enum.reverse(param)
 
-    func_name = Atom.to_string(func)
-    func_iodata = [func_name, "( ", Enum.intersperse(sel_parts, ", "), " )"]
-    {func_iodata, join, param}
+    {function_call(selecto, func, sel_parts), join, param}
   end
 
   def prep_selector(selecto, {:extract, field, format}, retarget_aliases) do
@@ -2646,5 +2646,111 @@ defmodule Selecto.Builder.Sql.Select do
       _ ->
         sql
     end
+  end
+
+  # SQLite has no GREATEST or LEAST: its max and min of two or more arguments are
+  # the scalar forms, and one argument, which would make them aggregates, is its
+  # own greatest and least.
+  defp function_call(selecto, func, [part | rest] = parts) when func in [:greatest, :least] do
+    cond do
+      Selecto.AdapterSupport.adapter_name(selecto.adapter) != :sqlite ->
+        [Atom.to_string(func), "( ", Enum.intersperse(parts, ", "), " )"]
+
+      rest == [] ->
+        ["( ", part, " )"]
+
+      true ->
+        [%{greatest: "max", least: "min"}[func], "( ", Enum.intersperse(parts, ", "), " )"]
+    end
+  end
+
+  defp function_call(_selecto, func, parts),
+    do: [Atom.to_string(func), "( ", Enum.intersperse(parts, ", "), " )"]
+
+  # SQLite's max and min compare text, and it stores a naive datetime as ISO 8601
+  # text: a literal beside a naive operand, an expression included, is written in
+  # that form, as a filter takes it. Where no operand's type is known, text that
+  # names a time could only be compared as text, so it is refused.
+  defp naive_operands(selecto, func, fields) when func in [:greatest, :least] do
+    if Selecto.AdapterSupport.adapter_name(selecto.adapter) == :sqlite do
+      types = for field <- fields, not match?({:literal, _value}, field), do: type(selecto, field)
+
+      cond do
+        Enum.any?(fields, &naive?(selecto, &1)) ->
+          Enum.map(fields, &naive_literal/1)
+
+        Enum.all?(types, &(&1 == :unknown)) and Enum.any?(fields, &time_text?/1) ->
+          ScopeRefusal.unsupported!(
+            Selecto.Error.validation_error(
+              "#{func} cannot tell the type of a date or time given as text here; " <>
+                "give it typed, as ~N, ~U or ~D in Selecto.Expr.lit/1",
+              %{unsupported_feature: func}
+            ),
+            :untyped_time_literal
+          )
+
+        true ->
+          fields
+      end
+    else
+      fields
+    end
+  end
+
+  defp naive_operands(_selecto, _func, fields), do: fields
+
+  defp naive?(selecto, {:field, field}), do: naive?(selecto, field)
+
+  defp naive?(selecto, {func, selectors})
+       when func in [:coalesce, :greatest, :least] and is_list(selectors),
+       do: Enum.any?(selectors, &naive?(selecto, &1))
+
+  defp naive?(selecto, {:nullif, [value | _rest]}), do: naive?(selecto, value)
+
+  defp naive?(selecto, field) when is_binary(field) or (is_atom(field) and field != nil) do
+    match?(
+      %{type: type} when type in [:naive_datetime, :naive_datetime_usec],
+      Selecto.field(selecto, field)
+    )
+  end
+
+  defp naive?(_selecto, _selector), do: false
+
+  defp type(selecto, field) do
+    case Selecto.TypeSystem.infer_type(selecto, field) do
+      {:ok, type} -> type
+      {:error, _reason} -> :unknown
+    end
+  end
+
+  defp time_text?({:literal, value}) when is_binary(value), do: Temporal.time(value) != :error
+  defp time_text?(_selector), do: false
+
+  defp naive_literal({:literal, value} = literal)
+       when is_binary(value) or is_struct(value, DateTime) or is_struct(value, NaiveDateTime) or
+              is_struct(value, Date) do
+    case Temporal.time(value) do
+      {:instant, instant} ->
+        {:literal, instant |> DateTime.to_naive() |> NaiveDateTime.to_iso8601()}
+
+      {:local, local} ->
+        {:literal, NaiveDateTime.to_iso8601(local)}
+
+      :error ->
+        invalid_time!(literal)
+    end
+  end
+
+  defp naive_literal(selector), do: selector
+
+  defp invalid_time!({:literal, value}) do
+    ScopeRefusal.unsupported!(
+      Selecto.Error.validation_error("Filter value is not a valid date or datetime", %{
+        type: :naive_datetime,
+        value: value,
+        unsupported_feature: :filter_value
+      }),
+      :invalid_filter_value
+    )
   end
 end
