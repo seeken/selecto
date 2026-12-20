@@ -110,6 +110,14 @@ defmodule SelectoUpdato.FilterTimes do
        Error.new(:invalid_value, "invalid ISO temporal write value",
          details: %{field: field, type: type}
        )}
+
+    {:part_of_unit, field, unit} ->
+      {:error,
+       Error.new(
+         :invalid_value,
+         "#{field} holds whole #{unit}s since 1970; a time with a part of one is refused",
+         details: %{field: field, unit: unit}
+       )}
   end
 
   defp bind_assignment(%{field: field, value: value} = assignment, columns, session) do
@@ -123,23 +131,32 @@ defmodule SelectoUpdato.FilterTimes do
 
   defp assigned(value, field, conf, session) do
     case {value, Instant.epoch?(conf)} do
-      {{:literal, ""}, true} -> throw({:invalid_time, field, Map.get(conf, :type)})
-      {{:literal, value}, true} -> bind_operand({:literal, whole(value, conf)}, conf, session)
-      {value, _epoch?} -> bind_operand(value, conf, session)
+      {{:literal, ""}, true} ->
+        throw({:invalid_time, field, Map.get(conf, :type)})
+
+      {{:literal, value}, true} ->
+        bind_operand({:literal, whole!(value, field, conf)}, conf, session)
+
+      {value, _epoch?} ->
+        bind_operand(value, conf, session)
     end
   rescue
     ScopeRefusal -> throw({:invalid_time, field, Map.get(conf, :type)})
   end
 
-  # An epoch column holds whole units, so a part of one is dropped.
-  defp whole(value, conf) do
+  # An epoch column holds whole units: a time with a part of one is refused.
+  defp whole!(value, field, conf) do
     unit = if Temporal.epoch_storage(conf) == :unix_milliseconds, do: :millisecond, else: :second
 
-    case Temporal.time(value) do
-      {:instant, instant} -> DateTime.truncate(instant, unit)
-      {:local, local} -> NaiveDateTime.truncate(local, unit)
-      :error -> value
-    end
+    per_unit = System.convert_time_unit(1, unit, :microsecond)
+
+    whole =
+      case Temporal.time(value) do
+        {_kind, %{microsecond: {micros, _precision}}} -> rem(micros, per_unit) == 0
+        :error -> true
+      end
+
+    if whole, do: value, else: throw({:part_of_unit, field, unit})
   end
 
   defp bind_predicate({operator, predicates}, columns, session)

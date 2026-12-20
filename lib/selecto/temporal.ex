@@ -2,7 +2,6 @@ defmodule Selecto.Temporal do
   @moduledoc false
 
   alias Selecto.Builder.ScopeRefusal
-  alias Selecto.SQL.TypedParam
 
   @date_like_types [:date, :datetime, :timestamp, :utc_datetime, :naive_datetime]
 
@@ -99,18 +98,11 @@ defmodule Selecto.Temporal do
   def coerce_sql_param_value(_conf, value), do: value
 
   @doc """
-  The number that a comparison with an epoch column binds. An instant between two
-  whole ones keeps its fraction, which the column cannot hold.
+  The number that a comparison with an epoch column binds. A time between two whole
+  units of the column is refused, as the column holds none.
   """
   @spec epoch_operand(map(), term()) :: term()
-  def epoch_operand(conf, %DateTime{} = value) do
-    micros = DateTime.to_unix(value, :microsecond)
-    unit = if epoch_storage(conf) == :unix_milliseconds, do: 1_000, else: 1_000_000
-
-    if rem(micros, unit) == 0,
-      do: div(micros, unit),
-      else: %TypedParam{value: Decimal.div(micros, unit), cast: :decimal}
-  end
+  def epoch_operand(conf, %DateTime{} = value), do: datetime_to_epoch(value, epoch_storage(conf))
 
   def epoch_operand(conf, value), do: coerce_filter_value(conf, value)
 
@@ -309,10 +301,27 @@ defmodule Selecto.Temporal do
     |> datetime_to_epoch(storage)
   end
 
-  defp datetime_to_epoch(%DateTime{} = value, :unix_seconds), do: DateTime.to_unix(value, :second)
+  defp datetime_to_epoch(%DateTime{} = value, storage) do
+    {unit, name} =
+      if storage == :unix_milliseconds,
+        do: {:millisecond, "milliseconds"},
+        else: {:second, "seconds"}
 
-  defp datetime_to_epoch(%DateTime{} = value, :unix_milliseconds),
-    do: DateTime.to_unix(value, :millisecond)
+    micros = DateTime.to_unix(value, :microsecond)
+    per_unit = System.convert_time_unit(1, unit, :microsecond)
+
+    if rem(micros, per_unit) == 0 do
+      div(micros, per_unit)
+    else
+      ScopeRefusal.unsupported!(
+        Selecto.Error.validation_error(
+          "the column holds whole #{name} since 1970; a time with a part of one is refused",
+          %{unit: unit, unsupported_feature: :filter_value}
+        ),
+        :invalid_filter_value
+      )
+    end
+  end
 
   defp cast_display_type(%DateTime{} = value, :date), do: DateTime.to_date(value)
   defp cast_display_type(%DateTime{} = value, :naive_datetime), do: DateTime.to_naive(value)

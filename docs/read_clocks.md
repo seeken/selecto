@@ -112,7 +112,7 @@ writes alike. Give a `DateTime` or text with an offset to name the other.
 A date or time that a write assigns is stored as the instant that the same value
 names in a filter, so the row is found again with it. The host's
 `default_timezone:` applies; a write has no query zone. An epoch column holds
-whole units, so a part of one is dropped. Host-bound `created_at` and
+whole units, so a time with a part of one is refused, in writes and in filters. Host-bound `created_at` and
 `modified_at` columns hold the database's current instant.
 
 #### Rows stored by earlier versions
