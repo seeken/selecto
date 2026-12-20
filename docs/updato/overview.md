@@ -228,8 +228,8 @@ key. To write what such a query shows, read its primary keys first and guard the
 write with a query that filters by them:
 
 ```elixir
-{:ok, rows} = Selecto.Context.all(joined_orders)
-ids = Enum.map(rows, & &1.id)
+{:ok, rows} = joined_orders |> Selecto.select(["id"]) |> Selecto.Context.all()
+ids = rows |> Enum.map(& &1.id) |> Enum.uniq()
 guard = Selecto.filter(selecto, {"id", {:in, ids}})
 ```
 
@@ -238,6 +238,8 @@ each name, and it would replace the key. If the query's domain itself requires a
 inner join, with `required_selected` for instance, build the guard from a domain of
 the same table that doesn't.
 
+Take the keys by name, not as the first column of a row: the domain's
+`required_selected` puts its columns first. A join can return a key several times.
 Skip the write when the query returned no row: an empty list is refused. A database
 limits the parameters of one statement (SQLite usually to 32,766, PostgreSQL to
 65,535), so split a long list over several writes of one transaction.
@@ -245,11 +247,14 @@ limits the parameters of one statement (SQLite usually to 32,766, PostgreSQL to
 A write guarded by several queries keeps to all of them.
 
 Raw SQL in the selection (`{:raw_sql, "count(*)"}`, `{:custom_sql, ...}`) is not
-read. Don't guard a write with a query whose raw SQL aggregates or expands rows.
+read, nor is a custom column whose `select` is an SQL string, nor a function that the
+domain registers as `:scalar`. Don't guard a write with a query in which one of them
+aggregates or expands rows.
 
 The query has to filter by stored columns under their own names, not by fields that
 its domain computes or maps to another column. It may use another domain of the same
-table when both declare those columns with the same type and storage.
+table when both declare those columns with the same type and storage. Types are
+compared by name: `:string` and `:text` differ, and so do `:integer` and `:bigint`.
 `:query_source_mismatch` names the fields that differ.
 
 `Selecto.write/1` takes only the host's limits from its engine. It raises the same

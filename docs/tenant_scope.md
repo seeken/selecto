@@ -51,6 +51,11 @@ compiles with the server's collated comparison. A host that pins a site or
 scopes a tenantless domain with `Selecto.filter/2` and needs exact matching
 must use one of the mechanisms above.
 
+An update or delete compares the same way: the ordinary filters of
+`SelectoUpdato.filter/2` and of the query given to `SelectoUpdato.enforce_query/2`
+use the column's collation, and only host scope is exact. SQLite columns with a
+`COLLATE` clause behave the same.
+
 ## Ad-hoc joins and tenant scope
 
 An ad-hoc join, `Selecto.join(selecto, id, source: "table", ...)`, carries no
@@ -308,10 +313,10 @@ or update that would leave one is refused and rolled back. An upsert under such 
 filter is refused.
 
 In a nested write the same limits hold for each child relation that has the
-column: on the `tenant_field` that the child declares, else under its own name. A
-condition that reads other columns as well cannot be carried to a child, and the
-write is refused, unless one id, also that of the trusted tenant, settles the
-tenant column.
+column: on the `tenant_field` that the child declares and on the column with the
+root's name, where it has both. A condition that reads other columns as well cannot
+be carried to a child, and the write is refused, unless one id, also that of the
+trusted tenant, settles the tenant column.
 
 The trusted `required_filters` of a write limit every child too, on any column.
 They come from `Selecto.with_tenant/2`, from the write's `context` or from the

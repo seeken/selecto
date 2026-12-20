@@ -46,6 +46,7 @@ defmodule SelectoUpdato.QueryEnforcement do
         ),
       tenant_filters: Enum.uniq(required ++ tenant_filters(selecto)),
       host_limits: Enum.uniq(tenant ++ required ++ limits),
+      caller_filters: if(host_scope?, do: [], else: caller_filters(selecto)),
       db_context: Selecto.DBContext.required(selecto),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
       field_definitions: field_definitions(filters, selecto),
@@ -65,7 +66,7 @@ defmodule SelectoUpdato.QueryEnforcement do
   def combine(nil, evidence), do: evidence
 
   def combine(first, second) do
-    [:filters, :tenant_filters, :host_limits, :host_scope_filters, :scope_filters]
+    ~w(filters tenant_filters host_limits host_scope_filters scope_filters caller_filters)a
     |> Enum.reduce(second, fn key, both ->
       Map.update!(both, key, &Enum.uniq(Map.fetch!(first, key) ++ &1))
     end)
@@ -137,7 +138,8 @@ defmodule SelectoUpdato.QueryEnforcement do
     |> Enum.uniq()
   end
 
-  # The query's ordinary filters, without the host's.
+  # The query's ordinary filters, without the host's. They compare under the
+  # column's collation.
   defp caller_filters(selecto) do
     set = Map.get(selecto, :set) || %{}
     host = Selecto.required_filters(selecto) ++ List.wrap(Map.get(set, :host_filtered))
@@ -236,7 +238,9 @@ defmodule SelectoUpdato.QueryEnforcement do
         {:ok, nil}
 
       filters when is_list(filters) ->
-        compile_root_filters(filters, contract, field_types(domain))
+        with {:ok, predicate} <- compile_root_filters(filters, contract, field_types(domain)),
+             :ok <- same_fields(%{}, filters, domain),
+             do: {:ok, predicate}
 
       filters ->
         invalid_filter(filters)
@@ -266,7 +270,8 @@ defmodule SelectoUpdato.QueryEnforcement do
       with :ok <- validate_source(evidence, domain, contract),
            :ok <- repeatable_sources(Map.get(evidence, :row_sources, [])),
            :ok <- require_filters(Map.get(evidence, :filters, [])),
-           :ok <- same_fields(Map.get(evidence, :field_definitions, %{}), domain),
+           definitions = Map.get(evidence, :field_definitions, %{}),
+           :ok <- same_fields(definitions, Map.get(evidence, :filters, []), domain),
            do: nil
     end)
   end
@@ -275,21 +280,23 @@ defmodule SelectoUpdato.QueryEnforcement do
   # How a query reads the fields of its filters, and the key it is grouped by:
   # `:computed` is any field but a stored column under its own name. One that the
   # query's domain doesn't declare is left out, as an engine may run writes of other
-  # tables, or have no domain: the write takes it as its own stored column.
+  # tables, or have no domain.
   def field_definitions(filters, %Selecto{} = selecto) do
     grouped? = List.wrap(Map.get(Map.get(selecto, :set) || %{}, :group_by)) != []
     key = if grouped?, do: selecto.domain |> map_value(:source) |> primary_key(), else: []
 
-    filtered =
-      for [_ | _] <- [filters],
-          {:ok, predicate} <- [compile_filter_group(filters, field_types(selecto.domain))],
-          field <- predicate_fields(predicate),
-          do: field
-
-    for field <- filtered ++ Enum.map(List.wrap(key), &to_string/1),
+    for field <- filter_fields(filters, selecto.domain) ++ Enum.map(List.wrap(key), &to_string/1),
         definition = field_definition(selecto, field),
         into: %{},
         do: {field, definition}
+  end
+
+  defp filter_fields(filters, domain) do
+    for [_ | _] <- [filters],
+        {:ok, predicate} <- [compile_filter_group(filters, field_types(domain))],
+        field <- predicate_fields(predicate),
+        uniq: true,
+        do: field
   end
 
   defp field_definition(selecto, field) do
@@ -316,8 +323,15 @@ defmodule SelectoUpdato.QueryEnforcement do
   @doc false
   # A write reads a filter with its own domain. The query's domain may compute a
   # field with the name of a stored column, or read that column as another type.
-  def same_fields(definitions, domain) do
+  # `definitions` are the query's; a field that it doesn't declare means what the
+  # write's own domain makes of it in a read.
+  def same_fields(definitions, filters, domain) do
     types = field_types(domain)
+
+    definitions =
+      if Enum.all?(filter_fields(filters, domain), &is_map_key(definitions, &1)),
+        do: definitions,
+        else: filters |> field_definitions(reader(domain)) |> Map.merge(definitions)
 
     fields =
       for {field, definition} <- definitions,
@@ -330,11 +344,20 @@ defmodule SelectoUpdato.QueryEnforcement do
       else:
         error(
           :query_source_mismatch,
-          "the query reads #{Enum.join(Enum.sort(fields), ", ")} in another way than the write: " <>
+          "a read takes #{Enum.join(Enum.sort(fields), ", ")} in another way than the write: " <>
             "filter by a stored column that both domains declare with the same type and storage",
           %{fields: Enum.sort(fields)}
         )
   end
+
+  # Its columns as a read configures them.
+  defp reader(%{source: %{fields: fields, columns: %{}} = source} = domain)
+       when is_list(fields) do
+    columns = Selecto.Schema.Column.configure_columns(:selecto_root, fields, source, domain)
+    %Selecto{domain: domain, config: %{source: source, columns: columns, joins: %{}}}
+  end
+
+  defp reader(domain), do: %Selecto{domain: domain}
 
   defp definition(column) do
     [:type, :storage, :datetime_storage, :epoch_storage]

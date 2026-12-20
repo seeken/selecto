@@ -42,7 +42,7 @@ defmodule SelectoUpdato.Executor do
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
          :ok <- required_tenant(operation, selecto, opts),
          definitions = QueryEnforcement.field_definitions(limits.filters, selecto),
-         :ok <- QueryEnforcement.same_fields(definitions, operation.domain) do
+         :ok <- QueryEnforcement.same_fields(definitions, limits.filters, operation.domain) do
       engine = Selecto.Tenant.tenant(selecto) || %{}
       filters = List.wrap(Map.get(engine, :required_filters))
 

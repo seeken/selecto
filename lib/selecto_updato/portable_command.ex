@@ -283,6 +283,7 @@ defmodule SelectoUpdato.PortableCommand do
              opts
            ),
          {:ok, command} <- put_post_image(command, operation, contract, context, query_predicate),
+         {:ok, command} <- put_caller_predicates(command, operation, contract, context, opts),
          {:ok, command} <- SelectoUpdato.DocumentAction.compile(operation, command, context),
          {:ok, command} <- Selecto.HostBindings.augment(command, operation, contract) do
       {:ok, command, context}
@@ -376,6 +377,94 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp put_post_image(command, _operation, _contract, _context, _query_predicate),
     do: {:ok, command}
+
+  # The adapter compares the columns of the host's scope as they are stored. The
+  # caller's own conditions on them keep the column's collation, as in a read:
+  # compared as stored, `!=` would reach more rows than the query shows.
+  defp put_caller_predicates(%Command{operation: type} = command, operation, contract, ctx, opts)
+       when type in [:update, :delete] do
+    trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
+    engine = Keyword.get(operation.opts || [], :engine_filters, [])
+    required = List.wrap(map_value(operation.domain, :required_filters))
+    {captured, read} = captured_filters(operation.query_enforcement)
+    bound = Enum.filter(operation.filters, &(&1 in trusted))
+    # A graph names its children by their identity fields.
+    child? = Keyword.has_key?(opts, :graph_bound_fields)
+    # A filter that the host has set as well is the host's, as in a read.
+    own = required ++ engine ++ captured ++ bound
+    written = if child?, do: [], else: Enum.reject(operation.filters, &(&1 in own))
+
+    with {:ok, bound} <- scope_predicates(bound, contract, ctx),
+         {:ok, host} <-
+           QueryEnforcement.compile_scope_filters(
+             required ++ engine ++ captured,
+             operation.domain
+           ),
+         {:ok, read} <- QueryEnforcement.compile_scope_filters(read, operation.domain) do
+      all = conjuncts(command.predicate)
+      host = bound ++ conjuncts(host)
+      exact = scope_fields(operation, contract)
+      # One that binding the tenant has replaced isn't in the command.
+      written = Enum.flat_map(written, &compiled_filter/1)
+
+      caller =
+        (written ++ conjuncts(read))
+        |> Enum.uniq()
+        |> Enum.filter(&(&1 in all and compares?(&1, exact)))
+
+      # Only beside every condition of the host.
+      if Enum.any?(host, &(&1 not in all)),
+        do: {:ok, command},
+        else: {:ok, split_caller_predicates(command, Enum.split_with(caller, &(&1 in host)))}
+    end
+  end
+
+  defp put_caller_predicates(command, _operation, _contract, _context, _opts),
+    do: {:ok, command}
+
+  # A condition that the caller and the host spell differently holds in both ways.
+  # Within :or it is told from the host's. An equality is narrower as the host's.
+  defp split_caller_predicates(command, {shared, own}) do
+    shared = for predicate <- shared, elem(predicate, 0) not in [:eq, :in], do: {:or, [predicate]}
+
+    case own ++ shared do
+      [] ->
+        command
+
+      caller ->
+        metadata = Map.put(command.metadata, :caller_predicates, caller)
+
+        predicate =
+          if shared == [], do: command.predicate, else: {:and, [command.predicate | shared]}
+
+        %{command | predicate: predicate, metadata: metadata}
+    end
+  end
+
+  defp compiled_filter(filter) do
+    case compile_filters([filter]) do
+      {:ok, predicates} -> predicates
+      {:error, _error} -> []
+    end
+  end
+
+  defp captured_filters(nil), do: {[], []}
+
+  defp captured_filters(%{filters: filters} = evidence) do
+    caller = Map.get(evidence, :caller_filters, [])
+    # One guard's ordinary filter may be another's host limit. It is both then.
+    {filters -- (caller -- Map.get(evidence, :host_limits, [])), caller}
+  end
+
+  defp compares?({junction, predicates}, fields) when junction in [:and, :or],
+    do: Enum.any?(predicates, &compares?(&1, fields))
+
+  defp compares?({:not, predicate}, fields), do: compares?(predicate, fields)
+
+  defp compares?({operator, left, right}, fields) when operator in [:eq, :neq, :in],
+    do: Enum.any?([left, right], &(match?({:field, _}, &1) and field_id(elem(&1, 1)) in fields))
+
+  defp compares?(_predicate, _fields), do: false
 
   # An assignment to a key column moves the row out from under the re-read
   # by key, unless the update's own predicate pins that column to the same
@@ -554,6 +643,7 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   @doc false
+  def conjuncts(nil), do: []
   def conjuncts({:and, filters}) when is_list(filters), do: Enum.flat_map(filters, &conjuncts/1)
   def conjuncts(filter), do: [filter]
 

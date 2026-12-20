@@ -24,7 +24,8 @@ defmodule SelectoUpdato.QueryEnforcement.RowSources do
   @scalars ~w(date time datetime julianday strftime unixepoch date_format to_char to_timestamp
               isfinite if iif decode ifnull instr hex md5 printf typeof interval json_extract
               json_object json_array json_type jsonb_typeof jsonb_array_length
-              jsonb_build_object jsonb_build_array to_jsonb)
+              jsonb_build_object jsonb_build_array to_jsonb btrim split_part
+              regexp_replace)
 
   @directions [
     :asc,
