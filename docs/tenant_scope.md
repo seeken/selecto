@@ -380,8 +380,16 @@ A root that declares no tenant takes a bound one for its children alone. Name th
 column, as in `Selecto.with_tenant(engine, %{tenant_id: 8, tenant_field: "tenant_id"})`;
 without a name it is `tenant_id`, and `with_tenant(engine, 8)` raises. Each child is
 limited on the column of that name, if it has one, and on the tenant column that it
-declares itself. The root is not limited: a write still changes another tenant's
-order, also in a batch, unless the host filters the orders as well.
+declares itself. The root must be limited too, as for a read: unless the host
+filters the orders as well, such as with `host_filter/2` on their column, an update,
+delete or upsert is refused with `:missing_tenant_scope`, wherever the tenant comes
+from (the engine, the operation, the context or the options). A host limit whose
+values leave out the tenant is refused with `:tenant_mismatch`, and one with more
+values than the tenant holds the write to the tenant's rows. An insert that gives the
+tenant's column another tenant's value is refused with `:tenant_mismatch`; one that
+gives the tenant, or no value for that column, is written. A tenant on a column that
+the root has not got binds no write, nor an insert unless the tenant's required
+filters govern it.
 
 ### References to other relations
 

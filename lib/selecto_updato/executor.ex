@@ -42,12 +42,136 @@ defmodule SelectoUpdato.Executor do
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
          :ok <- required_tenant(operation, selecto, opts),
          definitions = QueryEnforcement.field_definitions(limits.filters, selecto),
-         :ok <- QueryEnforcement.same_fields(definitions, limits.filters, operation.domain) do
+         :ok <- QueryEnforcement.same_fields(definitions, limits.filters, operation.domain),
+         {:ok, limits} <- bindable_tenant(operation, selecto, limits, opts) do
       engine = Selecto.Tenant.tenant(selecto) || %{}
       filters = List.wrap(Map.get(engine, :required_filters))
 
       {:ok, limit_by_engine(operation, limits), Keyword.put(opts, :graph_engine_filters, filters)}
     end
+  end
+
+  # A tenant id that the root cannot take, as it declares no tenant, limits no row of
+  # the root, whether the engine, the operation, the context or the options bring
+  # it. A write is refused, as a read is, unless the root has the tenant's column, or
+  # it inserts and the tenant's required filters govern it.
+  # One that changes rows is refused unless the host limits the root to values of
+  # that column that include the tenant, and it is then held to the tenant's rows.
+  # An insert changes no row, but it may not give that column another tenant.
+  defp bindable_tenant(operation, selecto, limits, opts) do
+    tenants = [
+      Selecto.Tenant.tenant(selecto),
+      SelectoUpdato.Tenant.tenant(operation),
+      SelectoUpdato.Tenant.execution_context_tenant(Keyword.get(opts, :context, %{})),
+      SelectoUpdato.Tenant.normalize_context(Keyword.get(opts, :tenant)),
+      %{tenant_id: Keyword.get(opts, :tenant_id), tenant_field: Keyword.get(opts, :tenant_field)}
+    ]
+
+    governed? = Enum.any?(tenants, &(is_map(&1) and List.wrap(&1[:required_filters]) != []))
+
+    if root_tenant(operation) do
+      {:ok, limits}
+    else
+      Enum.reduce_while(tenants, {:ok, limits}, fn
+        %{tenant_id: id} = tenant, {:ok, limits} when not is_nil(id) ->
+          field = to_string(tenant[:tenant_field] || "tenant_id")
+
+          case unbound_tenant(operation, limits, governed?, field, id) do
+            :ok -> {:cont, {:ok, limits}}
+            {:limit, filter} -> {:cont, {:ok, %{limits | filters: limits.filters ++ [filter]}}}
+            error -> {:halt, error}
+          end
+
+        _none, acc ->
+          {:cont, acc}
+      end)
+    end
+  end
+
+  defp unbound_tenant(operation, limits, governed?, field, id) do
+    {sets, _rest} = Selecto.Tenant.column_conditions(limits.filters, field)
+
+    cond do
+      not root_column?(operation, field) and
+          (operation.type != :insert or not governed?) ->
+        unbindable(field)
+
+      not root_column?(operation, field) ->
+        :ok
+
+      Enum.any?(sets, fn set -> not Enum.any?(set, &same_id?(&1, id)) end) ->
+        tenant_refusal(
+          "the host limits #{field} to values that leave out the tenant",
+          :host_limit_excludes_tenant,
+          field
+        )
+
+      operation.type == :insert ->
+        if Enum.any?(inserted(operation, field), &(not is_nil(&1) and not same_id?(&1, id))),
+          do:
+            tenant_refusal(
+              "the insert gives #{field} another tenant",
+              :inserts_other_tenant,
+              field
+            ),
+          else: :ok
+
+      sets == [] ->
+        unbindable(field)
+
+      true ->
+        {:limit, {field, id}}
+    end
+  end
+
+  defp unbindable(field) do
+    {:error,
+     Error.new(
+       :missing_tenant_scope,
+       "the tenant is not bindable to the root of the write; declare #{field} as " <>
+         "the root's tenant_field, or limit the root by it with host_filter/2",
+       details: %{
+         code: :missing_tenant_scope,
+         reason: :tenant_field_not_on_root,
+         tenant_field: field
+       }
+     )}
+  end
+
+  defp root_column?(%Operation{domain: domain}, field) do
+    source = (is_map(domain) && Map.get(domain, :source)) || %{}
+
+    Enum.any?(
+      List.wrap(Map.get(source, :fields)) ++ Map.keys(Map.get(source, :columns) || %{}),
+      &(to_string(&1) == field)
+    )
+  end
+
+  defp same_id?(value, id), do: to_string(value) == to_string(id)
+
+  defp inserted(%Operation{attrs: attrs}, field) do
+    for row <- List.wrap(attrs),
+        is_map(row),
+        {key, value} <- row,
+        to_string(key) == field,
+        do: value
+  end
+
+  defp tenant_refusal(message, reason, field) do
+    {:error,
+     Error.new(:tenant_mismatch, message,
+       details: %{code: :tenant_mismatch, reason: reason, tenant_field: field}
+     )}
+  end
+
+  # The column on which the root takes a tenant: its tenant_field, else the field of
+  # its writes.scope.tenant.
+  defp root_tenant(%Operation{domain: domain} = operation) do
+    declared_tenant_field(operation) ||
+      case is_map(domain) && SelectoUpdato.WriteContract.tenant_scope(domain) do
+        %{} = scope -> Map.get(scope, :field, :tenant_id)
+        _none -> nil
+      end
   end
 
   defp limit_by_engine(operation, limits) do

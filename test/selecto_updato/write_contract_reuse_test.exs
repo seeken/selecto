@@ -201,15 +201,24 @@ defmodule SelectoUpdato.WriteContractReuseTest do
       opts = [context: %{tenant_id: 3}]
 
       operations = [
-        insert(domain(), %{name: "a", tenant_id: 1}),
+        insert(domain(), %{name: "a", tenant_id: 3}),
         insert(scoped, %{name: "b"}),
-        update(other, %{name: "c"}),
+        insert(other, %{name: "c"}),
         delete(scoped),
         update(scoped, %{name: "d"}),
-        delete(other),
-        insert(scoped, %{name: "e", tenant_id: 3}),
-        delete(domain())
+        insert(scoped, %{name: "e", tenant_id: 3})
       ]
+
+      # The tenant of the context limits no row of a root that declares none, and an
+      # insert there may not give another tenant.
+      for {unscoped, type} <- [
+            {update(other, %{name: "c"}), :missing_tenant_scope},
+            {delete(domain()), :missing_tenant_scope},
+            {insert(domain(), %{name: "f", tenant_id: 1}), :tenant_mismatch}
+          ] do
+        assert {:error, %{type: ^type}} = run(operations ++ [unscoped], opts)
+        refute_received {:written, _batch}
+      end
 
       assert {:ok, _results} = run(operations, opts)
       assert_received {:written, %Batch{commands: commands}}
@@ -227,7 +236,7 @@ defmodule SelectoUpdato.WriteContractReuseTest do
       assert commands === alone
 
       assert Enum.map(commands, &Map.has_key?(&1.metadata, :tenant_fields)) ==
-               [false, true, false, true, true, false, true, false]
+               [false, true, false, true, true, true]
     end
 
     test "refuses the member its own domain refuses, wherever it stands" do
