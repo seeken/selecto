@@ -34,6 +34,22 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
       end
     end
 
+    test "a tenant id in text is the integer that the referenced column holds" do
+      write = fn id ->
+        orders_domain()
+        |> Map.update!(:writes, &Map.delete(&1, :scope))
+        |> Map.put(:required_filters, [{"site_id", id}])
+        |> SelectoUpdato.new()
+        |> SelectoUpdato.filter({:id, 1})
+        |> SelectoUpdato.update(%{customer_id: 2})
+      end
+
+      assert [%{tenant_value: 10}] = guards(write.("10"))
+
+      assert {:error, %Error{details: %{code: :unbound_reference_tenant}}} =
+               PortableCommand.compile(write.("ten"))
+    end
+
     test "tenant columns travel in the metadata and a text tenant keeps the exact guard" do
       # MySQL-family adapters compare these columns by their stored bytes; the
       # domain types site_id as text here, so the guard carries no opt-out.

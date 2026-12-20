@@ -369,9 +369,8 @@ written within that filter:
 To limit the children without that, declare the child's tenant column as the
 root's `tenant_field` too, and filter by it.
 
-Only the host and the domain of the root limit children this way. The
-`required_filters` of a child's own domain limit that child, but not the children
-below it: bind the tenant to limit those.
+The `required_filters` of a child's own domain limit the children below it in the same
+way: the child is their root.
 
 A root that declares no tenant takes a bound one for its children alone. Name the
 column, as in `Selecto.with_tenant(engine, %{tenant_id: 8, tenant_field: "tenant_id"})`;
@@ -379,6 +378,20 @@ without a name it is `tenant_id`, and `with_tenant(engine, 8)` raises. Each chil
 limited on the column of that name, if it has one, and on the tenant column that it
 declares itself. The root is not limited: a write still changes another tenant's
 order, also in a batch, unless the host filters the orders as well.
+
+### References to other relations
+
+A row that is written may refer to a row of a relation with a `tenant_field`, such as
+an order to its contact, through an association's key or a declared foreign key. That
+row has to be of the bound tenant, and its tenant has to be among the ids of every
+filter of the host and of the domain on that column and on the root's `tenant_field`.
+Under `{"tenant_id", {:in, [1, 2]}}` an order can take the contacts of both. The
+limits of an order hold for what its lines refer to as well. Where
+such a filter names no ids, as `{"tenant_id", {:!=, 3}}`, or no id is in all of them,
+the write is refused with `unbound_reference_tenant`. Where the bound tenant is the
+root's own, the filters on that column hold already. A relation that declares no
+`tenant_field` is not limited, and without any limit neither is an association; a
+declared foreign key to a tenant's relation always needs a bound tenant.
 
 ## Raw fragments
 

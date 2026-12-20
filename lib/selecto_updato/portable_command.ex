@@ -70,6 +70,7 @@ defmodule SelectoUpdato.PortableCommand do
       :collection_delete_missing,
       :graph_root_tenant,
       :graph_engine_filters,
+      :graph_limits,
       :rule_candidate_types,
       :rule_candidate_relation,
       :rule_candidate_dependency_fields,
@@ -2398,6 +2399,124 @@ defmodule SelectoUpdato.PortableCommand do
     |> Enum.map(&(&1 |> String.split(".") |> List.last()))
   end
 
+  # The tenants whose rows a write may refer to: the bound one, and within it those
+  # that the host and the domain allow, on the root's own tenant column and on a
+  # column with the name of the referenced one. The limits of the rows above a
+  # nested one hold for what it refers to as well. `nil` when nothing limits them.
+  #
+  # An association that pairs a column of the row with the referenced one, by
+  # `source_scope_key` and `target_scope_key`, takes the ids of that column alone:
+  # those it is limited or bound to, else the value that the write assigns it.
+  defp reference_tenant(operation, contract, relation, tenant_field, context, pair \\ nil) do
+    column = field_id(tenant_field)
+    {declared, limits} = graph_host_limits(operation, contract)
+    trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
+    above = Keyword.get(operation.opts || [], :limits_above, [])
+    bound = context[:tenant_id]
+
+    {names, tenant_id} =
+      case pair do
+        nil ->
+          {&[column, List.first(&1)], bound}
+
+        {source, _value} ->
+          held? = source in bound_columns(declared, contract, context)
+          {fn _columns -> [source] end, if(held?, do: bound)}
+      end
+
+    {sets, others} =
+      [{declared, limits ++ Enum.flat_map(trusted, &conjuncts/1)} | above]
+      |> Enum.flat_map(&conditions_on(&1, names, bound))
+      |> Enum.unzip()
+
+    sets = if tenant_id, do: [[tenant_id] | Enum.concat(sets)], else: Enum.concat(sets)
+
+    case {sets, Enum.concat(others), pair} do
+      {[], [], _pair} when is_nil(bound) -> {:ok, nil}
+      {[], [], {source, nil}} -> unbound_reference(relation, source)
+      {[], [], {_source, value}} -> reference_guard(operation, relation, column, [value])
+      {[_ | _], [], _pair} -> reference_guard(operation, relation, column, common_ids(sets))
+      _other -> unbound_reference(relation, column)
+    end
+  end
+
+  # A bound row is its tenant's and lies within these limits, so its own tenant
+  # column is settled.
+  defp conditions_on({declared, filters}, names, bound) do
+    own = List.first(declared)
+    settled = if bound, do: own
+
+    for name <- Enum.uniq(names.(declared)),
+        name not in [nil, settled],
+        do: Selecto.Tenant.column_conditions(filters, name)
+  end
+
+  # The columns that a bound tenant holds: the root's own tenant column, the one
+  # that the tenant names and the one that a graph child takes it on.
+  defp bound_columns(declared, contract, context) do
+    [List.first(declared), context[:tenant_field], contract.scope[:root_tenant_column]]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(&field_id/1)
+  end
+
+  # An id is the same as a number and as text.
+  defp common_ids([first | sets]) do
+    sets = Enum.map(sets, &MapSet.new(&1, fn id -> to_string(id) end))
+
+    first
+    |> Enum.filter(fn id -> Enum.all?(sets, &(to_string(id) in &1)) end)
+    |> Enum.uniq()
+  end
+
+  # The ids as the referenced column holds them.
+  defp reference_guard(_operation, relation, column, []), do: unbound_reference(relation, column)
+
+  defp reference_guard(operation, relation, column, ids) do
+    type =
+      operation.domain
+      |> ExactCompare.relations_for_table(relation)
+      |> Enum.map(&ExactCompare.declared_type_of(&1, column))
+      |> Enum.uniq()
+
+    typed = Enum.map(ids, &reference_id(&1, type))
+
+    cond do
+      :error in typed -> invalid_reference_id(relation, column)
+      match?([_], typed) -> {:ok, guard_tenant(operation.domain, column, hd(typed))}
+      true -> {:ok, guard_tenant(operation.domain, column, Enum.uniq(typed))}
+    end
+  end
+
+  defp reference_id(id, [type]) when type in [:integer, :id] and is_binary(id) do
+    Selecto.Builder.Sql.Where.typed_value(type, id)
+  rescue
+    _refusal in Selecto.Builder.ScopeRefusal -> :error
+  end
+
+  defp reference_id(id, [type]) when type in [:string, :text] and is_number(id),
+    do: to_string(id)
+
+  defp reference_id(id, _type), do: id
+
+  defp invalid_reference_id(relation, column) do
+    {:error,
+     Error.new(
+       :missing_tenant_scope,
+       "a tenant limit names an id that #{relation}.#{column} cannot hold",
+       details: %{code: :unbound_reference_tenant, relation: relation, tenant_field: column}
+     )}
+  end
+
+  defp unbound_reference(relation, column) do
+    {:error,
+     Error.new(
+       :missing_tenant_scope,
+       "the limits of this write name no tenant whose #{relation} rows it may refer to; " <>
+         "limit #{column} by a value or an :in list, or bind the tenant",
+       details: %{code: :unbound_reference_tenant, relation: relation, tenant_field: column}
+     )}
+  end
+
   # A reference guard's tenant binding. `tenant_exact: false` when the domain
   # types the tenant column as a value that compares exactly already
   # everywhere it declares it (MySQL-family adapters keep the plain
@@ -2658,8 +2777,8 @@ defmodule SelectoUpdato.PortableCommand do
                details: %{relation: relation, tenant_field: tenant_field}
              )}
 
-          tenant_id ->
-            {:ok, guard_tenant(operation.domain, tenant_field, tenant_id)}
+          _tenant_id ->
+            reference_tenant(operation, contract, relation, tenant_field, context)
         end
 
       :shared ->
@@ -2833,6 +2952,7 @@ defmodule SelectoUpdato.PortableCommand do
       end
 
     root = %{
+      untenanted_keys: untenanted_keys(declared, operation.domain, contract),
       table: relation_table(contract.source),
       relation: to_string(SelectoUpdato.WriteContract.relation_name(contract.source)),
       source: contract.source,
@@ -2884,7 +3004,7 @@ defmodule SelectoUpdato.PortableCommand do
 
     with true <- field_name?(owner_key) and field_name?(related_key),
          field = field_id(owner_key),
-         false <- Map.has_key?(declared, field) or field in root.primary_keys,
+         false <- declared?(declared, root, field, association) or field in root.primary_keys,
          %{value: value} when value != {:literal, nil} <- assignment_for(assignments, field),
          false <- is_nil(table) or not is_nil(Core.map_value(association, :through)),
          false <- values_backed?(association, target),
@@ -2899,7 +3019,8 @@ defmodule SelectoUpdato.PortableCommand do
             do: :undeclared_relation,
             else: association_tenancy(association, target, table, root)
           ),
-        relation_name: to_string(Core.map_value(association, :table))
+        relation_name: to_string(Core.map_value(association, :table)),
+        pair: scope_pair(association, assignments)
       }
     else
       _not_a_reference -> nil
@@ -2907,6 +3028,37 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   defp association_reference(_association, _schemas, _declared, _root, _assignments), do: nil
+
+  # A declared foreign key settles the reference, unless it names no tenant and the
+  # association pairs the row with the referenced one.
+  defp declared?(declared, root, field, association) do
+    Map.has_key?(declared, field) and
+      not (field in root.untenanted_keys and not is_nil(scope_pair(association, [])))
+  end
+
+  # The column of the row that `source_scope_key` pairs with the referenced one, and
+  # the value that the write assigns it.
+  defp scope_pair(association, assignments) do
+    source = Core.map_value(association, :source_scope_key)
+
+    if field_name?(source) and field_name?(Core.map_value(association, :target_scope_key)) do
+      source = field_id(source)
+
+      case assignment_for(assignments, source) do
+        %{value: {:literal, value}} -> {source, value}
+        _other -> {source, nil}
+      end
+    end
+  end
+
+  # The declared foreign keys whose referenced relation names no tenant.
+  defp untenanted_keys(declared, domain, contract) do
+    for {field, spec} <- declared,
+        references = spec_value(spec, :references),
+        is_map(references),
+        referenced_tenant_field(domain, contract, references) == :undeclared,
+        do: field_id(field)
+  end
 
   # An association's `table:` fallback names a relation like a reference does: the root's, a schema's, or, with schemas declared, nothing known.
   defp association_table(association, root, schemas) do
@@ -2952,19 +3104,15 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp association_reference_guard(
          %{tenancy: {:tenant, tenant_field}} = reference,
-         domain,
-         _contract,
+         operation,
+         contract,
          context
        ) do
-    case context[:tenant_id] do
-      nil ->
-        {:ok, nil}
+    %{relation: relation, pair: pair} = reference
 
-      tenant_id ->
-        {:ok,
-         reference
-         |> Map.drop([:tenancy, :relation_name])
-         |> Map.merge(guard_tenant(domain, tenant_field, tenant_id))}
+    with {:ok, %{} = tenant} <-
+           reference_tenant(operation, contract, relation, tenant_field, context, pair) do
+      {:ok, reference |> Map.drop([:tenancy, :relation_name, :pair]) |> Map.merge(tenant)}
     end
   end
 
@@ -2973,7 +3121,7 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp association_reference_guard(
          %{tenancy: :undeclared} = reference,
-         _domain,
+         _operation,
          contract,
          context
        ) do
@@ -3642,7 +3790,7 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   defp association_guard_step(reference, operation, contract, context, guards) do
-    case association_reference_guard(reference, operation.domain, contract, context) do
+    case association_reference_guard(reference, operation, contract, context) do
       {:ok, nil} -> {:cont, {:ok, guards}}
       {:ok, guard} -> {:cont, {:ok, [guard | guards]}}
       {:error, error} -> {:halt, {:error, error}}

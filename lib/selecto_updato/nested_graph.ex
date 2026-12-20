@@ -95,17 +95,10 @@ defmodule SelectoUpdato.NestedGraph do
              PortableCommand.graph_root_tenant(root_operation, context, known)
            )
            |> Keyword.put(
-             :graph_host_limits,
-             PortableCommand.graph_host_limits(root_operation, contract)
-           )
-           |> Keyword.put(
              :graph_tenant_filters,
              PortableCommand.graph_tenant_filters(root_operation, contract)
            )
-           |> Keyword.put(
-             :graph_tenant_limits,
-             PortableCommand.graph_tenant_limits(root_operation, contract, context)
-           ),
+           |> limit_children(root_operation, contract, nil),
          {:ok, child_nodes} <-
            compile_relationships(
              operation.domain,
@@ -498,7 +491,12 @@ defmodule SelectoUpdato.NestedGraph do
              child_domain,
              child_contract,
              node_id,
-             opts,
+             limit_children(
+               opts,
+               %Operation{domain: value(spec, :domain)},
+               child_contract,
+               SelectoUpdato.WriteContract.relation_name(child_contract.source)
+             ),
              depth
            ) do
       {:ok, [node | descendant_nodes]}
@@ -711,6 +709,7 @@ defmodule SelectoUpdato.NestedGraph do
              SelectoUpdato.row_revision(child_operation, Map.get(entry, :row_revision)),
            {:ok, child_operation} <-
              bind_trusted_scope(child_operation, child_domain, opts, row_path),
+           child_operation = limit_references(child_operation, opts),
            child_opts =
              opts
              |> Keyword.put(:graph_bound_fields, [child_key])
@@ -1188,8 +1187,22 @@ defmodule SelectoUpdato.NestedGraph do
       else: :ok
   end
 
-  # The limits of the root on its tenant columns are required filters of each
-  # child that has such a column, so it is read, written and cleaned up under
+  # Below a write, its limits hold its children, next to those from above. A child
+  # names its relation, the root nil.
+  defp limit_children(opts, operation, contract, relation) do
+    context = Keyword.fetch!(opts, :context)
+    tenant = PortableCommand.graph_tenant_limits(operation, contract, context)
+    limits = {tenant, PortableCommand.graph_host_limits(operation, contract), relation}
+    Keyword.update(opts, :graph_limits, [limits], &(&1 ++ [limits]))
+  end
+
+  defp limit_references(operation, opts) do
+    above = for {_tenant, host, _relation} <- Keyword.fetch!(opts, :graph_limits), do: host
+    %{operation | opts: Keyword.put(operation.opts || [], :limits_above, above)}
+  end
+
+  # The limits of each parent above on its tenant columns are required filters of
+  # each child that has such a column, so it is read, written and cleaned up under
   # them.
   defp child_domain(spec, opts, path) do
     case value(spec, :domain) do
@@ -1198,7 +1211,7 @@ defmodule SelectoUpdato.NestedGraph do
              {:ok, limits} <- carried_limits(contract, opts, path),
              {:ok, filters} <- carried_filters(contract, opts, path),
              {:ok, others} <- tenant_of_child(contract, limits, filters, opts, path) do
-          limit_domain(domain, contract, limits ++ filters ++ others)
+          limit_domain(domain, contract, Enum.uniq(limits ++ filters ++ others))
         end
 
       _other ->
@@ -1212,10 +1225,21 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp carried_limits(contract, opts, path) do
-    limits = Keyword.fetch!(opts, :graph_tenant_limits)
+    opts
+    |> Keyword.fetch!(:graph_limits)
+    |> flat_map_ok(fn {tenant, _host, _relation} ->
+      with {:error, column} <- PortableCommand.carry_tenant_limits(tenant, contract),
+           do: unbound_limit([column], path)
+    end)
+  end
 
-    with {:error, column} <- PortableCommand.carry_tenant_limits(limits, contract),
-         do: unbound_limit([column], path)
+  defp flat_map_ok(list, fun) do
+    Enum.reduce_while(list, {:ok, []}, fn item, {:ok, results} ->
+      case fun.(item) do
+        {:ok, more} -> {:cont, {:ok, results ++ more}}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   # A child that has none of a filter's columns belongs to its parent.
@@ -1242,13 +1266,20 @@ defmodule SelectoUpdato.NestedGraph do
      )}
   end
 
-  # What the host says about a column of the root that a child declares as its
+  # What the host says about a column of a parent that a child declares as its
   # tenant was meant for the child too. The ids that the child is held to, by the
-  # bound tenant or by the root's own tenant column, have to lie within it.
+  # bound tenant or by a parent's own tenant column, have to lie within it.
   # Without any, a trusted filter that allows only some ids of the column holds
   # the child, together with the host's. Anything else is refused.
   defp tenant_of_child(contract, limits, filters, opts, path) do
-    {declared, host} = Keyword.fetch!(opts, :graph_host_limits)
+    opts
+    |> Keyword.fetch!(:graph_limits)
+    |> flat_map_ok(fn {_tenant, host, relation} ->
+      tenant_under(host, relation, contract, limits, filters, opts, path)
+    end)
+  end
+
+  defp tenant_under({declared, host}, relation, contract, limits, filters, opts, path) do
     columns = PortableCommand.tenant_columns(contract)
 
     trusted =
@@ -1258,7 +1289,7 @@ defmodule SelectoUpdato.NestedGraph do
     # The trusted filters reach the child by themselves.
     host = host -- Enum.flat_map(trusted, &PortableCommand.conjuncts/1)
 
-    # A root that declares no tenant has none to carry.
+    # A parent that declares no tenant has none to carry.
     {left, named} =
       if declared == [], do: {host, trusted}, else: {host -- filters, trusted ++ filters}
 
@@ -1275,16 +1306,16 @@ defmodule SelectoUpdato.NestedGraph do
           {:cont, {:ok, carried}}
 
         ids = allowed_ids(held, column, type) ->
-          if Enum.all?(limits, &within?(ids, &1, column, type)),
+          if Enum.all?(limits, &within?(ids, &1, column, type, relation)),
             do: {:cont, {:ok, carried}},
-            else: {:halt, unbound_tenant(column, declared, path)}
+            else: {:halt, unbound_tenant(column, declared, relation, path)}
 
         allowed_ids(named, column, type) &&
             Enum.all?(carry, &PortableCommand.reads_only_field?(&1, column)) ->
           {:cont, {:ok, carried ++ carry}}
 
         true ->
-          {:halt, unbound_tenant(column, declared, path)}
+          {:halt, unbound_tenant(column, declared, relation, path)}
       end
     end)
   end
@@ -1312,7 +1343,19 @@ defmodule SelectoUpdato.NestedGraph do
     end
   end
 
-  defp within?(ids, limit, column, type) do
+  # A child above that is held to one tenant has rows of that tenant only, or none,
+  # whatever else its own filters say.
+  defp within?(ids, limit, column, type, relation) when not is_nil(relation) do
+    case {MapSet.to_list(ids), Selecto.Tenant.column_conditions([limit], column)} do
+      {[id], {sets, _rest}} ->
+        Enum.all?(sets, &(id in MapSet.new(&1, fn id -> typed_id(id, type) end)))
+
+      _other ->
+        within?(ids, limit, column, type, nil)
+    end
+  end
+
+  defp within?(ids, limit, column, type, nil) do
     with {[_ | _], []} <- Selecto.Tenant.column_conditions([limit], column),
          limit_ids when not is_nil(limit_ids) <- allowed_ids([limit], column, type) do
       MapSet.subset?(ids, limit_ids)
@@ -1337,19 +1380,21 @@ defmodule SelectoUpdato.NestedGraph do
     _refusal in ScopeRefusal -> id
   end
 
-  defp unbound_tenant(column, declared, path) do
+  defp unbound_tenant(column, declared, relation, path) do
+    parent = if relation, do: "the domain of #{relation}", else: "the root"
+
     remedy =
       if declared == [],
         do:
           "bind the tenant with Selecto.with_tenant(engine, %{tenant_id: id, " <>
             "tenant_field: #{inspect(column)}}) or the write's context, or declare " <>
-            "#{column} as the root's tenant_field and filter by it",
-        else: "declare #{column} as the tenant of the root too, and filter by it"
+            "#{column} as the tenant_field of #{parent} and filter by it",
+        else: "declare #{column} as the tenant of #{parent} too, and filter by it"
 
     {:error,
      Error.new(
        :missing_tenant_scope,
-       "the filters on the root do not limit the tenant of " <>
+       "the filters on #{if relation, do: relation, else: "the root"} do not limit the tenant of " <>
          "#{inspect(Enum.map_join(path, ".", &to_string/1))}; #{remedy}",
        details: %{code: :unbound_child_tenant, path: path, fields: [column]}
      )}
