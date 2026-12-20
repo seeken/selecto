@@ -649,4 +649,66 @@ defmodule Selecto.TenantTest do
 
     assert length(aliases) == 1
   end
+
+  describe "a tenant id of another type" do
+    defp limited(tenant, type \\ :integer, opts \\ []) do
+      domain = %{
+        name: "Accounts",
+        source: %{
+          source_table: "accounts",
+          primary_key: :id,
+          fields: [:id, :tenant_id],
+          columns: %{id: %{type: :integer}, tenant_id: %{type: type}},
+          associations: %{},
+          tenant_field: :tenant_id
+        },
+        schemas: %{},
+        joins: %{}
+      }
+
+      domain
+      |> Selecto.configure!(nil, validate: false)
+      |> Selecto.with_tenant(tenant)
+      |> Selecto.Tenant.apply_tenant_scope(opts)
+      |> Selecto.select(["id"])
+      |> Selecto.to_sql()
+      |> elem(1)
+    end
+
+    test "limits the query when it is a Decimal or an atom" do
+      for {id, type, bound} <- [
+            {Decimal.new(5), :integer, 5},
+            {Decimal.new("5.00"), :integer, 5},
+            {Decimal.new("5.5"), :decimal, "5.5"},
+            {:five, :string, "five"},
+            {5, :integer, 5}
+          ],
+          tenant <- [id, %{tenant_id: id}, %{"id" => id}, [tenant_id: id]] do
+        assert limited(tenant, type) == [bound]
+        assert Selecto.Tenant.normalize_context(tenant).tenant_id == bound
+        assert SelectoUpdato.Tenant.normalize_context(tenant).tenant_id == bound
+      end
+    end
+
+    test "is refused when nothing can be compared with it" do
+      for id <- [true, false, ~D[2026-01-05], %{}, [5], {5}, Decimal.new("NaN"), self()] do
+        for normalize <- [
+              &Selecto.Tenant.normalize_context/1,
+              &SelectoUpdato.Tenant.normalize_context/1,
+              &limited(&1)
+            ] do
+          error = assert_raise Selecto.Error, fn -> normalize.(%{tenant_id: id}) end
+          assert error.details.code == :invalid_tenant_id
+        end
+      end
+
+      for tenant <- [true, false, ~D[2026-01-05], {5}, Decimal.new("Infinity")] do
+        assert_raise Selecto.Error, ~r/a tenant id must be/, fn -> limited(tenant) end
+      end
+
+      assert_raise Selecto.Error, ~r/a tenant id must be/, fn ->
+        limited(nil, :integer, tenant_id: ~D[2026-01-05])
+      end
+    end
+  end
 end

@@ -62,7 +62,10 @@ defmodule SelectoUpdato.Tenant do
 
         tenant_field = tenant_field(operation, opts)
 
-        tenant_id = Keyword.get(opts, :tenant_id, Map.get(context, :tenant_id))
+        tenant_id =
+          opts
+          |> Keyword.get(:tenant_id, Map.get(context, :tenant_id))
+          |> Selecto.Tenant.identity!()
 
         if is_nil(tenant_id) do
           operation
@@ -320,12 +323,18 @@ defmodule SelectoUpdato.Tenant do
     end
   end
 
-  @spec normalize_context(map() | keyword() | String.t() | atom() | nil) ::
+  @spec normalize_context(map() | keyword() | String.t() | number() | Decimal.t() | atom() | nil) ::
           tenant_context() | nil
   def normalize_context(nil), do: nil
 
-  def normalize_context(tenant_id) when is_binary(tenant_id) or is_atom(tenant_id) do
-    %{tenant_id: to_string(tenant_id), tenant_field: @default_tenant_field, required_filters: []}
+  def normalize_context(tenant_id)
+      when not is_map(tenant_id) and not is_list(tenant_id)
+      when is_struct(tenant_id, Decimal) do
+    %{
+      tenant_id: Selecto.Tenant.identity!(tenant_id),
+      tenant_field: @default_tenant_field,
+      required_filters: []
+    }
   end
 
   def normalize_context(tenant_context) when is_list(tenant_context) do
@@ -335,9 +344,12 @@ defmodule SelectoUpdato.Tenant do
   end
 
   def normalize_context(tenant_context) when is_map(tenant_context) do
+    Selecto.Tenant.ensure_identity!(tenant_context)
+
     tenant_id_sources =
-      map_identity_sources(tenant_context, :tenant_id) ++
-        map_identity_sources(tenant_context, :id)
+      (map_identity_sources(tenant_context, :tenant_id) ++
+         map_identity_sources(tenant_context, :id))
+      |> Enum.map(fn {source, value} -> {source, Selecto.Tenant.identity!(value)} end)
 
     tenant_field_sources =
       tenant_context
@@ -364,8 +376,6 @@ defmodule SelectoUpdato.Tenant do
     normalized = Map.merge(normalized, Map.take(tenant_context, [:prefix, "prefix"]))
     add_identity_conflicts(normalized, conflicts)
   end
-
-  def normalize_context(_), do: nil
 
   defp map_get(map, key) when is_map(map) and is_atom(key) do
     string_key = Atom.to_string(key)
@@ -409,10 +419,12 @@ defmodule SelectoUpdato.Tenant do
   end
 
   defp tenant_context_from_map(context) when is_map(context) do
+    field = map_get(context, :tenant_field)
+
     nested_contexts =
       context
       |> map_identity_sources(:tenant)
-      |> Enum.map(fn {_source, tenant_context} -> normalize_context(tenant_context) end)
+      |> Enum.map(fn {_source, tenant} -> nested_context(tenant, field) end)
 
     direct_context =
       context
@@ -428,6 +440,13 @@ defmodule SelectoUpdato.Tenant do
       merge_tenant_context(accumulated, tenant_context)
     end)
   end
+
+  # A bare id is on the field that the context names beside it.
+  defp nested_context(tenant, field)
+       when not is_nil(field) and not is_map(tenant) and not is_list(tenant),
+       do: normalize_context(%{tenant_id: tenant, tenant_field: field})
+
+  defp nested_context(tenant, _field), do: normalize_context(tenant)
 
   defp record_tenant_context_conflict(%Operation{} = operation, opts) do
     operation_context = operation |> tenant() |> normalize_context()
@@ -514,7 +533,9 @@ defmodule SelectoUpdato.Tenant do
         keyword
         |> Keyword.get_values(key)
         |> Enum.with_index()
-        |> Enum.map(fn {value, index} -> {{key, index}, value} end)
+        |> Enum.map(fn {value, index} ->
+          {{key, index}, Selecto.Tenant.identity!(value)}
+        end)
       end)
 
     tenant_field_sources =

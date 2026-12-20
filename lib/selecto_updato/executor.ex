@@ -49,7 +49,12 @@ defmodule SelectoUpdato.Executor do
   end
 
   defp limit_by_engine(operation, limits) do
-    case limits.filters -- Map.get(operation.query_enforcement || %{}, :filters, []) do
+    # What the guarding queries already hold the write to. An equal filter of the
+    # caller's is not among their host limits.
+    evidence = Map.merge(%{filters: [], host_limits: []}, operation.query_enforcement || %{})
+    applied = Enum.filter(evidence.host_limits, &(&1 in evidence.filters))
+
+    case limits.filters -- applied do
       [] ->
         operation
 

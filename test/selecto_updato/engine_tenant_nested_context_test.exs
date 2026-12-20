@@ -72,6 +72,27 @@ defmodule SelectoUpdato.EngineTenantNestedContextTest do
     assert {:ok, _context} = Tenant.resolve_trusted_context(operation(), context)
   end
 
+  test "a bare id keeps its field each time a nested write resolves the context" do
+    write = SelectoUpdato.new(domain())
+
+    for id <- ["acme", 8],
+        context <- [
+          %{tenant_id: id, tenant_field: :site_id},
+          %{tenant: id, tenant_field: "site_id"}
+        ] do
+      assert {:ok, once} = Tenant.resolve_trusted_context(write, context)
+      assert {:ok, twice} = Tenant.resolve_trusted_context(write, once)
+      assert {twice.tenant_id, to_string(twice.tenant_field)} == {id, "site_id"}
+    end
+
+    assert {:error, _conflict} =
+             Tenant.resolve_trusted_context(write, %{
+               tenant: "acme",
+               tenant_id: "beta",
+               tenant_field: "site_id"
+             })
+  end
+
   test "an operation tenant that names no field still resolves beside the engine tenant" do
     operation =
       domain()

@@ -40,6 +40,7 @@ defmodule Selecto.Tenant do
 
   @default_tenant_field "tenant_id"
   @default_namespace "tenant"
+  @max_decimal_exponent 1_000
 
   @typep column_conditions :: {[[term()]], [Selecto.Types.filter()]}
 
@@ -59,9 +60,11 @@ defmodule Selecto.Tenant do
   """
   @spec with_tenant(
           Selecto.Types.t(),
-          tenant_context() | keyword() | String.t() | number() | atom() | nil
+          tenant_context() | keyword() | String.t() | number() | Decimal.t() | atom() | nil
         ) ::
           Selecto.Types.t()
+  def with_tenant(selecto, %Decimal{} = tenant_id), do: with_tenant(selecto, identity!(tenant_id))
+
   def with_tenant(selecto, tenant_id) when is_binary(tenant_id) or is_number(tenant_id) do
     field = domain_tenant_field(selecto)
 
@@ -242,7 +245,7 @@ defmodule Selecto.Tenant do
         ensure_override_match!(:tenant_field, context_field, tenant_field)
 
         context_id = Map.get(normalized_context, :tenant_id)
-        tenant_id = Keyword.get(opts, :tenant_id, context_id)
+        tenant_id = opts |> Keyword.get(:tenant_id, context_id) |> identity!()
         ensure_override_match!(:tenant_id, context_id, tenant_id)
 
         if is_nil(tenant_id) do
@@ -1022,13 +1025,22 @@ defmodule Selecto.Tenant do
   @doc """
   Normalize tenant context input into a map with atom keys.
   """
-  @spec normalize_context(tenant_context() | keyword() | String.t() | atom() | nil) ::
-          tenant_context() | nil
+  @spec normalize_context(
+          tenant_context()
+          | keyword()
+          | String.t()
+          | number()
+          | Decimal.t()
+          | atom()
+          | nil
+        ) :: tenant_context() | nil
   def normalize_context(nil), do: nil
 
-  def normalize_context(tenant_id) when is_binary(tenant_id) or is_atom(tenant_id) do
+  def normalize_context(tenant_id)
+      when not is_map(tenant_id) and not is_list(tenant_id)
+      when is_struct(tenant_id, Decimal) do
     %{
-      tenant_id: to_string(tenant_id),
+      tenant_id: identity!(tenant_id),
       tenant_field: @default_tenant_field,
       namespace: @default_namespace,
       required_filters: []
@@ -1044,6 +1056,7 @@ defmodule Selecto.Tenant do
   end
 
   def normalize_context(tenant_context) when is_map(tenant_context) do
+    ensure_identity!(tenant_context)
     ensure_unambiguous_aliases!(tenant_context)
 
     case Selecto.Tenant.Prefix.identifier(map_get(tenant_context, :prefix)) do
@@ -1051,7 +1064,8 @@ defmodule Selecto.Tenant do
       {:error, error} -> raise error
     end
 
-    tenant_id = map_get(tenant_context, :tenant_id) || map_get(tenant_context, :id)
+    tenant_id = map_get(tenant_context, :tenant_id)
+    tenant_id = if is_nil(tenant_id), do: map_get(tenant_context, :id), else: tenant_id
 
     tenant_field =
       tenant_context
@@ -1059,7 +1073,7 @@ defmodule Selecto.Tenant do
       |> normalize_field()
 
     %{
-      tenant_id: tenant_id,
+      tenant_id: identity!(tenant_id),
       tenant_mode: map_get(tenant_context, :tenant_mode),
       tenant_field: tenant_field,
       prefix: map_get(tenant_context, :prefix),
@@ -1073,7 +1087,39 @@ defmodule Selecto.Tenant do
     }
   end
 
-  def normalize_context(_), do: nil
+  @doc false
+  # A tenant id as it is compared and bound: text or a number. An atom is its text,
+  # a `Decimal` its integer or, with a fraction, its text. Anything else raises: a
+  # tenant that can't be compared would limit nothing.
+  @spec identity!(term()) :: String.t() | number() | nil
+  def identity!(id) when is_nil(id) or is_binary(id) or is_number(id), do: id
+  def identity!(id) when is_atom(id) and not is_boolean(id), do: Atom.to_string(id)
+
+  def identity!(%Decimal{coef: coef, exp: exp} = id)
+      when is_integer(coef) and abs(exp) <= @max_decimal_exponent do
+    if Decimal.integer?(id),
+      do: Decimal.to_integer(id),
+      else: Decimal.to_string(id, :normal)
+  end
+
+  def identity!(id), do: raise(invalid_identity(id))
+
+  @doc false
+  # A struct that holds no tenant, such as a date, is a mistake and not a context
+  # without a tenant.
+  @spec ensure_identity!(map()) :: :ok
+  def ensure_identity!(context) do
+    if is_struct(context) and not Enum.any?([:tenant_id, :id, :prefix], &is_map_key(context, &1)),
+      do: raise(invalid_identity(context)),
+      else: :ok
+  end
+
+  defp invalid_identity(id) do
+    Selecto.Error.validation_error(
+      "a tenant id must be text, a number, a Decimal or an atom other than true and false",
+      %{code: :invalid_tenant_id, tenant_id: inspect(id, limit: 5, printable_limit: 50)}
+    )
+  end
 
   defp map_get(map, key) when is_map(map) and is_atom(key) do
     case {Map.fetch(map, key), Map.fetch(map, Atom.to_string(key))} do

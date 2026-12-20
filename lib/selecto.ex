@@ -944,7 +944,10 @@ defmodule Selecto do
   contexts remain available for prefix/advanced scope configuration and retain
   their obligations on later calls. Hosts must authenticate this value.
   """
-  @spec with_tenant(t(), map() | keyword() | String.t() | number() | atom() | nil) :: t()
+  @spec with_tenant(
+          t(),
+          map() | keyword() | String.t() | number() | Decimal.t() | atom() | nil
+        ) :: t()
   defdelegate with_tenant(selecto, tenant_context), to: Selecto.Tenant
 
   @doc """
