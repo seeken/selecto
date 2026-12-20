@@ -357,6 +357,78 @@ defmodule Selecto.TenantNestedQueryTest do
       end
     end
 
+    for kind <- [:in, :all, :exists, :cte, :join_subquery, :lateral] do
+      test "refuses #{kind} of a query whose tenant has no column" do
+        bound = Selecto.with_tenant(regions(), @org_id)
+
+        for outer <- [accounts(), regions()] do
+          error = catch_error(outer |> kinds()[unquote(kind)].(bound) |> Selecto.to_sql())
+          assert Exception.message(error) =~ ~r/cannot be applied|not bindable/
+        end
+      end
+    end
+
+    for kind <- [:in, :all, :exists, :cte, :join_subquery, :lateral] do
+      test "refuses #{kind} of a query whose domain requires a tenant" do
+        required = fn query ->
+          %{query | domain: Map.put(query.domain, :tenant_required, true)}
+        end
+
+        unbound = required.(invoices())
+        bound = Selecto.with_tenant(unbound, 1)
+        nest = kinds()[unquote(kind)]
+
+        for outer <- [accounts(), regions()] do
+          error = catch_error(outer |> nest.(unbound) |> Selecto.to_sql())
+          assert Exception.message(error) =~ "Tenant scope is required but missing"
+
+          assert {_sql, _params} = outer |> nest.(bound) |> Selecto.to_sql()
+        end
+      end
+    end
+
+    test "refuses a second operand whose domain requires a tenant" do
+      unbound = %{invoices() | domain: Map.put(invoices().domain, :tenant_required, true)}
+      union = &(&1 |> Selecto.union(&2) |> Selecto.to_sql())
+      bound = &Selecto.with_tenant(&1, 1)
+
+      assert_raise ScopeRefusal, ~r/Tenant scope is required/, fn ->
+        union.(regions(), unbound)
+      end
+
+      assert {_sql, _params} = union.(bound.(invoices()), bound.(unbound))
+    end
+
+    test "leaves the step of a recursive query limited as its anchor is" do
+      limited = &Selecto.Tenant.host_filter(&1, {"org_id", 1})
+      bound = &Selecto.with_tenant(&1, 1)
+      other = &Selecto.with_tenant(&1, 2)
+      plain = & &1
+
+      for {anchor, step, accepted?} <- [
+            {plain, plain, true},
+            {bound, bound, true},
+            {bound, limited, true},
+            {bound, plain, false},
+            {plain, bound, false},
+            {limited, plain, false},
+            {bound, other, false}
+          ] do
+        recursive = fn ->
+          regions()
+          |> Selecto.with_recursive_cte("walk",
+            base_query: fn -> anchor.(invoices()) end,
+            recursive_query: fn _walk -> step.(invoices()) end
+          )
+          |> Selecto.to_sql()
+        end
+
+        if accepted?,
+          do: assert({_sql, _params} = recursive.()),
+          else: assert_raise(ScopeRefusal, ~r/step of a recursive query/, recursive)
+      end
+    end
+
     test "is checked again when the tenant comes last" do
       query =
         regions()

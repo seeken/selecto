@@ -55,6 +55,7 @@ An update or delete compares the same way: the ordinary filters of
 `SelectoUpdato.filter/2` and of the query given to `SelectoUpdato.enforce_query/2`
 use the column's collation, and only host scope is exact. SQLite columns with a
 `COLLATE` clause behave the same.
+PostgreSQL columns with a nondeterministic collation are not compared exactly.
 
 ## Ad-hoc joins and tenant scope
 
@@ -298,8 +299,11 @@ have, or read only shared tables; a mix raises `Selecto.PolicyViolation` with
 differs. An ordinary filter on one operand says nothing about the others, in
 either order.
 
-An outer query without a tenant places no demand on the queries inside it. Query
-members that a domain declares as data, and its associations, take the root's
+An outer query without a tenant places no demand on the queries inside it, but
+their own holds: one whose domain has `tenant_required: true`, and no tenant, is
+refused at every depth as it is alone, and the two halves of a recursive CTE must
+be bound to the same tenants, as the operands of a union must
+(`:tenant_scope_mismatch`). Query members that a domain declares as data, and its associations, take the root's
 tenant on their own; a query member written as a function must bind it, with
 `with_tenant/2`, like any nested query.
 

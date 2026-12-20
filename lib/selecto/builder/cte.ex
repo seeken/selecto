@@ -166,6 +166,8 @@ defmodule Selecto.Builder.CteSql do
     {recursive_sql_iodata, _recursive_aliases} =
       Sql.build_iodata(recursive_selecto, [])
 
+    Selecto.Tenant.Nested.ensure_step!(base_selecto, recursive_selecto)
+
     base_sql_iodata = rewrite_cte_root_alias(base_sql_iodata, spec.name)
     recursive_sql_iodata = rewrite_cte_root_alias(recursive_sql_iodata, spec.name)
 

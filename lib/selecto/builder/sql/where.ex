@@ -214,10 +214,19 @@ defmodule Selecto.Builder.Sql.Where do
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
     query_iodata = quantified_subquery_to_iodata(query_selecto, agg)
-    operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
-     [" ", sel, " ", operator, " ", to_string(agg), " (", query_iodata, ") "], param}
+     quantified_clause(
+       selecto,
+       conf,
+       field,
+       sel,
+       {comp, agg},
+       ["(", query_iodata, ")"],
+       fn mode ->
+         exact_subquery_iodata(query_selecto, mode)
+       end
+     ), param}
   end
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query, params}})
@@ -227,10 +236,10 @@ defmodule Selecto.Builder.Sql.Where do
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
     query_iodata = Params.rebind_finalized(query, params, selecto.adapter)
-    operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
-     [" ", sel, " ", operator, " ", to_string(agg), " (", query_iodata, ") "], param ++ params}
+     quantified_clause(selecto, conf, field, sel, {comp, agg}, ["(", query_iodata, ")"], nil),
+     param ++ params}
   end
 
   defp do_build(selecto, {field, comp, {:subquery, agg, query}}) when agg in [:any, :all] do
@@ -239,10 +248,9 @@ defmodule Selecto.Builder.Sql.Where do
     query = verbatim_fragment(selecto, query)
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
-    operator = subquery_operator!(comp)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
-     [" ", sel, " ", operator, " ", to_string(agg), " (", query, ") "], param}
+     quantified_clause(selecto, conf, field, sel, {comp, agg}, ["(", query, ")"], nil), param}
   end
 
   defp do_build(_selecto, {:exists, %Selecto{} = query_selecto}) do
@@ -1897,7 +1905,8 @@ defmodule Selecto.Builder.Sql.Where do
       ExactCompare.enabled?(selecto) and
         (ExactCompare.tenant_name?(domain, column_name(conf, field)) or
            ExactCompare.tenant_name?(domain, column_name(ref_conf, ref_field)) or
-           ExactCompare.host_mode(selecto, to_string(field))) and
+           ExactCompare.host_mode(selecto, to_string(field)) or
+           ExactCompare.in_scope_query?()) and
         ExactCompare.dialect_mode(
           selecto,
           ExactCompare.strongest([
@@ -1944,6 +1953,18 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
+  defp quantified_clause(selecto, conf, field, sel, {comparison, agg}, fragment, bytes_fun) do
+    operator = subquery_operator!(comparison)
+    mode = operator in ["=", "!="] and exact?(selecto, conf, field)
+
+    {sel, fragment} =
+      if mode,
+        do: {ExactCompare.bytes(sel, mode), if(bytes_fun, do: bytes_fun.(mode), else: fragment)},
+        else: {sel, fragment}
+
+    [" ", sel, " ", operator, " ", to_string(agg), " ", fragment, " "]
+  end
+
   # The exact mode of a tenant/site column: by the field's own declared type
   # when it has one, else by the name's declarations across the domain.
   # A tenant/site column, or a field a host-installed predicate compares
@@ -1957,7 +1978,8 @@ defmodule Selecto.Builder.Sql.Where do
          true <- ExactCompare.in_scope?(),
          true <-
            ExactCompare.exact_name?(Map.get(selecto, :domain), column_name(conf, field)) != false or
-             ExactCompare.host_mode(selecto, to_string(field)) do
+             ExactCompare.host_mode(selecto, to_string(field)) or
+             ExactCompare.in_scope_query?() do
       mode =
         case conf do
           %{type: type} ->
@@ -2112,12 +2134,13 @@ defmodule Selecto.Builder.Sql.Where do
   def subquery_iodata(%Selecto{} = query_selecto), do: selecto_subquery_to_iodata(query_selecto)
 
   defp selecto_subquery_to_iodata(%Selecto{} = query_selecto) do
-    {sql, params} = Selecto.to_sql(query_selecto)
+    {sql, params} = ExactCompare.in_nested_query(fn -> Selecto.to_sql(query_selecto) end)
     rebind_subquery(query_selecto, sql, params)
   end
 
   defp quantified_subquery_to_iodata(%Selecto{} = query_selecto, quantifier) do
-    {sql, aliases, params} = Selecto.gen_sql(query_selecto, [])
+    {sql, aliases, params} =
+      ExactCompare.in_nested_query(fn -> Selecto.gen_sql(query_selecto, []) end)
 
     unless length(aliases) == 1 do
       raise Error.validation_error(
@@ -2151,7 +2174,11 @@ defmodule Selecto.Builder.Sql.Where do
   # The subquery selecting the utf8mb4 bytes of a single-column Selecto
   # subquery (Selecto.Builder.ExactCompare.bytes_subquery/2).
   def exact_subquery_iodata(%Selecto{} = query_selecto, mode \\ true) do
-    {sql, _aliases, params} = Selecto.gen_sql(query_selecto, unique_projection_aliases: true)
+    {sql, _aliases, params} =
+      ExactCompare.in_nested_query(fn ->
+        Selecto.gen_sql(query_selecto, unique_projection_aliases: true)
+      end)
+
     sql = rewrite_subquery_root_alias(sql, build_subquery_root_alias(query_selecto))
     iodata = Params.rebind_finalized(sql, params, query_selecto.adapter)
 

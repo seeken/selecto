@@ -33,6 +33,7 @@ defmodule Selecto.Tenant.Nested do
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.SetOperations
   alias Selecto.Tenant
+  alias Selecto.Tenant.Prefix
   alias Selecto.Tenant.Scope
 
   # What is being compiled: the query, the frame around it, and the query that
@@ -87,6 +88,7 @@ defmodule Selecto.Tenant.Nested do
       ensure_own_part!(query, around)
       %{around | query: query, around: around, limits: nil}
     else
+      ensure_valid!(query)
       enclosing = limits()
       operand? = not is_nil(SetOperations.latest(around.query))
 
@@ -103,6 +105,41 @@ defmodule Selecto.Tenant.Nested do
         outside: if(operand?, do: around.outside, else: enclosing)
       }
     end
+  end
+
+  # A query is refused inside another one as it is alone: where its domain requires
+  # a tenant that it doesn't have, and where its tenant has no column to limit.
+  defp ensure_valid!(query) do
+    if Tenant.unbindable_tenant?(query), do: refuse!(Scope.of(query, :all), :unbindable)
+
+    with {:error, error} <- Tenant.validate_scope(query),
+         do: ScopeRefusal.unsupported!(error, :missing_tenant_scope)
+  end
+
+  @doc """
+  Refuses the step of a recursive query that is not limited as its anchor is.
+  Their rows end up in one result, as those of set operands do.
+  """
+  @spec ensure_step!(Selecto.t(), Selecto.t()) :: :ok
+  def ensure_step!(anchor, step) do
+    with false <- own_part?(anchor) or own_part?(step),
+         {:error, difference} <- compare_step(anchor, step) do
+      ScopeRefusal.unsupported!(
+        Selecto.Error.validation_error(
+          "the step of a recursive query and its anchor cannot mix tenant scopes: #{difference}",
+          %{code: :tenant_scope_mismatch}
+        ),
+        :tenant_scope_mismatch
+      )
+    end
+
+    :ok
+  end
+
+  defp compare_step(anchor, step) do
+    if Prefix.attached(anchor) == Prefix.attached(step),
+      do: combine(anchor, step),
+      else: {:error, "they have different tenant prefixes"}
   end
 
   # The context of a retarget and a query member the domain declares as data
@@ -379,9 +416,9 @@ defmodule Selecto.Tenant.Nested do
   defp check_subquery_joins!(%{set: %{set_operations: [_ | _]}}), do: :ok
 
   defp check_subquery_joins!(%{set: %{dynamic_joins: joins}}) when map_size(joins) > 0 do
-    for {_id, %{subquery_query: %Selecto{} = subquery}} <- joins,
-        limits() != [],
-        do: Selecto.gen_sql(subquery, [])
+    for {_id, %{subquery_query: %Selecto{} = subquery}} <- joins do
+      if limits() == [], do: ensure_valid!(subquery), else: Selecto.gen_sql(subquery, [])
+    end
 
     :ok
   end

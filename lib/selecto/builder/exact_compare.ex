@@ -90,24 +90,35 @@ defmodule Selecto.Builder.ExactCompare do
                      utc_datetime_usec timestamp timestamptz epoch_datetime)
 
   @scope_key {__MODULE__, :scope}
+  @nested_key {__MODULE__, :nested_scope}
   @storage_context {__MODULE__, :storage}
 
   @doc false
   # Compiles `fun` as scope (a required, trusted, engine, evidence or member
   # filter, by provenance).
-  def in_scope(fun) do
-    previous = Process.get(@scope_key)
-    Process.put(@scope_key, true)
+  def in_scope(fun), do: with_key(@scope_key, fun)
+
+  @doc false
+  def in_scope?, do: Process.get(@scope_key) == true
+
+  @doc false
+  # Compiles the query nested in a filter. In a scope filter it decides which
+  # rows the host admits, so each of its own comparisons is scope too.
+  def in_nested_query(fun), do: if(in_scope?(), do: with_key(@nested_key, fun), else: fun.())
+
+  @doc false
+  def in_scope_query?, do: Process.get(@nested_key) == true
+
+  defp with_key(key, fun) do
+    previous = Process.get(key)
+    Process.put(key, true)
 
     try do
       fun.()
     after
-      if previous, do: Process.put(@scope_key, previous), else: Process.delete(@scope_key)
+      if previous, do: Process.put(key, previous), else: Process.delete(key)
     end
   end
-
-  @doc false
-  def in_scope?, do: Process.get(@scope_key) == true
 
   @doc false
   # The storage types of the read being compiled, for nested compiles
@@ -858,6 +869,13 @@ defmodule Selecto.Builder.ExactCompare do
     if equality_value?(value), do: [to_string(field)], else: []
   end
 
+  def comparison_fields({field, op, {:subquery, agg, _query}})
+      when (is_binary(field) or is_atom(field)) and agg in [:any, :all],
+      do: comparison_fields({field, {op, nil}})
+
+  def comparison_fields({field, op, {:subquery, agg, query, _params}}),
+    do: comparison_fields({field, op, {:subquery, agg, query}})
+
   def comparison_fields({field, op, value})
       when (is_binary(field) or is_atom(field)) and op in [:in, "in", :not_in, "not_in"] and
              is_list(value),
@@ -885,6 +903,8 @@ defmodule Selecto.Builder.ExactCompare do
 
   defp equality_value?({op, _value}) when op in @equality_ops, do: true
   defp equality_value?({:ref, _field}), do: true
+  defp equality_value?({:subquery, :in, _query}), do: true
+  defp equality_value?({:subquery, :in, _query, _params}), do: true
 
   defp equality_value?(value) when is_binary(value) or is_number(value) or is_list(value),
     do: true
