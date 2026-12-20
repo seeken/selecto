@@ -28,6 +28,8 @@ defmodule Selecto.DynamicJoin do
       )
   """
 
+  alias Selecto.Builder.Instant
+
   @doc """
   Enable a join from the domain configuration or add a custom join.
 
@@ -91,7 +93,9 @@ defmodule Selecto.DynamicJoin do
       |> Selecto.Policy.annotate_origin(options)
 
     validate_cte_source!(selecto, join_id, join_config)
-    join_config = maybe_enrich_cte_join(join_config, selecto)
+
+    join_config =
+      join_config |> maybe_enrich_cte_join(selecto) |> declare_cte_instants(selecto)
 
     # Add to active joins in the set
     current_joins = Map.get(selecto.set, :active_joins, [])
@@ -390,6 +394,59 @@ defmodule Selecto.DynamicJoin do
     end
   end
 
+  # The columns that hold instants in the CTE's query are read here as they are there.
+  defp declare_cte_instants(%{cte_columns: [_ | _] = columns} = join_config, selecto) do
+    with true <- Instant.zones?(selecto),
+         %{} = cte_spec <- get_cte_spec_by_name(selecto, join_config.source),
+         [query | _step] <- Selecto.Executor.cte_bodies(cte_spec) do
+      declare_instants(join_config, declared_instants(query, columns))
+    else
+      _other -> join_config
+    end
+  end
+
+  defp declare_cte_instants(join_config, _selecto), do: join_config
+
+  @doc false
+  # The step of a recursive CTE reads the columns as the CTE's first query exports them.
+  def declare_recursion(step, cte_name, first, columns) do
+    declared = declared_instants(first, columns)
+
+    step
+    |> Selecto.joins()
+    |> Enum.filter(fn {_id, join} ->
+      is_map(join) and is_map(join[:fields]) and to_string(join[:source]) == cte_name
+    end)
+    |> Enum.reduce(step, fn {id, join}, step ->
+      register_dynamic_join_fields(step, id, declare_instants(join, declared))
+    end)
+  end
+
+  defp declare_instants(join_config, declared) do
+    update_in(join_config.fields, fn fields ->
+      Map.new(fields, fn {key, field} -> {key, declare_instant(field, declared)} end)
+    end)
+  end
+
+  defp declared_instants(query, columns) do
+    selectors = Selecto.Builder.Sql.output_selectors(query)
+
+    if length(selectors) == length(columns),
+      do: Map.new(Enum.zip(columns, Enum.map(selectors, &Instant.declaration(query, &1)))),
+      else: %{}
+  end
+
+  defp declare_instant(%{type: type} = field, declared)
+       when type in [:any, :unknown, :utc_datetime, :utc_datetime_usec] do
+    case Map.get(declared, to_string(field[:field])) do
+      nil -> field
+      instant when type in [:any, :unknown] -> Map.merge(field, instant)
+      instant -> Map.merge(Map.delete(instant, :type), field)
+    end
+  end
+
+  defp declare_instant(field, _declared), do: field
+
   defp get_cte_spec_by_name(selecto, cte_name) when is_atom(cte_name) do
     get_cte_spec_by_name(selecto, Atom.to_string(cte_name))
   end
@@ -470,19 +527,12 @@ defmodule Selecto.DynamicJoin do
 
   defp extract_subquery_fields(join_selecto, join_id) do
     # Extract selected fields from the subquery to make them available
-    join_selecto.set.selected
-    |> Enum.flat_map(&subquery_output_fields/1)
-    |> Enum.uniq()
-    |> Enum.reduce(%{}, fn field, acc ->
-      field_key = "#{join_id}.#{field}"
-
-      Map.put(acc, field_key, %{
-        name: field,
-        field: field,
-        requires_join: join_id,
-        type: :unknown
-      })
-    end)
+    for selector <- join_selecto.set.selected,
+        field <- subquery_output_fields(selector),
+        into: %{} do
+      column = %{name: field, field: field, requires_join: join_id, type: :unknown}
+      {"#{join_id}.#{field}", Map.merge(column, Instant.declaration(join_selecto, selector))}
+    end
   end
 
   # The subquery's SQL carries no select alias, so a plain field keeps its own

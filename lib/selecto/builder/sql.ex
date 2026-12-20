@@ -29,6 +29,7 @@ defmodule Selecto.Builder.Sql do
   alias Selecto.Builder.Association
   alias Selecto.Builder.CteSql, as: Cte
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.JsonOperations
   alias Selecto.Builder.LateralJoin
   alias Selecto.Builder.OwnerKey
@@ -1427,21 +1428,17 @@ defmodule Selecto.Builder.Sql do
        when is_list(on_conditions) do
     on_conditions
     |> Enum.map(fn
-      %{left: left, right: right, operator: operator} ->
-        [
-          resolve_on_side(selecto, requires_join, left),
-          " ",
-          operator |> Provenance.operator() |> to_string(),
-          " ",
-          resolve_on_side(selecto, join, right)
-        ]
+      %{left: left, right: right} = condition ->
+        {left_sql, right_sql} =
+          Instant.align_columns(
+            selecto,
+            {on_side_kind(selecto, requires_join, left),
+             resolve_on_side(selecto, requires_join, left)},
+            {on_side_kind(selecto, join, right), resolve_on_side(selecto, join, right)}
+          )
 
-      %{left: left, right: right} ->
-        [
-          resolve_on_side(selecto, requires_join, left),
-          " = ",
-          resolve_on_side(selecto, join, right)
-        ]
+        operator = condition |> Map.get(:operator, "=") |> Provenance.operator()
+        [left_sql, " ", to_string(operator), " ", right_sql]
 
       other ->
         raise ArgumentError, "Invalid :on condition for join: #{inspect(other)}"
@@ -1534,11 +1531,22 @@ defmodule Selecto.Builder.Sql do
               do: values_owner_case(owner_sql, config),
               else: owner_sql
 
+          relations = join_relations(selecto, config)
+
+          {my_sql, owner_sql} =
+            Instant.align_columns(
+              selecto,
+              {Instant.joined_kind(selecto, join, config.my_key, relations.target),
+               build_selector_string(selecto, join, config.my_key)},
+              {Instant.joined_kind(selecto, config.requires_join, config.owner_key, relation),
+               owner_sql}
+            )
+
           # A join keyed on tenant/site columns pairs them exactly on MySQL
           # and MariaDB (Selecto.Builder.ExactCompare).
           TypedOperator.eq_aliases(
             selecto,
-            {join, config.my_key, build_selector_string(selecto, join, config.my_key)},
+            {join, config.my_key, my_sql},
             {config.requires_join, config.owner_key, owner_sql},
             ExactCompare.strongest([
               ExactCompare.column?(selecto, config.my_key),
@@ -1565,7 +1573,7 @@ defmodule Selecto.Builder.Sql do
                 conditions,
                 config.requires_join,
                 join,
-                join_relations(selecto, config).target
+                join_relations(selecto, config)
               )
           ],
           " and "
@@ -1794,6 +1802,16 @@ defmodule Selecto.Builder.Sql do
       do: TypedOperator.compare(selecto, selector, "=", {:param, value}),
       else: ExactCompare.eq(selector, {:param, value}, mode)
   end
+
+  defp on_side_kind(selecto, default_join, field_ref)
+       when is_binary(field_ref) or is_atom(field_ref) do
+    case field_ref |> to_string() |> String.split(".", parts: 2) do
+      [join, field] -> Instant.joined_kind(selecto, join, field)
+      [field] -> Instant.joined_kind(selecto, default_join, field)
+    end
+  end
+
+  defp on_side_kind(_selecto, _default_join, _field_ref), do: nil
 
   defp resolve_on_side(selecto, default_join, field_ref) when is_binary(field_ref) do
     if String.contains?(field_ref, ".") do
@@ -2407,6 +2425,16 @@ defmodule Selecto.Builder.Sql do
     if rollup?,
       do: Selecto.AdapterSupport.callback_available?(selecto.adapter, :render_rollup, 2),
       else: Selecto.AdapterSupport.callback_available?(selecto.adapter, :render_grouping_sets, 2)
+  end
+
+  @doc false
+  # What each column of the query's result selects, in order: the selected
+  # columns, then the related lists (nil) and the window functions.
+  @spec output_selectors(Selecto.t()) :: [term()]
+  def output_selectors(%{set: set}) do
+    set.selected ++
+      Enum.map(Map.get(set, :subselected, []), fn _list -> nil end) ++
+      Map.get(set, :window_functions, [])
   end
 
   defp select_with_window_iodata(window_iodata, select_iodata) do

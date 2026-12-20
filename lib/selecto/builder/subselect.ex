@@ -7,7 +7,7 @@ defmodule Selecto.Builder.Subselect do
   or other aggregate formats.
   """
 
-  import Selecto.Builder.Sql.Helpers, only: [quote_identifier: 2, relation_identifier: 2]
+  import Selecto.Builder.Sql.Helpers, only: [quote_identifier: 2]
   # alias Selecto.SQL.Params
   alias Selecto.AdapterSupport
   alias Selecto.Builder.Association
@@ -1228,13 +1228,7 @@ defmodule Selecto.Builder.Subselect do
        ) do
     reserved_aliases = [source_alias, target_alias]
     first_alias = available_join_alias(first_edge.association_id, reserved_aliases)
-
-    first_table = [
-      relation_identifier(selecto, first_edge.target_relation.source_table),
-      " ",
-      first_alias
-    ]
-
+    first_table = [first_edge.target_relation.source_table, " ", first_alias]
     start_correlation = edge_correlation(selecto, first_edge, first_alias, source_alias)
 
     {join_clauses, parent_alias, _aliases} =
@@ -1247,7 +1241,7 @@ defmodule Selecto.Builder.Subselect do
 
         join_clause = [
           " INNER JOIN ",
-          relation_identifier(selecto, edge.target_relation.source_table),
+          edge.target_relation.source_table,
           " ",
           join_alias,
           " ON ",
@@ -1586,7 +1580,7 @@ defmodule Selecto.Builder.Subselect do
   defp get_target_table(selecto, target_schema) do
     case Map.get(selecto.domain.schemas, target_schema) do
       nil -> raise ArgumentError, "Target schema #{target_schema} not found"
-      schema_config -> relation_identifier(selecto, schema_config.source_table)
+      schema_config -> schema_config.source_table
     end
   end
 

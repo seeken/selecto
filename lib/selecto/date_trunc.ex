@@ -5,6 +5,7 @@ defmodule Selecto.DateTrunc do
   # %{timezone: zone}}`: which values can be truncated, in which zone, and the
   # type of the result. The adapter dialect writes the SQL.
 
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.DateTime.Operation
   alias Selecto.{Error, ReadClock, Temporal, TypeSystem}
@@ -79,9 +80,13 @@ defmodule Selecto.DateTrunc do
 
   defp operand(selecto, value) do
     case TypeSystem.infer_type(selecto, value) do
-      {:ok, type} -> {type, %{}}
+      {:ok, type} -> {type, storage(selecto, value)}
       _unknown -> {:unknown, %{}}
     end
+  end
+
+  defp storage(selecto, value) do
+    if Instant.kind(selecto, value) == :zoneless, do: %{storage: :naive_utc}, else: %{}
   end
 
   defp refuse_unsupported!(selecto, type, conf) do

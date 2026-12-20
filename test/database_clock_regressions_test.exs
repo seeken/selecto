@@ -271,6 +271,9 @@ defmodule Selecto.DatabaseClockRegressionsTest do
     def render_computed_value(%{operation: :calendar_bound, expression: value, path: [zone]}, _),
       do: {:ok, ["(CAST(", value, " AS TIMESTAMP) AT TIME ZONE ", zone, ")"]}
 
+    def render_computed_value(%{operation: :stored_instant, expression: value}, _),
+      do: {:ok, ["(CAST(", value, " AS TIMESTAMP) AT TIME ZONE 'UTC')"]}
+
     def render_computed_value(%{operation: :local_clock, expression: value, path: [zone]}, _),
       do: {:ok, ["(", value, " AT TIME ZONE ", zone, ")"]}
 

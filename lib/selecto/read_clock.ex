@@ -4,6 +4,7 @@ defmodule Selecto.ReadClock do
   or the clock used by writes. The outer compile owns the clock for nested/set queries.
   """
 
+  alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.OwnerKey
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
@@ -368,11 +369,12 @@ defmodule Selecto.ReadClock do
 
   defp snapshot(query, opts) do
     query = release(query)
-    zone = Map.get(query.set, :timezone) || opts[:default_timezone]
+    named = Map.get(query.set, :timezone)
+    zone = named || opts[:default_timezone]
 
     with {:ok, zone, sampled_date} <- effective_zone(query, zone, opts) do
       clock = opts[:clock]
-      query = timezone(query, zone)
+      query = query |> timezone(zone) |> put_host_clock(named, zone, opts)
       value = query.set[:as_of]
 
       today =
@@ -390,6 +392,26 @@ defmodule Selecto.ReadClock do
     end
   end
 
+  # The zone of the host's own filters. Where the caller named another, and the
+  # host no default, it is the session's, and only sampled if a filter needs it.
+  defp put_host_clock(query, named, zone, opts) do
+    host = if named, do: host_zone(opts), else: zone
+
+    %{
+      query
+      | set: Map.merge(query.set, %{host_timezone: host || :session, host_clock: opts[:clock]})
+    }
+  end
+
+  @doc false
+  # The zone that the host gives a read or a write; nil leaves it to the session.
+  def host_zone(opts) do
+    case opts[:default_timezone] do
+      nil -> if(opts[:timezones] == "utc", do: "UTC")
+      zone -> validate_zone!(zone)
+    end
+  end
+
   defp effective_zone(_query, zone, _opts) when is_binary(zone),
     do: {:ok, validate_zone!(zone), nil}
 
@@ -397,8 +419,7 @@ defmodule Selecto.ReadClock do
     backend = Selecto.AdapterSupport.adapter_name(query.adapter)
     connection = RuntimeContext.connection(query)
 
-    if backend in [:postgresql, :duckdb] and opts[:timezones] != "utc" and
-         connection not in [nil, :compile_only, :mock_connection] do
+    if backend in [:postgresql, :duckdb] and opts[:timezones] != "utc" and connected?(query) do
       case sample(query.adapter, connection) do
         {:ok, %{rows: [[zone, date]]}} -> sampled(zone, date)
         {:ok, {[[zone, date]], _columns}} -> sampled(zone, date)
@@ -409,6 +430,9 @@ defmodule Selecto.ReadClock do
       {:ok, "UTC", nil}
     end
   end
+
+  defp connected?(query),
+    do: RuntimeContext.connection(query) not in [nil, :compile_only, :mock_connection]
 
   defp sample_error(adapter, reason),
     do: Selecto.Error.from_driver(reason, Selecto.AdapterSupport.normalize_error(adapter, reason))
@@ -432,7 +456,7 @@ defmodule Selecto.ReadClock do
   end
 
   defp sampled(zone, date) do
-    zone = if valid_zone?(zone), do: zone, else: "UTC"
+    zone = session_zone_name(zone)
 
     case date do
       %Date{} ->
@@ -454,6 +478,10 @@ defmodule Selecto.ReadClock do
         {:error, Selecto.Error.connection_error("Invalid database clock date")}
     end
   end
+
+  @doc false
+  # The zone that a read takes a session to have: UTC if its name is no IANA zone.
+  def session_zone_name(zone), do: if(valid_zone?(zone), do: zone, else: "UTC")
 
   defp valid_zone?("UTC"), do: true
   defp valid_zone?("Etc/UTC"), do: true
@@ -575,15 +603,63 @@ defmodule Selecto.ReadClock do
   defp initial_context(query) do
     if unresolved?(query),
       do: :unresolved,
-      else: Map.take(resolve(query).set, [:as_of, :timezone, :read_today])
+      else: query |> resolve() |> clock()
+  end
+
+  defp clock(query) do
+    query.set
+    |> Map.take([:as_of, :timezone, :read_today, :host_timezone, :host_clock])
+    |> Map.put(:query, query)
   end
 
   # Every zone, date or instant the compiler uses comes through here.
   def context(query) do
     case Process.get(@context_key) || initial_context(query) do
       :unresolved -> clock_required!()
-      context -> context
+      context -> if ExactCompare.in_scope?(), do: host_context(query, context), else: context
     end
+  end
+
+  # A required or trusted filter does not move with a zone that the caller names.
+  defp host_context(_query, %{host_context: host}), do: host
+  defp host_context(_query, %{timezone: zone, host_timezone: zone} = context), do: context
+  defp host_context(_query, %{timezone: nil} = context), do: context
+  defp host_context(_query, context) when not is_map_key(context, :timezone), do: context
+
+  defp host_context(query, context) do
+    query = Map.get(context, :query, query)
+    host = host_clock(query, context)
+
+    if is_map(Process.get(@context_key)),
+      do: Process.put(@context_key, Map.put(context, :host_context, host))
+
+    host
+  end
+
+  defp host_clock(query, context) do
+    cond do
+      is_binary(context[:host_timezone]) ->
+        host_clock(context, context.host_timezone, nil)
+
+      database_clock?(query) and not connected?(query) ->
+        # Only compiled: the session that runs it decides.
+        Map.delete(context, :timezone)
+
+      true ->
+        case effective_zone(query, nil, []) do
+          {:ok, zone, date} -> host_clock(context, zone, date)
+          {:error, error} -> ScopeRefusal.unsupported!(error)
+        end
+    end
+  end
+
+  defp host_clock(context, zone, date) do
+    context = %{context | timezone: zone}
+    clock = context[:host_clock]
+
+    if context[:read_today],
+      do: %{context | read_today: if(is_nil(clock) && date, do: date, else: today(clock, zone))},
+      else: context
   end
 
   @doc false
@@ -745,6 +821,9 @@ defmodule Selecto.ReadClock do
 
   def timezone(_, _), do: invalid!("timezone must be an IANA zone")
 
+  @doc false
+  def zone_named?(query), do: is_binary(query.set[:timezone])
+
   def calendar_context?(query),
     do:
       not is_nil(Map.get(context(query), :as_of)) or
@@ -803,6 +882,10 @@ defmodule Selecto.ReadClock do
     end
   end
 
+  # Whether the instant of now_sql(query, false) has a zone. A bound one is UTC
+  # without it.
+  def now_zoned?(query), do: is_nil(Map.get(context(query), :as_of))
+
   # Only parsed clock structs reach here, never caller-supplied SQL or strings.
   # The dialect supplies the type conversion. A literal keeps repeated GROUP BY
   # and GROUPING expressions identical even with positional `?` adapters and
@@ -849,12 +932,12 @@ defmodule Selecto.ReadClock do
   end
 
   defp local_now(ctx) do
-    case Map.get(ctx, :local_now) do
+    case Map.get(Process.get(@context_key) || ctx, :local_now) do
       nil ->
         now = DateTime.utc_now()
 
         if is_map(Process.get(@context_key)) do
-          Process.put(@context_key, Map.put(ctx, :local_now, now))
+          Process.put(@context_key, Map.put(Process.get(@context_key), :local_now, now))
         end
 
         now

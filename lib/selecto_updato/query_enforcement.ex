@@ -4,7 +4,7 @@ defmodule SelectoUpdato.QueryEnforcement do
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.WriteContract
   alias SelectoUpdato.ColumnCatalog
-  alias SelectoUpdato.{Error, Operation}
+  alias SelectoUpdato.{Error, FilterTimes, Operation}
   alias SelectoUpdato.QueryEnforcement.{RowSources, Scalar}
 
   @comparison_operators [:eq, :neq, :gt, :gte, :lt, :lte]
@@ -34,19 +34,21 @@ defmodule SelectoUpdato.QueryEnforcement do
     tenant = Selecto.Tenant.engine_filters(selecto)
     host_scope? = Keyword.get(opts, :host_scope) == true
 
+    resolve = caller_times(selecto)
+
     %{
-      filters: filters,
+      filters: resolve.(filters),
       row_sources: row_sources(selecto, opts),
-      host_scope_filters: if(host_scope?, do: filters, else: []),
+      host_scope_filters: if(host_scope?, do: resolve.(filters), else: []),
       # Without the caller's filters.
       scope_filters:
         if(host_scope?,
-          do: scope_filters(selecto, opts),
+          do: selecto |> scope_filters(opts) |> resolve.(),
           else: Enum.filter(filters, &(&1 in (required ++ limits ++ tenant)))
         ),
       tenant_filters: Enum.uniq(required ++ tenant_filters(selecto)),
       host_limits: Enum.uniq(tenant ++ required ++ limits),
-      caller_filters: if(host_scope?, do: [], else: caller_filters(selecto)),
+      caller_filters: if(host_scope?, do: [], else: selecto |> caller_filters() |> resolve.()),
       db_context: Selecto.DBContext.required(selecto),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
       field_definitions: field_definitions(filters, selecto),
@@ -115,6 +117,24 @@ defmodule SelectoUpdato.QueryEnforcement do
                 code: :query_rule_unsupported_source,
                 details: %{code: :query_rule_unsupported_source, parts: parts}
               )
+    end
+  end
+
+  # The query's zone is the caller's, so it does not read the host's filters.
+  defp caller_times(selecto) do
+    set = Map.get(selecto, :set) || %{}
+    columns = field_types(selecto.domain)
+
+    host =
+      Selecto.required_filters(selecto) ++
+        Selecto.Tenant.engine_filters(selecto) ++ List.wrap(Map.get(set, :host_filtered))
+
+    fn filters ->
+      Enum.map(filters, fn filter ->
+        if filter in host,
+          do: filter,
+          else: [filter] |> FilterTimes.resolve(columns, selecto) |> hd()
+      end)
     end
   end
 
@@ -622,11 +642,12 @@ defmodule SelectoUpdato.QueryEnforcement do
   def compile_scope_filters(filters, domain) when is_list(filters),
     do: compile_filter_group(filters, field_types(domain))
 
+  @doc false
   # The declared columns of a domain's source, by field name, with the
   # domain's top-level `columns` settings (presentation_type, datetime and
   # epoch storage, but no type) merged over them, as Selecto's read configures
   # a column.
-  defp field_types(domain) do
+  def field_types(domain) do
     source = domain |> map_value(:source) |> map_value(:columns)
     overrides = map_value(domain, :columns)
 

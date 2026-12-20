@@ -15,6 +15,7 @@ defmodule Selecto.Builder.Window do
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.FilterExpression
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.{Helpers, Select, Where}
@@ -192,6 +193,8 @@ defmodule Selecto.Builder.Window do
         {[func_name, "(", resolved_field, ", ", {:param, offset}, ")"], joins, params ++ [offset]}
 
       {offset, default_val} when is_integer(offset) ->
+        default_val = Instant.like(selecto, field, default_val)
+
         {[
            func_name,
            "(",
@@ -500,7 +503,8 @@ defmodule Selecto.Builder.Window do
     end
 
     ref = quote_alias(selecto, name)
-    param = &FilterExpression.operand(selecto, nil, &1)
+    window = Enum.find(selecto.set.window_functions, &(to_string(&1.alias) == name))
+    param = &FilterExpression.operand(selecto, nil, Instant.like(selecto, window, &1))
 
     case condition do
       nil ->

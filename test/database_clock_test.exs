@@ -19,6 +19,13 @@ defmodule Selecto.DatabaseClockTest do
       runtime: Selecto.Runtime.Context.new(Adapter, self())
     }
 
+  test "configure refuses default_timezone, which belongs to execute" do
+    assert {:error, %Selecto.Error{message: message, details: %{option: :default_timezone}}} =
+             Selecto.configure(%{}, self(), adapter: Adapter, default_timezone: "Asia/Tokyo")
+
+    assert message =~ "Selecto.execute/2"
+  end
+
   test "session zone and date are one immutable sample across branches and nested compiles" do
     assert {:ok, prepared} = query() |> Selecto.as_of("yesterday") |> ReadClock.prepare()
     assert prepared.set.timezone == "America/Los_Angeles"

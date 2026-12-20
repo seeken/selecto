@@ -452,12 +452,14 @@ defmodule SelectoUpdato.NestedGraph do
            ),
          :ok <- validate_child_operations(spec, rows, path),
          :ok <- validate_delete_missing_policy(spec, delete_missing?, path),
+         {:ok, deleted_scope} <-
+           PortableCommand.bind_filter_times(collection_scope, scope, opts),
          {:ok, sync_predicate} <-
            sync_predicate(
              strategy,
              child_key,
              parent_ref(parent_node, parent_row, parent_key),
-             collection_scope
+             deleted_scope
            ),
          {:ok, relation} <- relation(rows, child_contract, path),
          node = %Node{

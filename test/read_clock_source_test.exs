@@ -44,6 +44,8 @@ defmodule Selecto.ReadClockSourceTest do
     # Passes a zone that came from ReadClock to the dialect, and checks
     # whether that zone is UTC.
     "lib/selecto/builder/sql/select.ex" => %{timezone: 1, zone_text: 2},
+    # Whether ReadClock's zone is UTC, for databases that convert to no other.
+    "lib/selecto/builder/instant.ex" => %{zone_text: 2},
     # Passes the zone named in a date_trunc selector, or ReadClock's, to the
     # dialect; the selector's constructor takes it as an option.
     "lib/selecto/date_trunc.ex" => %{timezone: 2},
@@ -68,8 +70,8 @@ defmodule Selecto.ReadClockSourceTest do
     "lib/selecto/retarget.ex" => %{timezone: 1, as_of: 1},
     # Accepts the clock settings as plain ones when it looks for other settings.
     "lib/selecto/telemetry/query_text.ex" => %{timezone: 1, read_today: 1},
-    # Stored naive values as UTC instants.
-    "lib/selecto/temporal.ex" => %{zone_text: 6},
+    # Stored naive values, local readings and datetimes with an offset as UTC instants.
+    "lib/selecto/temporal.ex" => %{zone_text: 10},
     # Splits a UTC interval at the transitions of a zone it is given.
     "lib/selecto/temporal_period.ex" => %{zone_text: 4},
     # When an action ran and when a write contract was generated.

@@ -114,6 +114,17 @@ defmodule Selecto.OptionsValidator do
 
   @spec validate_configure_opts!(keyword()) :: :ok
   def validate_configure_opts!(opts) when is_list(opts) do
+    # A zone is the host's per read; configure would keep it nowhere.
+    if Keyword.has_key?(opts, :default_timezone) do
+      raise Selecto.Error.new(
+              :configuration_error,
+              "default_timezone: is an option of execute, not of configure; " <>
+                "pass it to Selecto.execute/2 or SelectoUpdato.execute/3",
+              code: :invalid_option,
+              details: %{option: :default_timezone}
+            )
+    end
+
     validate_builtin_options!(opts, @configure_option_keys, @compiled_configure_schema)
   end
 

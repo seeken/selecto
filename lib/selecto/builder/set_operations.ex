@@ -6,6 +6,7 @@ defmodule Selecto.Builder.SetOperations do
   using standard SQL set operations.
   """
 
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.Sql
   alias Selecto.SQL.Params
 
@@ -66,13 +67,42 @@ defmodule Selecto.Builder.SetOperations do
       "\n",
       operation_sql,
       "\n",
-      operand_sql(right_sql, spec.left_query.adapter)
+      right_sql
+      |> align_instants(spec.left_query, spec.right_query)
+      |> operand_sql(spec.left_query.adapter)
     ]
 
     combined_params = left_params ++ right_params
 
     {combined_sql, combined_params}
   end
+
+  # A column of instants with a zone beside one without would be combined in the
+  # session's zone. The right operand's becomes what the left one's is.
+  @doc false
+  def align_instants(sql, left, right) do
+    pairs = Enum.zip(column_kinds(left), column_kinds(right))
+
+    if Instant.zones?(left) and Enum.any?(pairs, &(&1 in [zoned: :zoneless, zoneless: :zoned])) do
+      names = Enum.map(1..length(pairs), &"selecto_c#{&1}")
+
+      columns =
+        Enum.zip_with(names, pairs, fn name, {to, from} ->
+          Instant.convert(right, name, from, to)
+        end)
+
+      [
+        ["SELECT ", Enum.intersperse(columns, ", "), " FROM (", sql, ")"],
+        [" AS selecto_set_operand(", Enum.intersperse(names, ", "), ")"]
+      ]
+    else
+      sql
+    end
+  end
+
+  # A chain keeps the columns of its first operand.
+  defp column_kinds(query),
+    do: query |> Sql.output_selectors() |> Enum.map(&(&1 && Instant.kind(query, &1)))
 
   # Convert a Selecto query to SQL with parameters
   defp query_to_iodata_with_params(selecto, opts) do
@@ -320,6 +350,8 @@ defmodule Selecto.Builder.SetOperations do
           :as_of,
           :as_of_input,
           :read_today,
+          :host_timezone,
+          :host_clock,
           :read_clock_resolved,
           :read_checkout_timeout
         ]

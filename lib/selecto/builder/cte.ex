@@ -14,8 +14,10 @@ defmodule Selecto.Builder.CteSql do
   alias Selecto.Advanced.CTE
   alias Selecto.Advanced.CTE.Spec
   alias Selecto.Builder.Provenance
+  alias Selecto.Builder.SetOperations
   alias Selecto.Builder.Sql
   alias Selecto.Builder.Sql.Helpers
+  alias Selecto.DynamicJoin
   alias Selecto.SQL.Params
 
   @doc """
@@ -160,7 +162,15 @@ defmodule Selecto.Builder.CteSql do
       )
 
     # Execute base query
-    {base_sql_iodata, _base_aliases} = Sql.build_iodata(base_selecto, [])
+    {base_sql_iodata, base_aliases} = Sql.build_iodata(base_selecto, [])
+
+    recursive_selecto =
+      DynamicJoin.declare_recursion(
+        recursive_selecto,
+        spec.name,
+        base_selecto,
+        Enum.map(columns || base_aliases, &to_string/1)
+      )
 
     # Execute recursive query with CTE reference
     {recursive_sql_iodata, _recursive_aliases} =
@@ -169,7 +179,11 @@ defmodule Selecto.Builder.CteSql do
     Selecto.Tenant.Nested.ensure_step!(base_selecto, recursive_selecto)
 
     base_sql_iodata = rewrite_cte_root_alias(base_sql_iodata, spec.name)
-    recursive_sql_iodata = rewrite_cte_root_alias(recursive_sql_iodata, spec.name)
+
+    recursive_sql_iodata =
+      recursive_sql_iodata
+      |> rewrite_cte_root_alias(spec.name)
+      |> SetOperations.align_instants(base_selecto, recursive_selecto)
 
     {base_sql_iodata, base_params} = rebound_body(base_sql_iodata, base_selecto.adapter)
 

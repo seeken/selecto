@@ -17,6 +17,7 @@ defmodule Selecto.Builder.Sql.Where do
   alias Selecto.Advanced.JsonOperations, as: JsonIntent
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.FilterExpression
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.JsonOperations
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
@@ -179,6 +180,7 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {field, {:subquery, :in, %Selecto{} = query_selecto}}) do
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
+    sel = Instant.align_query(selecto, field, sel, query_selecto)
     query_iodata = selecto_subquery_to_iodata(query_selecto)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
@@ -213,6 +215,7 @@ defmodule Selecto.Builder.Sql.Where do
     :ok = ensure_quantified_comparison!(selecto, agg)
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
+    sel = Instant.align_query(selecto, field, sel, query_selecto)
     query_iodata = quantified_subquery_to_iodata(query_selecto, agg)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
@@ -988,7 +991,8 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp build_list_clause(selecto, selector, typed_values, negate?, _exact?) do
-    if AdapterSQL.array_any_comparison?(selecto) do
+    if AdapterSQL.array_any_comparison?(selecto) and
+         not Enum.any?(typed_values, &is_struct(&1, Selecto.SQL.TypedParam)) do
       TypedOperator.any_array(selector, {:param, typed_values}, negate?)
     else
       TypedOperator.in_list(
@@ -1446,9 +1450,10 @@ defmodule Selecto.Builder.Sql.Where do
     # 2 FINAL: a scope literal is checked as written, before the declared
     # type parses it (" 1", "+1" and "-0" would otherwise become 1 and 0).
     raw_literal!(selecto, conf, value)
+    value = instant_reading(selecto, conf, value)
 
-    if Selecto.Temporal.epoch_storage(conf) && date_like_type(conf) do
-      Selecto.Temporal.coerce_filter_value(conf, value)
+    if Instant.epoch?(conf) do
+      Selecto.Temporal.epoch_operand(conf, value)
     else
       value = Selecto.Temporal.coerce_sql_param_value(conf, value)
       type = Map.get(conf, :type)
@@ -1463,6 +1468,22 @@ defmodule Selecto.Builder.Sql.Where do
            ),
          do: text_uuid(selecto, type, value),
          else: to_type(type, value)
+    end
+  end
+
+  # A value compared with an instant names one too: without a zone it is a
+  # reading in the effective zone. Beside a column alone that holds UTC without a
+  # zone it is a reading of that column.
+  defp instant_reading(selecto, conf, value) do
+    stored? =
+      conf[:storage] in [:naive_utc, "naive_utc"] and conf[:expression] != true and
+        not computed?(conf)
+
+    with true <- Instant.column?(conf) and not stored?,
+         {:ok, instant} <- Instant.reading(selecto, value) do
+      instant
+    else
+      _other -> value
     end
   end
 
@@ -1504,8 +1525,11 @@ defmodule Selecto.Builder.Sql.Where do
   defp plain_value(%Selecto.SQL.TypedParam{value: value}), do: value
   defp plain_value(value), do: value
 
+  # A time beside an epoch column binds a number, which is checked then.
   defp raw_literal!(selecto, conf, value) when is_binary(value) and is_map(conf) do
-    if ExactCompare.in_scope?() and not computed?(conf) and Map.get(conf, :field) do
+    time? = Instant.epoch?(conf) and Selecto.Temporal.time(value) != :error
+
+    if ExactCompare.in_scope?() and not computed?(conf) and not time? and Map.get(conf, :field) do
       ExactCompare.exact_literals!(
         selecto,
         ExactCompare.field_relation(selecto, conf),
@@ -1898,6 +1922,7 @@ defmodule Selecto.Builder.Sql.Where do
   # adapters render as before.
   defp ref_comparison_clause(selecto, {conf, field, sel}, operator, {ref_field, ref_sel})
        when operator in ["=", "!="] do
+    {sel, ref_sel} = Instant.align(selecto, {field, sel}, {{:ref, ref_field}, ref_sel})
     ref_conf = safe_field_conf(selecto, ref_field)
     domain = Map.get(selecto, :domain)
 
@@ -1923,8 +1948,10 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
-  defp ref_comparison_clause(_selecto, {_conf, _field, sel}, operator, {_ref_field, ref_sel}),
-    do: TypedOperator.compare_columns(sel, operator, ref_sel)
+  defp ref_comparison_clause(selecto, {_conf, field, sel}, operator, {ref_field, ref_sel}) do
+    {sel, ref_sel} = Instant.align(selecto, {field, sel}, {{:ref, ref_field}, ref_sel})
+    TypedOperator.compare_columns(sel, operator, ref_sel)
+  end
 
   # One side's mode: its own declared type, else the name's declarations
   # across the domain, else guarded (:server).
@@ -2005,7 +2032,7 @@ defmodule Selecto.Builder.Sql.Where do
   defp field_conf(selecto, field) do
     case fast_config_column(selecto, field) do
       nil -> Selecto.field(selecto, field)
-      conf -> conf
+      conf -> Instant.declare_storage(selecto, conf)
     end
   end
 

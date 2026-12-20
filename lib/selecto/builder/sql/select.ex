@@ -12,6 +12,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   alias Selecto.Builder.CaseExpression
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Helpers
@@ -389,6 +390,16 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   def prep_selector(selecto, {:case, pairs, else_clause}, retarget_aliases) when is_list(pairs) do
+    results = Instant.operands(selecto, Instant.results(pairs, else_clause))
+    {results, [else_clause]} = Enum.split(results, -1)
+    instants? = Instant.mixed?(selecto, [else_clause | results])
+    pairs = Enum.zip_with(pairs, results, fn {filter, _result}, result -> {filter, result} end)
+
+    result = fn selector ->
+      {sql, join, param} = prep_selector(selecto, selector, retarget_aliases)
+      {if(instants?, do: Instant.read(selecto, selector, sql), else: sql), join, param}
+    end
+
     {sel_parts, join, par} =
       Enum.reduce(
         pairs,
@@ -397,7 +408,7 @@ defmodule Selecto.Builder.Sql.Select do
           {join_w, filters_iodata, param_w} =
             Where.build(selecto, {:and, List.wrap(filter)})
 
-          {sel_iodata, join_s, param_s} = prep_selector(selecto, selector, retarget_aliases)
+          {sel_iodata, join_s, param_s} = result.(selector)
 
           when_clause = ["when ", filters_iodata, " then ", sel_iodata]
 
@@ -416,7 +427,7 @@ defmodule Selecto.Builder.Sql.Select do
         {case_iodata, join, par}
 
       _ ->
-        {sel_else_iodata, join_s, param_s} = prep_selector(selecto, else_clause, retarget_aliases)
+        {sel_else_iodata, join_s, param_s} = result.(else_clause)
 
         case_iodata = [
           "case ",
@@ -435,11 +446,28 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(selecto, {func, fields}, retarget_aliases)
       when func in [:concat, :coalesce, :greatest, :least, :nullif] do
-    processed_fields = List.wrap(fields)
+    fields = List.wrap(fields)
+    processed_fields = if func == :concat, do: fields, else: Instant.operands(selecto, fields)
+    instants? = Instant.mixed?(selecto, processed_fields)
 
     {sel_parts, join, param} =
       Enum.reduce(processed_fields, {[], [], []}, fn f, {select, join, param} ->
         {s_iodata, j, p} = prep_selector(selecto, f, retarget_aliases)
+
+        {s_iodata, p} =
+          cond do
+            func == :concat and Instant.kind(selecto, f) != nil ->
+              offset = instant_offset(selecto, f, retarget_aliases)
+              text = Instant.text(selecto, Instant.read(selecto, f, s_iodata), offset)
+              {text, bound_values(text)}
+
+            instants? ->
+              {Instant.read(selecto, f, s_iodata), p}
+
+            true ->
+              {s_iodata, p}
+          end
+
         {[s_iodata | select], Enum.reverse(List.wrap(j), join), Enum.reverse(p, param)}
       end)
 
@@ -758,6 +786,12 @@ defmodule Selecto.Builder.Sql.Select do
       retarget_aliases
     )
   end
+
+  def prep_selector(selecto, {:instant, value}, _retarget_aliases),
+    do: {Instant.operand_sql(selecto, value), :selecto_root, []}
+
+  def prep_selector(selecto, {:stored_instant, value}, _retarget_aliases),
+    do: {Instant.stored_operand_sql(selecto, value), :selecto_root, []}
 
   # {:literal, value} should NOT be parameterized - render as SQL literal
   # Special case for "*" used in COUNT(*) and similar functions
@@ -1994,20 +2028,34 @@ defmodule Selecto.Builder.Sql.Select do
   defp compile_value(selecto, ["field", path], retarget_aliases),
     do: prep_selector(selecto, path, retarget_aliases) |> wrap_joins()
 
+  defp compile_value(selecto, ["literal", value, type], retarget_aliases)
+       when is_binary(value) and type in ["utc_datetime", "stored_instant"] do
+    literal = Instant.literal(selecto, value, type == "stored_instant")
+    {sql, _join, params} = prep_selector(selecto, literal, retarget_aliases)
+
+    if Instant.zones?(selecto) and not match?({:param, _value}, literal),
+      do: {sql, [], params},
+      else: {computed_cast!(selecto, sql, "utc_datetime"), [], params}
+  end
+
   defp compile_value(selecto, ["literal", value, type], retarget_aliases) do
     {param, _join, params} = prep_selector(selecto, {:param, value}, retarget_aliases)
 
     {computed_cast!(selecto, param, type), [], params}
   end
 
-  defp compile_value(selecto, ["coalesce" | values], retarget_aliases) do
+  defp compile_value(selecto, ["coalesce" | values] = coalesce, retarget_aliases) do
+    values = Instant.value_operands(selecto, values)
     {parts, joins, params} = compile_values(selecto, values, retarget_aliases)
+    parts = read_instants(selecto, coalesce, values, parts)
     {["COALESCE(", Enum.intersperse(parts, ", "), ")"], joins, params}
   end
 
   defp compile_value(selecto, ["nullif" | values], retarget_aliases) do
+    values = Instant.value_operands(selecto, values)
     values = if collates?(selecto), do: Enum.map(values, &uncast_text/1), else: values
-    {[value, null], joins, params} = compile_values(selecto, values, retarget_aliases)
+    {parts, joins, params} = compile_values(selecto, values, retarget_aliases)
+    [value, null] = read_instants(selecto, ["nullif" | values], values, parts)
     {["NULLIF(", value, ", ", null, ")"], joins, params}
   end
 
@@ -2017,13 +2065,12 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   defp compile_value(selecto, ["concat" | values], retarget_aliases) do
-    {parts, joins, params} = compile_values(selecto, values, retarget_aliases)
+    {parts, joins, params} =
+      values
+      |> Enum.map(&["cast", &1, "string"])
+      |> then(&compile_values(selecto, &1, retarget_aliases))
 
-    {[
-       "CONCAT(",
-       Enum.intersperse(Enum.map(parts, &computed_cast!(selecto, &1, "string")), ", "),
-       ")"
-     ], joins, params}
+    {["CONCAT(", Enum.intersperse(parts, ", "), ")"], joins, params}
   end
 
   defp compile_value(selecto, ["divide", left, right], retarget_aliases) do
@@ -2065,8 +2112,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   defp compile_value(selecto, ["temporal_coalesce" | operands], aliases) do
-    {parts, joins, params} = compile_temporal_values(selecto, operands, aliases)
-    {["COALESCE(", Enum.intersperse(parts, ", "), ")"], joins, params}
+    compile_temporal_value(selecto, ["temporal_coalesce" | operands], aliases, :local)
   end
 
   defp compile_value(selecto, [op, start, finish], aliases)
@@ -2078,6 +2124,11 @@ defmodule Selecto.Builder.Sql.Select do
         aliases,
         if(op == "days_between", do: :calendar, else: :elapsed)
       )
+
+    operands =
+      if op == "days_between",
+        do: align_instants(selecto, [start, finish], operands, :calendar),
+        else: operands
 
     operation =
       %{
@@ -2097,6 +2148,10 @@ defmodule Selecto.Builder.Sql.Select do
     {sql, joins, params} = compile_value(selecto, value, retarget_aliases)
     {[String.upcase(op), "(", sql, ")"], joins, params}
   end
+
+  defp compile_value(selecto, ["cast", ["literal", value | _type], "utc_datetime"], aliases)
+       when is_binary(value),
+       do: compile_value(selecto, ["literal", value, "utc_datetime"], aliases)
 
   # A string literal whose type was inferred, directly under a cast: a dialect
   # that converts literals from text goes straight to the target; the others
@@ -2118,8 +2173,24 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp compile_value(selecto, ["cast", value, type], retarget_aliases) do
     {sql, joins, params} = compile_value(selecto, value, retarget_aliases)
+    sql = Instant.read(selecto, {:computed_value, value}, sql)
 
-    {computed_cast!(selecto, sql, type), joins, params}
+    cond do
+      type == "utc_datetime" ->
+        sql = Instant.cast(selecto, value, sql)
+        {sql, joins, bound_values(sql)}
+
+      type == "date" and Instant.instant_value?(selecto, value) ->
+        {Instant.date(selecto, sql), joins, params}
+
+      type == "string" and Instant.instant_value?(selecto, value) ->
+        offset = instant_offset(selecto, {:computed_value, value}, retarget_aliases)
+        sql = Instant.text(selecto, sql, offset)
+        {sql, joins, bound_values(sql)}
+
+      true ->
+        {computed_cast!(selecto, sql, type), joins, params}
+    end
   end
 
   defp compile_value(selecto, ["json_text", path, segments], retarget_aliases) do
@@ -2140,17 +2211,30 @@ defmodule Selecto.Builder.Sql.Select do
     {render_computed_value!(selecto, fragment), joins, params ++ segment_params}
   end
 
-  defp compile_value(selecto, ["case" | branches], retarget_aliases) do
+  defp compile_value(selecto, ["case" | branches] = expression, retarget_aliases) do
+    results = Instant.value_operands(selecto, Enum.map(branches, &List.last/1))
+
+    branches =
+      Enum.zip_with(branches, results, fn [when_or_else, _value], value ->
+        [when_or_else, value]
+      end)
+
+    result = fn value ->
+      {sql, joins, params} = compile_value(selecto, value, retarget_aliases)
+      [sql] = read_instants(selecto, expression, [value], [sql])
+      {sql, joins, params}
+    end
+
     {parts, joins, params} =
       Enum.reduce(branches, {[], [], []}, fn
         ["else", value], {parts, joins, params} ->
-          {sql, j, p} = compile_value(selecto, value, retarget_aliases)
+          {sql, j, p} = result.(value)
           {parts ++ [["ELSE ", sql]], joins ++ j, params ++ p}
 
         [condition, value], {parts, joins, params} ->
           filter = ComputedPredicates.to_filter(condition)
           {join_w, predicate, param_w} = Where.build(selecto, filter)
-          {sql, j, p} = compile_value(selecto, value, retarget_aliases)
+          {sql, j, p} = result.(value)
 
           {parts ++ [["WHEN ", predicate, " THEN ", sql]], joins ++ List.wrap(join_w) ++ j,
            params ++ param_w ++ p}
@@ -2159,12 +2243,77 @@ defmodule Selecto.Builder.Sql.Select do
     {["CASE ", Enum.intersperse(parts, " "), " END"], joins, params}
   end
 
+  # Whether the text of an instant has an offset: it does unless everything that
+  # it is made of is stored without a zone. DuckDB can look at a column whose
+  # storage the domain does not declare.
+  defp instant_offset(selecto, selector, aliases) do
+    parts = Instant.parts(selecto, selector)
+
+    cond do
+      true in parts ->
+        true
+
+      fields = Enum.filter(parts, &is_binary/1) |> Enum.uniq() |> non_empty() ->
+        keys = group_keys(selecto.set.group_by)
+        grouped? = Enum.any?(keys, &holds?(computed_form(selector), &1))
+
+        types =
+          Enum.map(fields, fn field ->
+            {sql, _joins, _params} = prep_selector(selecto, field, aliases)
+
+            # Beside a key made of several columns, the columns are not grouped.
+            if grouped? and ["field", field] not in keys,
+              do: ["any_value(typeof(", sql, "))"],
+              else: ["typeof(", sql, ")"]
+          end)
+
+        ["'TIMESTAMP WITH TIME ZONE' IN (", Enum.intersperse(types, ", "), ")"]
+
+      true ->
+        false
+    end
+  end
+
+  # The group keys of the query, as the operands of a computed value.
+  defp group_keys(keys) when is_list(keys), do: Enum.flat_map(keys, &group_keys/1)
+
+  defp group_keys({sets, keys}) when sets in [:rollup, :cube, :grouping_sets, :grouping_set],
+    do: group_keys(keys)
+
+  defp group_keys(key), do: [computed_form(key)]
+
+  defp computed_form(selector) do
+    {:computed_value, ["cast", value, "string"]} = Selecto.Expr.cast(selector, :string)
+    value
+  rescue
+    ArgumentError -> selector
+  end
+
+  defp holds?(value, value), do: true
+  defp holds?(values, value) when is_list(values), do: Enum.any?(values, &holds?(&1, value))
+  defp holds?(_value, _key), do: false
+
+  defp non_empty([]), do: nil
+  defp non_empty(list), do: list
+
+  # The parts of an expression that comes out with a zone are read as instants.
+  defp read_instants(selecto, expression, values, parts) do
+    if Instant.value_kind(selecto, expression) == :zoned,
+      do: Enum.zip_with(values, parts, &Instant.read(selecto, {:computed_value, &1}, &2)),
+      else: parts
+  end
+
   defp compile_values(selecto, values, retarget_aliases) do
     Enum.reduce(values, {[], [], []}, fn value, {parts, joins, params} ->
       {sql, j, p} = compile_value(selecto, value, retarget_aliases)
       {parts ++ [sql], joins ++ j, params ++ p}
     end)
   end
+
+  # A cast may name its operand more than once, and then binds its values again.
+  defp bound_values({:param, value}), do: [value]
+  defp bound_values(sql) when is_list(sql), do: Enum.flat_map(sql, &bound_values/1)
+  defp bound_values(_sql), do: []
 
   # A cast gives text a binary collation on MySQL and MariaDB. Compared without
   # one, it goes by the collation of the column, as in a filter.
@@ -2182,16 +2331,9 @@ defmodule Selecto.Builder.Sql.Select do
     if is_binary(zone) and
          conf[:type] in [:utc_datetime, :utc_datetime_usec, :epoch_datetime] do
       if Selecto.AdapterSupport.adapter_name(selecto.adapter) == :duckdb do
-        # DuckDB stores UTC datetimes as TIMESTAMP. Attach their source zone
-        # before converting to the read's local calendar; formatting yields text
-        # and its public formatting SPI need not support zone conversion.
-        instant =
-          render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
-            operation: :calendar_bound,
-            expression: expression,
-            type: "instant",
-            path: ["'UTC'"]
-          })
+        # Formatting yields text and its public formatting SPI need not support
+        # zone conversion.
+        instant = Instant.read(selecto, field, expression)
 
         local =
           render_computed_value!(selecto, %Selecto.Dialect.ComputedValue{
@@ -2288,7 +2430,7 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
-  defp compile_temporal_values(selecto, values, aliases, mode \\ :local) do
+  defp compile_temporal_values(selecto, values, aliases, mode) do
     Enum.reduce(values, {[], [], []}, fn value, {parts, joins, params} ->
       {sql, dependencies, binds} =
         compile_temporal_value(selecto, value, aliases, mode)
@@ -2429,13 +2571,58 @@ defmodule Selecto.Builder.Sql.Select do
         {clock, [], []}
 
       ["temporal_coalesce" | operands] ->
+        # Beside instants, the current time is one too, not a local clock.
+        instants? = Enum.any?(operands, &(&1 != ["now"] and Instant.instant_value?(selecto, &1)))
+        mode = if instants? and mode == :local, do: :elapsed, else: mode
+
         {parts, joins, params} = compile_temporal_values(selecto, operands, aliases, mode)
+
+        parts =
+          if Instant.value_kind(selecto, value) == :zoned,
+            do: align_instants(selecto, operands, parts, mode),
+            else: parts
+
         {["COALESCE(", Enum.intersperse(parts, ", "), ")"], joins, params}
 
-      _ ->
+      ["field", _path] ->
         compile_value(selecto, value, aliases)
+
+      _ ->
+        {sql, joins, params} = compile_value(selecto, value, aliases)
+
+        if mode == :calendar and Selecto.ReadClock.calendar_context?(selecto) and
+             Instant.instant_value?(selecto, value),
+           do: {calendar_date(selecto, value, sql), joins, params},
+           else: {sql, joins, params}
     end
   end
+
+  defp calendar_date(selecto, value, sql),
+    do: Instant.date(selecto, Instant.read(selecto, {:computed_value, value}, sql))
+
+  # In a calendar of a named zone the operands are local dates already.
+  defp align_instants(selecto, operands, parts, mode) do
+    kinds = Enum.map(operands, &temporal_kind(selecto, &1, mode))
+
+    if mode == :elapsed or (:zoned in kinds and not Selecto.ReadClock.calendar_context?(selecto)) do
+      Enum.zip_with(kinds, parts, fn
+        :zoneless, sql -> Instant.from_utc(selecto, sql)
+        _kind, sql -> sql
+      end)
+    else
+      parts
+    end
+  end
+
+  defp temporal_kind(_selecto, ["now"], :calendar), do: nil
+
+  defp temporal_kind(selecto, ["now"], _mode),
+    do: if(Selecto.ReadClock.now_zoned?(selecto), do: :zoned, else: :zoneless)
+
+  defp temporal_kind(selecto, ["field", path], _mode), do: Instant.kind(selecto, path)
+
+  defp temporal_kind(selecto, value, _mode),
+    do: Instant.kind(selecto, {:computed_value, value})
 
   defp normalize_temporal_sql(selecto, value, sql, mode) do
     case value do

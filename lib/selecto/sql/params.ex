@@ -398,6 +398,9 @@ defmodule Selecto.SQL.Params do
 
   # A typed param binds its plain value; the adapter rendered its cast.
   defp bound(%Selecto.SQL.TypedParam{value: value}), do: value
+  # Drivers take datetimes in UTC only, or drop the offset.
+  defp bound(%DateTime{} = value), do: Selecto.Temporal.utc(value)
+  defp bound([%DateTime{} | _] = values), do: Enum.map(values, &bound/1)
   defp bound(value), do: value
 
   defp rebind_repeated(pieces, params, placeholder) do
@@ -577,6 +580,22 @@ defmodule Selecto.SQL.Params do
       )
 
   defp value_placeholder_fun(adapter) do
+    plain = plain_placeholder_fun(adapter)
+
+    fn
+      index, %Selecto.SQL.TypedParam{cast: :decimal, value: value} = typed ->
+        Selecto.SQL.TypedParam.sql(typed, plain.(index, value))
+
+      index, %Selecto.SQL.TypedParam{} = typed ->
+        placeholder = plain.(index, typed)
+        Selecto.SQL.TypedParam.sql(typed, placeholder) || placeholder
+
+      index, value ->
+        plain.(index, value)
+    end
+  end
+
+  defp plain_placeholder_fun(adapter) do
     if Selecto.AdapterSupport.callback_available?(adapter, :parameter_placeholder, 2) do
       &bindable_placeholder(adapter, &1, &2)
     else

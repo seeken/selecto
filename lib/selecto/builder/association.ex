@@ -2,6 +2,7 @@ defmodule Selecto.Builder.Association do
   @moduledoc false
 
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.OwnerKey
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Where
@@ -33,11 +34,8 @@ defmodule Selecto.Builder.Association do
         _ ->
           equality(
             selecto,
-            target_alias,
-            value(association, :related_key),
-            source_alias,
-            value(association, :owner_key),
-            relations[:source]
+            {target_alias, relations[:target], value(association, :related_key)},
+            {source_alias, relations[:source], value(association, :owner_key)}
           )
       end
 
@@ -50,7 +48,7 @@ defmodule Selecto.Builder.Association do
           value(association, :conditions),
           source_alias,
           target_alias,
-          relations[:target]
+          relations
         ) ++
         direct_scope(selecto, association, target_alias, source_alias, relations) ++
         tenant_scope(selecto, association, target_alias, source_alias, relations) ++
@@ -89,11 +87,8 @@ defmodule Selecto.Builder.Association do
       Enum.map(keys, fn key ->
         equality(
           selecto,
-          bridge_alias,
-          key,
-          source_alias,
-          value(association, :owner_key),
-          relations[:source]
+          {bridge_alias, bridge_relation, key},
+          {source_alias, relations[:source], value(association, :owner_key)}
         )
       end)
 
@@ -446,18 +441,27 @@ defmodule Selecto.Builder.Association do
 
   # Tenant/site columns pair exactly on MySQL and MariaDB
   # (Selecto.Builder.ExactCompare); other columns and adapters as before.
-  defp equality(selecto, left_alias, left, right_alias, right, relation),
-    do:
-      TypedOperator.eq_aliases(
+  defp equality(selecto, {left_alias, left_relation, left}, {right_alias, right_relation, right}) do
+    {left_sql, right_sql} =
+      Instant.align_columns(
         selecto,
-        {left_alias, left, column(selecto, left_alias, left)},
-        {right_alias, right, OwnerKey.sql(selecto, right_alias, right, relation)},
-        ExactCompare.strongest([
-          ExactCompare.column?(selecto, left),
-          ExactCompare.column?(selecto, right),
-          ExactCompare.identity_pair(selecto, left, right)
-        ])
+        {Instant.joined_kind(selecto, left_alias, left, left_relation),
+         column(selecto, left_alias, left)},
+        {Instant.joined_kind(selecto, right_alias, right, right_relation),
+         OwnerKey.sql(selecto, right_alias, right, right_relation)}
       )
+
+    TypedOperator.eq_aliases(
+      selecto,
+      {left_alias, left, left_sql},
+      {right_alias, right, right_sql},
+      ExactCompare.strongest([
+        ExactCompare.column?(selecto, left),
+        ExactCompare.column?(selecto, right),
+        ExactCompare.identity_pair(selecto, left, right)
+      ])
+    )
+  end
 
   # A scope-key pair decides tenant identity: exact on MySQL and MariaDB when
   # either column may hold text by its own declared type, or names a tenant

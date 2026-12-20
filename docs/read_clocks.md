@@ -44,7 +44,8 @@ to compile and execute inside the owning scope.
 ## Omitted zones
 
 An omitted zone uses the trusted `default_timezone:` execution option, then the
-read connection's session zone. PostgreSQL and DuckDB sample
+read connection's session zone. `default_timezone:` goes to `Selecto.execute/2` and
+`SelectoUpdato.execute/3`; `Selecto.configure/3` refuses it. PostgreSQL and DuckDB sample
 `SELECT current_setting('TimeZone'), CURRENT_DATE` once per read. PostgreSQL
 leaves it out when nothing in the read uses its zone or today. Without a
 trusted clock, this sampled date supplies today. SQLite and UTC-only adapters
@@ -55,3 +56,66 @@ is configured.
 Streamed reads keep their clock sample and cursor together; see
 [streamed reads](streams.md). Database row-policy context is described in the
 [context guide](db_context.md).
+
+## Instants
+
+The effective zone of a read is its `Selecto.timezone/2`, else the host's
+`default_timezone:`, else the session's. On databases without zones it is UTC.
+
+- A `DateTime` and text with `Z` or an offset name the same instant in every
+  zone.
+- A column that holds seconds or milliseconds since 1970 is an instant too. A
+  bound between two whole ones keeps its fraction.
+- Text without a zone, a `NaiveDateTime` and a `Date` (midnight) that meet an
+  instant are readings in the effective zone: in filters, `between`, `in`,
+  `case`, `coalesce`, `nullif`, typed literals and casts to `utc_datetime`. An
+  ambiguous local time is the later of the two, and one that a clock change
+  skips is read with the offset before the change, as PostgreSQL does.
+- The exception is a plain filter on a column with `storage: :naive_utc`: such a
+  value is compared with the column as it is stored, that is as UTC.
+- A date or text made from an instant is in the effective zone. The text has an
+  offset, as in PostgreSQL's own cast, unless everything it is made of is stored
+  without a zone.
+
+MySQL, MariaDB and SQLite cannot convert between zones. With a query zone other
+than UTC they refuse a cast of an instant to a date or text and a cast to
+`utc_datetime`; values that the query binds are converted before they are sent.
+They end at "9999-12-31 23:59:59", so that reading keeps its digits west of UTC.
+
+On PostgreSQL and DuckDB these rules hold wherever an instant goes:
+
+- The default of `lag` and `lead` and a `Selecto.qualify/2` value are read in the
+  effective zone, and the default takes the form of the column it stands in for.
+- Joins, set operations and the steps of a recursive query that pair a column
+  with a zone and one with `storage: :naive_utc` compare instants. PostgreSQL
+  joins two columns that are stored alike as they are, so their indexes serve.
+- A value made only of columns without a zone is returned without one, as those
+  columns are.
+- A column of a CTE or a subquery is the kind of instant that the query inside
+  selects.
+
+Grouping by an instant groups instants, also in a query with a zone. Grouping by
+its date, text or format groups what is shown: the two 01:30 of the hour that
+repeats in autumn are one group.
+
+### Updates and deletes
+
+A write chooses the rows that a read of the same filter shows. Its filters follow
+the rules above: a value without an offset is a reading in the zone of the query
+given to `SelectoUpdato.enforce_query/2`, else the host's `default_timezone:`
+option (UTC with `timezones: "utc"`), else the session's, and stored UTC on a column
+with `storage: :naive_utc`.
+
+Text inside the hour that repeats in autumn names the later pass, in reads and
+writes alike. Give a `DateTime` or text with an offset to name the other.
+
+### Filters of the host
+
+`required_filters`, `Selecto.Tenant.host_filter/2`, `require_tenant_filter/2,3`
+and the filters of `with_tenant/2` belong to the host. A zone that the caller
+names with `Selecto.timezone/2` does not move them: their values without an
+offset, date shortcuts and `on` periods go by the host's `default_timezone:`,
+else the session's zone.
+
+Not converted: a column of an outer query in a correlated subquery. Cast one side
+to `utc_datetime` there.

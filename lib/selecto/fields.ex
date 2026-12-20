@@ -7,6 +7,8 @@ defmodule Selecto.Fields do
   and field suggestions.
   """
 
+  alias Selecto.Builder.Instant
+
   @doc """
   Get all filters defined in the domain configuration.
 
@@ -168,6 +170,7 @@ defmodule Selecto.Fields do
           storage =
             selecto.config.columns
             |> Map.get(field_str, %{})
+            |> then(&Instant.declare_storage(selecto, &1))
             |> Map.take([:storage, :datetime_storage, :epoch_storage])
 
           field_info

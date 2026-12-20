@@ -23,6 +23,7 @@ defmodule Selecto.Domain.JoinConditions do
   # `values` association refuses them; owner_key/related_key stay required.
 
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Instant
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.Domain.Contract.Shared.Core
 
@@ -244,19 +245,26 @@ defmodule Selecto.Domain.JoinConditions do
 
   @doc false
   # The SQL of normalized `conditions` between `owner_alias` and
-  # `target_alias`: one iodata entry per condition. `target_relation` gives the
-  # target's declared column types (exact text eq/ne on MySQL and MariaDB).
-  def sql(_selecto, [], _owner_alias, _target_alias, _target_relation), do: []
-  def sql(_selecto, nil, _owner_alias, _target_alias, _target_relation), do: []
+  # `target_alias`: one iodata entry per condition. `relations` (`:source`,
+  # `:target`) declare the columns' types: text compares exactly under eq and ne
+  # on MySQL and MariaDB, and instants are brought to one form.
+  def sql(_selecto, [], _owner_alias, _target_alias, _relations), do: []
+  def sql(_selecto, nil, _owner_alias, _target_alias, _relations), do: []
 
-  def sql(selecto, conditions, owner_alias, target_alias, target_relation) do
+  def sql(selecto, conditions, owner_alias, target_alias, relations) do
     conditions
     |> normalize()
     |> Enum.map(fn %{left: left, op: op, right: right} = condition ->
-      left_sql = column(selecto, owner_alias, left)
-      right_sql = column(selecto, target_alias, right)
+      {left_sql, right_sql} =
+        Instant.align_columns(
+          selecto,
+          {Instant.joined_kind(selecto, owner_alias, left, relations[:source]),
+           column(selecto, owner_alias, left)},
+          {Instant.joined_kind(selecto, target_alias, right, relations[:target]),
+           column(selecto, target_alias, right)}
+        )
 
-      join_comparison(op, selecto, target_relation, right, left_sql, right_sql, condition)
+      join_comparison(op, selecto, relations[:target], right, left_sql, right_sql, condition)
     end)
   end
 

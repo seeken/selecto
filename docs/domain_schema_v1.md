@@ -402,10 +402,13 @@ formats, buckets, date shortcuts and filters follow the localized field. A
 plain read without a query time zone returns the stored value unchanged.
 Other dialects accept the hint and compile as before.
 
-Perl and Ruby implement these SQL semantics. Elixir's
-`Selecto.Domain.validate/1` and `Selecto.DomainValidator` validate the key
-(diagnostic code `:invalid_column_storage`), but the Elixir runtime does not
-yet compile query time zones into SQL, so the hint has no SQL effect there.
+In Elixir, `Selecto.Domain.validate/1` and `Selecto.DomainValidator` validate
+the key (diagnostic code `:invalid_column_storage`), and the compiler reads such
+a column as an instant wherever it meets one: in computed values, `coalesce`,
+`nullif`, `greatest`, `least`, `case`, comparisons of two columns, subqueries
+and set operations. A filter or an order on the column alone keeps the bare
+column, so that its index is used. See [Read clocks](read_clocks.md#instants)
+for the zone of values without one.
 
 `joins` must be a map when present. Each join key must be declared as a
 queryable association on its parent relation, and each queryable association

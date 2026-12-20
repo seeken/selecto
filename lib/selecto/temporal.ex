@@ -2,6 +2,7 @@ defmodule Selecto.Temporal do
   @moduledoc false
 
   alias Selecto.Builder.ScopeRefusal
+  alias Selecto.SQL.TypedParam
 
   @date_like_types [:date, :datetime, :timestamp, :utc_datetime, :naive_datetime]
 
@@ -97,6 +98,22 @@ defmodule Selecto.Temporal do
 
   def coerce_sql_param_value(_conf, value), do: value
 
+  @doc """
+  The number that a comparison with an epoch column binds. An instant between two
+  whole ones keeps its fraction, which the column cannot hold.
+  """
+  @spec epoch_operand(map(), term()) :: term()
+  def epoch_operand(conf, %DateTime{} = value) do
+    micros = DateTime.to_unix(value, :microsecond)
+    unit = if epoch_storage(conf) == :unix_milliseconds, do: 1_000, else: 1_000_000
+
+    if rem(micros, unit) == 0,
+      do: div(micros, unit),
+      else: %TypedParam{value: Decimal.div(micros, unit), cast: :decimal}
+  end
+
+  def epoch_operand(conf, value), do: coerce_filter_value(conf, value)
+
   @spec to_display_temporal(map() | nil, term()) :: term()
   def to_display_temporal(conf, value) when is_map(conf) do
     case {epoch_storage(conf), date_like_type(conf)} do
@@ -154,8 +171,11 @@ defmodule Selecto.Temporal do
 
   defp integer_value(_value), do: :error
 
-  defp to_datetime(%DateTime{} = value, :naive_datetime), do: DateTime.to_naive(value)
-  defp to_datetime(%DateTime{} = value, _type), do: value
+  # A datetime keeps its instant, whatever its offset: it binds in UTC.
+  defp to_datetime(%DateTime{} = value, :naive_datetime),
+    do: value |> utc() |> DateTime.to_naive()
+
+  defp to_datetime(%DateTime{} = value, _type), do: utc(value)
   defp to_datetime(%NaiveDateTime{} = value, :naive_datetime), do: value
   defp to_datetime(%NaiveDateTime{} = value, _type), do: DateTime.from_naive!(value, "Etc/UTC")
 
@@ -206,6 +226,63 @@ defmodule Selecto.Temporal do
   end
 
   defp to_datetime(value, _type), do: value
+
+  @doc "What a value says about time: an instant, or a reading without a zone."
+  @spec time(term()) :: {:instant, DateTime.t()} | {:local, NaiveDateTime.t()} | :error
+  def time(%DateTime{} = value), do: {:instant, utc(value)}
+  def time(%NaiveDateTime{} = value), do: {:local, value}
+  def time(%Date{} = value), do: {:local, NaiveDateTime.new!(value, ~T[00:00:00])}
+
+  def time(value) when is_binary(value) do
+    text = String.trim(value)
+
+    with {:error, _} <- DateTime.from_iso8601(text),
+         {:error, _} <- NaiveDateTime.from_iso8601(text),
+         {:error, _} <- Date.from_iso8601(text) do
+      :error
+    else
+      {:ok, instant, _offset} -> {:instant, instant}
+      {:ok, local} -> time(local)
+    end
+  end
+
+  def time(_value), do: :error
+
+  @doc "The same instant in UTC."
+  @spec utc(DateTime.t()) :: DateTime.t()
+  def utc(%DateTime{} = value), do: DateTime.shift_zone!(value, "Etc/UTC")
+
+  @doc """
+  The instant of a local time in a zone, chosen as PostgreSQL and DuckDB do: the
+  later of two, and in a gap the one that the clock before it gives.
+  """
+  @spec from_local(NaiveDateTime.t(), String.t()) :: DateTime.t()
+  def from_local(%NaiveDateTime{} = local, zone) do
+    case DateTime.from_naive(local, zone, Tzdata.TimeZoneDatabase) do
+      {:ok, value} ->
+        utc(value)
+
+      {:ambiguous, _first, second} ->
+        utc(second)
+
+      {:gap, before, _later} ->
+        local
+        |> NaiveDateTime.add(-(before.utc_offset + before.std_offset))
+        |> DateTime.from_naive!("Etc/UTC")
+    end
+  end
+
+  @doc """
+  The same for a database: one without zones ends at "9999-12-31 23:59:59", which
+  often stands for no end date, so there such a reading west of UTC keeps its digits.
+  """
+  @spec from_local(NaiveDateTime.t(), String.t() | nil, boolean()) :: DateTime.t()
+  def from_local(local, zone, zones?) do
+    case from_local(local, zone || "Etc/UTC") do
+      %DateTime{year: 10_000} when not zones? -> DateTime.from_naive!(local, "Etc/UTC")
+      instant -> instant
+    end
+  end
 
   # Text that reads as no date or datetime refuses typed, naming no value.
   @spec invalid_temporal!(term()) :: no_return()

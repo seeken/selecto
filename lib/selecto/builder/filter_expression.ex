@@ -7,6 +7,7 @@ defmodule Selecto.Builder.FilterExpression do
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.Instant
 
   @functions [:coalesce, :nullif]
 
@@ -31,13 +32,19 @@ defmodule Selecto.Builder.FilterExpression do
       raise ArgumentError, "a required scope filter must name a field, not an expression"
     end
 
-    type =
-      case Selecto.TypeSystem.infer_type(selecto, expression) do
-        {:ok, type} -> type
-        _unknown -> :unknown
-      end
+    case Instant.kind(selecto, expression) do
+      :zoneless -> %{type: :utc_datetime, storage: :naive_utc}
+      :zoned -> %{type: :utc_datetime}
+      nil -> %{type: inferred_type(selecto, expression)}
+    end
+    |> Map.merge(%{expression: true, requires_join: []})
+  end
 
-    %{type: type, expression: true, requires_join: []}
+  defp inferred_type(selecto, expression) do
+    case Selecto.TypeSystem.infer_type(selecto, expression) do
+      {:ok, type} -> type
+      _unknown -> :unknown
+    end
   end
 
   @doc """

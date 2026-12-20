@@ -13,6 +13,7 @@ defmodule SelectoUpdato.PortableCommand do
     ActionAuthorization,
     ChoiceMembership,
     Error,
+    FilterTimes,
     Mutation,
     NestedGraph,
     Operation,
@@ -200,6 +201,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, foreign_key_guards} <-
            foreign_key_guards(operation, contract, assignments, context),
          {:ok, predicate} <- predicate(operation, contract, context, query_predicate),
+         {:ok, predicate} <- bind_filter_times(predicate, operation, opts),
          {:ok, predicate} <-
            Selecto.RowRevision.check(operation, contract, predicate, context, opts),
          {:ok, record_state_opts} <-
@@ -283,7 +285,8 @@ defmodule SelectoUpdato.PortableCommand do
              query_predicate,
              opts
            ),
-         {:ok, command} <- put_post_image(command, operation, contract, context, query_predicate),
+         {:ok, command} <-
+           put_post_image(command, operation, contract, context, query_predicate, opts),
          {:ok, command} <- put_caller_predicates(command, operation, contract, context, opts),
          {:ok, command} <- SelectoUpdato.DocumentAction.compile(operation, command, context),
          {:ok, command} <- Selecto.HostBindings.augment(command, operation, contract) do
@@ -338,7 +341,8 @@ defmodule SelectoUpdato.PortableCommand do
          op,
          contract,
          context,
-         query_predicate
+         query_predicate,
+         opts
        )
        when operation in [:insert, :update, :upsert] do
     with {:ok, scope} <- bound_scope_predicates(op, contract, context) do
@@ -353,7 +357,8 @@ defmodule SelectoUpdato.PortableCommand do
 
       key = post_image_key(contract)
 
-      put_post_image_guard(command, operation, predicates, key)
+      with {:ok, predicates} <- bind_filter_times(predicates, op, opts),
+           do: put_post_image_guard(command, operation, predicates, key)
     end
   end
 
@@ -367,7 +372,8 @@ defmodule SelectoUpdato.PortableCommand do
          op,
          contract,
          context,
-         query_predicate
+         query_predicate,
+         _opts
        ) do
     with {:ok, scope} <- bound_scope_predicates(op, contract, context) do
       if scope == [] and is_nil(query_predicate),
@@ -376,7 +382,7 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  defp put_post_image(command, _operation, _contract, _context, _query_predicate),
+  defp put_post_image(command, _operation, _contract, _context, _query_predicate, _opts),
     do: {:ok, command}
 
   # The adapter compares the columns of the host's scope as they are stored. The
@@ -401,15 +407,16 @@ defmodule SelectoUpdato.PortableCommand do
              required ++ engine ++ captured,
              operation.domain
            ),
-         {:ok, read} <- QueryEnforcement.compile_scope_filters(read, operation.domain) do
+         {:ok, read} <- QueryEnforcement.compile_scope_filters(read, operation.domain),
+         # One that binding the tenant has replaced isn't in the command.
+         written = Enum.flat_map(written, &compiled_filter/1),
+         {:ok, host} <- bind_filter_times(bound ++ conjuncts(host), operation, opts),
+         {:ok, caller} <- bind_filter_times(written ++ conjuncts(read), operation, opts) do
       all = conjuncts(command.predicate)
-      host = bound ++ conjuncts(host)
       exact = scope_fields(operation, contract)
-      # One that binding the tenant has replaced isn't in the command.
-      written = Enum.flat_map(written, &compiled_filter/1)
 
       caller =
-        (written ++ conjuncts(read))
+        caller
         |> Enum.uniq()
         |> Enum.filter(&(&1 in all and compares?(&1, exact)))
 
@@ -2092,6 +2099,15 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
+  @doc false
+  def bind_filter_times(predicates, operation, opts) when is_list(predicates) do
+    with {:ok, {:and, predicates}} <- bind_filter_times({:and, predicates}, operation, opts),
+         do: {:ok, predicates}
+  end
+
+  def bind_filter_times(predicate, operation, opts),
+    do: FilterTimes.bind(predicate, QueryEnforcement.field_types(operation.domain), opts)
+
   # A write-once field may be set by an update only while it is still null, so
   # the guard is part of the atomic mutation predicate rather than a prior read.
   # A row whose value is already set matches no row and fails the cardinality
@@ -2281,7 +2297,8 @@ defmodule SelectoUpdato.PortableCommand do
              {:ok, predicates} <- compile_filters(filters) do
           predicates = if query_predicate, do: predicates ++ [query_predicate], else: predicates
 
-          insert_admission_result(predicates, backend, contract)
+          with {:ok, predicates} <- bind_filter_times(predicates, operation, opts),
+               do: insert_admission_result(predicates, backend, contract)
         end
     end
   end
