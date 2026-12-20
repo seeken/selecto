@@ -287,6 +287,8 @@ defmodule Selecto.Builder.Sql do
         order_by_joins
       )
 
+    :ok = Selecto.Policy.validate_flat_aggregates!(selecto, joins_in_order)
+
     # Phase 1: Enhanced FROM builder with CTE detection
     {from_iodata, _from_params, required_ctes} = build_from_with_ctes(selecto, joins_in_order)
 

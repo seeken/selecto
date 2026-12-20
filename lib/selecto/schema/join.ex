@@ -641,6 +641,7 @@ defmodule Selecto.Schema.Join do
   defp std_config(id, association, config, parent, from_source, queryable) do
     %{
       config: config,
+      cardinality: association_cardinality(id, association, config, from_source, queryable),
       from_source: from_source,
       owner_key: association.owner_key,
       my_key: association.related_key,
@@ -662,6 +663,37 @@ defmodule Selecto.Schema.Join do
         )
     }
     |> put_conditions(association)
+  end
+
+  defp association_cardinality(id, association, config, from_source, queryable) do
+    authored_association = from_source |> Map.get(:associations, %{}) |> Map.get(id, %{})
+
+    if Map.get(association, :cardinality) in [:many, "many"] or
+         Map.get(config, :cardinality) in [:many, "many"] or
+         Map.get(association, :type) in [:has_many, :many_to_many, "has_many", "many_to_many"] or
+         Map.has_key?(authored_association, :join_through) or
+         (is_map(Map.get(association, :through)) and
+            Map.get(association, :cardinality) not in [:one, "one"]) or
+         Map.get(config, :type) == :tagging do
+      :many
+    else
+      case Map.get(association, :cardinality, Map.get(config, :cardinality)) do
+        nil -> if inferred_many?(association, queryable), do: :many
+        cardinality -> cardinality
+      end
+    end
+  end
+
+  # Generated domains leave cardinality out. A join that lands on anything
+  # but the target's primary key can match several rows, as the editor
+  # contract already assumes (Selecto.Domain.Contract.Editors).
+  defp inferred_many?(association, queryable) do
+    related = Map.get(association, :related_key)
+    primary = queryable |> Map.get(:primary_key) |> List.wrap()
+
+    Map.get(association, :type) not in [:belongs_to, :has_one, "belongs_to", "has_one"] and
+      (is_atom(related) or is_binary(related)) and not is_nil(related) and primary != [] and
+      Enum.map(primary, &to_string/1) != [to_string(related)]
   end
 
   # Association `conditions` (validated by the domain contract) travel with

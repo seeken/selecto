@@ -242,6 +242,7 @@ Reads, writes, `Selecto.action/2`, and `Selecto.transaction/3` callbacks all inh
 
 ## Guides & documentation
 
+- **Technical positioning & production:** [80% declarative queries, 20% host business logic](docs/host_business_logic.md), [PostgreSQL + DuckDB workload tiering and fan-out](docs/workload_tiering_duckdb.md), [Selecto and Ash](docs/selecto_and_ash.md), [production guardrails and schema evolution](docs/production_guardrails.md).
 - **Domains & contracts:** [domain specification](docs/domain_schema_v1.md), [developer contracts](docs/developer_contracts.md), [offline domain check](docs/domain_check.md), [named domain registry](docs/engine_configuration.md#named-domain-registry).
 - **Queries & SQL shapes:** [expression DSL](docs/expression_dsl.md), [join families](docs/join_families.md), [related-row filters](docs/related_row_filters.md), [portable query libraries](docs/query_library.md), [complex joins](guides/complex_join_patterns.md), [OLAP & hierarchical patterns](guides/olap_and_hierarchical_patterns.md), [read clocks](docs/read_clocks.md), [streamed reads](docs/streams.md).
 - **Governance & multi-tenancy:** [strict mode](docs/strict_mode.md), [tenant scope](docs/tenant_scope.md), [database row-policy context](docs/db_context.md), [function verification](docs/function_verification.md), [telemetry](docs/telemetry.md).
@@ -274,3 +275,5 @@ Selecto leans on several complementary layers of automated testing:
 ## License
 
 Licensed under the [MIT License](LICENSE).
+
+`selecto`, `selecto_views`, `@selecto/typescript`, and `@selecto/cloudflare` are MIT-licensed; the optional offline browser sync package (`selecto-browser-domain-store`) uses `LicenseRef-O-Saasy`.

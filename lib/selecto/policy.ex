@@ -102,6 +102,17 @@ defmodule Selecto.Policy do
   def strict?(%__MODULE__{mode: :strict}), do: true
   def strict?(_), do: false
 
+  @doc false
+  # Only the SQL builder knows which joins actually reach the flat FROM.
+  # Correlated collections and related_exists predicates do not enter this list.
+  def validate_flat_aggregates!(selecto, required_joins) do
+    if strict?(selecto) do
+      Selecto.Policy.FanoutAggregate.validate!(selecto, required_joins)
+    end
+
+    :ok
+  end
+
   @spec validate_query!(Selecto.t()) :: :ok
   def validate_query!(%Selecto{} = selecto) do
     if strict?(selecto) do

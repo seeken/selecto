@@ -125,6 +125,7 @@ defmodule Selecto.Error.Codes do
     event_stream_execution_has_write_keys
     excluded
     expected_cardinality_policy_violation
+    fanout_aggregate_refused
     field_choice_source_not_bound
     field_choice_source_not_found
     field_not_found

@@ -112,12 +112,29 @@ defmodule Selecto.RatioMeasures do
   defp resolve(domain, relation, [association | rest]) do
     with {:ok, association} when is_map(association) <-
            M.fetch_key(M.map_value(relation, :associations), association),
-         true <- M.map_value(association, :cardinality) not in [:many, "many"],
          {:ok, target} <-
-           M.fetch_key(M.map_value(domain, :schemas), M.map_value(association, :queryable)) do
+           M.fetch_key(M.map_value(domain, :schemas), M.map_value(association, :queryable)),
+         false <- to_many?(association, target) do
       resolve(domain, target, rest)
     else
       _ -> {:error, :fanout_or_unknown_path}
     end
+  end
+
+  # The same reading of an association as the compiled join's cardinality
+  # (Selecto.Schema.Join): declared many, a many-shaped type, a join table,
+  # or, with no cardinality declared, a key that is not the target's primary key.
+  defp to_many?(association, target) do
+    cardinality = M.map_value(association, :cardinality)
+    type = M.map_value(association, :type)
+    related = M.map_value(association, :related_key)
+    primary = target |> M.map_value(:primary_key) |> List.wrap()
+
+    cardinality in [:many, "many"] or
+      type in [:has_many, :many_to_many, "has_many", "many_to_many"] or
+      not is_nil(M.map_value(association, :join_through)) or
+      (is_nil(cardinality) and type not in [:belongs_to, :has_one, "belongs_to", "has_one"] and
+         (is_atom(related) or is_binary(related)) and not is_nil(related) and primary != [] and
+         Enum.map(primary, &to_string/1) != [to_string(related)])
   end
 end
