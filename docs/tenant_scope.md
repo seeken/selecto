@@ -340,6 +340,11 @@ root's tenant columns, and there the same columns of a child as a bound tenant: 
 another column, such as an order's `status`, they say nothing about its lines. To
 limit children by such a column as well, put the filter into `with_tenant/2`.
 
+A domain with `tenant_required: true` takes a write as it takes a read: beside a
+bound tenant, or a trusted required filter on its tenant field. A `host_filter/2`
+alone does not bind it, but a child with `tenant_required` below a root limited by
+`host_filter/2` on the child's tenant column is written, within that limit.
+
 A host that binds no tenant and filters the root only by such columns is trusted
 with the children of every tenant. Bind the tenant to limit them. When the host or
 the root's domain filters the root by a column that a child declares as its

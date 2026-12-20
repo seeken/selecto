@@ -649,15 +649,17 @@ defmodule Selecto.QueryLibrary do
   defp cast_parameter!(_id, type, %Decimal{} = value) when type in [:decimal, "decimal"],
     do: value
 
-  defp cast_parameter!(id, type, value)
-       when type in [:decimal, "decimal"] and (is_binary(value) or is_integer(value)) do
+  defp cast_parameter!(_id, type, value)
+       when type in [:decimal, "decimal"] and is_integer(value),
+       do: Decimal.new(value)
+
+  defp cast_parameter!(id, type, value) when type in [:decimal, "decimal"] and is_binary(value) do
     # Bound text parameters like the float conversion above instead of by
     # Decimal 3's decimal128 default of 34 digits.
-    if is_binary(value),
-      do: Decimal.new(value, max_digits: 4_096, max_exponent: 4_096),
-      else: Decimal.new(value)
-  rescue
-    _ -> invalid_parameter!(id, type, value)
+    case Selecto.DecimalText.parse(value, max_digits: 4_096, max_exponent: 4_096) do
+      {:ok, decimal} -> decimal
+      :error -> invalid_parameter!(id, type, value)
+    end
   end
 
   defp cast_parameter!(_id, type, value)

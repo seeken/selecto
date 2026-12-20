@@ -25,6 +25,7 @@ defmodule Selecto.Tenant.Scope do
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Where
+  alias Selecto.DecimalText
   alias Selecto.Tenant
 
   defstruct [
@@ -467,7 +468,7 @@ defmodule Selecto.Tenant.Scope do
   defp subquery?(_term), do: false
 
   defp typed(id, :decimal) do
-    case Decimal.cast(id) do
+    case if(is_binary(id), do: DecimalText.parse(id), else: Decimal.cast(id)) do
       {:ok, decimal} -> Decimal.normalize(decimal)
       :error -> id
     end

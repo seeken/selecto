@@ -1323,7 +1323,7 @@ defmodule SelectoUpdato.NestedGraph do
 
   # Normalize tenant ids using the column's declared type (matching Selecto.Tenant.Scope).
   defp typed_id(id, :decimal) do
-    case Decimal.cast(id) do
+    case if(is_binary(id), do: Selecto.DecimalText.parse(id), else: Decimal.cast(id)) do
       {:ok, decimal} -> Decimal.normalize(decimal)
       :error -> id
     end

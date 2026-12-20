@@ -23,6 +23,7 @@ defmodule Selecto.Builder.Sql.Where do
   alias Selecto.Builder.Sql
   alias Selecto.Builder.Sql.Select
   alias Selecto.Builder.TypedOperator
+  alias Selecto.DecimalText
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
   alias Selecto.Dialect.Predicate.Comparison
   alias Selecto.Dialect.Text.Normalization, as: TextNormalization
@@ -1340,13 +1341,13 @@ defmodule Selecto.Builder.Sql.Where do
   defp parse_number!(type, value) do
     parsed =
       if String.valid?(value),
-        do: Decimal.parse(String.trim(value)),
+        do: DecimalText.parse(String.trim(value)),
         else: :error
 
     case parsed do
       # It binds as given, as before: a TEXT column declared :decimal still
       # compares it as text.
-      {%Decimal{coef: coef} = decimal, ""} when is_integer(coef) ->
+      {:ok, %Decimal{coef: coef} = decimal} when is_integer(coef) ->
         if type == :float, do: double_decimal!(decimal)
         value
 

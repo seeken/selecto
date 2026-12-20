@@ -315,4 +315,44 @@ defmodule SelectoUpdato.WriteFlagsReviewTest do
       assert {:ok, _, _} = PortableCommand.compile(op.(other))
     end
   end
+
+  test "decimals are unique by value, whatever names the column and however long they are" do
+    long = 10 ** 39 + 1
+
+    for column <- [:day, "day"],
+        {first, same, other} <- [
+          {Decimal.new(long), Decimal.new(long), Decimal.new(long + 1)},
+          {long, Decimal.new(long), long + 1},
+          {"1.0", Decimal.new("1.00"), "1.01"},
+          {1.5, "1.50", 2.5},
+          {"#{long}", long, "#{long + 1}"},
+          {"1e7000", "10e6999", "1e6999"}
+        ] do
+      domain =
+        family(%{write: %{unique_by: [[:day]]}})
+        |> update_in(
+          [:writes, :relationships, :children, :domain, :source, :columns],
+          &(&1 |> Map.delete(:day) |> Map.put(column, %{type: :decimal}))
+        )
+
+      write = fn value ->
+        domain
+        |> SelectoUpdato.new()
+        |> SelectoUpdato.insert(%{
+          id: 3,
+          name: "typed",
+          children: [%{id: 31, sku: "A", day: first}, %{id: 32, sku: "B", day: value}]
+        })
+        |> PortableCommand.compile()
+      end
+
+      assert {column, first, code(write.(same))} == {column, first, :invalid_graph}
+      assert {column, first, {:ok, _, _}} = {column, first, write.(other)}
+
+      # As long a number is refused as a text of that length is.
+      for endless <- [10 ** 8_192, Decimal.new(10 ** 8_192), String.duplicate("9", 8_193)] do
+        assert code(write.(endless)) == :required_data_rule_pending
+      end
+    end
+  end
 end

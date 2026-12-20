@@ -1,5 +1,6 @@
 defmodule SelectoUpdato.DeclaredFlags do
   @moduledoc false
+  alias Selecto.DecimalText
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Write.{CandidateRequest, CandidateState, RecordRequest, RecordState}
   alias SelectoUpdato.Error
@@ -376,6 +377,8 @@ defmodule SelectoUpdato.DeclaredFlags do
   end
 
   defp unique(spec, rows, types) do
+    types = Map.new(types, fn {field, type} -> {to_string(field), type} end)
+
     Enum.reduce_while(option(spec, :unique_by) || [], :ok, fn fields, :ok ->
       keys =
         Enum.map(rows, fn row ->
@@ -405,8 +408,7 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   defp typed_unique_value({:ok, value}, type)
        when type in [:decimal, :numeric, "decimal", "numeric"] and not is_nil(value) do
-    value = if is_float(value), do: Decimal.from_float(value), else: Decimal.new(value)
-    unique_value({:ok, value})
+    with {:ok, decimal} <- decimal(value), do: unique_value({:ok, decimal})
   rescue
     _ -> :error
   end
@@ -422,9 +424,13 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   defp typed_unique_value(value, _type), do: unique_value(value)
 
-  defp unique_value({:ok, %Decimal{} = v}),
-    do: {:ok, Decimal.to_string(Decimal.normalize(v), :normal)}
+  defp decimal(value) when is_binary(value),
+    do: DecimalText.parse(value, DecimalText.limits())
 
+  defp decimal(value) when is_float(value), do: {:ok, Decimal.from_float(value)}
+  defp decimal(value), do: {:ok, Decimal.new(value)}
+
+  defp unique_value({:ok, %Decimal{} = v}), do: DecimalText.key(v)
   defp unique_value({:ok, %Date{} = v}), do: {:ok, Date.to_iso8601(v)}
   defp unique_value({:ok, %NaiveDateTime{} = v}), do: {:ok, NaiveDateTime.to_iso8601(v)}
   defp unique_value({:ok, %DateTime{} = v}), do: {:ok, DateTime.to_unix(v, :microsecond)}
