@@ -359,6 +359,7 @@ defmodule SelectoUpdato.NestedGraph do
          written? = delete_missing? or entries != [],
          {:ok, child_domain, child_contract} <-
            limit_by_engine(written?, child_domain, child_contract, opts, path),
+         :ok <- required_tenant(written?, child_domain, child_contract, opts),
          {:ok, child_required} <-
            QueryEnforcement.compile(%Operation{domain: child_domain}, child_contract),
          {:ok, child_key} <- child_key(spec, path),
@@ -902,6 +903,22 @@ defmodule SelectoUpdato.NestedGraph do
     else
       unbound_child(unbound, path)
     end
+  end
+
+  # A child domain with `tenant_required` that the write changes takes the tenant
+  # bound for the whole write, or a trusted required filter on its own tenant field.
+  defp required_tenant(false, _domain, _contract, _opts), do: :ok
+
+  defp required_tenant(true, domain, contract, opts) do
+    context = Keyword.get(opts, :context, %{})
+
+    SelectoUpdato.Tenant.ensure_required_tenant(
+      domain,
+      [context, SelectoUpdato.Tenant.execution_context_tenant(context)],
+      Keyword.get(opts, :graph_engine_filters, []) ++
+        SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts),
+      SelectoUpdato.WriteContract.relation_name(contract.source)
+    )
   end
 
   # The required filters of the engine's tenant are required filters of every

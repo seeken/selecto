@@ -124,6 +124,55 @@ defmodule SelectoUpdato.Tenant do
   end
 
   @doc false
+  # A domain with `tenant_required` takes a write only where a tenant is bound as a
+  # read takes it: by the id or the prefix of a trusted tenant, or by a trusted
+  # required filter on the domain's tenant field.
+  @spec ensure_required_tenant(map(), [map() | nil], [term()], String.t() | nil) ::
+          :ok | {:error, SelectoUpdato.Error.t()}
+  def ensure_required_tenant(domain, tenants, filters, relation \\ nil) do
+    field = domain |> map_get(:source) |> map_get(:tenant_field) |> normalize_field()
+
+    bound? =
+      Enum.any?(tenants, &(map_get(&1, :tenant_id) != nil or map_get(&1, :prefix) != nil)) or
+        Enum.any?(List.wrap(map_get(domain, :required_filters)) ++ filters, fn
+          {filter_field, value} when not is_nil(value) -> normalize_field(filter_field) == field
+          _filter -> false
+        end)
+
+    if bound? or Selecto.Tenant.domain_requirement(domain) != {:ok, true},
+      do: :ok,
+      else:
+        {:error,
+         SelectoUpdato.Error.new(
+           :missing_tenant_scope,
+           "the domain #{if relation, do: "of #{relation} "}requires a tenant; bind one with " <>
+             "Selecto.with_tenant/2 on the engine, SelectoUpdato.with_tenant/2 or the write's context",
+           details: %{tenant_required: true, relation: relation}
+         )}
+  end
+
+  @doc false
+  # A tenant in the `tenant:` or `tenant_id:` option of an execution binds the write
+  # only where the domain declares `writes.scope.tenant`; elsewhere it would limit
+  # nothing, so it is refused.
+  @spec ensure_options_bind(Operation.t(), keyword()) :: :ok | {:error, SelectoUpdato.Error.t()}
+  def ensure_options_bind(%Operation{} = operation, opts) do
+    given = Keyword.take(opts, [:tenant, :tenant_id])
+
+    if canonical_tenant_scope(operation) ||
+         tenant_identity(tenant_context_from_opts(given)) == nil,
+       do: :ok,
+       else:
+         {:error,
+          SelectoUpdato.Error.new(
+            :missing_tenant_scope,
+            "the tenant: and tenant_id: options bind only a domain with writes.scope.tenant; " <>
+              "bind the tenant with Selecto.with_tenant/2 on the engine or SelectoUpdato.with_tenant/2",
+            details: %{code: :unbound_tenant_option, options: Keyword.keys(given)}
+          )}
+  end
+
+  @doc false
   # Every trusted required filter the operation's tenant context and the
   # execution options (`required_filters:`, `context: %{required_filters:}`)
   # carry.
@@ -323,9 +372,10 @@ defmodule SelectoUpdato.Tenant do
     end
   end
 
-  @spec normalize_context(map() | keyword() | String.t() | number() | Decimal.t() | atom() | nil) ::
+  @spec normalize_context(map() | keyword() | String.t() | integer() | Decimal.t() | atom() | nil) ::
           tenant_context() | nil
   def normalize_context(nil), do: nil
+  def normalize_context(empty) when empty in [[], %{}], do: raise(Selecto.Tenant.empty_context())
 
   def normalize_context(tenant_id)
       when not is_map(tenant_id) and not is_list(tenant_id)

@@ -123,7 +123,11 @@ defmodule SelectoUpdato.DirectWrite do
 
   defp do_execute(domain, target, command, opts) do
     with {:ok, operation} <- build(domain, command, opts) do
-      SelectoUpdato.execute(operation, target, Keyword.take(opts, [:db_context, :prefix]))
+      SelectoUpdato.execute(
+        operation,
+        target,
+        Keyword.take(opts, [:db_context, :prefix, :context])
+      )
     end
   end
 
@@ -149,7 +153,7 @@ defmodule SelectoUpdato.DirectWrite do
         SelectoUpdato.run(
           %SelectoUpdato.Multi{operations: operations},
           target,
-          Keyword.take(opts, [:db_context, :prefix])
+          Keyword.take(opts, [:db_context, :prefix, :context])
         )
 
       error ->

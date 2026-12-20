@@ -946,7 +946,7 @@ defmodule Selecto do
   """
   @spec with_tenant(
           t(),
-          map() | keyword() | String.t() | number() | Decimal.t() | atom() | nil
+          map() | keyword() | String.t() | integer() | Decimal.t() | atom() | nil
         ) :: t()
   defdelegate with_tenant(selecto, tenant_context), to: Selecto.Tenant
 

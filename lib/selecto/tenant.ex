@@ -60,10 +60,12 @@ defmodule Selecto.Tenant do
   """
   @spec with_tenant(
           Selecto.Types.t(),
-          tenant_context() | keyword() | String.t() | number() | Decimal.t() | atom() | nil
+          tenant_context() | keyword() | String.t() | integer() | Decimal.t() | atom() | nil
         ) ::
           Selecto.Types.t()
   def with_tenant(selecto, %Decimal{} = tenant_id), do: with_tenant(selecto, identity!(tenant_id))
+
+  def with_tenant(_selecto, empty) when empty in [[], %{}], do: raise(empty_context())
 
   def with_tenant(selecto, tenant_id) when is_binary(tenant_id) or is_number(tenant_id) do
     field = domain_tenant_field(selecto)
@@ -1029,12 +1031,13 @@ defmodule Selecto.Tenant do
           tenant_context()
           | keyword()
           | String.t()
-          | number()
+          | integer()
           | Decimal.t()
           | atom()
           | nil
         ) :: tenant_context() | nil
   def normalize_context(nil), do: nil
+  def normalize_context(empty) when empty in [[], %{}], do: raise(empty_context())
 
   def normalize_context(tenant_id)
       when not is_map(tenant_id) and not is_list(tenant_id)
@@ -1088,12 +1091,18 @@ defmodule Selecto.Tenant do
   end
 
   @doc false
-  # A tenant id as it is compared and bound: text or a number. An atom is its text,
-  # a `Decimal` its integer or, with a fraction, its text. Anything else raises: a
-  # tenant that can't be compared would limit nothing.
-  @spec identity!(term()) :: String.t() | number() | nil
-  def identity!(id) when is_nil(id) or is_binary(id) or is_number(id), do: id
-  def identity!(id) when is_atom(id) and not is_boolean(id), do: Atom.to_string(id)
+  # A tenant id as it is compared and bound: nonblank text or an integer. An atom is
+  # its text, a `Decimal` its integer or, with a fraction, its text. Anything else
+  # raises, a float as well: a tenant that can't be compared exactly would limit
+  # nothing, or not what was meant.
+  @spec identity!(term()) :: String.t() | integer() | nil
+  def identity!(id) when is_nil(id) or is_integer(id), do: id
+
+  def identity!(id) when is_binary(id) do
+    if String.trim(id) == "", do: raise(invalid_identity(id)), else: id
+  end
+
+  def identity!(id) when is_atom(id) and not is_boolean(id), do: identity!(Atom.to_string(id))
 
   def identity!(%Decimal{coef: coef, exp: exp} = id)
       when is_integer(coef) and abs(exp) <= @max_decimal_exponent do
@@ -1116,8 +1125,17 @@ defmodule Selecto.Tenant do
 
   defp invalid_identity(id) do
     Selecto.Error.validation_error(
-      "a tenant id must be text, a number, a Decimal or an atom other than true and false",
+      "a tenant id must be nonblank text, an integer, a Decimal or an atom other than true and false",
       %{code: :invalid_tenant_id, tenant_id: inspect(id, limit: 5, printable_limit: 50)}
+    )
+  end
+
+  @doc false
+  # An empty list or map names no tenant; nil is the way to say none.
+  def empty_context do
+    Selecto.Error.validation_error(
+      "an empty tenant context names no tenant; give nil for none",
+      %{code: :invalid_tenant_id}
     )
   end
 

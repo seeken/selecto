@@ -73,9 +73,11 @@ defmodule Selecto.TenantTest do
     assert Selecto.tenant(prefixed).tenant_field == "account_key"
     assert Selecto.tenant(prefixed).namespace == "customers"
 
-    for conflicting <- [9, "8", 8.0] do
+    for conflicting <- [9, "8"] do
       assert_raise ArgumentError, ~r/conflicts/, fn -> Selecto.with_tenant(bound, conflicting) end
     end
+
+    assert_raise Selecto.Error, ~r/a tenant id must be/, fn -> Selecto.with_tenant(bound, 8.0) end
 
     assert_raise ArgumentError, ~r/source.tenant_field/, fn ->
       custom
@@ -691,7 +693,20 @@ defmodule Selecto.TenantTest do
     end
 
     test "is refused when nothing can be compared with it" do
-      for id <- [true, false, ~D[2026-01-05], %{}, [5], {5}, Decimal.new("NaN"), self()] do
+      for id <- [
+            true,
+            false,
+            ~D[2026-01-05],
+            %{},
+            [5],
+            {5},
+            Decimal.new("NaN"),
+            self(),
+            5.0,
+            "",
+            " ",
+            :""
+          ] do
         for normalize <- [
               &Selecto.Tenant.normalize_context/1,
               &SelectoUpdato.Tenant.normalize_context/1,
@@ -709,6 +724,22 @@ defmodule Selecto.TenantTest do
       assert_raise Selecto.Error, ~r/a tenant id must be/, fn ->
         limited(nil, :integer, tenant_id: ~D[2026-01-05])
       end
+    end
+
+    test "is refused when an empty list or map stands for it" do
+      for tenant <- [[], %{}],
+          bind <- [
+            &Selecto.Tenant.normalize_context/1,
+            &SelectoUpdato.Tenant.normalize_context/1,
+            &limited(&1),
+            &SelectoUpdato.with_tenant(SelectoUpdato.new(%{}), &1)
+          ] do
+        assert_raise Selecto.Error, ~r/an empty tenant context names no tenant/, fn ->
+          bind.(tenant)
+        end
+      end
+
+      assert limited(nil) == []
     end
   end
 end

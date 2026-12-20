@@ -37,8 +37,10 @@ defmodule SelectoUpdato.Executor do
   def bind_engine_tenant(%Operation{} = operation, %Selecto{} = selecto, opts) do
     limits = QueryEnforcement.engine_limits(selecto)
 
-    with :ok <- QueryEnforcement.same_db_context(operation, selecto),
+    with :ok <- SelectoUpdato.Tenant.ensure_options_bind(operation, opts),
+         :ok <- QueryEnforcement.same_db_context(operation, selecto),
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
+         :ok <- required_tenant(operation, selecto, opts),
          definitions = QueryEnforcement.field_definitions(limits.filters, selecto),
          :ok <- QueryEnforcement.same_fields(definitions, operation.domain) do
       engine = Selecto.Tenant.tenant(selecto) || %{}
@@ -516,6 +518,29 @@ defmodule SelectoUpdato.Executor do
 
         GovernedWrite.execute(selecto, command, write_opts)
       end
+    end
+  end
+
+  # The tenants and trusted filters that bind a write's root, for `tenant_required`.
+  defp required_tenant(%Operation{domain: domain} = operation, selecto, opts) do
+    if Selecto.Tenant.domain_requirement(domain || %{}) == {:ok, true} do
+      engine = Selecto.Tenant.tenant(selecto)
+      context = SelectoUpdato.Tenant.execution_context_tenant(Keyword.get(opts, :context, %{}))
+      option = SelectoUpdato.Tenant.normalize_context(Keyword.get(opts, :tenant))
+      tenants = [SelectoUpdato.Tenant.tenant(operation), engine, context, option]
+
+      filters =
+        Map.get(selecto.set || %{}, :required_filters, []) ++
+          SelectoUpdato.Tenant.requested_required_filters(operation, opts) ++
+          Enum.flat_map(tenants, &List.wrap(&1 && &1[:required_filters]))
+
+      SelectoUpdato.Tenant.ensure_required_tenant(
+        domain,
+        [%{tenant_id: Keyword.get(opts, :tenant_id)} | tenants],
+        filters
+      )
+    else
+      :ok
     end
   end
 

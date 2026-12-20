@@ -633,7 +633,7 @@ defmodule Selecto.TenantNestedQueryTest do
       )
     end
 
-    for {outer, nested} <- [{1, "1.0"}, {"1.00", 1}, {1.0, "1"}, {10, "1e1"}],
+    for {outer, nested} <- [{1, "1.0"}, {"1.00", 1}, {Decimal.new("1.0"), "1"}, {10, "1e1"}],
         do: assert(%Selecto{} = nest.(outer, nested))
 
     assert_raise ScopeRefusal, ~r/another tenant/, fn -> nest.(1, "1.01") end
