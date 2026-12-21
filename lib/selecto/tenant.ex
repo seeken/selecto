@@ -1126,7 +1126,7 @@ defmodule Selecto.Tenant do
   defp invalid_identity(id) do
     Selecto.Error.validation_error(
       "a tenant id must be nonblank text, an integer, a Decimal or an atom other than true and false",
-      %{code: :invalid_tenant_id, tenant_id: inspect(id, limit: 5, printable_limit: 50)}
+      %{code: :invalid_tenant_scope, tenant_id: inspect(id, limit: 5, printable_limit: 50)}
     )
   end
 
@@ -1135,7 +1135,7 @@ defmodule Selecto.Tenant do
   def empty_context do
     Selecto.Error.validation_error(
       "an empty tenant context names no tenant; give nil for none",
-      %{code: :invalid_tenant_id}
+      %{code: :invalid_tenant_scope}
     )
   end
 

@@ -713,7 +713,7 @@ defmodule Selecto.TenantTest do
               &limited(&1)
             ] do
           error = assert_raise Selecto.Error, fn -> normalize.(%{tenant_id: id}) end
-          assert error.details.code == :invalid_tenant_id
+          assert error.details.code == :invalid_tenant_scope
         end
       end
 
