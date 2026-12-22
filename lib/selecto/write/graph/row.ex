@@ -10,9 +10,10 @@ defmodule Selecto.Write.Graph.Row do
           path: [path_segment()],
           command: Command.t(),
           bindings: [Graph.Binding.t()],
-          metadata: map()
+          metadata: map(),
+          reference_only: boolean()
         }
 
   @enforce_keys [:id, :path, :command]
-  defstruct [:id, :path, :command, bindings: [], metadata: %{}]
+  defstruct [:id, :path, :command, bindings: [], metadata: %{}, reference_only: false]
 end

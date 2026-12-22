@@ -737,6 +737,47 @@ defmodule Selecto.Error.Codes do
     write_policy_missing
     write_protocol_mismatch
     write_relation_mismatch
+    repo_ambiguous_key
+    repo_child_omitted
+    repo_compound_identity
+    repo_detached_record
+    repo_domain_incompatible_root
+    repo_duplicate_identity
+    repo_empty_update
+    repo_empty_update_mask
+    repo_error
+    repo_field_not_loaded
+    repo_field_not_updatable
+    repo_identity_change
+    repo_identity_mismatch
+    repo_invalid_argument
+    repo_invalid_cursor
+    repo_invalid_identity
+    repo_mapping_failed
+    repo_missing_required_field
+    repo_missing_tenant
+    repo_multiple_matches
+    repo_parent_reassignment_forbidden
+    repo_query_not_updatable
+    repo_record_not_found
+    repo_relationship_delete_forbidden
+    repo_relationship_not_loaded
+    repo_relationship_not_selected
+    repo_relationship_not_writable
+    repo_returning_unavailable
+    repo_scope_change_forbidden
+    repo_transaction_expired
+    repo_transaction_required
+    repo_unknown_child_identity
+    repo_unknown_field
+    repo_unknown_key
+    repo_unknown_relationship
+    repo_unordered_first
+    repo_unordered_page
+    repo_unsupported_relationship
+    row_revision_mismatch
+    transaction_adapter_mismatch
+    transaction_not_active
   )a
   @codes_by_string Map.new(@known_codes, &{Atom.to_string(&1), &1})
 

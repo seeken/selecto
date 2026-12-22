@@ -208,6 +208,7 @@ defmodule SelectoUpdato do
 
   defdelegate insert(operation, attrs), to: SelectoUpdato.Insert
   defdelegate update(operation, changes), to: SelectoUpdato.Update
+  defdelegate anchor(operation, changes), to: SelectoUpdato.Update
   defdelegate upsert(operation, attrs), to: SelectoUpdato.Upsert
   defdelegate conflict_target(operation, target), to: SelectoUpdato.Upsert
   defdelegate delete(operation), to: SelectoUpdato.Delete

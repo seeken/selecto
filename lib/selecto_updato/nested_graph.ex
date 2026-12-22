@@ -68,14 +68,19 @@ defmodule SelectoUpdato.NestedGraph do
          :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
          known = {operation.domain, contract},
          {:ok, flat_payload, nested_payload} <- split_payload(payload(operation), contract),
-         :ok <- ensure_root_changes(operation, flat_payload),
+         :ok <- ensure_root_changes(operation, flat_payload, nested_payload),
          {:ok, root_operation} <- put_payload(operation, flat_payload),
          {:ok, root_command, context} <-
            PortableCommand.compile_flat_internal(root_operation, opts, known),
          {:ok, root_key} <- primary_key(operation.domain),
          {:ok, root_command} <- resolve_root_upsert(root_command, root_key, contract, opts),
          root_command = ensure_returning(root_command, [root_key]),
-         root_row = %Row{id: "root", path: [], command: root_command},
+         root_row = %Row{
+           id: "root",
+           path: [],
+           command: root_command,
+           reference_only: operation.reference_only == true
+         },
          root_node = %Node{
            id: "root",
            path: [],
@@ -1052,12 +1057,30 @@ defmodule SelectoUpdato.NestedGraph do
   defp payload(%Operation{type: :update, changes: changes}), do: changes
   defp payload(%Operation{}), do: nil
 
-  defp ensure_root_changes(%Operation{type: :update}, payload) when map_size(payload) == 0 do
+  defp ensure_root_changes(%Operation{type: :update, reference_only: true}, flat, _nested)
+       when map_size(flat) > 0 do
+    {:error,
+     Error.new(:invalid_graph, "anchor update must not include root scalar changes",
+       details: %{fields: Map.keys(flat)}
+     )}
+  end
+
+  defp ensure_root_changes(%Operation{type: :update, reference_only: true}, _flat, nested)
+       when map_size(nested) == 0 do
+    {:error,
+     Error.new(:invalid_graph, "anchor update requires at least one nested relationship change")}
+  end
+
+  defp ensure_root_changes(%Operation{type: :update, reference_only: true}, _flat, _nested),
+    do: :ok
+
+  defp ensure_root_changes(%Operation{type: :update}, payload, _nested)
+       when map_size(payload) == 0 do
     {:error,
      Error.new(:invalid_graph, "nested root update requires at least one writable scalar change")}
   end
 
-  defp ensure_root_changes(%Operation{}, _payload), do: :ok
+  defp ensure_root_changes(%Operation{}, _payload, _nested), do: :ok
 
   defp validate_relationship_policy(spec, relationship, operation, representation, path)
        when is_map(spec) do

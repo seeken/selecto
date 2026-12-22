@@ -76,10 +76,20 @@ defmodule Selecto.Write.Capabilities do
   end
 
   def requirements(%Graph{} = graph) do
-    row_commands = for node <- graph.nodes, row <- node.rows, do: row.command
+    rows = for node <- graph.nodes, row <- node.rows, do: row
+    row_commands = Enum.map(rows, & &1.command)
+
+    reference_only =
+      if Enum.any?(
+           rows,
+           &(&1.reference_only or Map.get(&1.command.metadata, :reference_only) == true)
+         ),
+         do: [:reference_only_root],
+         else: []
 
     requirements =
       [:transactions, :write_graph] ++
+        reference_only ++
         Enum.flat_map(row_commands, &command_requirements(&1, false)) ++
         graph_generated_key_requirement(graph) ++ graph_returning_requirement(graph)
 
@@ -101,7 +111,13 @@ defmodule Selecto.Write.Capabilities do
   end
 
   defp command_requirements(command, include_returning?) do
+    reference_only =
+      if Map.get(command.metadata, :reference_only) == true,
+        do: [:reference_only_root],
+        else: []
+
     ([command.operation | command.required_capabilities] ++
+       reference_only ++
        native_constraint_requirements(command) ++ document_requirements(command))
     |> maybe_require_returning(command, include_returning?)
     |> Enum.uniq()

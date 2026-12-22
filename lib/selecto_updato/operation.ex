@@ -23,7 +23,8 @@ defmodule SelectoUpdato.Operation do
     :action_policy,
     :query_enforcement,
     :opts,
-    :extensions
+    :extensions,
+    reference_only: false
   ]
 
   @type operation_type :: :insert | :update | :upsert | :delete
@@ -47,7 +48,8 @@ defmodule SelectoUpdato.Operation do
           action_policy: map() | nil,
           query_enforcement: map() | nil,
           opts: keyword() | nil,
-          extensions: [{module(), keyword()}] | nil
+          extensions: [{module(), keyword()}] | nil,
+          reference_only: boolean()
         }
 
   @doc "Attach an opaque revision token to an identity-bound update or delete."

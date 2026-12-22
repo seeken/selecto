@@ -130,6 +130,77 @@ defmodule Selecto.Transaction do
   def rollback(_selecto, _reason),
     do: raise(ArgumentError, "rollback requires this process's active transaction engine")
 
+  @doc false
+  @spec join(Selecto.t(), Selecto.t()) :: {:ok, Selecto.t()} | {:error, Error.t()}
+  def join(
+        %Selecto{runtime: %Context{} = target_runtime} = target,
+        %Selecto{runtime: %Context{} = tx_runtime} = tx_selecto
+      ) do
+    target_adapter = Context.adapter(target)
+    tx_adapter = Context.adapter(tx_selecto)
+
+    cond do
+      target_adapter != tx_adapter ->
+        {:error,
+         Error.validation_error(
+           "Cannot join transaction across different database adapters",
+           %{
+             code: :transaction_adapter_mismatch,
+             target_adapter: target_adapter,
+             transaction_adapter: tx_adapter
+           }
+         )
+         |> Error.normalize()}
+
+      not is_nil(Map.get(target_runtime.metadata, :transaction_scope)) and
+          validate_scope(target) != :ok ->
+        validate_scope(target)
+
+      true ->
+        case Map.get(tx_runtime.metadata, :transaction_scope) do
+          {_owner, ref} ->
+            with :ok <- validate_scope(tx_selecto) do
+              {:ok, bind_scope(target, Context.connection(tx_selecto), ref)}
+            end
+
+          nil ->
+            if host?(tx_selecto) do
+              joined = Selecto.with_runtime_connection(target, Context.connection(tx_selecto))
+              runtime = joined.runtime
+
+              metadata =
+                Map.drop(runtime.metadata, [:read_clock_owned, :read_clock_stream_owned])
+
+              {:ok, %{joined | runtime: %{runtime | metadata: metadata}}}
+            else
+              {:error,
+               Error.validation_error("Transaction engine has no active transaction", %{
+                 code: :transaction_not_active
+               })
+               |> Error.normalize()}
+            end
+        end
+    end
+  end
+
+  def join(_target, _tx_selecto) do
+    {:error,
+     Error.validation_error(
+       "join_transaction requires two configured Selecto engines",
+       %{code: :configured_selecto_required}
+     )
+     |> Error.normalize()}
+  end
+
+  @doc false
+  @spec join!(Selecto.t(), Selecto.t()) :: Selecto.t()
+  def join!(target, tx_selecto) do
+    case join(target, tx_selecto) do
+      {:ok, joined} -> joined
+      {:error, error} -> raise error
+    end
+  end
+
   # Only an engine carrying this process's active scope can poison that scope.
   # A call on an outer engine during a nested callback marks the outer frame.
   @spec observe(term(), term()) :: term()

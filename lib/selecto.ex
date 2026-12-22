@@ -1013,6 +1013,29 @@ defmodule Selecto do
   defdelegate rollback(selecto, reason \\ :rollback), to: Selecto.Transaction
 
   @doc """
+  Bind another configured `Selecto` engine to an active transaction engine.
+
+  Only the runtime connection and active transaction scope change; `target`'s
+  domain, tenant scope, policy, and filters remain intact. Both engines must use
+  the same database adapter, and `tx_selecto` must belong to an active
+  transaction in the calling process (either a `Selecto.transaction/3` callback
+  or an active host transaction).
+
+  When `tx_selecto` comes from `Selecto.transaction/3`, failures on the joined
+  engine poison and roll back the shared transaction, streams created from it
+  are cleaned up on transaction teardown, and the joined engine expires with
+  `:stale_transaction` once the callback returns.
+  """
+  @spec join_transaction(t(), t()) :: {:ok, t()} | {:error, Selecto.Error.t()}
+  defdelegate join_transaction(target, tx_selecto), to: Selecto.Transaction, as: :join
+
+  @doc """
+  Same as `join_transaction/2`, raising `Selecto.Error` on refusal.
+  """
+  @spec join_transaction!(t(), t()) :: t()
+  defdelegate join_transaction!(target, tx_selecto), to: Selecto.Transaction, as: :join!
+
+  @doc """
   Read tenant context from query state.
   """
   @spec tenant(t()) :: map() | nil

@@ -18,6 +18,19 @@ defmodule SelectoUpdato.Update do
   """
   @spec update(Operation.t(), map()) :: Operation.t()
   def update(%Operation{} = op, changes) when is_map(changes) do
-    %{op | type: :update, changes: changes}
+    %{op | type: :update, changes: changes, reference_only: false}
+  end
+
+  @doc """
+  Anchor a nested child-only update on an existing root row without mutating
+  any root scalar columns.
+
+  The root is still verified and locked under the governed predicate (identity,
+  tenant scope, query enforcement, and any declared row revision), then its
+  returned key binds owned child mutations inside the same atomic transaction.
+  """
+  @spec anchor(Operation.t(), map()) :: Operation.t()
+  def anchor(%Operation{} = op, changes) when is_map(changes) do
+    %{op | type: :update, changes: changes, reference_only: true}
   end
 end

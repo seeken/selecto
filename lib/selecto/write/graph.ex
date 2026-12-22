@@ -42,7 +42,7 @@ defmodule Selecto.Write.Graph do
       when is_list(nodes) and nodes != [] and is_map(metadata) do
     with :ok <- validate_graph_metadata(metadata),
          :ok <- validate_unique_node_ids(nodes),
-         :ok <- validate_nodes(nodes),
+         :ok <- validate_nodes(nodes, root),
          :ok <- validate_root(nodes, root) do
       validate_topology(nodes)
     end
@@ -69,11 +69,11 @@ defmodule Selecto.Write.Graph do
     end
   end
 
-  defp validate_nodes(nodes) do
+  defp validate_nodes(nodes, root) do
     nodes
     |> Enum.with_index()
     |> Enum.reduce_while(:ok, fn {node, index}, :ok ->
-      case validate_node(node) do
+      case validate_node(node, root) do
         :ok ->
           {:cont, :ok}
 
@@ -83,7 +83,7 @@ defmodule Selecto.Write.Graph do
     end)
   end
 
-  defp validate_node(%Node{} = node) do
+  defp validate_node(%Node{} = node, root) do
     cond do
       not valid_path?(node.path) ->
         invalid_graph("graph node path must be a list of portable path segments", %{node: node.id})
@@ -135,23 +135,23 @@ defmodule Selecto.Write.Graph do
         invalid_graph("graph node flags and metadata are invalid", %{node: node.id})
 
       true ->
-        validate_rows(node)
+        validate_rows(node, root)
     end
   end
 
-  defp validate_node(other),
+  defp validate_node(other, _root),
     do: invalid_graph("graph nodes must use Selecto.Write.Graph.Node", %{actual: other})
 
-  defp validate_rows(node) do
+  defp validate_rows(node, root) do
     Enum.reduce_while(node.rows, :ok, fn row, :ok ->
-      case validate_row(row, node) do
+      case validate_row(row, node, root) do
         :ok -> {:cont, :ok}
         {:error, _} = error -> {:halt, error}
       end
     end)
   end
 
-  defp validate_row(%Row{command: %Command{} = command} = row, node) do
+  defp validate_row(%Row{command: %Command{} = command} = row, node, root) do
     cond do
       not valid_path?(row.path) ->
         invalid_graph("graph row path is invalid", %{node: node.id, row: row.id})
@@ -161,6 +161,21 @@ defmodule Selecto.Write.Graph do
           node: node.id,
           row: row.id
         })
+
+      not is_boolean(row.reference_only) ->
+        invalid_graph("graph row reference_only flag must be a boolean", %{
+          node: node.id,
+          row: row.id
+        })
+
+      (row.reference_only or Map.get(command.metadata, :reference_only) == true) and
+          (not row.reference_only or {node.id, row.id} != root or command.operation != :update or
+             command.assignments != [] or row.bindings != [] or
+             is_nil(command.predicate) or command.returning == :none) ->
+        invalid_graph(
+          "only an unassigned update root with a predicate and returning fields may be a reference-only graph anchor",
+          %{node: node.id, row: row.id}
+        )
 
       not is_list(row.bindings) or not is_map(row.metadata) or
           contains_unsafe_sql?(row.metadata) ->
@@ -179,7 +194,7 @@ defmodule Selecto.Write.Graph do
     end
   end
 
-  defp validate_row(%Row{} = row, node),
+  defp validate_row(%Row{} = row, node, _root),
     do:
       invalid_graph("graph row command must use Selecto.Write.Command", %{
         node: node.id,
@@ -187,7 +202,7 @@ defmodule Selecto.Write.Graph do
         actual: row.command
       })
 
-  defp validate_row(other, node),
+  defp validate_row(other, node, _root),
     do:
       invalid_graph("graph rows must use Selecto.Write.Graph.Row", %{node: node.id, actual: other})
 

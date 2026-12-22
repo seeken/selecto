@@ -196,7 +196,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, assignments} <- root_tenant_assignment(assignments, operation, contract, context),
          {:ok, assignments} <-
            apply_foreign_key_sources(assignments, operation, contract, context),
-         :ok <- required_assignment_fields(assignments, operation.type, contract),
+         :ok <- required_assignment_fields(assignments, operation, contract),
          :ok <- validate_upsert_required_mask(operation, contract, assignments),
          :ok <- validate_upsert_field_mask(operation, contract, assignments),
          {:ok, foreign_key_guards} <-
@@ -338,6 +338,16 @@ defmodule SelectoUpdato.PortableCommand do
   # the pre-image of an UPDATE (it may leave status = 'open'); an INSERT has
   # no pre-image, so its re-read checks the full guard: the bound scope plus
   # the required and enforced-query predicate.
+  defp put_post_image(
+         %Command{} = command,
+         %Operation{reference_only: true},
+         _contract,
+         _context,
+         _query_predicate,
+         _opts
+       ),
+       do: {:ok, command}
+
   defp put_post_image(
          %Command{operation: operation} = command,
          op,
@@ -862,6 +872,14 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp normalized_write_once_predicate(_operation, _contract, _assignments, predicate),
     do: predicate
+
+  defp normalized_assignment_policy(
+         %Operation{type: :update, reference_only: true},
+         _contract,
+         [],
+         _context
+       ),
+       do: {:ok, []}
 
   defp normalized_assignment_policy(operation, contract, assignments, context) do
     values =
@@ -1896,7 +1914,8 @@ defmodule SelectoUpdato.PortableCommand do
     tenant = contract.scope[:tenant]
     tenant_field = tenant && tenant[:field]
 
-    with :ok <- validate_input_required_fields(values, operation, contract, context) do
+    with :ok <-
+           validate_input_required_fields(values, operation, updato_operation, contract, context) do
       values
       |> Enum.reduce_while({:ok, []}, fn {field, value}, {:ok, assignments} ->
         field_id = field_id(field)
@@ -1931,7 +1950,16 @@ defmodule SelectoUpdato.PortableCommand do
   # These trusted values are materialized by the ordinary assignment pipeline.
   # Validate caller-required fields first without treating governed autofill as
   # an omission; the final assigned values are checked again after materialization.
-  defp validate_input_required_fields(values, operation, contract, context)
+  defp validate_input_required_fields(
+         _values,
+         :update,
+         %Operation{reference_only: true},
+         _contract,
+         _context
+       ),
+       do: :ok
+
+  defp validate_input_required_fields(values, operation, _updato_operation, contract, context)
        when operation in [:insert, :update, :upsert] do
     known = Map.new(values, fn {field, value} -> {field_id(field), value} end)
     tenant = contract.scope[:tenant]
@@ -1949,9 +1977,19 @@ defmodule SelectoUpdato.PortableCommand do
     validate_required_fields(known, operation, contract)
   end
 
-  defp validate_input_required_fields(_values, _operation, _contract, _context), do: :ok
+  defp validate_input_required_fields(
+         _values,
+         _operation,
+         _updato_operation,
+         _contract,
+         _context
+       ),
+       do: :ok
 
-  defp required_assignment_fields(assignments, type, contract) do
+  defp required_assignment_fields(_assignments, %Operation{reference_only: true}, _contract),
+    do: :ok
+
+  defp required_assignment_fields(assignments, %Operation{type: type}, contract) do
     values =
       Map.new(assignments, fn %{field: field, value: value} ->
         {field, Mutation.input_value(value)}
@@ -2380,6 +2418,11 @@ defmodule SelectoUpdato.PortableCommand do
         [] -> metadata
         guards -> Map.put(metadata, :foreign_key_guards, guards)
       end
+
+    metadata =
+      if operation.reference_only == true,
+        do: Map.put(metadata, :reference_only, true),
+        else: metadata
 
     if operation.type == :upsert do
       metadata
@@ -3692,12 +3735,20 @@ defmodule SelectoUpdato.PortableCommand do
           else: NestedGraph.compile_internal(operation, opts, {operation.domain, contract})
 
       {:ok, contract, false} ->
-        # The contract was compiled from this operation's own domain, so it is
-        # safe to reuse; the shared pipeline stays private so callers can never
-        # inject a foreign contract.
-        with :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
-             :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
-          do_compile_flat(operation, contract, opts, true)
+        if operation.reference_only == true do
+          {:error,
+           Error.new(
+             :invalid_graph,
+             "anchor update requires at least one nested relationship change"
+           )}
+        else
+          # The contract was compiled from this operation's own domain, so it is
+          # safe to reuse; the shared pipeline stays private so callers can never
+          # inject a foreign contract.
+          with :ok <- SelectoUpdato.ReadOnlySource.check(contract, operation.type),
+               :ok <- SelectoUpdato.DeclaredFlags.flat(contract, operation.type) do
+            do_compile_flat(operation, contract, opts, true)
+          end
         end
 
       :error ->
