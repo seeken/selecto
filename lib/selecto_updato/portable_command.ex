@@ -5,6 +5,7 @@ defmodule SelectoUpdato.PortableCommand do
   alias Selecto.Builder.Instant
   alias Selecto.Domain
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.Redaction
   alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.Domain.WriteContract
   alias Selecto.Tenant.Scope
@@ -187,6 +188,7 @@ defmodule SelectoUpdato.PortableCommand do
          :ok <- validate_tenant_conflicts(operation, contract, context),
          :ok <- validate_upsert_filters(operation, contract, context),
          :ok <- validate_upsert_tenant_target(operation, contract, context),
+         :ok <- validate_filter_visibility(operation, contract, context, opts),
          {:ok, query_predicate} <- QueryEnforcement.compile(operation, contract),
          {:ok, expected_cardinality} <- resolve_expected_cardinality(operation, contract),
          {:ok, returning} <- resolve_returning(operation, contract),
@@ -914,10 +916,29 @@ defmodule SelectoUpdato.PortableCommand do
 
           validate_values_reference(spec, value, field, relation, allowed)
 
-        {_spec, _expression} ->
+        {_spec, {:mutation, {:literal, nil, _type}}} ->
           {:cont, :ok}
+
+        {_spec, _expression} ->
+          {:halt, unguarded_foreign_key(field)}
       end
     end)
+  end
+
+  # A NULL reference, typed or not, points at no row.
+  defp null_assignment?(%{value: {:literal, nil}}), do: true
+  defp null_assignment?(%{value: {:mutation, {:literal, nil, _type}}}), do: true
+  defp null_assignment?(_assignment), do: false
+
+  # The guard proves the row that a value names before the write. It can't prove
+  # one that the database computes from the row itself.
+  defp unguarded_foreign_key(field) do
+    {:error,
+     Error.new(
+       :foreign_key_source_mismatch,
+       "a guarded foreign key takes a literal value, not an expression",
+       details: %{code: :foreign_key_value_not_literal, field: field_id(field)}
+     )}
   end
 
   defp record_state_options(
@@ -1210,6 +1231,73 @@ defmodule SelectoUpdato.PortableCommand do
     with :ok <- validate_unique_identifiers(fields, :filter) do
       validate_declared_fields(fields, contract, :filter)
     end
+  end
+
+  # A caller who may filter on a withheld field reads it from which rows a write
+  # reaches. The host's own conditions may name one, and so may one that only
+  # repeats the bound tenant.
+  defp validate_filter_visibility(%Operation{} = operation, contract, context, opts) do
+    withheld = Redaction.root_fields(operation.domain)
+
+    if MapSet.size(withheld) == 0 do
+      :ok
+    else
+      tenant =
+        if id = context[:tenant_id],
+          do: Enum.map(tenant_columns(contract), &{:eq, {:field, &1}, {:literal, id}}),
+          else: []
+
+      operation
+      |> caller_filter_fields(tenant, opts)
+      |> Enum.filter(&MapSet.member?(withheld, &1))
+      |> withheld_field_result(:filter)
+    end
+  end
+
+  defp caller_filter_fields(operation, tenant, opts) do
+    {captured, read} = captured_filters(operation.query_enforcement)
+    held = operation.opts || []
+
+    host =
+      List.wrap(map_value(operation.domain, :required_filters)) ++
+        Keyword.get(held, :trusted_required_filters, []) ++
+        Keyword.get(held, :engine_filters, []) ++ captured
+
+    read =
+      case QueryEnforcement.compile_scope_filters(read -- host, operation.domain) do
+        {:ok, predicate} -> predicate
+        {:error, _refused_later} -> nil
+      end
+
+    # A graph names a child by the key that ties it to its parent.
+    bound = opts |> Keyword.get(:graph_bound_fields, []) |> Enum.map(&field_id/1)
+
+    (operation.filters || [])
+    |> Enum.reject(&(&1 in host))
+    |> Enum.flat_map(&compiled_filter/1)
+    |> Enum.concat(conjuncts(read))
+    |> Enum.reject(&(&1 in tenant))
+    |> predicate_names()
+    |> Kernel.--(bound)
+  end
+
+  defp predicate_names({:field, field}), do: [field_id(field)]
+  defp predicate_names({:literal, _value}), do: []
+  defp predicate_names(node) when is_list(node), do: Enum.flat_map(node, &predicate_names/1)
+  defp predicate_names(node) when is_tuple(node), do: node |> Tuple.to_list() |> predicate_names()
+  defp predicate_names(_node), do: []
+
+  defp withheld_field_result([], _surface), do: :ok
+
+  defp withheld_field_result(fields, surface) do
+    {:error,
+     Error.new(:invalid_operation, "Write names a field that the domain withholds",
+       details: %{
+         code: :redacted_write_field,
+         identifier_kind: surface,
+         fields: fields |> Enum.uniq() |> Enum.sort()
+       }
+     )}
   end
 
   defp validate_returning_identifiers(fields, contract) when is_list(fields) do
@@ -1651,10 +1739,49 @@ defmodule SelectoUpdato.PortableCommand do
   defp resolve_returning(%Operation{} = operation, contract) do
     operation_spec = Map.fetch!(contract.operations, operation.type)
 
-    with {:ok, domain_returning} <- normalize_returning(map_value(operation_spec, :returning)) do
-      resolve_operation_returning(operation, operation_spec, domain_returning, contract)
+    with {:ok, domain_returning} <- normalize_returning(map_value(operation_spec, :returning)),
+         {:ok, returning} <-
+           resolve_operation_returning(operation, operation_spec, domain_returning, contract) do
+      public_returning(returning, operation.domain, contract)
     end
   end
+
+  # No write returns a withheld field: one that is named is refused, and :all
+  # is every stored field but those.
+  defp public_returning(:none, _domain, _contract), do: {:ok, :none}
+
+  defp public_returning(returning, domain, contract) do
+    withheld = Redaction.root_fields(domain)
+
+    cond do
+      MapSet.size(withheld) == 0 ->
+        {:ok, returning}
+
+      returning == :all ->
+        columns = Core.map_value(contract.source, :columns) || %{}
+        computed = for {name, column} <- columns, computed_column?(column), do: field_id(name)
+
+        fields =
+          contract.source
+          |> Core.map_value(:fields)
+          |> List.wrap()
+          |> Enum.map(&field_id/1)
+          |> Enum.uniq()
+          |> Enum.reject(&(MapSet.member?(withheld, &1) or &1 in computed))
+
+        {:ok, fields}
+
+      true ->
+        with :ok <-
+               returning
+               |> Enum.filter(&MapSet.member?(withheld, &1))
+               |> withheld_field_result(:returning),
+             do: {:ok, returning}
+    end
+  end
+
+  defp computed_column?(column),
+    do: not is_nil(map_value(column, :computed)) or not is_nil(map_value(column, :select))
 
   defp resolve_caller_returning(nil, domain_returning, contract) do
     with :ok <- validate_resolved_returning_fields(domain_returning, contract),
@@ -2043,10 +2170,6 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp present_required_value?(%Mutation{}), do: false
 
-  defp present_required_value?(%{"$mutation" => "literal", "value" => value}),
-    do: present_required_value?(value)
-
-  defp present_required_value?(%{"$mutation" => _}), do: false
   defp present_required_value?(nil), do: false
   defp present_required_value?(value) when is_binary(value), do: String.trim(value) != ""
   defp present_required_value?(_value), do: true
@@ -2810,7 +2933,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp foreign_key_guards(%Operation{} = operation, contract, assignments, context) do
     declared = WriteContract.foreign_keys(contract)
     # A NULL reference points at no row, so it needs no parent (as in Perl).
-    assignments = Enum.reject(assignments, &match?(%{value: {:literal, nil}}, &1))
+    assignments = Enum.reject(assignments, &null_assignment?/1)
 
     with {:ok, declared_guards} <-
            declared_foreign_key_guards(declared, operation, contract, assignments, context),
@@ -2825,6 +2948,10 @@ defmodule SelectoUpdato.PortableCommand do
     |> Enum.sort_by(fn {field, _spec} -> field end)
     |> Enum.reduce_while({:ok, []}, fn {field, spec}, {:ok, guards} ->
       case {assignment_for(assignments, field), spec_value(spec, :references)} do
+        {%{value: value, field: assignment_field}, references}
+        when is_map(references) and elem(value, 0) != :literal ->
+          {:halt, unguarded_foreign_key(assignment_field)}
+
         {%{field: assignment_field}, references} when is_map(references) ->
           declared_reference_guard(
             references,
@@ -3095,6 +3222,7 @@ defmodule SelectoUpdato.PortableCommand do
          :one <- association_cardinality(association, target, related_key) do
       %{
         field: field,
+        value: value,
         relation: to_string(table),
         target_field: field_id(related_key),
         tenancy:
@@ -3950,7 +4078,8 @@ defmodule SelectoUpdato.PortableCommand do
           )
 
     with :ok <- permission,
-         {:ok, value} <- Mutation.assignment(value, operation_type, contract, field_id) do
+         {:ok, value} <-
+           Mutation.assignment(value, operation_type, contract, field_id, operation.domain) do
       {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
     else
       error -> {:halt, error}
@@ -4028,7 +4157,11 @@ defmodule SelectoUpdato.PortableCommand do
       nil ->
         {:cont, {:ok, guards}}
 
+      %{value: value, field: field} when elem(value, 0) != :literal ->
+        {:halt, unguarded_foreign_key(field)}
+
       reference ->
+        reference = Map.delete(reference, :value)
         association_guard_step(reference, operation, contract, context, guards)
     end
   end

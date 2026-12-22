@@ -13,6 +13,31 @@ defmodule Selecto.AdapterSQL do
   def adapter(adapter) when is_atom(adapter), do: adapter
   def adapter(_other), do: AdapterSupport.default_adapter()
 
+  @doc false
+  # Text as SQL writes it. MySQL and MariaDB read a backslash in a string
+  # literal as an escape unless the session sets NO_BACKSLASH_ESCAPES, so no one
+  # spelling is right in both modes: such a value is bound as a parameter.
+  @spec text_literal(module() | nil, binary()) :: {:param, binary()} | iodata()
+  def text_literal(adapter, value) when is_binary(value) do
+    if backslash_escapes?(adapter) and String.contains?(value, "\\"),
+      do: {:param, value},
+      else: ["'", String.replace(value, "'", "''"), "'"]
+  end
+
+  @doc false
+  # The inside of a literal that cannot be a parameter (a JSON_TABLE path).
+  # Doubled, a backslash never ends the literal early in either mode.
+  @spec escape_literal(module() | nil, binary()) :: binary()
+  def escape_literal(adapter, value) when is_binary(value) do
+    value =
+      if backslash_escapes?(adapter), do: String.replace(value, "\\", "\\\\"), else: value
+
+    String.replace(value, "'", "''")
+  end
+
+  defp backslash_escapes?(nil), do: false
+  defp backslash_escapes?(adapter), do: AdapterSupport.adapter_name(adapter) in [:mysql, :mariadb]
+
   def format_datetime(selecto, expression, format) do
     adapter = adapter(selecto)
 

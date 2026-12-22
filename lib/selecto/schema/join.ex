@@ -657,7 +657,7 @@ defmodule Selecto.Schema.Join do
       fields:
         Column.configure_columns(
           association.field,
-          queryable.fields -- queryable.redact_fields,
+          Selecto.Domain.ContractExport.public_fields(queryable),
           queryable,
           config
         )

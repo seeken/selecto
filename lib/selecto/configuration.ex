@@ -124,6 +124,10 @@ defmodule Selecto.Configuration do
       end
     end
 
+    # Whatever :validate says: an entry that names no field would leave the
+    # field it was meant for readable.
+    domain = Selecto.Domain.Redaction.normalize!(domain)
+
     # Validate and build metadata before acquiring a connection. Invalid
     # declarations must not open an adapter-owned resource on their way out.
     config = configure_domain(domain, extension_specs)
@@ -408,7 +412,7 @@ defmodule Selecto.Configuration do
           Selecto.Types.processed_config()
   def configure_domain(%{source: _source} = domain, extension_specs)
       when is_list(extension_specs) do
-    domain = default_association_fields(domain)
+    domain = domain |> Selecto.Domain.Redaction.normalize!() |> default_association_fields()
     source = domain.source
     primary_key = source.primary_key
 
@@ -417,7 +421,7 @@ defmodule Selecto.Configuration do
     fields =
       Column.configure_columns(
         :selecto_root,
-        source.fields -- Map.get(source, :redact_fields, []),
+        Selecto.Domain.ContractExport.public_fields(source),
         source,
         domain
       )

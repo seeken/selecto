@@ -74,9 +74,9 @@ defmodule Selecto.SQL.Functions do
       {:unnest, "tags"}
   """
 
-  alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Select
+  alias Selecto.Builder.Sql.Where
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
   alias Selecto.Dialect.Interval
@@ -658,7 +658,9 @@ defmodule Selecto.SQL.Functions do
     {mapping_parts, mapping_joins, mapping_params} =
       Enum.reduce(mappings, {[], [], []}, fn {match_value, return_value},
                                              {parts, joins, params} ->
-        {match_iodata, match_joins, match_params} = prep_function_args(selecto, [match_value])
+        {match_iodata, match_joins, match_params} =
+          prep_function_args(selecto, [decode_match(field, match_value)])
+
         {return_iodata, return_joins, return_params} = prep_function_args(selecto, [return_value])
 
         new_parts = parts ++ [match_iodata, ", ", return_iodata]
@@ -675,14 +677,16 @@ defmodule Selecto.SQL.Functions do
     {decode_iodata, all_joins, all_params}
   end
 
+  # `decode(field, match, result, ...)` compares the field with each match by
+  # equality, so `{field, :eq, match}` is that match.
+  defp decode_match(field, {field, :eq, match}), do: match
+  defp decode_match(_field, match), do: match
+
   # Simple if-then-else function
   defp prep_iif_function(selecto, condition, true_value, false_value) do
-    # Convert to CASE expression
-    _case_selector = {:case, [{condition, true_value}], false_value}
+    {cond_joins, cond_iodata, cond_params} =
+      Where.build(selecto, condition_filter!(condition))
 
-    # Delegate to existing case handling (would need to call back to main prep_selector)
-    # For now, build manually
-    {cond_iodata, cond_joins, cond_params} = build_condition_iodata(selecto, condition)
     {true_iodata, true_joins, true_params} = prep_function_args(selecto, [true_value])
     {false_iodata, false_joins, false_params} = prep_function_args(selecto, [false_value])
 
@@ -696,35 +700,53 @@ defmodule Selecto.SQL.Functions do
       " end"
     ]
 
-    all_joins = cond_joins ++ true_joins ++ false_joins
+    all_joins = List.flatten(List.wrap(cond_joins)) ++ true_joins ++ false_joins
     all_params = cond_params ++ true_params ++ false_params
 
     {case_iodata, all_joins, all_params}
   end
 
-  # Helper to build condition iodata (simplified for now)
-  defp build_condition_iodata(selecto, condition) do
-    # This would need to integrate with the WHERE clause builder
-    # For now, handle simple field comparisons
-    case condition do
-      {field, :eq, value} ->
-        {field_iodata, field_joins, field_params} = prep_function_args(selecto, [field])
-        {value_iodata, value_joins, value_params} = prep_function_args(selecto, [value])
-        condition_iodata = [field_iodata, " = ", value_iodata]
-        {condition_iodata, field_joins ++ value_joins, field_params ++ value_params}
+  @comparisons [:eq, :ne, :neq, :gt, :gte, :lt, :lte, :=, :!=, :>, :>=, :<, :<=]
 
-      {field, :gt, value} ->
-        {field_iodata, field_joins, field_params} = prep_function_args(selecto, [field])
-        {value_iodata, value_joins, value_params} = prep_function_args(selecto, [value])
-        condition_iodata = [field_iodata, " > ", value_iodata]
-        {condition_iodata, field_joins ++ value_joins, field_params ++ value_params}
+  @doc false
+  # An `iif` condition as the filter it is. `{field, comparison, value}` compares
+  # with a value given as `{:literal, value}` or a number, or with the field a
+  # name gives, as any function argument does; every other condition is a filter
+  # already. One the filter compiler does not know is refused, never taken as
+  # true.
+  @spec condition_filter!(term()) :: term()
+  def condition_filter!({field, comparison, {:subquery, quantifier, _query}} = condition)
+      when comparison in @comparisons and quantifier in [:any, :all] and not is_nil(field),
+      do: condition
 
-      # Add more condition types as needed
-      _ ->
-        # Fallback
-        {["true"], [], []}
+  def condition_filter!({field, comparison, value}) when comparison in @comparisons do
+    case value do
+      {:literal, literal} ->
+        {field, {comparison, literal}}
+
+      {:ref, _reference} ->
+        {field, {comparison, value}}
+
+      name when is_binary(name) or (is_atom(name) and name not in [nil, true, false]) ->
+        {field, {comparison, {:ref, to_string(name)}}}
+
+      value when is_number(value) or is_boolean(value) or is_struct(value, Decimal) ->
+        {field, {comparison, value}}
+
+      _other ->
+        unsupported_condition!({field, comparison, value})
     end
   end
+
+  def condition_filter!(condition)
+      when is_tuple(condition) and tuple_size(condition) in [2, 3],
+      do: condition
+
+  def condition_filter!(condition), do: unsupported_condition!(condition)
+
+  @spec unsupported_condition!(term()) :: no_return()
+  defp unsupported_condition!(condition),
+    do: raise(ArgumentError, "unsupported iif condition: #{inspect(condition, limit: 5)}")
 
   # Generic function argument processor
   defp prep_function_args(selecto, args) do
@@ -800,14 +822,9 @@ defmodule Selecto.SQL.Functions do
   defp prep_complex_arg(selecto, complex_expr) do
     case prep_advanced_selector(selecto, complex_expr) do
       nil ->
-        # Try the main prep_selector for standard expressions
-        try do
-          Select.prep_selector(selecto, complex_expr)
-        rescue
-          _ ->
-            Provenance.mark()
-            {[inspect(complex_expr)], :selecto_root, []}
-        end
+        # A standard expression, or one the main builder refuses: its text is
+        # never written into the SQL.
+        Select.prep_selector(selecto, complex_expr)
 
       result ->
         result

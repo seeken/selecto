@@ -397,10 +397,20 @@ defmodule Selecto.Policy do
      "strict mode prohibits query-authored #{inspect(head)} expressions"}
   end
 
-  defp find_unsafe_query_term({:subquery, sql, _params}, path, _selecto)
-       when is_binary(sql) or is_list(sql) do
-    {:raw_sql_forbidden, path, "strict mode prohibits raw SQL subquery expressions"}
-  end
+  # EXISTS, IN, ANY and ALL write their subquery between parentheses, so its
+  # body must be a query Selecto compiles (and so governs), never SQL text.
+  defp find_unsafe_query_term(term, path, selecto)
+       when is_tuple(term) and tuple_size(term) in [2, 3] and elem(term, 0) == :exists,
+       do: find_unsafe_subquery(elem(term, 1), Tuple.delete_at(term, 0), path, selecto)
+
+  defp find_unsafe_query_term(term, path, selecto)
+       when is_tuple(term) and tuple_size(term) in [3, 4] and elem(term, 0) == :subquery and
+              elem(term, 1) in [:in, :any, :all],
+       do: find_unsafe_subquery(elem(term, 2), Tuple.delete_at(term, 0), path, selecto)
+
+  defp find_unsafe_query_term(term, path, selecto)
+       when is_tuple(term) and tuple_size(term) > 1 and elem(term, 0) == :subquery,
+       do: find_unsafe_subquery(elem(term, 1), Tuple.delete_at(term, 0), path, selecto)
 
   defp find_unsafe_query_term(%_{} = struct, path, selecto) do
     struct
@@ -438,6 +448,12 @@ defmodule Selecto.Policy do
   end
 
   defp find_unsafe_query_term(_term, _path, _selecto), do: nil
+
+  defp find_unsafe_subquery(%Selecto{}, operands, path, selecto),
+    do: find_unsafe_query_term(operands, path, selecto)
+
+  defp find_unsafe_subquery(_body, _operands, path, _selecto),
+    do: {:raw_sql_forbidden, path, "strict mode prohibits raw SQL subquery expressions"}
 
   defp find_nested_policy_mismatch(nested, path) do
     if strict?(nested) do

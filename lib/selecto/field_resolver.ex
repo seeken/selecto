@@ -393,7 +393,7 @@ defmodule Selecto.FieldResolver do
 
     with false <- String.contains?(field_name, "."),
          true <- is_map(source),
-         redact_fields = Map.get(source, :redact_fields, []),
+         redact_fields = withheld_names(source),
          field when not is_nil(field) <-
            last_source_field(Map.get(source, :fields, []), field_name, redact_fields, nil) do
       {:ok, source_field_info(field, field_name, Map.get(source, :columns, %{}))}
@@ -408,7 +408,7 @@ defmodule Selecto.FieldResolver do
 
   defp last_source_field([field | rest], field_name, redact_fields, found) do
     found =
-      if source_field_name(field) == field_name and field not in redact_fields,
+      if source_field_name(field) == field_name and field_name not in redact_fields,
         do: field,
         else: found
 
@@ -417,6 +417,10 @@ defmodule Selecto.FieldResolver do
 
   # Not a list of fields: the general path handles (or rejects) it as before.
   defp last_source_field(_fields, _field_name, _redact_fields, _found), do: nil
+
+  # Configuration has put the columns marked `redacted` in this list too.
+  defp withheld_names(source),
+    do: source |> Map.get(:redact_fields) |> List.wrap() |> Enum.map(&to_string/1)
 
   defp source_field_name(field) when is_atom(field), do: Atom.to_string(field)
   defp source_field_name(field), do: field
@@ -452,7 +456,7 @@ defmodule Selecto.FieldResolver do
     redact_fields =
       case source do
         source_map when is_map(source_map) ->
-          Map.get(source_map, :redact_fields, [])
+          withheld_names(source_map)
 
         _ ->
           []
@@ -468,7 +472,7 @@ defmodule Selecto.FieldResolver do
       end
 
     fields
-    |> Enum.filter(fn field -> field not in redact_fields end)
+    |> Enum.reject(fn field -> to_string(field) in redact_fields end)
     |> Enum.into(%{}, fn field ->
       # Domain inputs may use atom or string field identifiers.
       field_str = source_field_name(field)

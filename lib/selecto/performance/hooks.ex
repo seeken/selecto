@@ -7,6 +7,7 @@ defmodule Selecto.Performance.Hooks do
   trigger optimizations, and enable monitoring.
   """
 
+  alias Selecto.Performance.CacheScope
   alias Selecto.Performance.MetricsCollector
   alias Selecto.Performance.QueryAnalyzer
   alias Selecto.Performance.QueryCache
@@ -242,10 +243,14 @@ defmodule Selecto.Performance.Hooks do
 
     context = run_hooks(:after_query_build, context)
 
-    # Check cache if enabled
+    # Check cache if enabled, and if the read names whose rows it would share
+    cache_scope = if options[:cache], do: CacheScope.fetch(selecto, options), else: :refused
+
     context =
-      if options[:cache] do
-        cache_key = generate_cache_key(sql, params, context)
+      with {:ok, scope} <- cache_scope do
+        # Tagged: QueryCache.cached_execute/3 stores what its callback returns, in
+        # any shape, and must not answer this read.
+        cache_key = CacheScope.key({:read, scope}, sql, params)
 
         case QueryCache.get(cache_key) do
           {:ok, cached_result} ->
@@ -269,7 +274,7 @@ defmodule Selecto.Performance.Hooks do
             run_hooks(:on_cache_miss, context)
         end
       else
-        context
+        :refused -> context
       end
 
     # Execute or return cached result
@@ -562,55 +567,6 @@ defmodule Selecto.Performance.Hooks do
 
   defp generate_query_id do
     :crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)
-  end
-
-  defp generate_cache_key(sql, params, context) do
-    namespace = cache_namespace(context)
-
-    :crypto.hash(:sha256, :erlang.term_to_binary({namespace, sql, params}))
-    |> Base.encode16(case: :lower)
-  end
-
-  defp cache_namespace(context) when is_map(context) do
-    options = Map.get(context, :options, [])
-
-    case Keyword.get(options, :cache_namespace) do
-      namespace when is_binary(namespace) and byte_size(namespace) > 0 ->
-        namespace
-
-      _ ->
-        context
-        |> Map.get(:selecto)
-        |> tenant_cache_namespace()
-    end
-  end
-
-  defp tenant_cache_namespace(%{tenant: tenant}) when is_map(tenant) do
-    cache_namespace = map_get(tenant, :cache_namespace)
-    tenant_id = map_get(tenant, :tenant_id)
-    namespace = map_get(tenant, :namespace)
-    prefix = map_get(tenant, :prefix)
-
-    cond do
-      is_binary(cache_namespace) and byte_size(cache_namespace) > 0 ->
-        cache_namespace
-
-      not is_nil(tenant_id) ->
-        base = if is_binary(namespace) and byte_size(namespace) > 0, do: namespace, else: "tenant"
-        "#{base}:#{tenant_id}"
-
-      is_binary(prefix) and byte_size(prefix) > 0 ->
-        "prefix:#{prefix}"
-
-      true ->
-        nil
-    end
-  end
-
-  defp tenant_cache_namespace(_), do: nil
-
-  defp map_get(map, key) when is_map(map) and is_atom(key) do
-    Map.get(map, key) || Map.get(map, Atom.to_string(key))
   end
 
   defp extract_metrics(context) do

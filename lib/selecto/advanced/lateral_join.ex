@@ -251,6 +251,11 @@ defmodule Selecto.Advanced.LateralJoin do
       spec.correlation_refs
       |> Enum.reject(&field_available?(&1, available_fields))
 
+    invalid_refs =
+      if invalid_refs == [],
+        do: Enum.reject(spec.correlation_refs, &readable?(base_selecto, &1)),
+        else: invalid_refs
+
     if Enum.empty?(invalid_refs) do
       {:ok, %{spec | validated: true}}
     else
@@ -264,6 +269,15 @@ defmodule Selecto.Advanced.LateralJoin do
          referenced_field: invalid_ref
        }}
     end
+  end
+
+  # Whether the base query lets the function read the column: one it redacts, or
+  # text that is no column name, is refused.
+  defp readable?(base_selecto, reference) do
+    Selecto.Builder.Provenance.name?(reference) and
+      Selecto.QueryValidator.validate_outer_reference!(base_selecto, to_string(reference)) == :ok
+  rescue
+    ArgumentError -> false
   end
 
   # Validate subquery correlations by analyzing the built subquery
@@ -280,6 +294,10 @@ defmodule Selecto.Advanced.LateralJoin do
       |> Enum.reject(&field_available?(&1, available_fields))
 
     if Enum.empty?(invalid_refs) do
+      # Every reference, however deep in the filters, under the base query's own
+      # field rules and redaction.
+      :ok = Selecto.QueryValidator.validate_correlations!(base_selecto, dummy_subquery)
+
       validated_spec = %{
         spec
         | correlation_refs: correlation_refs,

@@ -13,6 +13,7 @@ defmodule Selecto.QueryValidator do
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
   alias Selecto.Domain.Contract.ComputedValues
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
+  alias Selecto.Policy.Functions
   alias Selecto.Window.Spec, as: WindowSpec
 
   @window_bivariate_functions Selecto.Window.bivariate_functions()
@@ -24,6 +25,19 @@ defmodule Selecto.QueryValidator do
   @skip_function_arg_atoms [:*, :distinct, :all]
   @group_wrapper_keys [:rollup, :cube, :grouping_sets]
   @bucket_kinds BucketExpression.kinds()
+  # Selector forms the builder has a rule of its own for, not a function name.
+  @selector_heads [
+    :param,
+    :instant,
+    :stored_instant,
+    :interval,
+    :window,
+    :decode,
+    :row,
+    :computed_predicate,
+    :recursion_depth,
+    :host_exact_bytes
+  ]
   @order_directions [
     :asc,
     :desc,
@@ -392,12 +406,17 @@ defmodule Selecto.QueryValidator do
     validate_udf_call!(selecto, function_id, args, :select)
   end
 
-  defp validate_selector!(selecto, {:func, _func_name, args}) when is_list(args) do
+  defp validate_selector!(selecto, {:func, func_name}),
+    do: Functions.ensure_allowed!(selecto, func_name)
+
+  defp validate_selector!(selecto, {:func, func_name, args}) when is_list(args) do
+    Functions.ensure_allowed!(selecto, func_name)
     Enum.each(args, &validate_function_arg!(selecto, &1))
   end
 
-  defp validate_selector!(selecto, {:func, _func_name, args, opts})
+  defp validate_selector!(selecto, {:func, func_name, args, opts})
        when is_list(args) and is_list(opts) do
+    Functions.ensure_allowed!(selecto, func_name)
     Enum.each(args, &validate_function_arg!(selecto, &1))
 
     case Keyword.get(opts, :filter) do
@@ -415,8 +434,19 @@ defmodule Selecto.QueryValidator do
     validate_case_result!(selecto, else_clause)
   end
 
-  defp validate_selector!(selecto, {:case, %CaseSpec{type: :simple, column: column}}),
-    do: validate_field_reference!(selecto, column)
+  defp validate_selector!(selecto, {tag, %CaseSpec{type: :simple, column: column}})
+       when tag in [:case, :case_when],
+       do: validate_field_reference!(selecto, column)
+
+  # A searched CASE's conditions are lists of filters, and its results values.
+  defp validate_selector!(selecto, {tag, %CaseSpec{when_clauses: clauses}})
+       when tag in [:case, :case_when] do
+    for {conditions, _result} <- List.wrap(clauses),
+        condition <- List.wrap(conditions),
+        do: validate_filter!(selecto, condition)
+
+    :ok
+  end
 
   defp validate_selector!(selecto, {func, fields})
        when func in [:concat, :coalesce, :greatest, :least, :nullif] and is_list(fields) do
@@ -430,7 +460,13 @@ defmodule Selecto.QueryValidator do
     |> Enum.each(&validate_field_reference!(selecto, &1))
   end
 
-  defp validate_selector!(_selecto, {func}) when is_atom(func), do: :ok
+  defp validate_selector!(selecto, {:iif, condition, true_value, false_value}) do
+    validate_filter!(selecto, Selecto.SQL.Functions.condition_filter!(condition))
+    validate_function_arg!(selecto, true_value)
+    validate_function_arg!(selecto, false_value)
+  end
+
+  defp validate_selector!(selecto, {func}) when is_atom(func), do: ensure_head!(selecto, func)
 
   defp validate_selector!(selecto, {:related_rows, association, fields}) do
     _ = Selecto.RelatedRows.config(selecto, association, fields)
@@ -457,15 +493,21 @@ defmodule Selecto.QueryValidator do
   end
 
   defp validate_selector!(selecto, {func, selector}) when is_atom(func) do
+    ensure_head!(selecto, func)
     validate_selector!(selecto, selector)
   end
 
   defp validate_selector!(selecto, {func, selector, filter}) when is_atom(func) do
+    ensure_head!(selecto, func)
     validate_selector!(selecto, selector)
     validate_filter!(selecto, filter)
   end
 
   defp validate_selector!(_selecto, _selector), do: :ok
+
+  # The builder writes any other atom that leads a selector as a function name.
+  defp ensure_head!(_selecto, head) when head in @selector_heads, do: :ok
+  defp ensure_head!(selecto, head), do: Functions.ensure_allowed!(selecto, head)
 
   defp validate_filter!(selecto, {:related_exists, _} = filter),
     do: Selecto.RelatedRowFilter.validate!(selecto.domain, filter)
@@ -496,8 +538,24 @@ defmodule Selecto.QueryValidator do
     validate_field_reference!(selecto, column)
   end
 
-  defp validate_filter!(_selecto, {:exists, _query}), do: :ok
-  defp validate_filter!(_selecto, {:exists, _query, _params}), do: :ok
+  defp validate_filter!(selecto, {:exists, query}), do: validate_operand!(selecto, query)
+  defp validate_filter!(selecto, {:exists, query, _params}), do: validate_operand!(selecto, query)
+
+  # A CASE filter's conditions and tuple results are filters; its other results
+  # are values.
+  defp validate_filter!(selecto, {:case, pairs}) when is_list(pairs),
+    do: validate_filter!(selecto, {:case, pairs, nil})
+
+  defp validate_filter!(selecto, {:case, pairs, else_clause}) when is_list(pairs) do
+    Enum.each(pairs, fn {condition, result} ->
+      validate_filter!(selecto, condition)
+      if is_tuple(result), do: validate_filter!(selecto, result)
+    end)
+
+    if is_tuple(else_clause), do: validate_filter!(selecto, else_clause)
+    :ok
+  end
+
   defp validate_filter!(_selecto, {:raw_sql_filter, _filter_iodata}), do: :ok
 
   defp validate_filter!(_selecto, {:selecto_generated, tag, _filter}) do
@@ -518,25 +576,236 @@ defmodule Selecto.QueryValidator do
     validate_udf_call!(selecto, function_id, args, :filter)
   end
 
-  defp validate_filter!(selecto, {field, _value}) when is_binary(field) or is_atom(field) do
+  defp validate_filter!(selecto, {field, value}) when is_binary(field) or is_atom(field) do
     validate_field_reference!(selecto, field)
+    validate_operand!(selecto, value)
   end
 
-  defp validate_filter!(selecto, {field, _operator, _value})
+  defp validate_filter!(selecto, {field, _operator, value})
        when is_binary(field) or is_atom(field) do
     validate_field_reference!(selecto, field)
+    validate_operand!(selecto, value)
   end
 
-  # A governed selector expression on the left side: `{date_trunc(...), {:gte, at}}`.
-  defp validate_filter!(selecto, {expression, _value})
-       when is_tuple(expression) and tuple_size(expression) > 0,
-       do: validate_filter_expression!(selecto, expression)
+  # Text search over several fields.
+  defp validate_filter!(selecto, {fields, value}) when is_list(fields),
+    do: validate_operand!(selecto, value)
 
-  defp validate_filter!(selecto, {expression, _operator, _value})
-       when is_tuple(expression) and tuple_size(expression) > 0,
-       do: validate_filter_expression!(selecto, expression)
+  # A governed selector expression on the left side: `{date_trunc(...), {:gte, at}}`.
+  defp validate_filter!(selecto, {expression, value})
+       when is_tuple(expression) and tuple_size(expression) > 0 do
+    validate_filter_expression!(selecto, expression)
+    validate_operand!(selecto, value)
+  end
+
+  defp validate_filter!(selecto, {expression, _operator, value})
+       when is_tuple(expression) and tuple_size(expression) > 0 do
+    validate_filter_expression!(selecto, expression)
+    validate_operand!(selecto, value)
+  end
 
   defp validate_filter!(_selecto, _filter), do: :ok
+
+  # What a filter compares its field with. A `{:ref, name}` anywhere in it is
+  # written into the SQL as a column, so it is validated as a selected one is;
+  # a nested query's references to this one are too. Everything else is bound.
+  defp validate_operand!(selecto, {:ref, reference}), do: validate_reference!(selecto, reference)
+  defp validate_operand!(_selecto, {tag, _value}) when tag in [:literal, :param], do: :ok
+
+  defp validate_operand!(selecto, %Selecto{} = nested),
+    do: validate_correlations!(selecto, nested)
+
+  defp validate_operand!(_selecto, %_{}), do: :ok
+
+  defp validate_operand!(selecto, operand) when is_tuple(operand),
+    do: operand |> Tuple.to_list() |> Enum.each(&validate_operand!(selecto, &1))
+
+  defp validate_operand!(selecto, operand) when is_list(operand) do
+    if List.improper?(operand),
+      do: :ok,
+      else: Enum.each(operand, &validate_operand!(selecto, &1))
+  end
+
+  defp validate_operand!(_selecto, _operand), do: :ok
+
+  defp validate_reference!(selecto, reference)
+       when is_atom(reference) and reference not in [nil, true, false],
+       do: validate_reference!(selecto, Atom.to_string(reference))
+
+  defp validate_reference!(selecto, reference) when is_binary(reference) do
+    case reference_kind(selecto, reference) do
+      # A field of this query, or a name that must be one.
+      :own ->
+        validate_selector!(selecto, {:ref, reference})
+
+      # The root of the query a LATERAL join puts this one in, which checks it
+      # as the join is added (validate_correlations!/2). Outside one it names
+      # nothing. A field this query itself withholds is refused at once.
+      {:outer_root, field} ->
+        if withheld_field?(selecto, field), do: raise_field_error!(selecto, field), else: :ok
+
+      # A relation of some enclosing query. A strict query admits only what it
+      # can prove, and correlates through the root.
+      :foreign ->
+        if Selecto.Policy.strict?(selecto),
+          do: raise_field_error!(selecto, reference),
+          else: :ok
+    end
+  end
+
+  defp validate_reference!(_selecto, reference), do: invalid_reference!(reference)
+
+  @spec invalid_reference!(term()) :: no_return()
+  defp invalid_reference!(reference),
+    do: raise(ArgumentError, "invalid field reference: #{inspect(reference, limit: 5)}")
+
+  # What `reference` names, as Selecto.Builder.Sql.Select writes it. Names are
+  # compared without case: SQLite, MySQL and SQL Server resolve an alias so, and
+  # another spelling of this query's relation is not a relation elsewhere.
+  defp reference_kind(selecto, reference) do
+    segments = String.split(reference, ".")
+
+    cond do
+      is_map_key(Map.get(Map.get(selecto, :config) || %{}, :columns) || %{}, reference) ->
+        :own
+
+      not Enum.all?(segments, &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, &1)) ->
+        invalid_reference!(reference)
+
+      true ->
+        qualified_kind(selecto, segments)
+    end
+  end
+
+  defp qualified_kind(_selecto, [_field]), do: :own
+
+  defp qualified_kind(selecto, [prefix | rest]) do
+    roots = ["selecto_root" | List.wrap(root_table(selecto))]
+
+    cond do
+      prefix in roots and match?([_field], rest) -> {:outer_root, hd(rest)}
+      relation_named?(roots, prefix) -> :own
+      relation_named?(relation_names(selecto), prefix) -> :own
+      true -> :foreign
+    end
+  end
+
+  defp relation_named?(names, name) do
+    name = String.downcase(name)
+    Enum.any?(names, &(String.downcase(to_string(&1)) == name))
+  end
+
+  defp root_table(selecto), do: Map.get(Map.get(selecto, :config) || %{}, :source_table)
+
+  # The names a query's own FROM clause gives its joined relations.
+  defp relation_names(selecto) do
+    set = Map.get(selecto, :set) || %{}
+    joins = Map.get(Map.get(selecto, :config) || %{}, :joins) || %{}
+
+    derived =
+      for key <- [:lateral_joins, :values_clauses, :unnest],
+          %{alias: name} when is_binary(name) or is_atom(name) <- List.wrap(Map.get(set, key)),
+          do: name
+
+    ctes =
+      for %{name: name} when is_binary(name) or is_atom(name) <- List.wrap(Map.get(set, :ctes)),
+          do: name
+
+    Map.keys(joins) ++ Map.keys(Map.get(set, :dynamic_joins) || %{}) ++ derived ++ ctes
+  end
+
+  @doc false
+  # Whether the query's root source withholds `field`, in any spelling of its
+  # case.
+  @spec withheld_field?(term(), String.t()) :: boolean()
+  def withheld_field?(%{config: %{source: source} = config}, field) when is_map(source) do
+    not is_map_key(Map.get(config, :columns) || %{}, field) and
+      relation_named?(List.wrap(Map.get(source, :redact_fields)), field)
+  end
+
+  def withheld_field?(_selecto, _field), do: false
+
+  @doc false
+  # Validates the references a nested query makes to `outer`, which encloses it:
+  # they read the outer query's columns, so its fields and redaction govern them.
+  @spec validate_correlations!(Selecto.t(), term()) :: :ok
+  def validate_correlations!(outer, %Selecto{} = nested) do
+    nested
+    |> outer_references()
+    |> Enum.uniq()
+    |> Enum.each(&validate_correlation!(outer, &1))
+  end
+
+  def validate_correlations!(_outer, _nested), do: :ok
+
+  @doc false
+  # The same for one reference written as text (a table function's argument).
+  @spec validate_outer_reference!(Selecto.t(), String.t()) :: :ok
+  def validate_outer_reference!(outer, reference) do
+    case String.split(reference, ".") do
+      [field] -> validate_correlation!(outer, {:outer_root, field})
+      _path -> validate_correlation!(outer, qualified_correlation(outer, reference))
+    end
+  end
+
+  defp qualified_correlation(outer, reference) do
+    case qualified_kind(outer, String.split(reference, ".")) do
+      {:outer_root, field} -> {:outer_root, field}
+      _relation -> {:foreign, reference}
+    end
+  end
+
+  defp validate_correlation!(outer, {:outer_root, field}),
+    do: validate_field_reference!(outer, field)
+
+  defp validate_correlation!(outer, {:foreign, reference}) do
+    case qualified_kind(outer, String.split(reference, ".")) do
+      {:outer_root, field} -> validate_field_reference!(outer, field)
+      :own -> validate_selector!(outer, {:ref, reference})
+      :foreign -> :ok
+    end
+  end
+
+  # The references of a query to relations it does not have itself, with those
+  # its own nested queries leave open.
+  defp outer_references(selecto) do
+    set = Map.get(selecto, :set) || %{}
+
+    [:selected, :filtered, :required_filters, :host_filtered, :order_by, :group_by]
+    |> Enum.map(&Map.get(set, &1))
+    |> collect_references([])
+    |> Enum.flat_map(fn
+      {:nested, query} ->
+        query
+        |> outer_references()
+        |> Enum.filter(fn
+          {:foreign, reference} -> reference_kind(selecto, reference) == :foreign
+          _root -> false
+        end)
+
+      {:ref, reference} ->
+        case reference_kind(selecto, reference) do
+          :own -> []
+          {:outer_root, field} -> [{:outer_root, field}]
+          :foreign -> [{:foreign, reference}]
+        end
+    end)
+  end
+
+  defp collect_references({:ref, reference}, found) when is_binary(reference),
+    do: [{:ref, reference} | found]
+
+  defp collect_references({tag, _value}, found) when tag in [:literal, :param], do: found
+  defp collect_references(%Selecto{} = query, found), do: [{:nested, query} | found]
+  defp collect_references(%_{}, found), do: found
+
+  defp collect_references(term, found) when is_tuple(term),
+    do: term |> Tuple.to_list() |> collect_references(found)
+
+  defp collect_references([head | tail], found),
+    do: collect_references(tail, collect_references(head, found))
+
+  defp collect_references(_term, found), do: found
 
   defp validate_filter_expression!(selecto, expression) do
     unless FilterExpression.supported?(expression) do
@@ -891,8 +1160,17 @@ defmodule Selecto.QueryValidator do
 
   defp field_reference_like?(field_ref) when is_atom(field_ref), do: true
 
+  # Bounded, and each part's characters exclude the separators around it, so the
+  # match is linear. Longer text is still a reference when it has the shape's
+  # characters only: it is validated, and refused, rather than passed over.
+  @max_reference_bytes 1024
+
   defp field_reference_like?(field_ref) when is_binary(field_ref) do
-    Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*(?::[^.]+)*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$/, field_ref)
+    byte_size(field_ref) > @max_reference_bytes or
+      Regex.match?(
+        ~r/^[A-Za-z_][A-Za-z0-9_]*(?::[^.:]+)*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$/,
+        field_ref
+      )
   end
 
   defp computed_alias?(selecto, field_ref) do

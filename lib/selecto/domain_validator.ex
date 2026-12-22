@@ -187,6 +187,7 @@ defmodule Selecto.DomainValidator do
       errors
       |> validate_source(domain)
       |> validate_schemas(domain)
+      |> Kernel.++(Selecto.Domain.Redaction.errors(domain))
       |> validate_associations(domain)
       |> validate_joins(domain)
       |> validate_functions(domain)
@@ -1635,6 +1636,14 @@ defmodule Selecto.DomainValidator do
     "Missing required domain keys: #{Enum.join(keys, ", ")}"
   end
 
+  defp format_error({:redact_field_unknown, {:domain, name}}) do
+    "redact_fields names #{inspect(name)}, which no source or schema field declares"
+  end
+
+  defp format_error({:redact_field_unknown, {relation, name}}) do
+    "redact_fields of #{inspect(relation)} names #{inspect(name)}, which it does not declare"
+  end
+
   defp format_error({:source_missing_keys, keys}) do
     "Source missing required keys: #{Enum.join(keys, ", ")}"
   end
@@ -1779,36 +1788,42 @@ defmodule Selecto.DomainValidator do
       raise "Selecto.DomainValidator requires a :domain option"
     end
 
-    # Try to evaluate the domain AST at compile time for static configurations
-    try do
-      domain = Code.eval_quoted(domain_ast) |> elem(0)
+    # Only the evaluation may fail quietly: a domain that is known here and
+    # invalid must stop the compilation.
+    case static_domain(domain_ast) do
+      {:ok, domain} -> compile_time_validation(domain, __CALLER__)
+      :error -> runtime_validation(domain_ast)
+    end
+  end
 
-      # Validate domain at compile time
-      case validate_domain(domain) do
-        :ok ->
-          :ok
+  # A domain that can't be evaluated at compile time (it contains variables, for
+  # example) is validated at runtime instead.
+  defp static_domain(domain_ast) do
+    {domain, _binding} = Code.eval_quoted(domain_ast)
+    {:ok, domain}
+  rescue
+    _ -> :error
+  end
 
-        {:error, errors} ->
-          formatted_errors = format_errors(errors)
+  defp compile_time_validation(domain, caller) do
+    case validate_domain(domain) do
+      :ok ->
+        :ok
 
-          raise CompileError,
-            description: "Domain validation failed:\n#{formatted_errors}",
-            file: __CALLER__.file,
-            line: __CALLER__.line
-      end
+      {:error, errors} ->
+        raise CompileError,
+          description: "Domain validation failed:\n#{format_errors(errors)}",
+          file: caller.file,
+          line: caller.line
+    end
 
-      quote do
-        @validated_domain unquote(Macro.escape(domain))
+    quote do
+      @validated_domain unquote(Macro.escape(domain))
 
-        @doc """
-        Returns the compile-time validated domain configuration.
-        """
-        def validated_domain, do: @validated_domain
-      end
-    rescue
-      # If we can't evaluate at compile time (e.g., contains variables),
-      # set up runtime validation instead
-      _ -> runtime_validation(domain_ast)
+      @doc """
+      Returns the compile-time validated domain configuration.
+      """
+      def validated_domain, do: @validated_domain
     end
   end
 

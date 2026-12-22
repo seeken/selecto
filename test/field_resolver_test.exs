@@ -55,9 +55,9 @@ defmodule Selecto.FieldResolverTest do
 
   describe "resolve_field/2 with plain names" do
     test "matches the entry the full field map holds for every plain name", %{selecto: selecto} do
-      # Atom and string spellings of one field, a redacted spelling, and a
-      # field without a column type: the last unredacted spelling wins, as
-      # in get_available_fields/1.
+      # Atom and string spellings of one field and a field without a column
+      # type: the last spelling wins, as in get_available_fields/1. A redacted
+      # field is withheld in both spellings.
       selecto =
         selecto
         |> put_in([Access.key(:config), :source, :fields], [
@@ -74,7 +74,7 @@ defmodule Selecto.FieldResolverTest do
       available = FieldResolver.get_available_fields(selecto)
 
       plain_names = available |> Map.keys() |> Enum.reject(&String.contains?(&1, "."))
-      assert Enum.sort(plain_names) == ["id", "name", "status", "untyped"]
+      assert Enum.sort(plain_names) == ["id", "name", "untyped"]
 
       for name <- plain_names do
         assert FieldResolver.resolve_field(selecto, name) == {:ok, Map.fetch!(available, name)}
@@ -84,6 +84,7 @@ defmodule Selecto.FieldResolverTest do
       end
 
       assert {:error, %Error{}} = FieldResolver.resolve_field(selecto, "email")
+      assert {:error, %Error{}} = FieldResolver.resolve_field(selecto, "status")
       assert {:error, %Error{}} = FieldResolver.resolve_field(selecto, "missing")
     end
 

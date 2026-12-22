@@ -363,10 +363,16 @@ defmodule Selecto.Builder.Sql.Select do
          Map.has_key?(Selecto.columns(selecto), field_ref) do
       prep_selector(selecto, field_ref, retarget_aliases)
     else
-      Provenance.reference(field_ref)
       {[normalize_ref_field(selecto, field_ref)], :selecto_root, []}
     end
   end
+
+  def prep_selector(selecto, {:ref, field_ref}, retarget_aliases)
+      when is_atom(field_ref) and not is_nil(field_ref),
+      do: prep_selector(selecto, {:ref, Atom.to_string(field_ref)}, retarget_aliases)
+
+  def prep_selector(_selecto, {:ref, field_ref}, _retarget_aliases),
+    do: raise(ArgumentError, "Invalid field reference #{inspect(field_ref, limit: 5)}")
 
   def prep_selector(_selecto, {:count}, _retarget_aliases) do
     {["count(*)"], :selecto_root, []}
@@ -805,8 +811,11 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   # String literals - render as SQL-escaped string literals with quotes
-  def prep_selector(_selecto, {:literal, value}, _retarget_aliases) when is_bitstring(value) do
-    {["'", String.replace(value, "'", "''"), "'"], :selecto_root, []}
+  def prep_selector(selecto, {:literal, value}, _retarget_aliases) when is_bitstring(value) do
+    case Selecto.AdapterSQL.text_literal(Map.get(selecto, :adapter), value) do
+      {:param, _value} = param -> {param, :selecto_root, [value]}
+      literal -> {literal, :selecto_root, []}
+    end
   end
 
   # Float literals - render as raw floats in SQL
@@ -1796,6 +1805,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp sql_function_name(selecto, func_name) do
     name = func_name |> to_string() |> check_string()
+    :ok = Selecto.Policy.Functions.ensure_allowed!(selecto, name)
 
     cond do
       function = Statistics.dispersion_function(name) ->
@@ -2001,28 +2011,37 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
+  # A reference is written into the SQL, so each part must be a plain name and
+  # is quoted as one. `__selecto_outer__.` is the marker a LATERAL join replaces
+  # with the enclosing query's root alias, so it stays as written.
   defp normalize_ref_field(selecto, field_ref) do
-    case String.split(field_ref, ".", parts: 2) do
-      [prefix, field_name] ->
-        cond do
-          prefix in ["selecto_root", Selecto.source_table(selecto)] ->
-            "__selecto_outer__.#{field_name}"
+    segments = String.split(field_ref, ".")
 
-          Enum.any?(Map.get(selecto.set, :lateral_joins, []), &(to_string(&1.alias) == prefix)) and
-              Enum.all?([prefix, field_name], &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, &1)) ->
-            [
-              Selecto.SqlName.name(selecto.adapter, prefix),
-              ".",
-              Selecto.SqlName.name(selecto.adapter, field_name)
-            ]
+    unless Enum.all?(segments, &Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, &1)),
+      do: raise(ArgumentError, "Invalid field reference #{inspect(field_ref, limit: 5)}")
 
-          true ->
-            field_ref
-        end
+    source_table = Selecto.source_table(selecto)
 
-      _ ->
-        field_ref
+    case segments do
+      [field_name] ->
+        refuse_withheld_reference!(selecto, field_name)
+        ref_name(selecto, field_name)
+
+      [prefix, field_name] when prefix == "selecto_root" or prefix == source_table ->
+        ["__selecto_outer__.", ref_name(selecto, field_name)]
+
+      segments ->
+        segments |> Enum.map(&ref_name(selecto, &1)) |> Enum.intersperse(".")
     end
+  end
+
+  defp ref_name(selecto, name), do: Selecto.SqlName.name(Map.get(selecto, :adapter), name)
+
+  # The query API has refused this already; a filter placed in the query's
+  # state directly has not been validated.
+  defp refuse_withheld_reference!(selecto, field_name) do
+    if Selecto.QueryValidator.withheld_field?(selecto, field_name),
+      do: raise(ArgumentError, "Field '#{field_name}' not found")
   end
 
   defp compile_value(selecto, ["field", path], retarget_aliases),
@@ -2524,7 +2543,9 @@ defmodule Selecto.Builder.Sql.Select do
 
       sub ->
         # For other selector types, process recursively
-        prep_selector(selecto, sub, retarget_aliases)
+        selecto
+        |> Selecto.Policy.Functions.trusted_domain_select()
+        |> prep_selector(sub, retarget_aliases)
     end
   end
 

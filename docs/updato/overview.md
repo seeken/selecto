@@ -311,6 +311,18 @@ inserts and upserts cannot read a prior row. SQL fragments and DEFAULT are
 unavailable. The configured adapter must report the `mutation_expressions`
 write capability; the SQLite adapter binds operands and uses native arithmetic.
 
+Only the structs that these functions build are expressions. A JSON map such as
+`{"$mutation": "field", "name": "cost"}` in request parameters is plain data: a
+scalar column refuses it and a JSON column stores it. Where a caller may write
+expressions, convert the map yourself with `SelectoUpdato.Mutation.from_map/1`.
+
+An expression cannot read a field that the domain withholds with `redact_fields`
+or `redacted: true`. A guarded foreign key, declared or taken from a to-one
+association, takes a literal value only, since the guard checks that value's row
+before the write. Both are refused, as are a withheld field in a caller's filter
+or in `returning`; `returning: :all` leaves withheld fields out. The host's own
+required filters may still name them.
+
 Native SQLite CANDIDATE rules evaluate expressions against protected prior row
 values using the same compiler as DML. Candidate normalization cannot rewrite
 an expression result. INPUT rules with expression assignments, nonliteral

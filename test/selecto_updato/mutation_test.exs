@@ -80,7 +80,11 @@ defmodule SelectoUpdato.MutationTest do
     for expression <- [
           Mutation.field("other.name"),
           Mutation.null(:unknown),
-          %{"$mutation" => "coalesce", "args" => [Mutation.field("ghost"), "no"]},
+          Mutation.coalesce([Mutation.field("ghost"), "no"]),
+          %{
+            "$mutation" => "coalesce",
+            "args" => [%{"$mutation" => "field", "name" => "name"}, "no"]
+          },
           %{"$mutation" => "default"},
           %Mutation{node: {:literal, Mutation.field("name")}},
           %{"$mutation" => "literal", "value" => %{"$mutation" => "field", "name" => "name"}},

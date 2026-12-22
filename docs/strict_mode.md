@@ -47,7 +47,13 @@ For a strict query, Selecto:
 
 - requires domain validation and rejects `validate: false`;
 - rejects `:raw_sql`, `:raw_sql_filter`, `:custom_sql`, and raw SQL subquery
-  expressions supplied by the query caller;
+  expressions supplied by the query caller: the body of `{:exists, ...}` and
+  `{:subquery, :in | :any | :all, ...}` must be a `%Selecto{}`;
+- calls only the built-in list of value functions in `{:func, name, args}` and
+  the functions that the domain registers in `functions`; a function such as
+  `query_to_xml` or `pg_read_file` is refused with `:function_forbidden`;
+- compares with a `{:ref, name}` only where it proves the field: a declared field
+  of this query, or `selecto_root.field` of the query around a LATERAL one;
 - allows a domain join to be enabled but rejects source, key, condition, field,
   and join-type overrides;
 - rejects joins that are absent from the domain;

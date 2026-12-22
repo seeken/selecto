@@ -102,6 +102,7 @@ defmodule Selecto.EctoAdapter do
     schema_info = introspect_schema(schema, extensions)
     joins_config = Keyword.get(opts, :joins, [])
     redact_fields = Keyword.get(opts, :redact_fields, [])
+    withheld = Enum.map(redact_fields, &to_string/1)
     custom_columns = Keyword.get(opts, :custom_columns, %{})
     custom_filters = Keyword.get(opts, :custom_filters, %{})
     domain_name = Keyword.get(opts, :name, schema_info.name)
@@ -110,7 +111,7 @@ defmodule Selecto.EctoAdapter do
     source_config = %{
       source_table: schema_info.table,
       primary_key: schema_info.primary_key,
-      fields: schema_info.fields -- redact_fields,
+      fields: Enum.reject(schema_info.fields, &(to_string(&1) in withheld)),
       redact_fields: redact_fields,
       columns: schema_info.columns,
       associations: build_associations(schema_info.associations, joins_config)

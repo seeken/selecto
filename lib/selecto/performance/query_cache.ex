@@ -14,6 +14,8 @@ defmodule Selecto.Performance.QueryCache do
   use GenServer
   require Logger
 
+  alias Selecto.Performance.CacheScope
+
   @default_config %{
     max_size: 1000,
     default_ttl: :timer.minutes(5),
@@ -163,10 +165,19 @@ defmodule Selecto.Performance.QueryCache do
 
   @doc """
   Generate a cache key from Selecto query.
+
+  The key names the query's adapter, connection or repo, and its tenant or the
+  `:cache_namespace` option, so equal SQL on another database or for another
+  tenant has another key. `cached_execute/3` caches a query with neither a tenant
+  nor a namespace under no key at all.
   """
-  def generate_key(selecto) do
+  def generate_key(selecto, options \\ []) do
     {sql, params} = Selecto.to_sql(selecto)
-    generate_key_from_sql(sql, params)
+
+    case CacheScope.fetch(selecto, options) do
+      {:ok, scope} -> CacheScope.key(scope, sql, params)
+      :refused -> generate_key_from_sql(sql, params)
+    end
   rescue
     _ ->
       :crypto.hash(:sha256, :erlang.term_to_binary(selecto))
@@ -175,11 +186,10 @@ defmodule Selecto.Performance.QueryCache do
 
   @doc """
   Generate a cache key from SQL and parameters.
+
+  It names no database or tenant: use `generate_key/2` for results of a query.
   """
-  def generate_key_from_sql(sql, params) do
-    :crypto.hash(:sha256, :erlang.term_to_binary({sql, params}))
-    |> Base.encode16(case: :lower)
-  end
+  def generate_key_from_sql(sql, params), do: CacheScope.key(nil, sql, params)
 
   @doc """
   Invalidate cache entries by key or pattern.
@@ -223,6 +233,10 @@ defmodule Selecto.Performance.QueryCache do
   and caches the result. Transaction engines bypass the shared cache and are
   confined to their owning callback. Callback return values are preserved;
   refusals mark only that engine's transaction scope.
+
+  A query with neither a tenant (`Selecto.with_tenant/2`) nor a non-empty
+  `:cache_namespace` option is executed and not cached: nothing says whose rows
+  the shared entry would hold.
   """
   def cached_execute(selecto, execute_fn, options \\ []) do
     result =
@@ -244,7 +258,14 @@ defmodule Selecto.Performance.QueryCache do
   end
 
   defp do_cached_execute(selecto, execute_fn, options) do
-    cache_key = generate_key(selecto)
+    case CacheScope.fetch(selecto, options) do
+      {:ok, _scope} -> scoped_execute(selecto, execute_fn, options)
+      :refused -> execute_fn.(selecto)
+    end
+  end
+
+  defp scoped_execute(selecto, execute_fn, options) do
+    cache_key = generate_key(selecto, options)
 
     case get(cache_key) do
       {:ok, cached_result} ->

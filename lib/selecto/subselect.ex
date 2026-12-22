@@ -37,6 +37,9 @@ defmodule Selecto.Subselect do
 
   alias Selecto.Types
 
+  # Longer than any real field list; a name reaches SQL and error messages.
+  @max_field_bytes 4096
+
   @order_directions [
     :asc,
     :desc,
@@ -205,8 +208,11 @@ defmodule Selecto.Subselect do
   end
 
   defp parse_field_string(field_string, default_format, alias_prefix, default_order_by) do
-    # Parse dot notation: "table.field" or "table.field1,field2"
-    if match = Regex.run(~r/^([^.]+)\.([^.]+(?:\s*,\s*[^.]+)*)$/, field_string) do
+    # Parse dot notation: "table.field" or "table.field1,field2". A comma ends
+    # each name, so there is one way to match a string and no backtracking.
+    if match =
+         byte_size(field_string) <= @max_field_bytes and
+           Regex.run(~r/\A([^.]+)\.([^.,]+(?:,[^.,]+)*)\z/, field_string) do
       [_, table_part, field_part] = match
       target_schema = normalize_schema_reference(table_part)
       fields = String.split(field_part, ",") |> Enum.map(&String.trim/1)
@@ -221,7 +227,7 @@ defmodule Selecto.Subselect do
       }
     else
       raise ArgumentError,
-            "Invalid field format: #{field_string}. Expected 'table.field' or 'table.field1,field2' format."
+            "Invalid field format: #{String.slice(field_string, 0, 200)}. Expected 'table.field' or 'table.field1,field2' format."
     end
   end
 

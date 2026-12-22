@@ -137,7 +137,7 @@ defmodule Selecto.Builder.LateralJoin do
         ScopeRefusal.lateral!(error)
 
       true ->
-        {function_sql, params} = build_table_function_sql(spec.table_function)
+        {function_sql, params} = build_table_function_sql(spec.table_function, adapter)
         join_sql = if spec.join_type == :left, do: "LEFT JOIN", else: "INNER JOIN"
 
         {[join_sql, " ", function_sql, " AS ", Provenance.reference(spec.alias), " ON true"],
@@ -170,7 +170,7 @@ defmodule Selecto.Builder.LateralJoin do
         ScopeRefusal.lateral!(error)
 
       true ->
-        {function_sql, params} = build_table_function_sql(spec.table_function)
+        {function_sql, params} = build_table_function_sql(spec.table_function, adapter)
         join_sql = if spec.join_type == :left, do: "LEFT JOIN", else: "INNER JOIN"
 
         {[join_sql, " ", function_sql, " AS ", Provenance.reference(spec.alias), " ON true"],
@@ -193,6 +193,7 @@ defmodule Selecto.Builder.LateralJoin do
         }
 
     subquery = Selecto.ReadClock.builder(fn -> spec.subquery_builder.(dummy_base) end)
+    if selecto, do: Selecto.QueryValidator.validate_correlations!(selecto, subquery)
 
     fragment = %TableFunctionJoin{
       join_type: spec.join_type,
@@ -363,10 +364,13 @@ defmodule Selecto.Builder.LateralJoin do
     end
   end
 
-  defp build_table_function_sql(table_function, _adapter, _selecto),
-    do: build_table_function_sql(table_function)
+  defp build_table_function_sql(table_function, adapter, _selecto),
+    do: build_table_function_sql(table_function, adapter)
 
-  defp build_table_function_sql({:function, func_name, args}) do
+  defp build_table_function_sql({:udf_table, function_id, args}, %Selecto{} = selecto),
+    do: Select.build_udf(selecto, function_id, args, :lateral)
+
+  defp build_table_function_sql({:function, func_name, args}, _adapter) do
     Selecto.ReadClock.require_clock!()
     arg_sql = build_function_args(args)
 
@@ -380,24 +384,24 @@ defmodule Selecto.Builder.LateralJoin do
     {function_sql, []}
   end
 
-  defp build_table_function_sql({:json_table, source_ref, path, columns}) do
+  defp build_table_function_sql({:json_table, source_ref, path, columns}, adapter) do
     column_sql =
       columns
-      |> Enum.map(&build_json_table_column_sql/1)
+      |> Enum.map(&build_json_table_column_sql(&1, adapter))
       |> Enum.intersperse(", ")
 
     {[
        "JSON_TABLE(",
        Provenance.reference(source_ref),
        ", '",
-       escape_sql_literal(path),
+       escape_sql_literal(path, adapter),
        "' COLUMNS (",
        column_sql,
        "))"
      ], []}
   end
 
-  defp build_table_function_sql({function_name, source_ref, path})
+  defp build_table_function_sql({function_name, source_ref, path}, _adapter)
        when function_name in [:json_each, :json_tree] do
     function_sql = String.upcase(to_string(function_name))
 
@@ -410,12 +414,8 @@ defmodule Selecto.Builder.LateralJoin do
     {[function_sql, "(", args, ")"], params}
   end
 
-  defp build_table_function_sql(unknown) do
+  defp build_table_function_sql(unknown, _adapter) do
     raise ArgumentError, "Unknown table function specification: #{inspect(unknown)}"
-  end
-
-  defp build_table_function_sql({:udf_table, function_id, args}, %Selecto{} = selecto) do
-    Select.build_udf(selecto, function_id, args, :lateral)
   end
 
   # Build function arguments with parameter binding
@@ -428,13 +428,13 @@ defmodule Selecto.Builder.LateralJoin do
   # Build individual function argument
   defp build_function_arg({:ref, field}) do
     # Correlation reference - no parameters
-    Provenance.reference(field)
+    column_reference!(field)
   end
 
   defp build_function_arg(value) when is_binary(value) do
     if String.contains?(value, ".") do
       # Column reference
-      Provenance.reference(value)
+      column_reference!(value)
     else
       # Literal string value
       {:param, value}
@@ -454,11 +454,23 @@ defmodule Selecto.Builder.LateralJoin do
     {:param, unknown}
   end
 
-  defp build_json_table_column_sql(%{name: name, for_ordinality: true}) do
+  # A dotted argument is written as a column, so it must be a name path and
+  # nothing more; `{:literal, value}` binds text that is not one.
+  defp column_reference!(reference) do
+    unless Provenance.name?(reference) do
+      raise ArgumentError,
+            "a table function argument must be a column reference or {:literal, value}, got: " <>
+              inspect(reference, limit: 5)
+    end
+
+    to_string(reference)
+  end
+
+  defp build_json_table_column_sql(%{name: name, for_ordinality: true}, _adapter) do
     [name |> Provenance.reference() |> to_string(), " FOR ORDINALITY"]
   end
 
-  defp build_json_table_column_sql(%{name: name} = column) do
+  defp build_json_table_column_sql(%{name: name} = column, adapter) do
     path = Map.get(column, :path, "$")
     type = mysql_json_table_type(Map.get(column, :type, :string))
 
@@ -467,7 +479,7 @@ defmodule Selecto.Builder.LateralJoin do
       " ",
       type,
       " PATH '",
-      escape_sql_literal(path),
+      escape_sql_literal(path, adapter),
       "'"
     ]
   end
@@ -482,8 +494,8 @@ defmodule Selecto.Builder.LateralJoin do
   defp mysql_json_table_type(:json), do: "JSON"
   defp mysql_json_table_type(_), do: "VARCHAR(255)"
 
-  defp escape_sql_literal(value) when is_binary(value), do: String.replace(value, "'", "''")
-  defp escape_sql_literal(value), do: to_string(value)
+  defp escape_sql_literal(value, adapter),
+    do: Selecto.AdapterSQL.escape_literal(adapter, to_string(value))
 
   defp render_join!(spec, adapter, selecto, source_sql, source_kind) do
     fragment = %TableFunctionJoin{

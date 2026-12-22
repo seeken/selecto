@@ -64,15 +64,17 @@ defmodule Selecto.Builder.Provenance do
     operator
   end
 
-  defp name?(text) when is_atom(text), do: name?(Atom.to_string(text))
+  @doc "Whether `text` is a dotted path of plain or quoted names."
+  def name?(text)
+  def name?(text) when is_atom(text), do: name?(Atom.to_string(text))
 
-  defp name?(text) when is_binary(text) or is_list(text) do
+  def name?(text) when is_binary(text) or is_list(text) do
     Regex.match?(@name_path, IO.iodata_to_binary(text))
   rescue
     ArgumentError -> false
   end
 
-  defp name?(_text), do: false
+  def name?(_text), do: false
 
   @doc """
   Whether any join or schema of `selecto` carries text that is not a plain

@@ -260,9 +260,15 @@ defmodule Selecto.Domain.ContractExport do
 
   @doc false
   def redacted_fields(relation) when is_map(relation) do
-    listed = List.wrap(field(relation, :redact_fields) || [])
     fields = List.wrap(field(relation, :fields) || [])
     columns = field(relation, :columns)
+    names = fields ++ if(is_map(columns), do: Map.keys(columns), else: [])
+
+    # A name listed as a string beside atom fields (or the reverse) is that field.
+    listed =
+      for name <- List.wrap(field(relation, :redact_fields) || []) do
+        Enum.find(names, name, &same_name?(&1, name))
+      end
 
     flagged =
       if is_map(columns) do
@@ -278,6 +284,24 @@ defmodule Selecto.Domain.ContractExport do
   end
 
   def redacted_fields(_relation), do: []
+
+  defp same_name?(left, right)
+       when (is_atom(left) or is_binary(left)) and (is_atom(right) or is_binary(right)),
+       do: to_string(left) == to_string(right)
+
+  defp same_name?(left, right), do: left == right
+
+  @doc false
+  # The fields a relation lists without those it withholds, in either spelling.
+  @spec public_fields(map()) :: [atom() | String.t()]
+  def public_fields(relation) do
+    withheld = redacted_fields(relation)
+
+    relation
+    |> field(:fields)
+    |> List.wrap()
+    |> Enum.reject(fn name -> Enum.any?(withheld, &same_name?(&1, name)) end)
+  end
 
   defp field(map, key), do: Map.get(map, key, Map.get(map, Atom.to_string(key)))
 

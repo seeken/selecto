@@ -161,7 +161,7 @@ defmodule Selecto.Builder.Sql do
     {group_by_section, group_by_finalized_params} =
       finalize_section(group_by_iodata, adapter, :group_by)
 
-    is_rollup_query = group_by_section != "" and String.contains?(group_by_section, "rollup")
+    is_rollup_query = group_by_section != "" and rollup_query?(selecto)
 
     {order_by_section, order_by_finalized_params} =
       finalize_order_section(selecto, order_by_iodata, adapter, is_rollup_query)
@@ -198,8 +198,7 @@ defmodule Selecto.Builder.Sql do
     rollup_sort_fix_enabled? = rollup_sort_fix_enabled?(selecto)
 
     base_query_iodata =
-      if group_by_section != "" and String.contains?(group_by_section, "rollup") and
-           order_by_section != "" and rollup_sort_fix_enabled? do
+      if is_rollup_query and order_by_section != "" and rollup_sort_fix_enabled? do
         [
           "select * from (",
           base_iodata,
@@ -321,7 +320,7 @@ defmodule Selecto.Builder.Sql do
         {"", false}
       else
         {section, _params} = standard_group_section(group_by_iodata, selecto)
-        {section, String.contains?(section, "rollup")}
+        {section, section != "" and rollup_query?(selecto)}
       end
 
     {has_order_by?, rollup_order_section} =
@@ -2133,6 +2132,14 @@ defmodule Selecto.Builder.Sql do
 
   # Phase 1: Legacy join builders removed - replaced with CTE-enhanced versions above
   # Phase 2+: Full advanced join functionality will be implemented in specialized modules
+
+  # Read from the query, not its SQL: a column or literal may be named rollup.
+  defp rollup_query?(%{set: set}) do
+    case Map.get(set, :group_by) do
+      group_by when is_list(group_by) -> Enum.any?(group_by, &match?({:rollup, _}, &1))
+      group_by -> match?({:rollup, _}, group_by)
+    end
+  end
 
   defp finalize_rollup_order(selecto, order_by_iodata) do
     case selecto.set.order_by do

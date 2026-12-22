@@ -48,9 +48,15 @@ defmodule Selecto.BuilderProvenanceTest do
     refute marked?(Selecto.filter(base(), {"c", {:ref, "selecto_root.org"}}))
   end
 
-  test "a {:ref, text} that is no plain name marks" do
-    assert marked?(Selecto.filter(base(), {"c", {:ref, "NULLIF(selecto_root.org, NULL)"}}))
-    assert marked?(Selecto.filter(base(), {"c", {"=", {:ref, "lower(selecto_root.org)"}}}))
+  test "a {:ref, text} that is no plain name is refused" do
+    for filter <- [
+          {"c", {:ref, "NULLIF(selecto_root.org, NULL)"}},
+          {"c", {"=", {:ref, "lower(selecto_root.org)"}}}
+        ] do
+      assert_raise ArgumentError, ~r/invalid field reference/, fn ->
+        Selecto.filter(base(), filter)
+      end
+    end
   end
 
   test "the internal generated tag cannot be claimed through the public API" do

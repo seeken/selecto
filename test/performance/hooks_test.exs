@@ -138,7 +138,8 @@ defmodule Selecto.Performance.HooksTest do
         fn _sel, _sql, _params ->
           {:ok, %{cached: "value"}}
         end,
-        cache: true
+        cache: true,
+        cache_namespace: "hooks test"
       )
 
     assert {:ok, %{cached: "value"}} = first
@@ -150,7 +151,8 @@ defmodule Selecto.Performance.HooksTest do
         fn _sel, _sql, _params ->
           flunk("execution_fn should not run on cache hit")
         end,
-        cache: true
+        cache: true,
+        cache_namespace: "hooks test"
       )
 
     assert {:ok, %{cached: "value"}} = second

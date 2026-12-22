@@ -204,7 +204,7 @@ defmodule Selecto.ComputedValueColumnsTest do
     {outer, _, []} =
       Select.prep_selector(query, {:ref, "selecto_root.id"}, %{})
 
-    assert IO.iodata_to_binary(outer) == "__selecto_outer__.id"
+    assert IO.iodata_to_binary(outer) == ~s(__selecto_outer__."id")
   end
 
   defp rejected?(extra) do

@@ -4,14 +4,29 @@ defmodule SelectoUpdato.Mutation do
 
   Expressions may read declared root fields on updates. Inserts and upserts
   may use literal expressions only. Trees have at most 32 levels, 256 nodes,
-  and 16 coalesce operands. The governed compiler validates types and ownership.
+  and 16 coalesce operands. The governed compiler validates types and ownership,
+  and refuses an expression that reads a field the domain withholds.
+
+  Only the structs that these functions build are expressions. A map such as
+  `%{"$mutation" => "field", "name" => "cost"}` is plain data, since request
+  parameters can hold one: a column of a scalar type refuses it. Where the caller
+  is trusted to write expressions, turn its map into one with `from_map/1`.
   """
 
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.Redaction
   alias SelectoUpdato.Error
 
   @enforce_keys [:node]
   defstruct [:node]
+
+  @operators %{
+    "add" => :add,
+    "subtract" => :subtract,
+    "multiply" => :multiply,
+    "divide" => :divide,
+    "coalesce" => :coalesce
+  }
 
   def null(type), do: %__MODULE__{node: {:null, type}}
 
@@ -31,8 +46,72 @@ defmodule SelectoUpdato.Mutation do
   def coalesce(values), do: %__MODULE__{node: {:coalesce, Enum.map(values, &operand/1)}}
 
   def expression?(%__MODULE__{}), do: true
-  def expression?(%{"$mutation" => _}), do: true
   def expression?(_), do: false
+
+  @doc """
+  Reads the JSON form of an expression.
+
+  The forms are `%{"$mutation" => "literal", "value" => value}`,
+  `%{"$mutation" => "field", "name" => name}` and
+  `%{"$mutation" => operator, "args" => args}`, where the operator is `"add"`,
+  `"subtract"`, `"multiply"`, `"divide"` or `"coalesce"`. Call this only for
+  input whose author may compute a value from other fields of the row.
+
+      {:ok, quantity} = SelectoUpdato.Mutation.from_map(params["quantity"])
+      SelectoUpdato.update(operation, %{quantity: quantity})
+  """
+  @spec from_map(term()) :: {:ok, %__MODULE__{}} | {:error, Error.t()}
+  def from_map(%__MODULE__{} = expression), do: {:ok, expression}
+  def from_map(map), do: from_map(map, 0)
+
+  defp from_map(_map, depth) when depth >= 32,
+    do: invalid("Mutation expression exceeds its depth or node bound")
+
+  defp from_map(%{"$mutation" => kind} = map, depth) when not is_struct(map) do
+    case {kind, map |> Map.keys() |> Enum.sort()} do
+      {"literal", ["$mutation", "value"]} ->
+        from_literal(map["value"])
+
+      {"field", ["$mutation", "name"]} ->
+        {:ok, field(map["name"])}
+
+      {kind, ["$mutation", "args"]} when is_map_key(@operators, kind) ->
+        with {:ok, args} <- from_args(map["args"], depth),
+             do: {:ok, %__MODULE__{node: {Map.fetch!(@operators, kind), args}}}
+
+      _other ->
+        invalid("Unsupported mutation operator; DEFAULT and SQL fragments are unavailable")
+    end
+  end
+
+  defp from_map(_value, _depth), do: invalid("A mutation expression needs a \"$mutation\" key")
+
+  defp from_args(args, depth) when is_list(args) and length(args) <= 16 do
+    args
+    |> Enum.reduce_while({:ok, []}, fn arg, {:ok, parsed} ->
+      result = if reserved?(arg), do: from_map(arg, depth + 1), else: from_literal(arg)
+
+      case result do
+        {:ok, node} -> {:cont, {:ok, [node | parsed]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, parsed} -> {:ok, Enum.reverse(parsed)}
+      error -> error
+    end
+  end
+
+  defp from_args(_args, _depth), do: invalid("Mutation operator has invalid operand count")
+
+  defp from_literal(value) do
+    if literal_type(value, :string) == :unsupported,
+      do: invalid("Mutation literals must be scalar data"),
+      else: {:ok, %__MODULE__{node: {:literal, value}}}
+  end
+
+  defp reserved?(%{"$mutation" => _}), do: true
+  defp reserved?(_value), do: false
 
   @doc false
   def input(%__MODULE__{node: {:literal, value}})
@@ -41,16 +120,12 @@ defmodule SelectoUpdato.Mutation do
 
   def input(%__MODULE__{node: {:literal, %Decimal{} = value}}), do: value
 
-  def input(%{"$mutation" => "literal", "value" => value} = node)
-      when map_size(node) == 2 and
-             (is_binary(value) or is_integer(value) or is_float(value) or is_boolean(value)),
-      do: value
-
   def input(value), do: value
 
   @doc false
-  def assignment(value, operation, contract, target) do
-    if expression?(value) do
+  # No expression may read a field that the contract's source or `domain` withholds.
+  def assignment(value, operation, contract, target, domain \\ nil) do
+    if expression?(value) or reserved?(value) do
       fields = Core.relation_fields(contract.source)
       columns = Core.map_value(contract.source, :columns) || %{}
 
@@ -59,9 +134,24 @@ defmodule SelectoUpdato.Mutation do
           {to_string(field), category(Core.map_value(spec, :type))}
         end)
 
-      target_type = Map.get(types, target, :unsupported)
+      withheld =
+        MapSet.union(
+          Redaction.root_fields(%{source: contract.source}),
+          Redaction.root_fields(domain)
+        )
 
-      with {:ok, ast, type, _count} <- parse(value, operation, fields, types, target_type, 0, 0),
+      expression(value, {operation, withheld}, fields, types, Map.get(types, target))
+    else
+      {:ok, {:literal, value}}
+    end
+  end
+
+  # A JSON column stores the map as the data it is.
+  defp expression(value, scope, fields, types, target_type) do
+    target_type = target_type || :unsupported
+
+    if expression?(value) do
+      with {:ok, ast, type, _count} <- parse(value, scope, fields, types, target_type, 0, 0),
            true <- compatible?(type, target_type) do
         case ast do
           {:literal, literal, _type} when not is_nil(literal) -> {:ok, {:literal, literal}}
@@ -72,7 +162,10 @@ defmodule SelectoUpdato.Mutation do
         _ -> invalid("Mutation result does not match its target field type")
       end
     else
-      {:ok, {:literal, value}}
+      if target_type == :unsupported,
+        do: {:ok, {:literal, value}},
+        else:
+          invalid("A \"$mutation\" map is data; build an expression with SelectoUpdato.Mutation")
     end
   end
 
@@ -82,7 +175,6 @@ defmodule SelectoUpdato.Mutation do
 
   defp binary(kind, left, right), do: %__MODULE__{node: {kind, [operand(left), operand(right)]}}
   defp operand(%__MODULE__{} = value), do: value
-  defp operand(%{"$mutation" => _} = value), do: value
   defp operand(value), do: literal(value)
 
   defp parse(_node, _operation, _fields, _types, _target, depth, count)
@@ -91,18 +183,6 @@ defmodule SelectoUpdato.Mutation do
 
   defp parse(%__MODULE__{node: node}, operation, fields, types, target, depth, count),
     do: parse_node(node, operation, fields, types, target, depth, count + 1)
-
-  defp parse(%{"$mutation" => kind} = map, operation, fields, types, target, depth, count) do
-    node =
-      case {kind, Map.keys(map) |> Enum.sort()} do
-        {"literal", ["$mutation", "value"]} -> {:literal, map["value"]}
-        {"field", ["$mutation", "name"]} -> {:field, map["name"]}
-        {kind, ["$mutation", "args"]} -> {operator(kind), map["args"]}
-        _ -> :invalid
-      end
-
-    parse_node(node, operation, fields, types, target, depth, count + 1)
-  end
 
   defp parse(value, operation, fields, types, target, depth, count),
     do: parse_node({:literal, value}, operation, fields, types, target, depth, count + 1)
@@ -123,7 +203,7 @@ defmodule SelectoUpdato.Mutation do
       else: {:ok, {:literal, value, type}, type, count}
   end
 
-  defp parse_node({:field, name}, operation, fields, types, _target, _depth, count) do
+  defp parse_node({:field, name}, {operation, withheld}, fields, types, _target, _depth, count) do
     cond do
       not (is_atom(name) or is_binary(name)) ->
         invalid("Mutation field must be a root identifier")
@@ -135,6 +215,16 @@ defmodule SelectoUpdato.Mutation do
         {:error,
          Error.new(:unknown_field, "Mutation source field is not declared",
            details: %{field: name}
+         )}
+
+      MapSet.member?(withheld, to_string(name)) ->
+        {:error,
+         Error.new(:invalid_operation, "Mutation source field is withheld by the domain",
+           details: %{
+             code: :redacted_write_field,
+             identifier_kind: :mutation,
+             fields: [to_string(name)]
+           }
          )}
 
       operation != :update ->
@@ -175,13 +265,6 @@ defmodule SelectoUpdato.Mutation do
 
   defp parse_node(_node, _operation, _fields, _types, _target, _depth, _count),
     do: invalid("Unsupported mutation operator; DEFAULT and SQL fragments are unavailable")
-
-  defp operator("add"), do: :add
-  defp operator("subtract"), do: :subtract
-  defp operator("multiply"), do: :multiply
-  defp operator("divide"), do: :divide
-  defp operator("coalesce"), do: :coalesce
-  defp operator(_), do: :invalid
 
   defp untyped({kind, value, _type}) when kind in [:literal, :field], do: {kind, value}
   defp untyped({kind, args, _type}), do: {kind, Enum.map(args, &%__MODULE__{node: untyped(&1)})}

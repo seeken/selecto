@@ -77,7 +77,9 @@ defmodule Selecto.Domain.JoinConditions do
     source = Map.get(normalized_domain, :source)
     schemas = Map.get(normalized_domain, :schemas) || %{}
     authored = Map.get(normalized_domain, :authored_domain) || %{}
-    domain_redacted = List.wrap(Core.map_value(authored, :redact_fields) || [])
+
+    domain_redacted =
+      authored |> Core.map_value(:redact_fields) |> List.wrap() |> Enum.map(&Core.scalar_string/1)
 
     [
       {:source, source, [:source], true}

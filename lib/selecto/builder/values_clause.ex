@@ -7,6 +7,7 @@ defmodule Selecto.Builder.ValuesClause do
   parameter binding and type handling.
   """
 
+  alias Selecto.AdapterSQL
   alias Selecto.AdapterSupport
   alias Selecto.Advanced.ValuesClause.Spec
   alias Selecto.Builder.Sql.Helpers
@@ -18,19 +19,19 @@ defmodule Selecto.Builder.ValuesClause do
   Returns SQL in the form:
   - VALUES ('val1', 'val2', 123), ('val3', 'val4', 456) AS alias (col1, col2, col3)
   """
-  def build_values_clause(%Spec{} = spec) do
+  def build_values_clause(%Spec{} = spec, adapter \\ nil) do
     case spec.validated do
       false ->
         raise ArgumentError, "VALUES clause specification must be validated before SQL generation"
 
       true ->
-        generate_values_sql(spec)
+        generate_values_sql(spec, adapter)
     end
   end
 
   # Generate the complete VALUES SQL
-  defp generate_values_sql(%Spec{} = spec) do
-    values_rows = build_values_rows(spec.data, spec.data_type)
+  defp generate_values_sql(%Spec{} = spec, adapter) do
+    values_rows = build_values_rows(spec.data, spec.data_type, adapter)
     column_list = build_column_list(spec.columns)
 
     [
@@ -44,34 +45,34 @@ defmodule Selecto.Builder.ValuesClause do
   end
 
   # Build the VALUES rows section
-  defp build_values_rows(data, :list_of_lists) do
+  defp build_values_rows(data, :list_of_lists, adapter) do
     data
-    |> Enum.map(&build_values_row_from_list/1)
+    |> Enum.map(&build_values_row_from_list(&1, adapter))
     |> Enum.intersperse(", ")
   end
 
-  defp build_values_rows(data, :list_of_maps) do
+  defp build_values_rows(data, :list_of_maps, adapter) do
     data
-    |> Enum.map(&build_values_row_from_map/1)
+    |> Enum.map(&build_values_row_from_map(&1, adapter))
     |> Enum.intersperse(", ")
   end
 
   # Build a single VALUES row from a list
-  defp build_values_row_from_list(row) when is_list(row) do
+  defp build_values_row_from_list(row, adapter) when is_list(row) do
     values =
       row
-      |> Enum.map(&format_value/1)
+      |> Enum.map(&format_value(&1, adapter))
       |> Enum.intersperse(", ")
 
     ["(", values, ")"]
   end
 
   # Build a single VALUES row from a map (ordered by sorted keys)
-  defp build_values_row_from_map(row) when is_map(row) do
+  defp build_values_row_from_map(row, adapter) when is_map(row) do
     values =
       row
       |> Enum.sort_by(fn {key, _value} -> to_string(key) end)
-      |> Enum.map(fn {_key, value} -> format_value(value) end)
+      |> Enum.map(fn {_key, value} -> format_value(value, adapter) end)
       |> Enum.intersperse(", ")
 
     ["(", values, ")"]
@@ -88,25 +89,23 @@ defmodule Selecto.Builder.ValuesClause do
   end
 
   # Format individual values for SQL
-  defp format_value(nil), do: "NULL"
+  defp format_value(nil, _adapter), do: "NULL"
+  defp format_value(value, adapter) when is_binary(value), do: text(value, adapter)
+  defp format_value(value, _adapter) when is_integer(value), do: Integer.to_string(value)
+  defp format_value(value, _adapter) when is_float(value), do: Float.to_string(value)
+  defp format_value(true, _adapter), do: "TRUE"
+  defp format_value(false, _adapter), do: "FALSE"
+  defp format_value(%Date{} = date, adapter), do: date |> Date.to_string() |> text(adapter)
 
-  defp format_value(value) when is_binary(value) do
-    escaped = String.replace(value, "'", "''")
-    "'#{escaped}'"
-  end
+  defp format_value(%DateTime{} = datetime, adapter),
+    do: datetime |> DateTime.to_iso8601() |> text(adapter)
 
-  defp format_value(value) when is_integer(value), do: Integer.to_string(value)
-  defp format_value(value) when is_float(value), do: Float.to_string(value)
-  defp format_value(true), do: "TRUE"
-  defp format_value(false), do: "FALSE"
-  defp format_value(%Date{} = date), do: "'#{Date.to_string(date)}'"
-  defp format_value(%DateTime{} = datetime), do: "'#{DateTime.to_iso8601(datetime)}'"
-  defp format_value(%NaiveDateTime{} = datetime), do: "'#{NaiveDateTime.to_iso8601(datetime)}'"
+  defp format_value(%NaiveDateTime{} = datetime, adapter),
+    do: datetime |> NaiveDateTime.to_iso8601() |> text(adapter)
 
-  defp format_value(value) do
-    escaped = value |> inspect() |> String.replace("'", "''")
-    "'#{escaped}'"
-  end
+  defp format_value(value, adapter), do: value |> inspect() |> text(adapter)
+
+  defp text(value, adapter), do: AdapterSQL.text_literal(adapter, value)
 
   # Quote SQL identifiers to handle reserved words and special characters
   defp quote_identifier(identifier) do
@@ -156,7 +155,7 @@ defmodule Selecto.Builder.ValuesClause do
   end
 
   defp generate_values_only_cte_sql(%Spec{} = spec, adapter) do
-    values_rows = build_values_rows(spec.data, spec.data_type)
+    values_rows = build_values_rows(spec.data, spec.data_type, adapter)
     column_list = build_column_list(spec.columns)
 
     [
@@ -170,7 +169,7 @@ defmodule Selecto.Builder.ValuesClause do
   end
 
   defp generate_select_union_cte_sql(%Spec{} = spec, adapter) do
-    select_rows = build_select_rows(spec.data, spec.data_type, spec.columns)
+    select_rows = build_select_rows(spec.data, spec.data_type, spec.columns, adapter)
 
     [
       Helpers.list_identifier(adapter, spec.alias),
@@ -180,38 +179,38 @@ defmodule Selecto.Builder.ValuesClause do
     ]
   end
 
-  defp build_select_rows(data, :list_of_lists, columns) do
+  defp build_select_rows(data, :list_of_lists, columns, adapter) do
     data
-    |> Enum.map(&build_select_row_from_list(&1, columns))
+    |> Enum.map(&build_select_row_from_list(&1, columns, adapter))
     |> Enum.intersperse(" UNION ALL ")
   end
 
-  defp build_select_rows(data, :list_of_maps, columns) do
+  defp build_select_rows(data, :list_of_maps, columns, adapter) do
     data
-    |> Enum.map(&build_select_row_from_map(&1, columns))
+    |> Enum.map(&build_select_row_from_map(&1, columns, adapter))
     |> Enum.intersperse(" UNION ALL ")
   end
 
-  defp build_select_row_from_list(row, columns) do
+  defp build_select_row_from_list(row, columns, adapter) do
     selections =
       row
       |> Enum.zip(columns)
       |> Enum.map(fn {value, column} ->
-        [format_value(value), " AS ", quote_identifier(column)]
+        [format_value(value, adapter), " AS ", quote_identifier(column)]
       end)
       |> Enum.intersperse(", ")
 
     ["SELECT ", selections]
   end
 
-  defp build_select_row_from_map(row, columns) do
+  defp build_select_row_from_map(row, columns, adapter) do
     ordered_values =
       columns
       |> Enum.map(fn column ->
         map_column_value(row, column)
       end)
 
-    build_select_row_from_list(ordered_values, columns)
+    build_select_row_from_list(ordered_values, columns, adapter)
   end
 
   @doc """

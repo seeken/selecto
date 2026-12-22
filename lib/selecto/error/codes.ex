@@ -144,6 +144,7 @@ defmodule Selecto.Error.Codes do
     foreign_key_relation_undeclared
     foreign_key_source_mismatch
     foreign_key_tenant_scope_undeclared
+    foreign_key_value_not_literal
     function_verification_adapter_rejected
     function_verification_callback_failed
     function_verification_callback_missing
@@ -629,6 +630,7 @@ defmodule Selecto.Error.Codes do
     record_editor_not_found
     record_editor_target_not_required
     record_state_unavailable
+    redacted_write_field
     related_value_comparison
     required
     required_data_rule_pending

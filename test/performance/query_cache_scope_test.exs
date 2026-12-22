@@ -43,29 +43,33 @@ defmodule Selecto.Performance.QueryCacheScopeTest do
     %{engine: engine}
   end
 
+  # These reads have no tenant, so they name whose cache they share.
+  defp cached_execute(engine, callback),
+    do: QueryCache.cached_execute(engine, callback, cache_namespace: "scope test")
+
   test "transaction convenience reads bypass an existing shared cache entry", ctx do
     assert {:ok, :committed} =
-             QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
+             cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
 
     assert {:error, %Error{code: :rolled_back}} =
              Selecto.transaction(ctx.engine, fn tx ->
-               assert {:ok, :local} = QueryCache.cached_execute(tx, fn _ -> {:ok, :local} end)
+               assert {:ok, :local} = cached_execute(tx, fn _ -> {:ok, :local} end)
                Selecto.rollback(tx)
              end)
 
     assert {:ok, :committed} =
-             QueryCache.cached_execute(ctx.engine, fn _ -> flunk("cache miss") end)
+             cached_execute(ctx.engine, fn _ -> flunk("cache miss") end)
   end
 
   test "transaction convenience reads never publish uncommitted rows", ctx do
     assert {:error, %Error{code: :rolled_back}} =
              Selecto.transaction(ctx.engine, fn tx ->
-               assert {:ok, :local} = QueryCache.cached_execute(tx, fn _ -> {:ok, :local} end)
+               assert {:ok, :local} = cached_execute(tx, fn _ -> {:ok, :local} end)
                Selecto.rollback(tx)
              end)
 
     assert {:ok, :committed} =
-             QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
+             cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
   end
 
   defmodule HostAdapter do
@@ -87,32 +91,35 @@ defmodule Selecto.Performance.QueryCacheScopeTest do
 
     read = fn rows ->
       Process.put(:host_rows, %{rows: rows, columns: ["id"]})
-      assert {:ok, {read, _, _}} = Selecto.execute(engine, cache: true)
+
+      assert {:ok, {read, _, _}} =
+               Selecto.execute(engine, cache: true, cache_namespace: "scope test")
+
       read
     end
 
     Process.put(:host_transaction, true)
     assert [[1], [99]] = read.([[1], [99]])
-    assert {:ok, :local} = QueryCache.cached_execute(engine, fn _ -> {:ok, :local} end)
+    assert {:ok, :local} = cached_execute(engine, fn _ -> {:ok, :local} end)
 
     Process.put(:host_transaction, false)
     assert [[1]] = read.([[1]])
     assert [[1]] = read.([[2]])
-    assert {:ok, :committed} = QueryCache.cached_execute(engine, fn _ -> {:ok, :committed} end)
+    assert {:ok, :committed} = cached_execute(engine, fn _ -> {:ok, :committed} end)
 
     Process.put(:host_transaction, true)
     assert [[1], [99]] = read.([[1], [99]])
-    assert {:ok, :local} = QueryCache.cached_execute(engine, fn _ -> {:ok, :local} end)
+    assert {:ok, :local} = cached_execute(engine, fn _ -> {:ok, :local} end)
   end
 
   test "an escaped engine is refused even when its query is already cached", ctx do
     assert {:ok, :committed} =
-             QueryCache.cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
+             cached_execute(ctx.engine, fn _ -> {:ok, :committed} end)
 
     assert {:ok, stale} = Selecto.transaction(ctx.engine, fn tx -> tx end)
 
     assert {:error, %Error{code: :stale_transaction}} =
-             QueryCache.cached_execute(stale, fn _ -> flunk("callback must not run") end)
+             cached_execute(stale, fn _ -> flunk("callback must not run") end)
   end
 
   test "a callback refusal poisons only its own engine while retaining the callback result",
@@ -122,7 +129,7 @@ defmodule Selecto.Performance.QueryCacheScopeTest do
     assert {:error, %Error{code: :missing_tenant_scope}} =
              Selecto.transaction(ctx.engine, fn tx ->
                assert {:error, ^reason} =
-                        QueryCache.cached_execute(tx, fn _ -> {:error, reason} end)
+                        cached_execute(tx, fn _ -> {:error, reason} end)
 
                :ignored
              end)
@@ -130,7 +137,7 @@ defmodule Selecto.Performance.QueryCacheScopeTest do
     assert {:ok, :done} =
              Selecto.transaction(ctx.engine, fn _tx ->
                assert {:error, ^reason} =
-                        QueryCache.cached_execute(ctx.engine, fn _ -> {:error, reason} end)
+                        cached_execute(ctx.engine, fn _ -> {:error, reason} end)
 
                :done
              end)
