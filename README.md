@@ -10,7 +10,7 @@ Before long, a codebase full of copied query modules has five definitions of "ac
 
 ## Why not just use Ecto, or SQL views + Postgres RLS?
 
-- **Ecto (or `sqlc` / typed query builders):** Use them for static, app-owned queries whose shape is known at compile time. Selecto pays for itself when **the query shape itself is part of the product** — runtime column pickers, dynamic filters, groupings, pivots, charts, multi-tenant reporting, or AI tools that must stay locked to one contract. Selecto is not an ORM replacement: `Selecto.EctoAdapter.schema_to_domain/2` and `mix selecto.gen.domain` derive a starting domain directly from existing Ecto schemas or database catalogs.
+- **Ecto (or `sqlc` / typed query builders):** Keep them for normal OLTP CRUD and static, app-owned queries whose shape is known at compile time. Selecto's zero-friction entry point is **read-only** dynamic querying where **the query shape itself is part of the product** — runtime column pickers, dynamic filters, groupings, pivots, charts, multi-tenant reporting, or AI tools locked to one contract. Derive a starting domain directly from existing Ecto schemas or database catalogs with `mix selecto.gen.domain` or `Selecto.EctoAdapter.schema_to_domain/2` + small overlays (`Selecto.Config.OverlayDSL`); writes and named actions (`SelectoUpdato`) are strictly opt-in.
 - **SQL views + RLS:** Views are static projections trapped in migrations. They don't prune unused joins when a caller asks for two root columns, don't govern dynamic filters, redactions, choice sources, or query budgets, and are painful to maintain alongside application code (especially for writes). Keep PostgreSQL Row-Level Security and least-privilege DB roles underneath as defense-in-depth, and let Selecto govern the query, UI, API, and agent layer above them.
 - **Zero-redeploy schema evolution:** Domains can be exported and loaded as plain, versioned JSON (`Selecto.Domain.load_json/1`). When a table evolves, publish a new domain artifact to your apps or gateways without recompiling or redeploying — older integrations stay pinned to the previous contract until they update.
 
@@ -19,9 +19,9 @@ Before long, a codebase full of copied query modules has five definitions of "ac
 ## How it fits together
 
 - **Your app owns the connection.** Pass a connection or supervised pool to `Selecto.configure/3` with an explicit adapter module. Core `selecto` installs no database driver and sets no global default.
-- **A domain is portable, verifiable data.** Author an Elixir map, derive one from Ecto/DB schemas with overlays, or load a portable JSON contract with `Selecto.Domain.load_json/1` (validated offline via `Selecto.Domain.check/2`).
+- **A domain is compiled, portable IR.** Derive base domains from Ecto/DB schemas with `mix selecto.gen.domain` or `Selecto.EctoAdapter.schema_to_domain/2` and keep rules in small overlays (`Selecto.Config.OverlayDSL`), or load a portable JSON contract with `Selecto.Domain.load_json/1` (validated offline via `Selecto.Domain.check/2`). Raw Elixir maps and Domain JSON are the compiled portable IR — not a hand-authoring requirement.
 - **Bind tenant scope once.** `Selecto.with_tenant/2` binds your authenticated tenant to the engine for reads, writes, actions, and transactions — including derived-table `RIGHT`/`FULL` joins and `join_through` bridges.
-- **Strict mode for untrusted callers.** Pass `mode: :strict` at UI, API, saved-query, or AI boundaries to refuse undeclared fields, redacted columns, raw SQL fragments, and ad-hoc joins; see [strict mode](docs/strict_mode.md).
+- **Strict mode for untrusted callers.** Core `Selecto.configure/3` defaults to `:permissive` for trusted in-process Elixir callers; pass `mode: :strict` (plus `tenant_required: true` + `Selecto.with_tenant/2`) at every UI, API, saved-query, or AI boundary to fail closed against undeclared fields, redacted columns, raw SQL fragments, and ad-hoc joins. See [strict mode](docs/strict_mode.md) and [security defaults & trust boundaries](docs/security_defaults_and_boundaries.md).
 - **Opt-in writes and named actions.** A domain without a `writes` contract refuses every mutation (`:write_policy_missing`). When enabled, `Selecto.write/1` and `Selecto.action/2` run governed mutations through bundled `SelectoUpdato`, while bespoke business workflows stay in your host language inside the same transaction (`Selecto.transaction/3`).
 - **Typed errors.** Refusals return `%Selecto.Error{}` with stable atom `code` values (`Selecto.Error.known_codes/0`).
 
@@ -40,7 +40,7 @@ end
 
 ## Quick Start
 
-In a real application you derive the base domain from Ecto or your database (`Selecto.EctoAdapter.schema_to_domain/2` or `mix selecto.gen.domain`) and keep small overlays, or load a versioned JSON file with `Selecto.Domain.load_json/1`. Below, the domain is inline so you can paste the whole snippet into `iex -S mix` against a disposable PostgreSQL database (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`; `PGPASSWORD` optional).
+In a real application you derive the base domain from Ecto or your database (`mix selecto.gen.domain` or `Selecto.EctoAdapter.schema_to_domain/2`) and keep rules in small overlays (`Selecto.Config.OverlayDSL`), or load a versioned JSON file with `Selecto.Domain.load_json/1`. Below, the compiled IR map is written inline so you can paste the whole snippet into `iex -S mix` against a disposable PostgreSQL database (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`; `PGPASSWORD` optional).
 
 Seed two tenants into session-local temporary tables:
 
@@ -97,7 +97,7 @@ domain = %{
     }
   },
   joins: %{
-    customer: %{type: :star_dimension, display_field: :name}
+    customer: %{type: :left}
   }
 }
 
@@ -242,10 +242,10 @@ Reads, writes, `Selecto.action/2`, and `Selecto.transaction/3` callbacks all inh
 
 ## Guides & documentation
 
-- **Technical positioning & production:** [80% declarative queries, 20% host business logic](docs/host_business_logic.md), [PostgreSQL + DuckDB workload tiering and fan-out](docs/workload_tiering_duckdb.md), [Selecto and Ash](docs/selecto_and_ash.md), [production guardrails and schema evolution](docs/production_guardrails.md).
-- **Domains & contracts:** [domain specification](docs/domain_schema_v1.md), [developer contracts](docs/developer_contracts.md), [offline domain check](docs/domain_check.md), [named domain registry](docs/engine_configuration.md#named-domain-registry).
-- **Queries & SQL shapes:** [expression DSL](docs/expression_dsl.md), [join families](docs/join_families.md), [related-row filters](docs/related_row_filters.md), [portable query libraries](docs/query_library.md), [complex joins](guides/complex_join_patterns.md), [OLAP & hierarchical patterns](guides/olap_and_hierarchical_patterns.md), [read clocks](docs/read_clocks.md), [streamed reads](docs/streams.md).
-- **Governance & multi-tenancy:** [strict mode](docs/strict_mode.md), [tenant scope](docs/tenant_scope.md), [database row-policy context](docs/db_context.md), [function verification](docs/function_verification.md), [telemetry](docs/telemetry.md).
+- **Technical positioning & production:** [80% declarative queries, 20% host business logic](docs/host_business_logic.md), [PostgreSQL + DuckDB workload tiering and fan-out](docs/workload_tiering_duckdb.md), [Selecto and Ash](docs/selecto_and_ash.md), [production guardrails and schema evolution](docs/production_guardrails.md), [typed field constants & DTO generation](docs/typed_field_constants.md).
+- **Domains & contracts:** [domain specification](docs/domain_schema_v1.md), [developer contracts](docs/developer_contracts.md), [Domain DSL evaluation](docs/domain_dsl_evaluation.md), [offline domain check](docs/domain_check.md), [named domain registry](docs/engine_configuration.md#named-domain-registry).
+- **Queries & SQL shapes:** [expression DSL](docs/expression_dsl.md), [join families](docs/join_families.md), [related-row filters](docs/related_row_filters.md), [portable query libraries](docs/query_library.md), [complex joins](guides/complex_join_patterns.md), [rollups, pivots & hierarchical patterns](guides/olap_and_hierarchical_patterns.md), [read clocks](docs/read_clocks.md), [streamed reads](docs/streams.md).
+- **Governance & multi-tenancy:** [security defaults & trust boundaries](docs/security_defaults_and_boundaries.md), [strict mode](docs/strict_mode.md), [tenant scope](docs/tenant_scope.md), [database row-policy context](docs/db_context.md), [function verification](docs/function_verification.md), [telemetry](docs/telemetry.md).
 - **Writes, actions & imports:** [SelectoUpdato overview](docs/updato/overview.md), [nested writes](docs/updato/nested_write_architecture.md), [field rules](docs/field-rules-authoring.md), [developer action guide](docs/updato/developer_action_guide.md), [imports and editors](docs/imports_and_editors.md), [Phoenix contexts](docs/contexts.md).
 - **Architecture & errors:** [module layers](docs/architecture_layers.md), [error and configuration guide](docs/error_configuration_migration.md), [adapters](docs/engine_configuration.md#adapters), [write adapter protocol](docs/write_adapter_protocol.md).
 

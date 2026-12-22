@@ -30,8 +30,16 @@ should not smuggle host policy or runtime execution concerns into Selecto.
 
 ## Authoring Flow
 
-1. Define the base read domain: `source`, `schemas`, `joins`, `filters`,
-   `functions`, `query_members`, `query_library`, `custom_columns`, and defaults.
+Raw Elixir domain maps and portable Domain JSON are the **compiled, portable IR**
+of a database context — not a syntax you are expected to hand-write from scratch.
+In operational applications, start by deriving the base domain and keep
+governance rules in small overlays (see also
+[Domain DSL evaluation](domain_dsl_evaluation.md)):
+
+1. **Derive the base read domain** with `mix selecto.gen.domain` (`selecto_mix`)
+   or `Selecto.EctoAdapter.schema_to_domain/2`, then layer column labels,
+   `tenant_required`, `redact_fields`, joins, filters, and `query_library` in
+   small overlays (`Selecto.Config.Overlay.merge/2` or `Selecto.Config.OverlayDSL`).
 2. Add `components` when a UI consumer needs domain-selected state-exposure
    policy such as `query_params: false`.
 3. Add `capabilities` for the operations that host policy may need to control.
@@ -41,15 +49,16 @@ should not smuggle host policy or runtime execution concerns into Selecto.
    query-contract clients need constrained option selection.
 6. Add `published_views` when a stable, host-managed database view or materialized
    view should be advertised to consumers.
-7. Add `writes` when the domain exposes insert/update/delete/upsert surfaces.
+7. Add `writes` **only when opting in** to governed insert/update/delete/upsert
+   surfaces (read-only domains refuse every mutation with `:write_policy_missing`).
 8. Add `actions` when the domain exposes named user workflows over the write
    surface.
 9. Add `domain_dependencies` when this domain consumes a named published
    provider contract.
 10. Add top-level `operations` and `experiences` when a projection-specific
     consumer release needs those application registries.
-11. Normalize and validate the domain before shipping it to Components or
-    Updato.
+11. Normalize and validate the compiled domain IR before shipping it to
+    Explorers, APIs, MCP gateways, or Updato.
 
 Recommended core checks:
 

@@ -32,9 +32,11 @@ domain =
 
 This assumes those stored columns exist. Review the generated result and the
 fully merged policy. Raw Elixir maps and JSON are the **compiled portable IR**
-of the database context, not a requirement to hand-author a catalog. JSON
-loading validates portable data; it does not execute application modules or
-install database extensions.
+of the database context, not a requirement to hand-author a catalog. You can
+also author overlays with `Selecto.Config.OverlayDSL`; see
+[Domain DSL evaluation](domain_dsl_evaluation.md) for trade-offs and the
+`Selecto.Domain.DSL` design evaluation. JSON loading validates portable data;
+it does not execute application modules or install database extensions.
 
 ## Trusted host code and untrusted query intent
 
@@ -67,7 +69,10 @@ advanced sources must use approved named Domain query members. It still allows
 trusted SQL declared in the Domain by default. Add `domain_sql: :forbid` when
 the deployment must also prohibit declared SQL. Same-process application code
 can call a driver directly: this is a query boundary, not a BEAM sandbox.
-See [strict mode](strict_mode.md) and [tenant scope](tenant_scope.md).
+See [security defaults & trust boundaries](security_defaults_and_boundaries.md)
+(including the line-cited `:mode` / `tenant_required` audit across core and
+companion entrypoints), [strict mode](strict_mode.md), and
+[tenant scope](tenant_scope.md).
 
 ## Scope and visibility
 
@@ -250,5 +255,8 @@ catalog representation and host collection strategy.
 
 Generation from today's catalog does not prove that yesterday's pinned contract
 still works. Preserve published artifacts and exercise them against the migrated
-schema. See [offline Domain checks](domain_check.md) and
+schema. For static backend callers in TypeScript, Go, JVM, and .NET that want
+compile-time typo protection over the same Domain JSON, wire
+[typed field constants & DTO generation](typed_field_constants.md) into the
+same CI job. See [offline Domain checks](domain_check.md) and
 [function verification](function_verification.md) for the other pieces.
