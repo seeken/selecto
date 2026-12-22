@@ -1429,6 +1429,21 @@ the domain relations backed by the referenced table that declare
 `tenant_field`, and requires it to be declared for an input foreign key on a
 tenant-scoped write that it cannot resolve.
 
+Selecto Updato guards the owner key of a direct to-one association in the same
+way, unless `constraints.foreign_keys` declares that field. The association's
+`where` and `conditions` do not change this when its related key is the target's
+primary key, or makes up that key together with the target's tenant field, as
+`id` does in `[:tenant_id, :id]`. The guard does not check the conditions: a
+customer of the same tenant that is not active is accepted. An association with
+conditions by any other key, such as the price in effect on a date, is a lookup
+and is not guarded. For the guard, an association that declares no `cardinality`
+is to-one when its related key is the primary key in either of these senses.
+
+A tenant's write to a field whose associations lead to several relations, at
+least one of them under conditions, fails with `foreign_key_relation_ambiguous`
+until `constraints.foreign_keys` declares the field; then only the declaration
+applies.
+
 These declarations let adapters preflight portable behavior. Database-native
 constraints remain authoritative and MUST still be enabled and tested.
 

@@ -3151,8 +3151,9 @@ defmodule SelectoUpdato.PortableCommand do
 
   # The owner key of a direct to-one association references the target row.
   # Not guarded: the row's own primary key (a reverse has-one), a to-many,
-  # `through` or values-backed association, a field a declared foreign key
-  # already covers, and a null reference, which names no parent. A nested
+  # `through` or values-backed association, a filtered lookup by a key that is
+  # not the target's primary key, a field a declared foreign key already
+  # covers, and a null reference, which names no parent. A nested
   # child's parent key is bound later and is never an assignment here.
   defp association_reference_guards(declared, operation, contract, assignments, context) do
     schemas =
@@ -3182,27 +3183,63 @@ defmodule SelectoUpdato.PortableCommand do
       associations when is_map(associations) ->
         associations
         |> Enum.sort_by(fn {name, _association} -> to_string(name) end)
-        |> Enum.reduce_while({:ok, []}, fn {_name, association}, {:ok, guards} ->
-          association_reference_step(
-            association,
-            schemas,
-            declared,
-            root,
-            assignments,
-            operation,
-            contract,
-            context,
-            guards
-          )
+        |> Enum.map(fn {_name, association} ->
+          association_reference(association, schemas, declared, root, assignments)
         end)
-        |> case do
-          {:ok, guards} -> {:ok, Enum.reverse(guards)}
-          error -> error
-        end
+        |> Enum.reject(&is_nil/1)
+        |> association_guards(operation, contract, context)
 
       _associations ->
         {:ok, []}
     end
+  end
+
+  defp association_guards(references, operation, contract, context) do
+    with :ok <- one_target_per_field(references, contract, context) do
+      references
+      |> Enum.reduce_while({:ok, []}, fn
+        %{value: value, field: field}, _guards when elem(value, 0) != :literal ->
+          {:halt, unguarded_foreign_key(field)}
+
+        reference, {:ok, guards} ->
+          reference = Map.drop(reference, [:value, :conditional?])
+          association_guard_step(reference, operation, contract, context, guards)
+      end)
+      |> case do
+        {:ok, guards} -> {:ok, Enum.reverse(guards)}
+        error -> error
+      end
+    end
+  end
+
+  # An owner key that names one relation under a condition and another one
+  # otherwise (a subject that is a customer or a vendor) has no single row to
+  # prove: requiring all of them would refuse with a misleading cardinality,
+  # and choosing one would leave the others unchecked. A write that no tenant
+  # limits has no such guard.
+  defp one_target_per_field(references, contract, context) do
+    references
+    |> Enum.group_by(& &1.field)
+    |> Enum.sort()
+    |> Enum.find_value(:ok, fn {field, references} ->
+      relations = references |> Enum.map(& &1.relation) |> Enum.uniq()
+
+      guarded? =
+        tenant_scoped_write?(contract, context) or
+          Enum.any?(references, &match?({:tenant, _field}, &1.tenancy))
+
+      if match?([_, _ | _], relations) and guarded? and Enum.any?(references, & &1.conditional?),
+        do: ambiguous_reference(field, relations)
+    end)
+  end
+
+  defp ambiguous_reference(field, relations) do
+    {:error,
+     Error.new(
+       :invalid_domain,
+       "a reference with conditions names several relations; declare its foreign key",
+       details: %{code: :foreign_key_relation_ambiguous, field: field, relations: relations}
+     )}
   end
 
   defp association_reference(association, schemas, declared, root, assignments)
@@ -3218,8 +3255,9 @@ defmodule SelectoUpdato.PortableCommand do
          %{value: value} when value != {:literal, nil} <- assignment_for(assignments, field),
          false <- is_nil(table) or not is_nil(Core.map_value(association, :through)),
          false <- values_backed?(association, target),
-         false <- filtered_lookup?(association),
-         :one <- association_cardinality(association, target, related_key) do
+         key? = references_primary_key?(association, target, table, root, schemas),
+         false <- conditional?(association) and not key?,
+         :one <- association_cardinality(association, target, related_key, key?) do
       %{
         field: field,
         value: value,
@@ -3231,6 +3269,7 @@ defmodule SelectoUpdato.PortableCommand do
             else: association_tenancy(association, target, table, root)
           ),
         relation_name: to_string(Core.map_value(association, :table)),
+        conditional?: conditional?(association),
         pair: scope_pair(association, assignments)
       }
     else
@@ -3240,11 +3279,12 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp association_reference(_association, _schemas, _declared, _root, _assignments), do: nil
 
-  # A declared foreign key settles the reference, unless it names no tenant and the
-  # association pairs the row with the referenced one.
+  # A declared foreign key settles the reference, unless it names no tenant and an
+  # association without conditions pairs the row with the referenced one.
   defp declared?(declared, root, field, association) do
     Map.has_key?(declared, field) and
-      not (field in root.untenanted_keys and not is_nil(scope_pair(association, [])))
+      (conditional?(association) or
+         not (field in root.untenanted_keys and not is_nil(scope_pair(association, []))))
   end
 
   # The column of the row that `source_scope_key` pairs with the referenced one, and
@@ -3370,20 +3410,65 @@ defmodule SelectoUpdato.PortableCommand do
       (is_map(target) and not is_nil(Core.map_value(target, :values)))
   end
 
-  # A filtered lookup (a non-empty `where` or `conditions`) picks one of the
-  # rows matching the owner key (a customer's option in one group, the price
-  # in effect on a date) rather than the row it identifies: no guard.
-  defp filtered_lookup?(association) do
+  # A filtered lookup (a non-empty `where` or `conditions`) by a key that is
+  # not the target's primary key picks one of the rows matching the owner key
+  # (a customer's option in one group, the price in effect on a date) rather
+  # than the row it identifies: no guard. By the primary key, alone or beside
+  # the target's tenant field, the owner key names one row, whatever the
+  # conditions, and is guarded as without them; the guard does not check the
+  # conditions.
+  defp references_primary_key?(association, target, table, root, schemas) do
+    target = reference_target(target, table, root, schemas)
+    tenancy = association_tenancy(association, target, table, root)
+    primary_key?(Core.map_value(association, :related_key), target, tenancy)
+  end
+
+  defp conditional?(association) do
     case {Core.map_value(association, :where), Core.map_value(association, :conditions)} do
       {where, _conditions} when is_map(where) and map_size(where) > 0 -> true
       {_where, [_ | _]} -> true
-      _unfiltered -> false
+      _unconditional -> false
+    end
+  end
+
+  # An undeclared primary key is `id`. A key of the tenant field that the guard
+  # binds and the related key names one row of the tenant; the related key
+  # beside any other column does not.
+  defp primary_key?(related_key, target, tenancy) do
+    related_key = field_id(related_key)
+
+    key =
+      ((is_map(target) && Core.map_value(target, :primary_key)) || :id)
+      |> List.wrap()
+      |> Enum.map(&if(field_name?(&1), do: field_id(&1)))
+
+    case {key, tenancy} do
+      {[^related_key], _tenancy} -> true
+      {[tenant, ^related_key], {:tenant, tenant}} -> true
+      {[^related_key, tenant], {:tenant, tenant}} -> true
+      _lookup -> false
+    end
+  end
+
+  # The declaration of the referenced relation; one named only by its table is
+  # the root or the schema of that table.
+  defp reference_target(target, _table, _root, _schemas) when is_map(target), do: target
+
+  defp reference_target(_target, table, root, schemas) do
+    if to_string(table) == root.relation do
+      root.source
+    else
+      Enum.find_value(schemas, fn {_key, schema} ->
+        if is_map(schema) and to_string(target_relation(schema, root)) == to_string(table),
+          do: schema
+      end)
     end
   end
 
   # An authored cardinality wins; otherwise an association to the target's
-  # primary key is to-one.
-  defp association_cardinality(association, target, related_key) do
+  # primary key, alone or beside its tenant field, is to-one. This decides the
+  # guard only; reads infer cardinality by their own rule.
+  defp association_cardinality(association, target, related_key, key?) do
     case Core.map_value(association, :cardinality) do
       value when value in [:one, "one"] ->
         :one
@@ -3391,7 +3476,7 @@ defmodule SelectoUpdato.PortableCommand do
       nil ->
         target_key = (is_map(target) && Core.map_value(target, :primary_key)) || :id
 
-        if field_name?(target_key) and field_id(target_key) == field_id(related_key),
+        if key? or (field_name?(target_key) and field_id(target_key) == field_id(related_key)),
           do: :one,
           else: :many
 
@@ -4139,30 +4224,6 @@ defmodule SelectoUpdato.PortableCommand do
     case compile_comparison_filter(field, comparator, value) do
       {:ok, predicate} -> {:cont, {:ok, [predicate | predicates]}}
       :error -> {:halt, invalid_filter(filter)}
-    end
-  end
-
-  defp association_reference_step(
-         association,
-         schemas,
-         declared,
-         root,
-         assignments,
-         operation,
-         contract,
-         context,
-         guards
-       ) do
-    case association_reference(association, schemas, declared, root, assignments) do
-      nil ->
-        {:cont, {:ok, guards}}
-
-      %{value: value, field: field} when elem(value, 0) != :literal ->
-        {:halt, unguarded_foreign_key(field)}
-
-      reference ->
-        reference = Map.delete(reference, :value)
-        association_guard_step(reference, operation, contract, context, guards)
     end
   end
 

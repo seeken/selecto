@@ -141,6 +141,7 @@ defmodule Selecto.Error.Codes do
     forbidden_document_patch
     forbidden_document_path
     foreign_key_field_not_found
+    foreign_key_relation_ambiguous
     foreign_key_relation_undeclared
     foreign_key_source_mismatch
     foreign_key_tenant_scope_undeclared

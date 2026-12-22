@@ -21,6 +21,11 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
     tenant_exact: false
   }
 
+  @filters [
+    %{where: %{name: "active"}},
+    %{conditions: [%{left: :site_id, op: :eq, right: :scope_site}]}
+  ]
+
   describe "an association owner key is guarded like a declared foreign key" do
     test "an insert, update and upsert carry the trusted tenant for the referenced customer" do
       for variant <- [:association, :scope_keys] do
@@ -189,35 +194,337 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
       assert [] == guards(update(orders_domain(), 1, %{id: 1, title: "renamed"}))
     end
 
-    test "a filtered lookup (where or conditions) is not guarded" do
-      # The association picks one of the rows its owner key matches (the
-      # customer in one site group, the one in effect for the order), not the
+    test "a filtered lookup by a key that is not the target's primary key is not guarded" do
+      # The association picks one of the rows its owner key matches (a
+      # customer's option in one group, the price in effect on a date), not the
       # row the key identifies.
-      for filter <- [
-            %{where: %{name: "active"}},
-            %{conditions: [%{left: :site_id, op: :eq, right: :scope_site}]}
-          ] do
+      for filter <- @filters,
+          primary_key <- [:scope_site, "scope_site", [:scope_site], [:id, :scope_site]],
+          tenancy <- [:association, :undeclared] do
         domain =
-          update_in(
-            orders_domain(),
-            [:source, :associations, :customer],
-            &Map.merge(&1, filter)
-          )
+          [customer: tenancy]
+          |> orders_domain()
+          |> put_in([:schemas, :customer, :primary_key], primary_key)
+          |> filter_customer(Map.put(filter, :cardinality, :one))
 
+        assert [] == guards(insert(domain, %{customer_id: 2}))
+        assert [] == guards(update(domain, 1, %{customer_id: 2}))
+        assert [] == guards(upsert(domain, %{id: 3, code: "B", customer_id: 2}))
+      end
+    end
+
+    test "conditions do not bring in the row's own key, a to-many, a through or a values association" do
+      domain =
+        update_in(orders_domain(), [:source, :associations], fn associations ->
+          Map.new(associations, fn {name, association} ->
+            {name, Map.put(association, :where, %{id: 1})}
+          end)
+        end)
+
+      assert [] == guards(insert(domain, %{region_id: 4, status_id: "open", batch_id: 9}))
+      assert [] == guards(update(domain, 1, %{id: 1, title: "renamed"}))
+
+      for filter <- @filters do
+        many = filter_customer(orders_domain(), Map.put(filter, :cardinality, :many))
+        assert [] == guards(insert(many, %{customer_id: 2}))
+      end
+    end
+  end
+
+  describe "an association with conditions to the target's primary key" do
+    test "is guarded as the same association without them" do
+      for filter <- @filters, variant <- [:association, :scope_keys] do
+        domain = filter_customer(orders_domain(customer: variant), filter)
+        expected = [expected_customer_guard(variant)]
+
+        assert expected == guards(insert(domain, %{customer_id: 2}))
+        assert expected == guards(update(domain, 1, %{customer_id: 2}))
+        assert expected == guards(upsert(domain, %{id: 3, code: "B", customer_id: 2}))
+        assert [] == guards(update(domain, 1, %{customer_id: nil}))
+      end
+    end
+
+    test "the primary key may be a string, a list of one or another field" do
+      filter = %{where: %{name: "active"}, cardinality: :one}
+
+      for primary_key <- [:id, "id", [:id], ["id"]] do
+        domain =
+          orders_domain()
+          |> put_in([:schemas, :customer, :primary_key], primary_key)
+          |> filter_customer(filter)
+
+        assert [@customer_guard] == guards(insert(domain, %{customer_id: 2}))
+      end
+
+      by_name =
+        orders_domain()
+        |> put_in([:schemas, :customer, :primary_key], :scope_site)
+        |> filter_customer(Map.put(filter, :related_key, "scope_site"))
+
+      assert [%{@customer_guard | target_field: "scope_site"}] ==
+               guards(insert(by_name, %{customer_id: 2}))
+    end
+
+    test "a composite key of the target's tenant field and the related key is its primary key" do
+      for filter <- [%{} | @filters],
+          {variant, tenant} <- [association: :site_id, scope_keys: :scope_site],
+          primary_key <- [[tenant, :id], [:id, to_string(tenant)]],
+          cardinality <- [%{}, %{cardinality: :one}] do
+        domain =
+          [customer: variant]
+          |> orders_domain()
+          |> put_in([:schemas, :customer, :primary_key], primary_key)
+          |> filter_customer(Map.merge(filter, cardinality))
+
+        expected = [expected_customer_guard(variant)]
+
+        assert expected == guards(insert(domain, %{customer_id: 2}))
+        assert expected == guards(update(domain, 1, %{customer_id: 2}))
+        assert expected == guards(upsert(domain, %{id: 3, code: "B", customer_id: 2}))
+      end
+    end
+
+    test "a composite key without a declared cardinality is to-one only by the whole key" do
+      composite = fn variant, primary_key, extra ->
+        [customer: variant]
+        |> orders_domain()
+        |> put_in([:schemas, :customer, :primary_key], primary_key)
+        |> filter_customer(extra)
+      end
+
+      for domain <- [
+            composite.(:association, [:id, :name], %{}),
+            composite.(:association, [:site_id, :id, :name], %{}),
+            composite.(:undeclared, [:site_id, :id], %{}),
+            composite.(:association, [:site_id, :id], %{cardinality: :many}),
+            composite.(:association, [:site_id, :id], %{cardinality: "many"})
+          ] do
         assert [] == guards(insert(domain, %{customer_id: 2}))
         assert [] == guards(update(domain, 1, %{customer_id: 2}))
       end
 
-      unfiltered =
-        update_in(
-          orders_domain(),
-          [:source, :associations, :customer],
-          &Map.put(&1, :where, %{})
-        )
+      assert [@customer_guard] ==
+               :association |> composite.([:id], %{}) |> insert(%{customer_id: 2}) |> guards()
 
-      assert [@customer_guard] = guards(insert(unfiltered, %{customer_id: 2}))
+      parent = put_in(orders_domain(), [:schemas, :parent, :primary_key], [:site_id, :id])
+
+      assert [%{field: "parent_id", tenant_field: "site_id"}] =
+               guards(insert(parent, %{parent_id: 1}))
+    end
+
+    test "a composite key with another column, or without a declared tenant field, is a lookup" do
+      for filter <- @filters,
+          {variant, primary_key} <- [
+            association: [:id, :name],
+            association: [:site_id, :name],
+            association: [:site_id, :id, :name],
+            scope_keys: [:site_id, :id],
+            undeclared: [:site_id, :id]
+          ] do
+        domain =
+          [customer: variant]
+          |> orders_domain()
+          |> put_in([:schemas, :customer, :primary_key], primary_key)
+          |> filter_customer(Map.put(filter, :cardinality, :one))
+
+        assert [] == guards(insert(domain, %{customer_id: 2}))
+        assert [] == guards(update(domain, 1, %{customer_id: 2}))
+        assert [] == guards(upsert(domain, %{id: 3, code: "B", customer_id: 2}))
+      end
+    end
+
+    test "a target named only by its table fails closed as without conditions" do
+      for filter <- [%{}, %{where: %{name: "active"}}] do
+        domain =
+          orders_domain()
+          |> put_in([:schemas, :customer, :primary_key], [:site_id, :id])
+          |> filter_customer(Map.merge(filter, %{cardinality: :one, table: "customers"}))
+          |> update_in([:source, :associations, :customer], &Map.delete(&1, :queryable))
+
+        assert {:error, %Error{details: %{code: :foreign_key_tenant_scope_undeclared}}} =
+                 PortableCommand.compile(insert(domain, %{customer_id: 2}))
+      end
+    end
+
+    test "a target named only by its table uses the primary key declared for that table" do
+      filter = %{where: %{name: "active"}, cardinality: :one, related_key: :name}
+
+      by_table = fn domain, name, table ->
+        update_in(domain, [:source, :associations, name], fn association ->
+          association |> Map.delete(:queryable) |> Map.put(:table, table) |> Map.merge(filter)
+        end)
+      end
+
+      customers =
+        orders_domain()
+        |> put_in([:schemas, :customer, :primary_key], :name)
+        |> by_table.(:customer, "customers")
+        |> put_in([:source, :associations, :customer, :target_scope_key], :site_id)
+
+      assert [%{@customer_guard | target_field: "name"}] ==
+               guards(insert(customers, %{customer_id: 2}))
+
+      parents =
+        orders_domain()
+        |> put_in([:source, :primary_key], :code)
+        |> by_table.(:parent, "orders")
+        |> put_in([:source, :associations, :parent, :related_key], :code)
+
+      assert [%{field: "parent_id", relation: "orders", target_field: "code"}] =
+               guards(insert(parents, %{parent_id: 2}))
+    end
+
+    test "an undeclared target fails closed on a tenant-scoped write" do
+      for filter <- @filters do
+        domain = filter_customer(orders_domain(customer: :undeclared), filter)
+
+        for operation <- [
+              insert(domain, %{customer_id: 1}),
+              update(domain, 1, %{customer_id: 1}),
+              upsert(domain, %{id: 3, code: "B", customer_id: 1})
+            ] do
+          assert {:error,
+                  %Error{
+                    type: :invalid_domain,
+                    details: %{code: :foreign_key_tenant_scope_undeclared, relation: "customers"}
+                  }} = PortableCommand.compile(operation)
+        end
+      end
+    end
+
+    test "takes a literal value only" do
+      domain = filter_customer(orders_domain(), %{where: %{name: "active"}})
+      value = SelectoUpdato.Mutation.coalesce([nil, 99])
+
+      assert {:error, %Error{details: %{code: :foreign_key_value_not_literal}}} =
+               PortableCommand.compile(update(domain, 1, %{customer_id: value}))
+    end
+
+    test "a declared foreign key still wins" do
+      domain =
+        orders_domain()
+        |> filter_customer(%{where: %{name: "active"}})
+        |> put_in([:writes, :constraints, :foreign_keys, :customer_id], %{
+          source: :input,
+          references: %{relation: "customers", field: :id, tenant_field: false}
+        })
+
+      assert [%{field: "customer_id", relation: "customers", target_field: "id"}] ==
+               guards(insert(domain, %{customer_id: 2}))
+    end
+
+    test "a nested child's reference is guarded" do
+      path = [:writes, :relationships, :notes, :domain, :source, :associations, :customer]
+
+      operation =
+        orders_domain()
+        |> update_in(path, &Map.put(&1, :where, %{name: "active"}))
+        |> SelectoUpdato.new(tenant: %{tenant_id: 10})
+        |> SelectoUpdato.insert(%{id: 3, code: "G", notes: [%{id: 1, body: "n", customer_id: 2}]})
+
+      assert {:ok, %Graph{} = graph, _context} = PortableCommand.compile(operation)
+      [note] = Enum.find(graph.nodes, &(&1.id == "notes")).rows
+
+      assert note.command.metadata.foreign_key_guards == [@customer_guard]
     end
   end
+
+  describe "one owner key with several targets" do
+    test "is refused by field when one of the associations has conditions" do
+      for {customer, vendor} <- [
+            {%{where: %{name: "c"}}, %{where: %{name: "v"}}},
+            {%{}, %{where: %{name: "v"}}}
+          ] do
+        domain = subject_domain(customer, vendor)
+
+        for operation <- subject_writes(domain) do
+          assert {:error,
+                  %Error{
+                    type: :invalid_domain,
+                    details: %{
+                      code: :foreign_key_relation_ambiguous,
+                      field: "customer_id",
+                      relations: ["customers", "vendors"]
+                    }
+                  }} = PortableCommand.compile(operation)
+        end
+
+        assert [] == guards(insert(domain, %{customer_id: nil}))
+        assert [] == guards(update(domain, 1, %{title: "renamed"}))
+      end
+    end
+
+    test "takes only the policy of a declared foreign key" do
+      for {tenant_field, extra} <- [
+            {:site_id, %{tenant_field: "site_id", tenant_value: 10, tenant_exact: false}},
+            {false, %{}}
+          ],
+          pair <- [%{}, %{source_scope_key: :site_id, target_scope_key: :site_id}] do
+        domain =
+          %{where: %{name: "c"}}
+          |> Map.merge(pair)
+          |> subject_domain(Map.merge(%{where: %{name: "v"}}, pair))
+          |> put_in([:writes, :constraints, :foreign_keys, :customer_id], %{
+            source: :input,
+            references: %{relation: "customers", field: :id, tenant_field: tenant_field}
+          })
+
+        expected =
+          Map.merge(%{field: "customer_id", relation: "customers", target_field: "id"}, extra)
+
+        for operation <- subject_writes(domain), do: assert([expected] == guards(operation))
+      end
+    end
+
+    test "is guarded once for several associations to one relation, and beside a lookup" do
+      one = subject_domain(%{}, %{where: %{name: "v"}, queryable: :customer})
+      assert [@customer_guard] == guards(insert(one, %{customer_id: 2}))
+
+      lookup =
+        %{where: %{name: "c"}}
+        |> subject_domain(%{where: %{name: "v"}, cardinality: :one})
+        |> put_in([:schemas, :vendor, :primary_key], :name)
+
+      assert [@customer_guard] == guards(insert(lookup, %{customer_id: 2}))
+    end
+
+    test "without conditions needs a row in each, as before" do
+      assert ["customers", "vendors"] ==
+               subject_domain(%{}, %{})
+               |> insert(%{customer_id: 2})
+               |> guards()
+               |> Enum.map(& &1.relation)
+    end
+  end
+
+  defp subject_domain(customer, vendor) do
+    orders_domain()
+    |> filter_customer(customer)
+    |> put_in(
+      [:source, :associations, :vendor],
+      Map.merge(
+        %{queryable: :vendor, field: :vendor, owner_key: :customer_id, related_key: :id},
+        vendor
+      )
+    )
+    |> put_in(
+      [:schemas, :vendor],
+      "vendors"
+      |> relation(id: :integer, site_id: :integer, name: :string)
+      |> Map.put(:tenant_field, :site_id)
+    )
+  end
+
+  defp subject_writes(domain) do
+    [
+      insert(domain, %{customer_id: 2}),
+      update(domain, 1, %{customer_id: 2}),
+      upsert(domain, %{id: 3, code: "B", customer_id: 2})
+    ]
+  end
+
+  defp filter_customer(domain, extra),
+    do: update_in(domain, [:source, :associations, :customer], &Map.merge(&1, extra))
 
   defp guards(operation) do
     case PortableCommand.compile(operation) do
