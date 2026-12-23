@@ -102,6 +102,18 @@ defmodule Selecto.FieldResolver do
     |> Map.merge(join_fields)
   end
 
+  @doc false
+  # The custom columns that joins declare, by the names they are selected with.
+  # No field resolves to one: its definition renders it.
+  def join_custom_fields(selecto) do
+    for {join_name, join_config} <- selecto.config.joins,
+        key <- custom_names(join_config),
+        field_config = selecto.config.columns[key],
+        name = to_string(key),
+        into: %{},
+        do: {name, %{join_field_info(join_name, name, name, field_config) | table_alias: nil}}
+  end
+
   @doc """
   Find field suggestions for a partial field name.
 
@@ -541,9 +553,11 @@ defmodule Selecto.FieldResolver do
 
   # The fields a join declares, or those of its schema, or its CTE columns.
   # Normalized domain fields come from schemas, not directly from join config.
+  # A custom column of the join answers by its own name. Under the join's name
+  # ("buyer.email") it would stand for the relation's column, withheld or not.
   defp join_fields(selecto, join_name, join_config) do
     if is_map(join_config) and Map.get(join_config, :fields) do
-      Map.get(join_config, :fields)
+      Map.drop(Map.get(join_config, :fields), custom_names(join_config))
     else
       # Look up schema by join source
       schema_name = normalize_join_source(Map.get(join_config, :source))
@@ -551,6 +565,11 @@ defmodule Selecto.FieldResolver do
       schema_join_fields(selecto, schema_name, join_name, join_config)
     end
   end
+
+  defp custom_names(%{config: %{custom_columns: columns}}) when is_map(columns),
+    do: Map.keys(columns)
+
+  defp custom_names(_join_config), do: []
 
   defp join_field_info(join_name, field_name, qualified_name, field_config) do
     # Get the database field name from the configuration
@@ -748,6 +767,8 @@ defmodule Selecto.FieldResolver do
         {:error, "No fields defined for this join"}
 
       fields ->
+        fields = Map.drop(fields, custom_names(join_config))
+
         field_key =
           [field_name, existing_atom(field_name), "#{join_config.id}.#{field_name}"]
           |> Enum.reject(&is_nil/1)

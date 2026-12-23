@@ -39,12 +39,13 @@ defmodule Selecto.WithheldSecondNameTest do
 
       open = configure(star, db)
       assert rows(Selecto.select(open, ["id", "maker_display"])) == [[1, "Acme"], [2, "Beta"]]
-      assert is_map_key(Selecto.available_fields(open), "maker.maker_display")
+      assert is_map_key(Selecto.available_fields(open), "maker_display")
 
       for {_place, withhold} <- @makers_name, opts <- [[], [mode: :strict]] do
         query = configure(withhold.(star), db, opts)
         refute_readable(query, "maker_display")
         refute is_map_key(Selecto.available_fields(query), "maker.maker_display")
+        refute is_map_key(Selecto.available_fields(query), "maker_display")
         refute Map.has_key?(query.config.columns, "maker_display")
         refute Map.has_key?(query.config.joins.maker.config.custom_filters, "maker_facet")
       end

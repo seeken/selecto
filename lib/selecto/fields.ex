@@ -263,7 +263,9 @@ defmodule Selecto.Fields do
   """
   @spec available_fields(Selecto.Types.t()) :: %{String.t() => map()}
   def available_fields(selecto) do
-    Selecto.FieldResolver.get_available_fields(selecto)
+    selecto
+    |> Selecto.FieldResolver.join_custom_fields()
+    |> Map.merge(Selecto.FieldResolver.get_available_fields(selecto))
   end
 
   @doc """

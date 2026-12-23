@@ -150,6 +150,24 @@ defmodule Selecto.AuthoredColumnOverWithheldTest do
     end
   end
 
+  test "a join's custom column may take the name of the withheld column it masks", %{db: db} do
+    columns = %{
+      "ssn" => %{name: "Number", select: {:lower, "owner.ssn"}},
+      "low" => %{name: "Name", select: {:lower, "owner.name"}}
+    }
+
+    for {_place, withhold} <- @withhold do
+      query = put_in(domain(), [:joins, :owner, :custom_columns], columns)
+      query = query |> withhold.() |> configure(db)
+
+      assert_reads(query, "ssn", ["111-22-3333", "444-55-6666"])
+      assert_reads(query, "low", ["ann", "bob"])
+      refute_readable(query, "owner.ssn")
+      refute_readable(query, "owner.low")
+      refute "owner.ssn" in Map.keys(Selecto.available_fields(query))
+    end
+  end
+
   test "an association aggregate sums a withheld column of its target", %{db: db} do
     items = %{
       source_table: "aw_items",
