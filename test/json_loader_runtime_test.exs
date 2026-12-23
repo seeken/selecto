@@ -28,6 +28,56 @@ defmodule Selecto.JsonLoaderRuntimeTest do
     %{db: db}
   end
 
+  test "the required filters of nested domains are filters, at any depth" do
+    source = fn table ->
+      columns = %{"id" => %{"type" => "integer"}, "region" => %{"type" => "string"}}
+
+      %{
+        "source_table" => table,
+        "primary_key" => "id",
+        "fields" => ["id", "region"],
+        "columns" => columns,
+        "associations" => %{}
+      }
+    end
+
+    nest = fn name, writes ->
+      domain = %{
+        "schema_version" => 1,
+        "name" => name,
+        "source" => source.(name),
+        "schemas" => %{},
+        "required_filters" => [["region", name]],
+        "writes" => writes
+      }
+
+      %{"relationships" => %{name => %{"domain" => domain}}}
+    end
+
+    version_1 = %{
+      "schema_version" => 1,
+      "name" => "Orders",
+      "source" => source.("orders"),
+      "schemas" => %{},
+      "writes" => nest.("lines", nest.("parts", %{}))
+    }
+
+    assert {:ok, %{document: version_2}} = SchemaV2.migrate(version_1)
+    assert {:ok, loaded} = Domain.load_json(Jason.encode!(version_1))
+
+    for domain <- [loaded, SchemaV2.to_runtime(version_2)] do
+      lines = nested(domain, :lines)
+      assert map_value(lines, :required_filters) == [{"region", "lines"}]
+      assert map_value(nested(lines, :parts), :required_filters) == [{"region", "parts"}]
+    end
+  end
+
+  defp nested(domain, name) do
+    [:writes, :relationships, name, :domain] |> Enum.reduce(domain, &map_value(&2, &1))
+  end
+
+  defp map_value(map, key), do: Selecto.Domain.Contract.Shared.Core.map_value(map, key)
+
   test "schema1 JSON configures real joined reads without losing tenant or required filters", %{
     db: db
   } do

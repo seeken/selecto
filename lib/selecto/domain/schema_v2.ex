@@ -777,6 +777,10 @@ defmodule Selecto.Domain.SchemaV2 do
   defp runtime_value(key, values) when key in @relation_atom_lists and is_list(values),
     do: Enum.map(values, &atom/1)
 
+  # Those of a nested row's domain.
+  defp runtime_value("required_filters", filters) when is_list(filters),
+    do: Enum.map(filters, &runtime_filter/1)
+
   defp runtime_value(_key, value) when is_map(value), do: runtime_tree(value)
   defp runtime_value(_key, value), do: value
 

@@ -63,6 +63,9 @@ defmodule Selecto.Domain.JsonRuntime do
       {"required_filters", value} ->
         {:required_filters, filters(value)}
 
+      {"writes", value} ->
+        {:writes, writes(value)}
+
       {"required_order_by", value} ->
         {:required_order_by, orders(value)}
 
@@ -71,6 +74,26 @@ defmodule Selecto.Domain.JsonRuntime do
     end)
     |> Map.put_new(:schemas, %{})
   end
+
+  # The domains of nested rows stay as authored but for their filters, which a
+  # write reads as the root's.
+  defp writes(%{"relationships" => relationships} = value) when is_map(relationships),
+    do: %{value | "relationships" => identifiers(relationships, &relationship/1)}
+
+  defp writes(value), do: value
+
+  defp relationship(%{"domain" => domain} = value) when is_map(domain) do
+    domain =
+      Map.new(domain, fn
+        {"required_filters", filters} -> {"required_filters", filters(filters)}
+        {"writes", writes} -> {"writes", writes(writes)}
+        entry -> entry
+      end)
+
+    %{value | "domain" => domain}
+  end
+
+  defp relationship(value), do: value
 
   defp relation(value) when is_map(value) do
     Map.new(value, fn
