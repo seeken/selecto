@@ -3,6 +3,69 @@ defmodule Selecto.Config.OverlayTest do
 
   alias Selecto.Config.Overlay
 
+  describe "keys that would be ignored" do
+    defp spelled do
+      %{
+        source: %{columns: %{title: %{type: :string}}, redact_fields: []},
+        schemas: %{people: %{fields: [:email], redact_fields: []}},
+        joins: %{owner: %{type: :left}},
+        required_filters: [],
+        redact_fields: []
+      }
+    end
+
+    test "a merged section written as a string is refused" do
+      for name <- ~w(redact_fields columns schemas joins filters source writes),
+          base <- [spelled(), %{source: %{columns: %{}}}] do
+        assert_raise ArgumentError,
+                     "overlay key #{inspect(name)} must be the atom :#{name}",
+                     fn ->
+                       Overlay.merge(base, %{name => %{}})
+                     end
+      end
+    end
+
+    test "a key that the base spells the other way is refused at any depth" do
+      for {overlay, place} <- [
+            {%{"required_filters" => [{"title", "a"}]}, "the domain"},
+            {%{columns: %{"title" => %{label: "Title"}}}, "source.columns"},
+            {%{schemas: %{people: %{"redact_fields" => ["email"]}}}, "schemas.people"},
+            {%{schemas: %{"people" => %{redact_fields: [:email]}}}, "schemas"},
+            {%{joins: %{owner: %{"type" => "inner"}}}, "joins.owner"}
+          ] do
+        assert_raise ArgumentError, ~r/one key of #{place} differently/, fn ->
+          Overlay.merge(spelled(), overlay)
+        end
+      end
+
+      json = %{"writes" => %{"operations" => %{}}, source: %{columns: %{}}}
+
+      assert_raise ArgumentError, ~r/:writes and "writes"/, fn ->
+        Overlay.merge(json, %{writes: %{operations: %{}}})
+      end
+    end
+
+    test "string keys that the base does not hold as atoms are kept" do
+      merged =
+        Overlay.merge(spelled(), %{
+          "owner_note" => "x",
+          filters: %{"recent" => %{name: "Recent"}},
+          columns: %{title: %{"redacted" => true}}
+        })
+
+      assert merged["owner_note"] == "x"
+      assert merged.filters["recent"].name == "Recent"
+      assert merged.source.columns.title == %{:type => :string, "redacted" => true}
+    end
+
+    test "what the base alone holds twice is not the overlay's fault" do
+      base = put_in(spelled(), [:source, :columns, "title"], %{type: :string})
+
+      assert Overlay.merge(base, %{columns: %{title: %{label: "T"}}}).source.columns.title.label ==
+               "T"
+    end
+  end
+
   describe "merge/2" do
     test "merges column configurations deeply" do
       base = %{

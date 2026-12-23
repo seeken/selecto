@@ -39,6 +39,10 @@ defmodule Selecto.Config.Overlay do
     the domain's `redact_fields` and withholds that path only
   - **Other fields**: Shallow merge - overlay takes precedence
 
+  The keys named above are atoms; as strings they are refused. An overlay is also
+  refused if it spells a key as a string where the base has the atom, or the other
+  way round, at any depth: one of the two would be ignored.
+
   ## Examples
 
   ### Basic Overlay Merge
@@ -121,7 +125,8 @@ defmodule Selecto.Config.Overlay do
   - Redact fields are unioned
   - Other fields use overlay value if present
 
-  Returns the merged configuration map.
+  Returns the merged configuration map. Raises `ArgumentError` for a key whose
+  spelling would make it, or the base's own entry, go unread.
 
   ## Parameters
 
@@ -136,6 +141,8 @@ defmodule Selecto.Config.Overlay do
       %{source: %{columns: %{id: %{type: :integer, label: "ID"}}, redact_fields: []}}
   """
   def merge(base, overlay) when is_map(base) and is_map(overlay) do
+    refuse_string_keys!(overlay)
+
     base
     |> merge_columns(overlay)
     |> merge_json_schemas(overlay)
@@ -153,12 +160,81 @@ defmodule Selecto.Config.Overlay do
     |> merge_capabilities(overlay)
     |> merge_redact_fields(overlay)
     |> merge_other_fields(overlay)
+    |> refuse_second_spellings!(base)
   end
 
   def merge(base, _overlay) when is_map(base) do
     # No overlay or invalid overlay, return base as-is
     base
   end
+
+  @merged_keys [
+    :columns,
+    :filters,
+    :functions,
+    :detail_actions,
+    :redact_fields,
+    :json_schemas,
+    :query_members,
+    :schemas,
+    :joins,
+    :source,
+    :source_relationships,
+    :choice_sources,
+    :writes,
+    :actions,
+    :capabilities
+  ]
+
+  @merged_names Enum.map(@merged_keys, &Atom.to_string/1)
+
+  # The keys with a merge rule are atoms. As a string such a key would skip its
+  # rule, and take the place of the base's entry or be ignored beside it.
+  defp refuse_string_keys!(overlay) do
+    case Enum.filter(Map.keys(overlay), &(&1 in @merged_names)) do
+      [] ->
+        :ok
+
+      [name | _] ->
+        raise ArgumentError, "overlay key #{inspect(name)} must be the atom :#{name}"
+    end
+  end
+
+  # A map that holds one name as an atom and as a string is read by one of them,
+  # so an entry that the overlay adds in the other spelling would be ignored.
+  defp refuse_second_spellings!(merged, base) do
+    case second_spellings(merged, []) -- second_spellings(base, []) do
+      [] ->
+        merged
+
+      [path | _] ->
+        {name, parents} = List.pop_at(path, -1)
+        place = if parents == [], do: "the domain", else: Enum.join(parents, ".")
+
+        raise ArgumentError,
+              "overlay and base domain spell one key of #{place} differently: " <>
+                "#{inspect(String.to_existing_atom(name))} and #{inspect(name)}"
+    end
+  end
+
+  defp second_spellings(map, path) when is_map(map) and not is_struct(map) do
+    here =
+      for {key, _value} <- map,
+          is_atom(key),
+          name = Atom.to_string(key),
+          is_map_key(map, name),
+          do: path ++ [name]
+
+    here ++
+      Enum.flat_map(map, fn {key, value} ->
+        if is_map(value), do: second_spellings(value, path ++ [key_name(key)]), else: []
+      end)
+  end
+
+  defp second_spellings(_value, _path), do: []
+
+  defp key_name(key) when is_atom(key) or is_binary(key), do: to_string(key)
+  defp key_name(key), do: inspect(key)
 
   # Merges column configurations from overlay into base.
   #
@@ -417,26 +493,8 @@ defmodule Selecto.Config.Overlay do
   # These fields use shallow merge - overlay replaces base value entirely.
   # Skip special fields that have their own merge logic.
   defp merge_other_fields(base, overlay) do
-    skip_fields = [
-      :columns,
-      :filters,
-      :functions,
-      :detail_actions,
-      :redact_fields,
-      :json_schemas,
-      :query_members,
-      :schemas,
-      :joins,
-      :source,
-      :source_relationships,
-      :choice_sources,
-      :writes,
-      :actions,
-      :capabilities
-    ]
-
     overlay
-    |> Map.drop(skip_fields)
+    |> Map.drop(@merged_keys)
     |> Enum.reduce(base, fn {key, value}, acc ->
       Map.put(acc, key, value)
     end)
