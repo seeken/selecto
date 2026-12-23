@@ -37,9 +37,14 @@ defmodule SelectoUpdato.QueryEnforcement do
     host_scope? = Keyword.get(opts, :host_scope) == true
 
     resolve = caller_times(selecto)
+    caller = if host_scope?, do: [], else: selecto |> caller_filters() |> resolve.()
+    host_limits = Enum.uniq(tenant ++ required ++ limits)
 
     %{
       filters: resolve.(filters),
+      # What the host limits the rows by. An ordinary filter of another query that
+      # guards the write is the caller's there, and still the host's here.
+      held: resolve.(filters) -- (caller -- host_limits),
       row_sources: row_sources(selecto, opts),
       host_scope_filters: if(host_scope?, do: resolve.(filters), else: []),
       # What binds an updated row whatever the domain lets it leave.
@@ -49,10 +54,10 @@ defmodule SelectoUpdato.QueryEnforcement do
           else: Enum.filter(filters, &(&1 in tenant))
         ),
       tenant_filters: Enum.uniq(required ++ tenant_filters(selecto)),
-      host_limits: Enum.uniq(tenant ++ required ++ limits),
+      host_limits: host_limits,
       # The write may be built from another domain with the same name.
       kept_fields: selecto |> domain_limits() |> kept_fields(source, required ++ limits),
-      caller_filters: if(host_scope?, do: [], else: selecto |> caller_filters() |> resolve.()),
+      caller_filters: caller,
       db_context: Selecto.DBContext.required(selecto),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
       field_definitions: field_definitions(filters, selecto),
@@ -72,7 +77,7 @@ defmodule SelectoUpdato.QueryEnforcement do
   def combine(nil, evidence), do: evidence
 
   def combine(first, second) do
-    ~w(filters tenant_filters host_limits host_scope_filters scope_filters caller_filters
+    ~w(filters held tenant_filters host_limits host_scope_filters scope_filters caller_filters
        kept_fields)a
     |> Enum.reduce(second, fn key, both ->
       Map.update!(both, key, &Enum.uniq(Map.fetch!(first, key) ++ &1))

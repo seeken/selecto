@@ -48,6 +48,30 @@ defmodule SelectoUpdato.QueryEnforcementTest do
 
   defp verified(opts \\ []), do: Keyword.put(opts, :column_metadata, @catalog)
 
+  test "a condition of the host's stays the host's where a caller's query has it too" do
+    guard = query([{:status, "planned"}])
+
+    for guards <- [
+          [{guard, [host_scope: true]}, {guard, []}],
+          [{guard, []}, {guard, [host_scope: true]}]
+        ] do
+      operation =
+        Enum.reduce(
+          guards,
+          @domain |> SelectoUpdato.new() |> SelectoUpdato.update(%{name: "x"}),
+          fn
+            {query, opts}, operation -> SelectoUpdato.enforce_query(operation, query, opts)
+          end
+        )
+
+      assert {:ok, %Command{metadata: metadata}, _context} =
+               operation |> SelectoUpdato.filter({:id, 42}) |> PortableCommand.compile(verified())
+
+      # Those that compare under the column's collation.
+      refute Map.has_key?(metadata, :caller_predicates)
+    end
+  end
+
   test "a query whose rows depend on more than its filters guards no write" do
     guarded = query([{:status, "planned"}])
     set = fn key, value -> put_in(guarded.set[key], value) end

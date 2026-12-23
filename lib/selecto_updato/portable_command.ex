@@ -492,11 +492,8 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp captured_filters(nil), do: {[], []}
 
-  defp captured_filters(%{filters: filters} = evidence) do
-    caller = Map.get(evidence, :caller_filters, [])
-    # One guard's ordinary filter may be another's host limit. It is both then.
-    {filters -- (caller -- Map.get(evidence, :host_limits, [])), caller}
-  end
+  # One guard's ordinary filter may be another's host limit. It is both then.
+  defp captured_filters(%{held: held, caller_filters: caller}), do: {held, caller}
 
   defp compares?({junction, predicates}, fields) when junction in [:and, :or],
     do: Enum.any?(predicates, &compares?(&1, fields))

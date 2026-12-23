@@ -138,7 +138,12 @@ defmodule SelectoUpdato do
     evidence =
       engine
       |> SelectoUpdato.QueryEnforcement.capture(host_scope: true)
-      |> Map.merge(%{filters: required, host_scope_filters: required, row_sources: []})
+      |> Map.merge(%{
+        filters: required,
+        held: required,
+        host_scope_filters: required,
+        row_sources: []
+      })
       # They are the engine's, not this write's own scope.
       |> Map.put(:scope_filters, Selecto.Tenant.engine_filters(engine))
 
