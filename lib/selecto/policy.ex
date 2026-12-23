@@ -9,6 +9,7 @@ defmodule Selecto.Policy do
 
   alias Selecto.Builder.Provenance
   alias Selecto.PolicyViolation
+  alias Selecto.Runtime.Connections
   alias Selecto.Tenant.Nested
   alias Selecto.Tenant.Prefix
 
@@ -284,6 +285,8 @@ defmodule Selecto.Policy do
         "set operations cannot mix strict and permissive Selecto queries"
       )
     end
+
+    :ok = Connections.ensure!(left, [right])
 
     with :ok <- compare_prefixes(Prefix.attached(left), Prefix.attached(right)),
          {:ok, scopes} <- Nested.combine(left, right) do

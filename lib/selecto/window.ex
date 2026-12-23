@@ -249,6 +249,8 @@ defmodule Selecto.Window do
 
   @exclusions [:current_row, :group, :ties, :no_others]
 
+  @over_options [:partition_by, :order_by, :frame, :exclude, :window]
+
   @window_name ~r/\A[A-Za-z_][A-Za-z0-9_]{0,62}\z/
 
   @doc "Aggregate window functions, which accept `filter:`."
@@ -259,6 +261,25 @@ defmodule Selecto.Window do
 
   @doc "Window functions that accept `nulls: :ignore | :respect`."
   def null_treatment_functions, do: @null_treatment_functions
+
+  @doc false
+  # The window function that a `{:window, {function, ...arguments}, options}`
+  # expression calls. Its window is given as `over:`, or by the options of `over:`
+  # themselves.
+  @spec expression_spec(tuple(), keyword()) :: Spec.t()
+  def expression_spec(call, options) when is_tuple(call) and tuple_size(call) > 0 do
+    [function | arguments] = Tuple.to_list(call)
+    {over, options} = Keyword.split(options, @over_options)
+
+    options =
+      cond do
+        over == [] -> options
+        Keyword.has_key?(options, :over) -> raise ArgumentError, "give a window once, in over:"
+        true -> Keyword.put(options, :over, over)
+      end
+
+    build_window_spec(function, arguments, options)
+  end
 
   # Build window function specification from parameters
   defp build_window_spec(function, arguments, options) do

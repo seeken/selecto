@@ -23,6 +23,7 @@ defmodule Selecto.Builder.Sql.Where do
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql
   alias Selecto.Builder.Sql.Select
+  alias Selecto.Builder.TimeText
   alias Selecto.Builder.TypedOperator
   alias Selecto.DecimalText
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
@@ -180,13 +181,29 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {field, {:subquery, :in, %Selecto{} = query_selecto}}) do
     conf = field_conf(selecto, field)
     {sel, join, param} = Select.prep_selector(selecto, field)
-    sel = Instant.align_query(selecto, field, sel, query_selecto)
-    query_iodata = selecto_subquery_to_iodata(query_selecto)
 
-    {List.wrap(conf.requires_join) ++ List.wrap(join),
-     in_subquery_clause(selecto, conf, field, sel, ["(", query_iodata, ")"], fn mode ->
-       exact_subquery_iodata(query_selecto, mode)
-     end), param}
+    clause =
+      case TimeText.align_query(
+             selecto,
+             field,
+             sel,
+             query_selecto,
+             fn -> named_subquery_iodata(query_selecto) end,
+             Sql.projection_alias(1)
+           ) do
+        nil ->
+          sel = Instant.align_query(selecto, field, sel, query_selecto)
+          query_iodata = selecto_subquery_to_iodata(query_selecto)
+
+          in_subquery_clause(selecto, conf, field, sel, ["(", query_iodata, ")"], fn mode ->
+            exact_subquery_iodata(query_selecto, mode)
+          end)
+
+        {times, query} ->
+          [" ", times, " in ", query, " "]
+      end
+
+    {List.wrap(conf.requires_join) ++ List.wrap(join), clause, param}
   end
 
   defp do_build(selecto, {field, {:subquery, :in, query, params}}) do
@@ -279,7 +296,7 @@ defmodule Selecto.Builder.Sql.Where do
     do: ExactCompare.in_scope(fn -> build(selecto, filter) end)
 
   defp do_build(selecto, {:not, filter}) do
-    {j, c, p} = build(selecto, filter)
+    {j, c, p} = TimeText.unguarded(fn -> build(selecto, filter) end)
     {j, ["not ( ", c, " ) "], p}
   end
 
@@ -631,7 +648,8 @@ defmodule Selecto.Builder.Sql.Where do
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
     in_clause =
-      identity_list(selecto, conf, field, sel, typed_values, false) ||
+      times(selecto, conf, sel, "IN", typed_values) ||
+        identity_list(selecto, conf, field, sel, typed_values, false) ||
         build_list_clause(
           selecto,
           sel,
@@ -654,7 +672,8 @@ defmodule Selecto.Builder.Sql.Where do
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
     not_in_clause =
-      identity_list(selecto, conf, field, sel, typed_values, true) ||
+      times(selecto, conf, sel, "NOT IN", typed_values) ||
+        identity_list(selecto, conf, field, sel, typed_values, true) ||
         build_list_clause(
           selecto,
           sel,
@@ -676,7 +695,8 @@ defmodule Selecto.Builder.Sql.Where do
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
     in_clause =
-      identity_list(selecto, conf, field, sel, typed_values, false) ||
+      times(selecto, conf, sel, "IN", typed_values) ||
+        identity_list(selecto, conf, field, sel, typed_values, false) ||
         build_list_clause(
           selecto,
           sel,
@@ -934,12 +954,19 @@ defmodule Selecto.Builder.Sql.Where do
     conf = field_conf(selecto, expression)
     {sel, join, params} = Select.prep_selector(selecto, expression)
 
+    typed_values = Enum.map(list, &to_field_value(selecto, conf, &1))
+
     clause =
-      if AdapterSQL.array_any_comparison?(selecto) do
-        typed_values = Enum.map(list, &to_field_value(selecto, conf, &1))
-        TypedOperator.any_array(sel, {:param, typed_values}, negate?)
-      else
-        TypedOperator.in_list(selecto, sel, Enum.map(list, &operand(selecto, conf, &1)), negate?)
+      cond do
+        times = times(selecto, conf, sel, if(negate?, do: "NOT IN", else: "IN"), typed_values) ->
+          times
+
+        AdapterSQL.array_any_comparison?(selecto) ->
+          TypedOperator.any_array(sel, {:param, typed_values}, negate?)
+
+        true ->
+          operands = Enum.map(list, &operand(selecto, conf, &1))
+          TypedOperator.in_list(selecto, sel, operands, negate?)
       end
 
     {List.wrap(join), clause, params}
@@ -1089,11 +1116,16 @@ defmodule Selecto.Builder.Sql.Where do
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
     in_clause =
-      if ExactCompare.in_scope?() do
-        identity_list(selecto, conf, field, sel, typed_values, false) ||
-          build_list_clause(selecto, sel, typed_values, false, exact?(selecto, conf, field))
-      else
-        build_list_clause(selecto, sel, typed_values, false, false)
+      cond do
+        times = times(selecto, conf, sel, "IN", typed_values) ->
+          times
+
+        ExactCompare.in_scope?() ->
+          identity_list(selecto, conf, field, sel, typed_values, false) ||
+            build_list_clause(selecto, sel, typed_values, false, exact?(selecto, conf, field))
+
+        true ->
+          build_list_clause(selecto, sel, typed_values, false, false)
       end
 
     {joins, in_clause, param}
@@ -1246,6 +1278,23 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp between_clause(selecto, conf, sel, min, max) do
+    case time_between(selecto, conf, sel, min, max) do
+      nil -> plain_between_clause(selecto, conf, sel, min, max)
+      clause -> {conf.requires_join, clause, []}
+    end
+  end
+
+  defp time_between(selecto, conf, sel, min, max) do
+    upper = if date_like_type(conf), do: "<", else: "<="
+
+    with from when from != nil <-
+           times(selecto, conf, sel, ">=", [to_field_value(selecto, conf, min)]) do
+      to = times(selecto, conf, sel, upper, [to_field_value(selecto, conf, max)])
+      [" (", from, " and ", to, ") "]
+    end
+  end
+
+  defp plain_between_clause(selecto, conf, sel, min, max) do
     if date_like_type(conf) do
       {conf.requires_join,
        [
@@ -1641,6 +1690,19 @@ defmodule Selecto.Builder.Sql.Where do
   # A host, trusted, required or tenant comparison on a column stored as
   # TIMESTAMP compiles zone-independently (ExactCompare.storage_kind/4); every other comparison renders as before.
   defp comparison_clause(selecto, conf, field, sel, operator, {:param, typed} = right) do
+    times(selecto, conf, sel, operator, [typed]) ||
+      value_comparison_clause(selecto, conf, field, sel, operator, right)
+  end
+
+  defp comparison_clause(selecto, _conf, _field, sel, operator, right),
+    do: TypedOperator.compare(selecto, sel, operator, right)
+
+  # Timestamps that the database keeps as text compare by time, in a scope too.
+  defp times(selecto, conf, sel, operator, values) do
+    if is_map(conf), do: TimeText.compare(selecto, conf, sel, operator, values)
+  end
+
+  defp value_comparison_clause(selecto, conf, field, sel, operator, {:param, typed} = right) do
     if ExactCompare.in_scope?() do
       value = plain_value(typed)
 
@@ -1668,9 +1730,6 @@ defmodule Selecto.Builder.Sql.Where do
       TypedOperator.compare(selecto, sel, operator, right)
     end
   end
-
-  defp comparison_clause(selecto, _conf, _field, sel, operator, right),
-    do: TypedOperator.compare(selecto, sel, operator, right)
 
   # a scope comparison that keeps the native compare on
   # a non-text storage type binds only literals the type represents
@@ -1916,7 +1975,17 @@ defmodule Selecto.Builder.Sql.Where do
   # declared :integer against a VARCHAR column compares by bytes, never
   # numerically ('07', '7 ', '7e0' never equal 7). Other operators and
   # adapters render as before.
-  defp ref_comparison_clause(selecto, {conf, field, sel}, operator, {ref_field, ref_sel})
+  defp ref_comparison_clause(selecto, {conf, field, sel}, operator, {ref_field, ref_sel}) do
+    case TimeText.align(selecto, {field, sel}, {ref_field, ref_sel}) do
+      nil ->
+        plain_ref_comparison(selecto, {conf, field, sel}, operator, {ref_field, ref_sel})
+
+      {left, right} ->
+        TypedOperator.compare_columns(left, operator, right)
+    end
+  end
+
+  defp plain_ref_comparison(selecto, {conf, field, sel}, operator, {ref_field, ref_sel})
        when operator in ["=", "!="] do
     {sel, ref_sel} = Instant.align(selecto, {field, sel}, {{:ref, ref_field}, ref_sel})
     ref_conf = safe_field_conf(selecto, ref_field)
@@ -1944,7 +2013,7 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
-  defp ref_comparison_clause(selecto, {_conf, field, sel}, operator, {ref_field, ref_sel}) do
+  defp plain_ref_comparison(selecto, {_conf, field, sel}, operator, {ref_field, ref_sel}) do
     {sel, ref_sel} = Instant.align(selecto, {field, sel}, {{:ref, ref_field}, ref_sel})
     TypedOperator.compare_columns(sel, operator, ref_sel)
   end
@@ -2197,19 +2266,21 @@ defmodule Selecto.Builder.Sql.Where do
   # The subquery selecting the utf8mb4 bytes of a single-column Selecto
   # subquery (Selecto.Builder.ExactCompare.bytes_subquery/2).
   def exact_subquery_iodata(%Selecto{} = query_selecto, mode \\ true) do
+    ExactCompare.bytes_subquery(
+      ["(", named_subquery_iodata(query_selecto), ")"],
+      Sql.projection_alias(1),
+      mode
+    )
+  end
+
+  # The subquery with its columns named `Sql.projection_alias/1`.
+  defp named_subquery_iodata(query_selecto) do
     {sql, _aliases, params} =
       ExactCompare.in_nested_query(fn ->
         Selecto.gen_sql(query_selecto, unique_projection_aliases: true)
       end)
 
-    sql = rewrite_subquery_root_alias(sql, build_subquery_root_alias(query_selecto))
-    iodata = Params.rebind_finalized(sql, params, query_selecto.adapter)
-
-    ExactCompare.bytes_subquery(
-      ["(", iodata, ")"],
-      Sql.projection_alias(1),
-      mode
-    )
+    rebind_subquery(query_selecto, sql, params)
   end
 
   defp build_subquery_root_alias(query_selecto) do

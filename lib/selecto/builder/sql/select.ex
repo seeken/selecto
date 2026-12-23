@@ -20,6 +20,8 @@ defmodule Selecto.Builder.Sql.Select do
   alias Selecto.Builder.Sql.Where
   alias Selecto.Builder.Statistics
   alias Selecto.Builder.Subselect
+  alias Selecto.Builder.TimeText
+  alias Selecto.Builder.Window
   alias Selecto.DateTrunc
   alias Selecto.Temporal
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
@@ -484,7 +486,9 @@ defmodule Selecto.Builder.Sql.Select do
     join = Enum.reverse(join)
     param = Enum.reverse(param)
 
-    {function_call(selecto, func, sel_parts), join, param}
+    {sel_parts, wrap} = TimeText.extreme(selecto, func, processed_fields, sel_parts)
+
+    {wrap.(function_call(selecto, func, sel_parts)), join, param}
   end
 
   def prep_selector(selecto, {:extract, field, format}, retarget_aliases) do
@@ -984,12 +988,16 @@ defmodule Selecto.Builder.Sql.Select do
     {sql, [:selecto_root], params}
   end
 
+  def prep_selector(selecto, {:window, call, options}, _retarget_aliases)
+      when is_tuple(call) and is_list(options),
+      do: Window.expression(selecto, Selecto.Window.expression_spec(call, options))
+
   def prep_selector(selecto, {func, field, filter}, retarget_aliases) when is_atom(func) do
     {sel_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
 
     # Selecto.reproducibility/2: an ordered or NUMERIC float accumulation.
     {args, wrap, order_joins, order_params} =
-      FloatAggregate.plan(selecto, func, field, sel_iodata, retarget_aliases)
+      aggregate_plan(selecto, func, field, sel_iodata, retarget_aliases)
 
     {join_w, filters_iodata, param_w} =
       Where.build(selecto, {:and, List.wrap(filter)})
@@ -1121,7 +1129,7 @@ defmodule Selecto.Builder.Sql.Select do
   # Special handling for count_distinct - generates COUNT(DISTINCT column) not count_distinct(column)
   def prep_selector(selecto, {:count_distinct, selector}, retarget_aliases) do
     {sel_iodata, join, param} = prep_selector(selecto, selector, retarget_aliases)
-    func_call_iodata = ["COUNT(DISTINCT ", sel_iodata, ")"]
+    func_call_iodata = ["COUNT(DISTINCT ", TimeText.key(selecto, selector, sel_iodata), ")"]
     {func_call_iodata, join, param}
   end
 
@@ -1204,7 +1212,7 @@ defmodule Selecto.Builder.Sql.Select do
     func_name = sql_function_name(selecto, func)
 
     # Selecto.reproducibility/2: an ordered or NUMERIC float accumulation.
-    case FloatAggregate.plan(selecto, func, selector, sel_iodata, retarget_aliases) do
+    case aggregate_plan(selecto, func, selector, sel_iodata, retarget_aliases) do
       {^sel_iodata, _wrap, [], []} ->
         {[func_name, "(", sel_iodata, ")"], join, param}
 
@@ -1585,6 +1593,12 @@ defmodule Selecto.Builder.Sql.Select do
     {select_iodata, join, param, as}
   end
 
+  def build(selecto, {:window, call, opts} = window, retarget_aliases)
+      when is_tuple(call) and is_list(opts) do
+    {select_iodata, join, param} = prep_selector(selecto, window, retarget_aliases)
+    {select_iodata, join, param, Keyword.get(opts, :as) || generated_alias()}
+  end
+
   def build(selecto, {:func, func_name, args, opts}, retarget_aliases) when is_list(opts) do
     as = Keyword.get(opts, :as, generated_alias())
 
@@ -1647,6 +1661,16 @@ defmodule Selecto.Builder.Sql.Select do
     {distinct, normalized_args}
   end
 
+  # The least and greatest time of a column that keeps times as text.
+  defp aggregate_plan(selecto, func, selector, sql, _retarget_aliases)
+       when func in [:min, :max] do
+    {[sql], wrap} = TimeText.extreme(selecto, func, [selector], [sql])
+    {sql, wrap, [], []}
+  end
+
+  defp aggregate_plan(selecto, func, selector, sql, retarget_aliases),
+    do: FloatAggregate.plan(selecto, func, selector, sql, retarget_aliases)
+
   defp build_function_selector(selecto, func_name, args, distinct, filter, retarget_aliases) do
     {arg_iodata_parts, join, param} =
       Enum.reduce(args, {[], [], []}, fn arg, {select_acc, join_acc, param_acc} ->
@@ -1659,9 +1683,11 @@ defmodule Selecto.Builder.Sql.Select do
         }
       end)
 
-    arg_iodata_parts = Enum.reverse(arg_iodata_parts)
     join = Enum.reverse(join)
     param = Enum.reverse(param)
+
+    {arg_iodata_parts, wrap} =
+      function_times(selecto, func_name, args, Enum.reverse(arg_iodata_parts), distinct)
 
     function_name = sql_function_name(selecto, func_name)
 
@@ -1681,7 +1707,7 @@ defmodule Selecto.Builder.Sql.Select do
     function_call_iodata = [function_name, "(", function_args, ")"]
 
     if is_nil(filter) do
-      {function_call_iodata, join, param}
+      {wrap.(function_call_iodata), join, param}
     else
       {join_w, filters_iodata, param_w} =
         Where.build(selecto, {:and, List.wrap(filter)})
@@ -1696,9 +1722,28 @@ defmodule Selecto.Builder.Sql.Select do
           function_call_iodata
         )
 
-      {filter_iodata, List.wrap(join) ++ List.wrap(join_w), param ++ param_w}
+      {wrap.(filter_iodata), List.wrap(join) ++ List.wrap(join_w), param ++ param_w}
     end
   end
+
+  defp function_times(selecto, func_name, [selector] = args, [sql] = parts, distinct) do
+    case String.downcase(to_string(func_name)) do
+      "min" ->
+        TimeText.extreme(selecto, :min, args, parts)
+
+      "max" ->
+        TimeText.extreme(selecto, :max, args, parts)
+
+      "count" when distinct == true ->
+        {[TimeText.key(selecto, selector, sql)], &Function.identity/1}
+
+      _other ->
+        {parts, &Function.identity/1}
+    end
+  end
+
+  defp function_times(_selecto, _func_name, _args, parts, _distinct),
+    do: {parts, &Function.identity/1}
 
   defp prep_udf_arg(selecto, arg, arg_spec, retarget_aliases) do
     case Map.get(arg_spec, :source) || Map.get(arg_spec, "source") do

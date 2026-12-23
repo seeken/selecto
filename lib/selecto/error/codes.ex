@@ -88,6 +88,7 @@ defmodule Selecto.Error.Codes do
     conflicting_rule_bounds
     conflicting_trusted_tenant_context
     connection_error
+    connection_mismatch
     data_rule_error
     data_rule_failed
     database_unique_violation

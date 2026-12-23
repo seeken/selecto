@@ -9,6 +9,7 @@ defmodule Selecto.Builder.Subselect do
 
   import Selecto.Builder.Sql.Helpers, only: [quote_identifier: 2]
   # alias Selecto.SQL.Params
+  alias Selecto.Builder.JsonOperations
   alias Selecto.AdapterSupport
   alias Selecto.Builder.Association
   alias Selecto.Builder.ExactCompare
@@ -301,12 +302,49 @@ defmodule Selecto.Builder.Subselect do
     column = Map.get(columns, to_string(field)) || Map.get(columns, field)
     type = if is_map(column), do: Map.get(column, :type) || Map.get(column, "type")
 
-    if field in Map.get(subselect_config, :text_fields, []) do
-      ["CAST(", field_sql, " AS TEXT)"]
-    else
-      exact_json_field_value(selecto, type, field_sql)
+    cond do
+      field in Map.get(subselect_config, :text_fields, []) ->
+        ["CAST(", field_sql, " AS TEXT)"]
+
+      sqlite?(selecto) ->
+        json_element(selecto, subselect_config, target_alias, field)
+
+      true ->
+        exact_json_field_value(selecto, type, field_sql)
     end
   end
+
+  # A field as an element of a JSON array or object. SQLite holds a JSON value as
+  # text, and would put it into the document as a string.
+  defp json_element(selecto, subselect_config, target_alias, field) do
+    field_sql = [target_alias, ".", adapter_quote_identifier(selecto, to_string(field))]
+
+    if sqlite?(selecto) and json_field?(selecto, subselect_config, field),
+      do: json_value!(selecto, field_sql),
+      else: field_sql
+  end
+
+  defp json_field?(selecto, subselect_config, field) do
+    schema = get_target_schema_config(selecto, subselect_config.target_schema)
+
+    Enum.any?(Map.get(schema, :columns) || %{}, fn {name, column} ->
+      to_string(name) == to_string(field) and is_map(column) and
+        JsonOperations.json_type?(Map.get(column, :type) || Map.get(column, "type"))
+    end)
+  end
+
+  defp json_value!(selecto, value_sql) do
+    {value_sql, []} =
+      render_json_operation!(selecto, %JsonOperation{
+        operation: :json_value,
+        clause: :select,
+        options: %{column_sql: value_sql}
+      })
+
+    value_sql
+  end
+
+  defp sqlite?(selecto), do: AdapterSupport.adapter_name(Map.get(selecto, :adapter)) == :sqlite
 
   defp exact_json_field_value(selecto, type, field_sql) do
     if type in [:decimal, :numeric, :number, "decimal", "numeric", "number"] and
@@ -380,7 +418,7 @@ defmodule Selecto.Builder.Subselect do
     # SQLite does not promise that a subquery's value keeps its JSON type, and
     # from 3.54 it does not: json_object would hold the array as a string.
     subquery =
-      if AdapterSupport.adapter_name(Map.get(selecto, :adapter)) == :sqlite,
+      if sqlite?(selecto),
         do: ["json(", subquery, ")"],
         else: subquery
 
@@ -393,11 +431,10 @@ defmodule Selecto.Builder.Subselect do
       subselect_config.format == :json_agg and
         length(subselect_config.fields) == 1 and nested_subselects(subselect_config) == [] ->
         [field] = subselect_config.fields
-        field_name = adapter_quote_identifier(selecto, to_string(field))
 
         render_json_aggregate!(
           selecto,
-          [target_alias, ".", field_name],
+          json_element(selecto, subselect_config, target_alias, field),
           subselect_config,
           target_alias
         )
@@ -1666,11 +1703,10 @@ defmodule Selecto.Builder.Subselect do
         if length(subselect_config.fields) == 1 and nested_subselects(subselect_config) == [] and
              is_nil(Map.get(subselect_config, :guard)) do
           [field] = subselect_config.fields
-          field_name = adapter_quote_identifier(selecto, to_string(field))
 
           render_json_aggregate!(
             selecto,
-            [target_alias, ".", field_name],
+            json_element(selecto, subselect_config, target_alias, field),
             subselect_config,
             target_alias
           )
@@ -1689,7 +1725,7 @@ defmodule Selecto.Builder.Subselect do
 
       :array_agg ->
         field = array_field!(subselect_config)
-        value = [target_alias, ".", adapter_quote_identifier(selecto, to_string(field))]
+        value = json_element(selecto, subselect_config, target_alias, field)
 
         if json_rendered?(selecto, subselect_config) do
           render_json_aggregate!(selecto, value, subselect_config, target_alias)

@@ -38,6 +38,7 @@ defmodule Selecto.Tenant.Nested do
 
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.SetOperations
+  alias Selecto.Runtime.Connections
   alias Selecto.Tenant
   alias Selecto.Tenant.Prefix
   alias Selecto.Tenant.Scope
@@ -68,15 +69,22 @@ defmodule Selecto.Tenant.Nested do
 
   @doc """
   Refuses a query inside `term` that is not bound to the outer query's tenant.
-  A function is called for the term only when the outer query has a tenant.
+  A function is called for the term only when the outer query has a tenant, or was
+  moved to another connection. A query on another connection than the outer one is
+  refused too (`Selecto.Runtime.Connections`).
   """
   @spec ensure!(Selecto.t(), term()) :: :ok
   def ensure!(outer, builder) when is_function(builder, 0) do
-    if own_limits(outer) == [], do: :ok, else: ensure!(outer, builder.())
+    if own_limits(outer) == [] and not Connections.moved?(outer),
+      do: :ok,
+      else: ensure!(outer, builder.())
   end
 
   def ensure!(outer, term) do
-    case term |> queries() |> Enum.reject(&own_part?/1) do
+    queries = queries(term)
+    :ok = Connections.ensure!(outer, queries)
+
+    case Enum.reject(queries, &own_part?/1) do
       [] -> :ok
       queries -> ensure_queries!(queries, own_limits(outer))
     end
@@ -89,6 +97,15 @@ defmodule Selecto.Tenant.Nested do
       check!(query, limits)
       Enum.each(operands(query), &check_relations!(&1, limits))
     end)
+  end
+
+  @doc """
+  Refuses a query inside `term`, added to a query that was moved to another
+  connection, which the compiled statement no longer tells from the first one.
+  """
+  @spec ensure_connection!(Selecto.t(), term()) :: :ok
+  def ensure_connection!(outer, term) do
+    if Connections.moved?(outer), do: Connections.ensure!(outer, queries(term)), else: :ok
   end
 
   @doc "Compiles `query` with `builder`, holding what it embeds to its tenant."
@@ -123,6 +140,8 @@ defmodule Selecto.Tenant.Nested do
   defp enter(nil, query, _declared?), do: %__MODULE__{query: query, reader: query, root: 0}
 
   defp enter(around, query, declared?) do
+    :ok = Connections.ensure_part!(around.query, query)
+
     if declared? or own_part?(query) do
       ensure_own_part!(query, around)
       %{around | query: query, around: around, limits: nil}

@@ -18,6 +18,7 @@ defmodule Selecto.Configuration do
   alias Selecto.Domain.Relations
   alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.Shorthand.Computed
+  alias Selecto.Runtime.Connections
   alias Selecto.Runtime.Context
   alias Selecto.Schema.Column
   alias Selecto.Schema.Join
@@ -344,8 +345,8 @@ defmodule Selecto.Configuration do
        ),
        do: runtime
 
-  defp runtime_context(adapter, connection, _connection_input),
-    do: Context.new(adapter, connection)
+  defp runtime_context(adapter, connection, connection_input),
+    do: Connections.opened_with(Context.new(adapter, connection), connection_input)
 
   defp resolve_rollup_sort_fix(adapter, connection, opts) do
     case Keyword.get(opts, :rollup_sort_fix, :auto) do

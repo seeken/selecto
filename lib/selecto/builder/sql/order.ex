@@ -13,6 +13,7 @@ defmodule Selecto.Builder.Sql.Order do
   alias Selecto.Builder.Sql
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.Builder.Sql.Select
+  alias Selecto.Builder.TimeText
   alias Selecto.Runtime.Context, as: RuntimeContext
 
   @dirs %{
@@ -132,7 +133,29 @@ defmodule Selecto.Builder.Sql.Order do
     {case_iodata, all_joins, all_params ++ else_params}
   end
 
-  defp ordered(selecto, order, dir) do
+  # The position of a time stands for the time, not for its text.
+  defp ordered(selecto, {:literal_position, position} = order, dir) when is_integer(position) do
+    selected = Enum.at(List.wrap(Map.get(selecto.set, :selected)), max(position - 1, 0))
+
+    if selected != nil and time?(selecto, selected, []) and
+         match?({_sql, _joins, [], _alias}, Select.build(selecto, selected)),
+       do: placed_or_plain(selecto, selected, dir),
+       else: placed_or_plain(selecto, order, dir)
+  end
+
+  defp ordered(selecto, order, dir), do: placed_or_plain(selecto, order, dir)
+
+  # A stored time that the database keeps as text. A set result sorts only by its
+  # own columns, and a value with parameters by its position.
+  defp time?(selecto, order, params) do
+    params == [] and not SetOperations.has_set_operations?(selecto) and
+      TimeText.kind(selecto, order) != nil
+  end
+
+  defp timed({c, j, p}, selecto, order),
+    do: {if(time?(selecto, order, p), do: TimeText.key(selecto, order, c), else: c), j, p}
+
+  defp placed_or_plain(selecto, order, dir) do
     if null_term?(selecto, dir) do
       null_placed(selecto, order, dir)
     else
@@ -187,8 +210,9 @@ defmodule Selecto.Builder.Sql.Order do
   defp null_placed(selecto, order, dir) do
     {c, j, p} = build_order_selector(selecto, order, false)
 
+    # The select list has the text of a time, and the order goes by the time.
     key =
-      case grouped?(selecto) && selected_index(selecto, order) do
+      case grouped?(selecto) && not time?(selecto, order, p) && selected_index(selecto, order) do
         index when is_integer(index) -> {[Integer.to_string(index)], []}
         _ -> nil
       end
@@ -303,7 +327,7 @@ defmodule Selecto.Builder.Sql.Order do
 
     case allow_position? && Select.selected_position(selecto, order, p) do
       position when is_integer(position) -> {[Integer.to_string(position)], j, []}
-      _ -> {c, j, p}
+      _ -> timed({c, j, p}, selecto, order)
     end
   end
 
@@ -316,7 +340,7 @@ defmodule Selecto.Builder.Sql.Order do
 
     case allow_position? && Select.selected_position(selecto, order, p) do
       position when is_integer(position) -> {[Integer.to_string(position)], j, []}
-      _ -> {c, j, p}
+      _ -> timed({c, j, p}, selecto, order)
     end
   end
 

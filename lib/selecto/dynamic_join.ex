@@ -217,7 +217,7 @@ defmodule Selecto.DynamicJoin do
 
       # Create a subquery for aggregated data
       order_totals = Selecto.configure!(order_domain, connection)
-      |> Selecto.select(["customer_id", {:sum, "total", as: "total_spent"}])
+      |> Selecto.select(["customer_id", {:as, {:sum, "total"}, "total_spent"}])
       |> Selecto.group_by(["customer_id"])
 
       # Join to main query
@@ -237,7 +237,7 @@ defmodule Selecto.DynamicJoin do
     on_conditions = Keyword.get(public_options, :on, [])
 
     # Generate SQL for the subquery
-    {subquery_sql, _aliases, subquery_params} = Selecto.gen_sql(join_selecto, [])
+    {subquery_sql, _aliases, subquery_params} = subquery_sql(join_selecto)
 
     subquery_root_alias = build_subquery_root_alias(selecto, join_id, join_selecto)
     rewritten_subquery_sql = rewrite_subquery_root_alias(subquery_sql, subquery_root_alias)
@@ -275,6 +275,15 @@ defmodule Selecto.DynamicJoin do
     |> put_in([Access.key(:set), :active_joins], updated_joins)
     |> put_in([Access.key(:set), :dynamic_joins], updated_dynamic)
     |> register_dynamic_join_fields(join_id, subquery_config)
+  end
+
+  @doc false
+  # The SQL of a joined query, whose computed columns carry their names.
+  @spec subquery_sql(Selecto.t()) :: {String.t(), list(), list()}
+  def subquery_sql(join_selecto) do
+    names = Enum.map(join_selecto.set.selected, &computed_name/1)
+    opts = if Enum.any?(names), do: [projection_names: names], else: []
+    Selecto.gen_sql(join_selecto, opts)
   end
 
   # Private helpers
@@ -527,17 +536,51 @@ defmodule Selecto.DynamicJoin do
 
   defp extract_subquery_fields(join_selecto, join_id) do
     # Extract selected fields from the subquery to make them available
-    for selector <- join_selecto.set.selected,
-        field <- subquery_output_fields(selector),
-        into: %{} do
+    selected =
+      for selector <- join_selecto.set.selected,
+          field <- subquery_output_fields(selector),
+          do: {field, Instant.declaration(join_selecto, selector)}
+
+    windows =
+      for %{alias: name} when not is_nil(name) <- Map.get(join_selecto.set, :window_functions, []),
+          do: {to_string(name), %{}}
+
+    for {field, declaration} <- selected ++ windows, into: %{} do
       column = %{name: field, field: field, requires_join: join_id, type: :unknown}
-      {"#{join_id}.#{field}", Map.merge(column, Instant.declaration(join_selecto, selector))}
+      {"#{join_id}.#{field}", Map.merge(column, declaration)}
     end
   end
 
-  # The subquery's SQL carries no select alias, so a plain field keeps its own
-  # name there: register that, so a reference to the alias fails as an unknown
-  # field instead of reaching the database. Raw SQL carries its own `AS`.
+  # The name of a computed column. A plain field keeps its own, and raw SQL
+  # carries its own `AS`.
+  defp computed_name({:field, _expression, opts} = selector) when is_list(opts),
+    do: if(name = opts[:as], do: computed_name(put_elem(selector, 2, name)))
+
+  defp computed_name({tag, expression, name})
+       when tag in [:field, :as] and is_tuple(expression) and
+              (is_binary(name) or (is_atom(name) and not is_nil(name))) do
+    case expression do
+      {raw, _sql} when raw in [:raw_sql, :raw] -> nil
+      {:field, inner} when is_binary(inner) or is_atom(inner) -> nil
+      _computed -> to_string(name)
+    end
+  end
+
+  defp computed_name({:window, call, opts}) when is_tuple(call) and is_list(opts),
+    do: if(name = opts[:as], do: to_string(name))
+
+  defp computed_name(_selector), do: nil
+
+  # A plain field keeps its own name in the subquery's SQL: register that, so a
+  # reference to the alias fails as an unknown field instead of reaching the
+  # database.
+  defp subquery_output_fields({:as, selector, name}),
+    do: subquery_output_fields({:field, selector, name})
+
+  defp subquery_output_fields({:field, {:field, selector}, _alias})
+       when is_binary(selector) or is_atom(selector),
+       do: [subquery_output_field_name(selector)]
+
   defp subquery_output_fields({:field, selector, _alias})
        when is_binary(selector) or is_atom(selector),
        do: [subquery_output_field_name(selector)]

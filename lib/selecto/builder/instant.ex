@@ -11,6 +11,7 @@ defmodule Selecto.Builder.Instant do
   # compared with is converted instead.
 
   alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.TimeText
   alias Selecto.Dialect.ComputedValue
   alias Selecto.ReadClock
   alias Selecto.Temporal
@@ -20,6 +21,7 @@ defmodule Selecto.Builder.Instant do
   @naive_storage [:naive_utc, "naive_utc"]
 
   @type kind :: :zoned | :zoneless | nil
+  @type joined_kind :: kind() | {:text, Selecto.Dialect.TimeText.kind()}
 
   @doc "Whether the adapter has timestamps with and without a zone."
   @spec zones?(Selecto.t()) :: boolean()
@@ -152,9 +154,10 @@ defmodule Selecto.Builder.Instant do
   @doc "The declaration that a query's column gives a reader of the query, when it is an instant."
   @spec declaration(Selecto.t(), term()) :: map()
   def declaration(query, selector) do
-    case zones?(query) && kind(query, selector) do
-      :zoned -> %{type: :utc_datetime}
+    case (zones?(query) && kind(query, selector)) || TimeText.kind(query, selector) do
+      kind when kind in [:zoned, :instant] -> %{type: :utc_datetime}
       :zoneless -> %{type: :utc_datetime, storage: :naive_utc}
+      :clock -> %{type: :naive_datetime}
       _other -> %{}
     end
   end
@@ -382,8 +385,11 @@ defmodule Selecto.Builder.Instant do
   end
 
   @doc "The SQL of two joined columns, both as instants when they store them differently."
-  @spec align_columns(Selecto.t(), {kind(), iodata()}, {kind(), iodata()}) ::
+  @spec align_columns(Selecto.t(), {joined_kind(), iodata()}, {joined_kind(), iodata()}) ::
           {iodata(), iodata()}
+  def align_columns(selecto, {{:text, _} = left, left_sql}, {right, right_sql}),
+    do: TimeText.align_columns(selecto, {left, left_sql}, {right, right_sql})
+
   def align_columns(selecto, {left, left_sql}, {right, right_sql}) do
     if zones?(selecto) and left != nil and right != nil and
          (left != right or (left == :zoned and duckdb?(selecto))),
@@ -398,12 +404,12 @@ defmodule Selecto.Builder.Instant do
     do: if(duckdb?(selecto), do: render(selecto, :stored_instant, sql, nil, []), else: sql)
 
   @doc "How a column of a joined relation holds its instants; `relation` declares it, if known."
-  @spec joined_kind(Selecto.t(), term(), term(), map() | nil) :: kind()
+  @spec joined_kind(Selecto.t(), term(), term(), map() | nil) :: joined_kind()
   def joined_kind(selecto, join, field, relation \\ nil) do
     columns = (is_map(relation) && Map.get(relation, :columns)) || %{}
 
     case Enum.find(columns, fn {name, _column} -> to_string(name) == to_string(field) end) do
-      {_name, column} when not is_map_key(column, :computed) -> column_kind(column)
+      {_name, column} when not is_map_key(column, :computed) -> stored_kind(selecto, column)
       _other when join in [:selecto_root, "selecto_root", nil] -> query_column(selecto, field)
       _other -> query_column(selecto, "#{join}.#{field}")
     end
@@ -411,7 +417,14 @@ defmodule Selecto.Builder.Instant do
 
   defp query_column(selecto, name) do
     column = selecto.config |> Map.get(:columns, %{}) |> Map.get(to_string(name))
-    selecto |> declare_storage(column) |> column_kind()
+    stored_kind(selecto, declare_storage(selecto, column))
+  end
+
+  defp stored_kind(selecto, column) do
+    case TimeText.column_kind(selecto, column) do
+      nil -> column_kind(column)
+      kind -> {:text, kind}
+    end
   end
 
   @doc "The SQL of a value compared with the column that a nested query returns."

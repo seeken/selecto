@@ -47,7 +47,7 @@ defmodule Selecto.Builder.JsonOperations do
     :ok = Selecto.QueryValidator.refuse_sql_text_options!(spec.options)
     validate_spec!(spec)
     validate_clause!(spec, clause)
-    {column, table_alias} = resolve_column(spec.column, opts)
+    {column, table_alias, type} = resolve_column(spec.column, opts)
 
     fragment = %Operation{
       operation: spec.operation,
@@ -58,7 +58,8 @@ defmodule Selecto.Builder.JsonOperations do
       key_field: spec.key_field,
       value_field: spec.value_field,
       table_alias: table_alias,
-      options: spec.options || %{}
+      # A dialect that holds JSON as text aggregates the value, not its text.
+      options: json_options(spec.options || %{}, type)
     }
 
     case DialectSupport.render_json(adapter, :render_json_operation, fragment, %{
@@ -77,6 +78,15 @@ defmodule Selecto.Builder.JsonOperations do
     end
   end
 
+  defp json_options(options, type),
+    do: if(json_type?(type), do: Map.put(options, :json_value, true), else: options)
+
+  @doc false
+  # Whether a column of this type holds a JSON value or an array.
+  @spec json_type?(term()) :: boolean()
+  def json_type?({:array, _element}), do: true
+  def json_type?(type), do: type in [:json, :jsonb, :array, "json", "jsonb", "array"]
+
   defp resolve_column(column, opts) do
     fallback_alias = Keyword.get(opts, :table_alias)
 
@@ -84,17 +94,18 @@ defmodule Selecto.Builder.JsonOperations do
       %Selecto{} = selecto when is_binary(column) ->
         case Selecto.field(selecto, column) do
           %{requires_join: join} = field when join not in [nil, :selecto_root, "selecto_root"] ->
-            {to_string(Map.get(field, :field, Map.get(field, :name, column))), to_string(join)}
+            {to_string(Map.get(field, :field, Map.get(field, :name, column))), to_string(join),
+             Map.get(field, :type)}
 
-          %{field: field} ->
-            {to_string(field), fallback_alias}
+          %{field: field} = column ->
+            {to_string(field), fallback_alias, Map.get(column, :type)}
 
           _ ->
-            {column, fallback_alias}
+            {column, fallback_alias, nil}
         end
 
       _ ->
-        {column, fallback_alias}
+        {column, fallback_alias, nil}
     end
   end
 

@@ -21,6 +21,7 @@ defmodule Selecto.Builder.Window do
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.{Helpers, Select, Where}
   alias Selecto.Builder.Statistics
+  alias Selecto.Builder.TimeText
   alias Selecto.Dialect.Window.FrameBoundary
   alias Selecto.Error
   alias Selecto.Window.{Frame, Named, Spec}
@@ -67,27 +68,41 @@ defmodule Selecto.Builder.Window do
 
   # Build SQL for a single window function
   defp build_single_window_function(selecto, %Spec{} = window_spec) do
+    {iodata, joins, params} = expression(selecto, window_spec)
+
+    named =
+      if window_spec.alias,
+        do: [iodata, " AS ", quote_alias(selecto, window_spec.alias)],
+        else: iodata
+
+    {joins, named, params}
+  end
+
+  @doc false
+  # A window function without its alias, as an operand of another expression.
+  @spec expression(Selecto.Types.t(), Spec.t()) :: {iodata(), list(), list()}
+  def expression(selecto, %Spec{} = window_spec) do
     {function_iodata, function_joins, function_params} = build_function_call(selecto, window_spec)
     {over_iodata, over_joins, over_params} = build_over(selecto, window_spec)
-
-    alias_part =
-      if window_spec.alias do
-        [" AS ", quote_alias(selecto, window_spec.alias)]
-      else
-        []
-      end
 
     null_part =
       if adapter_name(selecto) == :duckdb, do: [], else: null_treatment_sql(window_spec)
 
-    iodata = [function_iodata, null_part, " OVER ", over_iodata, alias_part]
-    params = function_params ++ over_params
+    {_arguments, wrap} =
+      window_extreme(
+        selecto,
+        window_spec.function,
+        get_first_argument(window_spec.arguments),
+        []
+      )
+
+    iodata = wrap.([function_iodata, null_part, " OVER ", over_iodata])
 
     # The joins the fields' selectors need, and any a related field names
     joins =
       Enum.uniq(function_joins ++ over_joins ++ extract_required_joins(selecto, window_spec))
 
-    {joins, iodata, params}
+    {iodata, joins, function_params ++ over_params}
   end
 
   # Build the function call part (e.g., "ROW_NUMBER()", "SUM(sales_amount)")
@@ -260,11 +275,20 @@ defmodule Selecto.Builder.Window do
         {resolved_field, joins, params} = resolve_field_reference(selecto, field)
         func_name = aggregate_function_name(selecto, func)
 
+        {arguments, _wrap} = window_extreme(selecto, func, field, resolved_field)
+
         {sql, filter_joins, filter_params} =
-          filtered_call(selecto, func_name, [resolved_field], joins, filter)
+          filtered_call(selecto, func_name, arguments, joins, filter)
 
         {sql, filter_joins, params ++ filter_params}
     end
+  end
+
+  # MIN and MAX of times that are kept as text; `wrap` goes around the window.
+  defp window_extreme(selecto, function, field, sql) do
+    if function in [:min, :max] and is_map(selecto.config) and map_size(selecto.config) > 0,
+      do: TimeText.extreme(selecto, function, [field], [sql]),
+      else: {[sql], &Function.identity/1}
   end
 
   defp build_bivariate_function(selecto, function, arguments, filter) do
@@ -642,11 +666,23 @@ defmodule Selecto.Builder.Window do
   defp build_partition_by(_selecto, []), do: {[], [], []}
 
   defp build_partition_by(selecto, fields) do
-    resolved = Enum.map(fields, &resolve_field_reference(selecto, &1))
+    resolved = Enum.map(fields, &resolve_key(selecto, &1))
     resolved_fields = resolved |> Enum.map(&elem(&1, 0)) |> Enum.intersperse(", ")
 
     {["PARTITION BY ", resolved_fields], Enum.flat_map(resolved, &elem(&1, 1)),
      Enum.flat_map(resolved, &elem(&1, 2))}
+  end
+
+  # A field that the window sorts or divides its rows by.
+  defp resolve_key(selecto, field) do
+    {sql, joins, params} = resolve_field_reference(selecto, field)
+    {if(params == [], do: time_key(selecto, field, sql), else: sql), joins, params}
+  end
+
+  defp time_key(selecto, field, sql) do
+    if is_map(selecto.config) and map_size(selecto.config) > 0,
+      do: TimeText.key(selecto, field, sql),
+      else: sql
   end
 
   # Build ORDER BY clause for window
@@ -659,7 +695,7 @@ defmodule Selecto.Builder.Window do
 
     resolved =
       Enum.map(order_specs, fn {field, direction} ->
-        {resolved_field, joins, params} = resolve_field_reference(selecto, field)
+        {resolved_field, joins, params} = resolve_key(selecto, field)
 
         item =
           cond do

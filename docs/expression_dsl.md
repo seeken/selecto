@@ -108,6 +108,14 @@ query
 |> Selecto.order_by([month])
 ```
 
+`window/3` takes the options of `Selecto.window_function/4`, or those of its `over:`
+alone, and is an operand like any other:
+
+```elixir
+previous = Expr.window(:lag, ["total"], order_by: [Expr.asc("id")])
+Selecto.select(query, ["id", Expr.as(Expr.coalesce([previous, Expr.lit(0)]), "previous")])
+```
+
 A literal in a computed value keeps the type of its Elixir value: `lit("00701")`
 is text and `lit(701)` an integer; floats and `Decimal` values are decimals. In a
 `{:computed_value, ast}` written by hand, `["literal", "00701"]` without a type is

@@ -294,6 +294,9 @@ defmodule Selecto.TestDialect.Json do
       :json_empty_array when style in [:sqlite, :mssql] ->
         {:ok, "'[]'"}
 
+      :json_value when style == :sqlite ->
+        {:ok, ["json(", column_ref(style, operation), ")"]}
+
       :json_agg when style == :sqlite ->
         {:ok, ["json_group_array(", column_ref(style, operation), ")"]}
 

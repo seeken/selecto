@@ -307,9 +307,8 @@ defmodule Selecto.SQL.Functions do
   end
 
   # Window Functions
-  def prep_advanced_selector(selecto, {:window, func, opts}) do
-    prep_window_function(selecto, func, opts)
-  end
+  def prep_advanced_selector(selecto, {:window, _call, _opts} = window),
+    do: Select.prep_selector(selecto, window)
 
   # Enhanced Conditional Functions
   def prep_advanced_selector(selecto, {:decode, field, mappings}) do
@@ -541,101 +540,6 @@ defmodule Selecto.SQL.Functions do
   defp literal_value({:literal, value}), do: value
   defp literal_value(value), do: value
 
-  # Window function helpers
-  defp prep_window_function(selecto, func, opts) do
-    # Process the base function
-    {func_iodata, func_joins, func_params} =
-      case func do
-        {:row_number} ->
-          {["row_number()"], [], []}
-
-        {:rank} ->
-          {["rank()"], [], []}
-
-        {:dense_rank} ->
-          {["dense_rank()"], [], []}
-
-        {:lag, field} ->
-          {field_iodata, joins, params} = prep_function_args(selecto, [field])
-          {["lag(", field_iodata, ")"], joins, params}
-
-        {:lag, field, offset} ->
-          {args_iodata, joins, params} = prep_function_args(selecto, [field, {:literal, offset}])
-          {["lag(", Enum.intersperse(args_iodata, ", "), ")"], joins, params}
-
-        {:lead, field} ->
-          {field_iodata, joins, params} = prep_function_args(selecto, [field])
-          {["lead(", field_iodata, ")"], joins, params}
-
-        {:lead, field, offset} ->
-          {args_iodata, joins, params} = prep_function_args(selecto, [field, {:literal, offset}])
-          {["lead(", Enum.intersperse(args_iodata, ", "), ")"], joins, params}
-
-        {:first_value, field} ->
-          {field_iodata, joins, params} = prep_function_args(selecto, [field])
-          {["first_value(", field_iodata, ")"], joins, params}
-
-        {:last_value, field} ->
-          {field_iodata, joins, params} = prep_function_args(selecto, [field])
-          {["last_value(", field_iodata, ")"], joins, params}
-
-        {:ntile, buckets} ->
-          {["ntile(", Integer.to_string(buckets), ")"], [], []}
-
-        {:nth_value, field, n} ->
-          {field_iodata, joins, params} = prep_function_args(selecto, [field])
-          {["nth_value(", field_iodata, ", ", Integer.to_string(n), ")"], joins, params}
-
-        {:cume_dist} ->
-          {["cume_dist()"], [], []}
-
-        {:percent_rank} ->
-          {["percent_rank()"], [], []}
-
-        {agg_func, field} when agg_func in [:sum, :count, :avg, :min, :max] ->
-          {field_iodata, joins, params} = prep_function_args(selecto, [field])
-          func_name = Atom.to_string(agg_func)
-          {[func_name, "(", field_iodata, ")"], joins, params}
-      end
-
-    # Build OVER clause
-    {over_iodata, over_joins, over_params} = build_over_clause(selecto, opts)
-
-    # Combine function with OVER clause
-    window_iodata = [func_iodata, " over (", over_iodata, ")"]
-    all_joins = List.flatten([func_joins | over_joins])
-    all_params = func_params ++ over_params
-
-    {window_iodata, all_joins, all_params}
-  end
-
-  # Build OVER clause for window functions
-  defp build_over_clause(selecto, opts) do
-    partition_clause =
-      build_partition_clause(selecto, opts)
-
-    order_clause =
-      build_window_order_clause(selecto, opts)
-
-    # Combine clauses
-    case {partition_clause, order_clause} do
-      {[], []} ->
-        {[], [], []}
-
-      {{part_iodata, part_joins, part_params}, []} ->
-        {part_iodata, part_joins, part_params}
-
-      {[], {order_iodata, order_joins, order_params}} ->
-        {order_iodata, order_joins, order_params}
-
-      {{part_iodata, part_joins, part_params}, {order_iodata, order_joins, order_params}} ->
-        combined_iodata = [part_iodata, " ", order_iodata]
-        combined_joins = part_joins ++ order_joins
-        combined_params = part_params ++ order_params
-        {combined_iodata, combined_joins, combined_params}
-    end
-  end
-
   # Interval function helper
   defp prep_interval(selecto, spec) do
     with {:ok, interval} <- Interval.new(spec),
@@ -787,36 +691,6 @@ defmodule Selecto.SQL.Functions do
     func_iodata = ["GROUPING(", Enum.intersperse(field_parts, ", "), ")"]
 
     {func_iodata, all_joins, all_params}
-  end
-
-  defp build_partition_clause(selecto, opts) do
-    case Keyword.get(opts, :partition_by) do
-      nil ->
-        []
-
-      fields when is_list(fields) ->
-        {part_args, part_joins, part_params} = prep_function_args(selecto, fields)
-        {["partition by ", Enum.intersperse(part_args, ", ")], part_joins, part_params}
-
-      field ->
-        {part_args, part_joins, part_params} = prep_function_args(selecto, [field])
-        {["partition by ", part_args], part_joins, part_params}
-    end
-  end
-
-  defp build_window_order_clause(selecto, opts) do
-    case Keyword.get(opts, :order_by) do
-      nil ->
-        []
-
-      fields when is_list(fields) ->
-        {order_args, order_joins, order_params} = prep_function_args(selecto, fields)
-        {["order by ", Enum.intersperse(order_args, ", ")], order_joins, order_params}
-
-      field ->
-        {order_args, order_joins, order_params} = prep_function_args(selecto, [field])
-        {["order by ", order_args], order_joins, order_params}
-    end
   end
 
   defp prep_complex_arg(selecto, complex_expr) do

@@ -290,7 +290,7 @@ defmodule Selecto do
     %{
       selecto
       | connection: connection,
-        runtime: %Selecto.Runtime.Context{runtime | connection: connection}
+        runtime: Selecto.Runtime.Connections.rebind(runtime, connection)
     }
   end
 
@@ -1979,7 +1979,8 @@ defmodule Selecto do
   Create a UNION set operation between two queries.
 
   Combines results from multiple queries using UNION or UNION ALL.
-  All queries must have compatible column counts and types.
+  All queries must have compatible column counts and types, and be configured on
+  the same connection: a statement runs on one (`:connection_mismatch`).
   The combined query remains composable with `order_by/2`, `limit/2`, and
   `offset/2`, and with further set operations. Other query mutations are
   rejected because a set result is a terminal structural query; outer ordering

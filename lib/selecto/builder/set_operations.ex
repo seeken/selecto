@@ -110,7 +110,10 @@ defmodule Selecto.Builder.SetOperations do
     # Keep bind markers intact so literal placeholder text cannot be mistaken
     # for a parameter when the complete expression is finalized.
     {iodata, _aliases} =
-      Sql.build_iodata(selecto, Keyword.take(opts, [:unique_projection_aliases]))
+      Sql.build_iodata(
+        selecto,
+        Keyword.take(opts, [:unique_projection_aliases, :projection_names])
+      )
 
     # A member's own placeholders (a raw filter naming its first bound parameter)
     # are rebound as its params, and one it does not bind refuses, as for any

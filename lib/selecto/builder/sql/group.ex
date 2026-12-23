@@ -9,6 +9,7 @@ defmodule Selecto.Builder.Sql.Group do
 
   alias Selecto.AdapterSQL
   alias Selecto.Builder.Sql.Select
+  alias Selecto.Builder.TimeText
 
   def group(selecto, rollup: groups) do
     {joins, clauses_iodata, params} = group(selecto, groups)
@@ -69,8 +70,14 @@ defmodule Selecto.Builder.Sql.Group do
   # expression at that position instead.
   def group(selecto, {:literal_position, position} = group_by) when is_integer(position) do
     case Selecto.DialectSupport.query_strategy(selecto.adapter, :group_by_position, selecto) do
-      :expression -> group(selecto, selected_at!(selecto, position))
-      _ -> group_expression(selecto, group_by)
+      :expression ->
+        group(selecto, selected_at!(selecto, position))
+
+      _ ->
+        if TimeText.text_times?(selecto) and
+             TimeText.kind(selecto, selected_at!(selecto, position)) != nil,
+           do: group(selecto, selected_at!(selecto, position)),
+           else: group_expression(selecto, group_by)
     end
   end
 
@@ -82,6 +89,9 @@ defmodule Selecto.Builder.Sql.Group do
 
   defp group_expression(selecto, group_by) do
     {c, j, p, _a} = Select.build(selecto, group_by)
+    # The key is an expression of its own, and the column stands in the select
+    # list, where SQLite takes it from a row of the group.
+    c = if p == [], do: TimeText.key(selecto, group_by, c), else: c
 
     case Select.selected_position(selecto, group_by, p) do
       nil -> {j, c, p}

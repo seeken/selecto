@@ -14,6 +14,7 @@ defmodule Selecto.Executor do
   alias Selecto.Performance.ComplexityWarnings
   alias Selecto.Performance.Hooks
   alias Selecto.QueryMembers.Data
+  alias Selecto.Runtime.Connections
 
   require Logger
 
@@ -938,7 +939,8 @@ defmodule Selecto.Executor do
     named = selecto |> put_emitted_names(scopes) |> put_read_queries(queries)
     emitted = scanned_names(named)
 
-    with :ok <- Selecto.Tenant.Prefix.read(selecto, queries),
+    with :ok <- Connections.check(selecto, queries),
+         :ok <- Selecto.Tenant.Prefix.read(selecto, queries),
          :ok <- check_scope_collision(scopes, emitted),
          {:ok, prepared} <- prepare_adapter_read(named) do
       prepared = drop_emitted_names(prepared)

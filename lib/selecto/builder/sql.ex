@@ -43,6 +43,7 @@ defmodule Selecto.Builder.Sql do
   alias Selecto.Builder.Sql.RollupTotal
   alias Selecto.Builder.Sql.Select
   alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.TimeText
   alias Selecto.Builder.TypedOperator
   alias Selecto.Builder.ValuesClause
   alias Selecto.Builder.Window
@@ -1146,10 +1147,25 @@ defmodule Selecto.Builder.Sql do
           [select_iodata, " AS ", quote_identifier(selecto, projection_alias(position))]
         end)
 
+      names = Keyword.get(opts, :projection_names) ->
+        name_projections(selects_iodata, names, selecto)
+
       true ->
         selects_iodata
     end
   end
+
+  # A name for each selected column that needs one, else nil.
+  defp name_projections([expression | rest], [name | names], selecto) do
+    named =
+      if is_nil(name),
+        do: expression,
+        else: [expression, " AS ", quote_identifier(selecto, name)]
+
+    [named | name_projections(rest, names, selecto)]
+  end
+
+  defp name_projections(expressions, _names, _selecto), do: expressions
 
   # Phase 1: Enhanced FROM builder with CTE detection and hierarchy support
   defp build_from_with_ctes(selecto, [:selecto_root]) do
@@ -1390,7 +1406,7 @@ defmodule Selecto.Builder.Sql do
     {subquery_sql, subquery_params} =
       case Map.get(config, :subquery_query) do
         %Selecto{} = query ->
-          {sql, _aliases, params} = Selecto.gen_sql(query, [])
+          {sql, _aliases, params} = Selecto.DynamicJoin.subquery_sql(query)
           root_alias = Map.fetch!(config, :subquery_root_alias)
           {Regex.replace(~r/\bselecto_root\b/u, sql, root_alias), params}
 
@@ -1430,16 +1446,16 @@ defmodule Selecto.Builder.Sql do
     on_conditions
     |> Enum.map(fn
       %{left: left, right: right} = condition ->
-        {left_sql, right_sql} =
-          Instant.align_columns(
-            selecto,
-            {on_side_kind(selecto, requires_join, left),
-             resolve_on_side(selecto, requires_join, left)},
-            {on_side_kind(selecto, join, right), resolve_on_side(selecto, join, right)}
-          )
+        left =
+          {on_side_kind(selecto, requires_join, left),
+           resolve_on_side(selecto, requires_join, left)}
 
-        operator = condition |> Map.get(:operator, "=") |> Provenance.operator()
-        [left_sql, " ", to_string(operator), " ", right_sql]
+        right = {on_side_kind(selecto, join, right), resolve_on_side(selecto, join, right)}
+        {left_sql, right_sql} = Instant.align_columns(selecto, left, right)
+
+        operator = condition |> Map.get(:operator, "=") |> Provenance.operator() |> to_string()
+        guard = if operator == "=", do: TimeText.join_guard(selecto, left, right), else: []
+        [left_sql, " ", operator, " ", right_sql, guard]
 
       other ->
         raise ArgumentError, "Invalid :on condition for join: #{inspect(other)}"
@@ -1534,14 +1550,15 @@ defmodule Selecto.Builder.Sql do
 
           relations = join_relations(selecto, config)
 
-          {my_sql, owner_sql} =
-            Instant.align_columns(
-              selecto,
-              {Instant.joined_kind(selecto, join, config.my_key, relations.target),
-               build_selector_string(selecto, join, config.my_key)},
-              {Instant.joined_kind(selecto, config.requires_join, config.owner_key, relation),
-               owner_sql}
-            )
+          mine =
+            {Instant.joined_kind(selecto, join, config.my_key, relations.target),
+             build_selector_string(selecto, join, config.my_key)}
+
+          owner =
+            {Instant.joined_kind(selecto, config.requires_join, config.owner_key, relation),
+             owner_sql}
+
+          {my_sql, owner_sql} = Instant.align_columns(selecto, mine, owner)
 
           # A join keyed on tenant/site columns pairs them exactly on MySQL
           # and MariaDB (Selecto.Builder.ExactCompare).
@@ -1556,6 +1573,7 @@ defmodule Selecto.Builder.Sql do
               host_read_pair(selecto, config)
             ])
           )
+          |> then(&[&1, TimeText.join_guard(selecto, mine, owner)])
           |> append_join_conditions(selecto, join, config)
       end
 

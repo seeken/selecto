@@ -6,6 +6,7 @@ defmodule Selecto.Builder.Association do
   alias Selecto.Builder.OwnerKey
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.TimeText
   alias Selecto.Builder.TypedOperator
   alias Selecto.Domain.JoinConditions
   alias Selecto.Tenant.Nested
@@ -470,25 +471,29 @@ defmodule Selecto.Builder.Association do
   # Tenant/site columns pair exactly on MySQL and MariaDB
   # (Selecto.Builder.ExactCompare); other columns and adapters as before.
   defp equality(selecto, {left_alias, left_relation, left}, {right_alias, right_relation, right}) do
-    {left_sql, right_sql} =
-      Instant.align_columns(
+    left_side =
+      {Instant.joined_kind(selecto, left_alias, left, left_relation),
+       column(selecto, left_alias, left)}
+
+    right_side =
+      {Instant.joined_kind(selecto, right_alias, right, right_relation),
+       OwnerKey.sql(selecto, right_alias, right, right_relation)}
+
+    {left_sql, right_sql} = Instant.align_columns(selecto, left_side, right_side)
+
+    equality =
+      TypedOperator.eq_aliases(
         selecto,
-        {Instant.joined_kind(selecto, left_alias, left, left_relation),
-         column(selecto, left_alias, left)},
-        {Instant.joined_kind(selecto, right_alias, right, right_relation),
-         OwnerKey.sql(selecto, right_alias, right, right_relation)}
+        {left_alias, left, left_sql},
+        {right_alias, right, right_sql},
+        ExactCompare.strongest([
+          ExactCompare.column?(selecto, left),
+          ExactCompare.column?(selecto, right),
+          ExactCompare.identity_pair(selecto, left, right)
+        ])
       )
 
-    TypedOperator.eq_aliases(
-      selecto,
-      {left_alias, left, left_sql},
-      {right_alias, right, right_sql},
-      ExactCompare.strongest([
-        ExactCompare.column?(selecto, left),
-        ExactCompare.column?(selecto, right),
-        ExactCompare.identity_pair(selecto, left, right)
-      ])
-    )
+    [equality, TimeText.join_guard(selecto, left_side, right_side)]
   end
 
   # A scope-key pair decides tenant identity: exact on MySQL and MariaDB when

@@ -559,6 +559,14 @@ defmodule Selecto.TypeSystem do
     do_infer_type(selecto, expr)
   end
 
+  defp do_infer_type(selecto, {:window, call, options})
+       when is_tuple(call) and tuple_size(call) > 0 and is_list(options) do
+    case Tuple.to_list(call) do
+      [function, argument | _rest] -> do_infer_type(selecto, {function, argument})
+      [function] -> do_infer_type(selecto, {function, "*"})
+    end
+  end
+
   defp do_infer_type(selecto, {:window, func, args, _window_spec}) when is_atom(func) do
     do_infer_type(selecto, {func, args})
   end

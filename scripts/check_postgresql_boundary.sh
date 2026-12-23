@@ -57,6 +57,9 @@ filter_input_aliases() {
         lib/selecto_updato/assignment_shape.ex:'              serial bigserial decimal numeric float double real boolean bool date time timetz' | \
         lib/selecto_updato/assignment_shape.ex:'              naive_datetime utc_datetime datetime timestamp timestamptz uuid binary_id' | \
         lib/selecto_updato/assignment_shape.ex:'              binary bytea blob)') continue ;;
+        # Cross-dialect type names of a column that holds JSON, and of one that holds an instant.
+        lib/selecto/builder/json_operations.ex:'  def json_type?(type), do: type in [:json, :jsonb, :array, "json", "jsonb", "array"]') continue ;;
+        lib/selecto/builder/time_text.ex:'  @instants ~w(utc_datetime utc_datetime_usec timestamptz)') continue ;;
         # Cross-dialect integer input recognition selects a portable type family.
         lib/selecto/builder/exact_compare.ex:'  @integer_type ~r/\A(u?(tiny|small|medium|big|huge)?int(eger)?\d*|int\d+|serial|bigserial)( unsigned)?\z/') continue ;;
         # Cross-dialect reserved identifier lists control quoting only.

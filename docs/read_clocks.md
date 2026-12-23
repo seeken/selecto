@@ -136,7 +136,9 @@ it once.
 - PostgreSQL, columns with `storage: :naive_utc` that were given a `DateTime` in
   another zone: its local digits were stored. The same statement repairs them, with
   the zone of the `DateTime`.
-- SQLite, text that was assigned as given. This drops fractions of a second:
+- SQLite, text that was assigned as given. Reads and filters of a declared
+  date-time column take every ISO 8601 form, so this is only for one form in the
+  table. It drops fractions of a second:
 
   ```sql
   UPDATE orders SET created_at = strftime('%Y-%m-%dT%H:%M:%S', created_at)

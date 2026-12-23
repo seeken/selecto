@@ -27,6 +27,7 @@ defmodule Selecto.Query do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :select)
     normalized_fields = Selecto.Expr.normalize(fields)
     Selecto.QueryValidator.validate_selectors!(selecto, normalized_fields)
+    :ok = Selecto.Tenant.Nested.ensure_connection!(selecto, normalized_fields)
     set = selecto.set
 
     selected =
@@ -358,6 +359,7 @@ defmodule Selecto.Query do
       |> Selecto.Expr.normalize()
       |> Enum.map(&validated_order!(selecto, &1))
 
+    :ok = Selecto.Tenant.Nested.ensure_connection!(selecto, normalized_orders)
     set = selecto.set
 
     order_by =
@@ -372,6 +374,7 @@ defmodule Selecto.Query do
   @spec order_by(Selecto.Types.t(), Selecto.Types.order_spec()) :: Selecto.Types.t()
   def order_by(selecto, orders) do
     normalized_order = validated_order!(selecto, Selecto.Expr.normalize(orders))
+    :ok = Selecto.Tenant.Nested.ensure_connection!(selecto, normalized_order)
     set = selecto.set
 
     order_by =

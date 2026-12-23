@@ -59,6 +59,18 @@ defmodule Selecto.DialectSupport do
     render(adapter, :render_instant_comparison, fragment, selecto, :exact_instant_comparisons)
   end
 
+  @doc "Whether the dialect compares timestamps that it keeps as text."
+  def time_text?(adapter) do
+    case dialect(adapter) do
+      {:ok, dialect} -> AdapterSupport.callback_available?(dialect, :render_time_text, 2)
+      {:error, _reason} -> false
+    end
+  end
+
+  def render_time_text(adapter, fragment, selecto) do
+    render(adapter, :render_time_text, fragment, selecto, :time_text)
+  end
+
   def render_bucket(adapter, fragment, selecto) do
     render(adapter, :render_bucket, fragment, selecto, :bucket_expression)
   end

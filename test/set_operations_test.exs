@@ -96,7 +96,10 @@ defmodule SetOperationsTest do
       |> Selecto.filter({"rating", "PG"})
 
     right =
-      Selecto.configure!(domain, [], adapter: SelectoDBSQLite.Adapter, validate: false)
+      Selecto.configure!(domain, left.connection,
+        adapter: SelectoDBSQLite.Adapter,
+        validate: false
+      )
       |> Selecto.select(["title"])
       |> Selecto.filter({"rating", "G"})
 
