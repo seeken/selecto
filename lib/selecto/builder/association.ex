@@ -274,7 +274,7 @@ defmodule Selecto.Builder.Association do
 
       not Selecto.Tenant.scoped?(selecto) ->
         :ok = Nested.ensure_no_relation!(selecto, target_alias, field)
-        []
+        carried_from_join(selecto, target_alias, field)
 
       column = Selecto.Tenant.source_tenant_column(selecto, field) ->
         ExactCompare.eq(
@@ -305,6 +305,34 @@ defmodule Selecto.Builder.Association do
           message:
             "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
               "and the query tenant scope cannot be carried onto it"
+    end
+  end
+
+  # The domain's filter on the tenant column of one joined relation limits every
+  # other relation with a tenant that the query reaches, by value. The join that it
+  # names has it already.
+  defp carried_from_join(selecto, target_alias, field) do
+    ids = Selecto.Tenant.Scope.passed_on(selecto, to_string(target_alias), field)
+
+    cond do
+      ids == :none ->
+        []
+
+      ids == :undecidable or Selecto.Tenant.domain_tenant_field(selecto) != nil ->
+        raise Selecto.PolicyViolation,
+          type: :missing_tenant_scope,
+          message:
+            "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
+              "and a required filter on a joined relation's tenant cannot be carried onto it"
+
+      ids == :named ->
+        []
+
+      true ->
+        column = column(selecto, target_alias, field)
+        mode = ExactCompare.column?(selecto, field)
+        [first | rest] = Enum.map(ids, &ExactCompare.eq(column, {:param, &1}, mode))
+        if rest == [], do: first, else: ["(", first, Enum.map(rest, &[" OR ", &1]), ")"]
     end
   end
 

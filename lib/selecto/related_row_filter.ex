@@ -284,7 +284,7 @@ defmodule Selecto.RelatedRowFilter do
     existing = query.set[:related_row_tenant_scope]
 
     if existing || Selecto.Tenant.scoped?(query) || Selecto.Tenant.unprovable_scope?(query) ||
-         Selecto.Tenant.tenant_limits(query) != [] do
+         Selecto.Tenant.tenant_limits(query) != [] || joined_limit?(query) do
       alias_name = "selecto_rr_scope_" <> Integer.to_string(System.unique_integer([:positive]))
       scope = existing || {query, alias_name}
 
@@ -293,6 +293,11 @@ defmodule Selecto.RelatedRowFilter do
     else
       {inner, nil}
     end
+  end
+
+  defp joined_limit?(query) do
+    conditions = Selecto.Tenant.conditions(query, :host)
+    Selecto.Tenant.joined_conditions(query, conditions) != []
   end
 
   @doc false

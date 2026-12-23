@@ -352,13 +352,16 @@ defmodule Selecto.TenantStatementTest do
       assert answer(fn -> Selecto.union(alone, labels(), all: true) end) == [1, 1, 2, 2, 3, 4]
     end
 
-    test "is not bound in another read of the relation", %{alone: alone} do
+    test "is bound to it in another read of the relation", %{alone: alone} do
       for {kind, nest} <- kinds(),
-          read <- [
-            Selecto.select(alone, [Expr.as(Expr.related_rows("items", ["name"]), "rows")]),
-            Selecto.filter(alone, Expr.related_exists("items", {"name", "c"}))
+          {read, rows} <- [
+            {Selecto.select(alone, [Expr.as(Expr.related_rows("items", ["name"]), "rows")]),
+             [1, 2]},
+            {Selecto.filter(alone, Expr.related_exists("items", {"name", "a"})), [1]}
           ] do
-        assert {kind, code(fn -> nest.(read, [bound(10)]) end)} == {kind, @refused}
+        assert {kind, answer(fn -> nest.(read, [bound(10)]) end)} == {kind, rows}
+        assert {kind, code(fn -> nest.(read, [bound(20)]) end)} == {kind, @mismatch}
+        assert {kind, code(fn -> nest.(read, [free()]) end)} == {kind, @refused}
       end
     end
   end

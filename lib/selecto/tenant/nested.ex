@@ -202,16 +202,16 @@ defmodule Selecto.Tenant.Nested do
       if not Scope.carries?(scope, field) and
            Enum.any?(limits, fn {limit, _root} ->
              limit != own and binds?(limit, field) and
-               not joined?(own, target, target_alias, limit)
+               not joined?(own, query, target, target_alias, limit)
            end),
          do: refuse!(scope, {:relation, field}, :statement)
     end
   end
 
-  defp joined?(scope, target, target_alias, %{limits: [_ | _] = limits}),
-    do: Enum.all?(limits, &Scope.joined?(scope, target, target_alias, &1))
+  defp joined?(scope, query, target, target_alias, %{limits: [_ | _] = limits}),
+    do: Enum.all?(limits, &Scope.joined?(scope, query, target, target_alias, &1))
 
-  defp joined?(_scope, _target, _target_alias, _limit), do: false
+  defp joined?(_scope, _query, _target, _target_alias, _limit), do: false
 
   defp hold!(scope, limits) do
     # A host's filter on a table without a tenant is about that table alone.

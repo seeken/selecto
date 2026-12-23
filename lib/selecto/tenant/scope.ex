@@ -450,19 +450,66 @@ defmodule Selecto.Tenant.Scope do
   end
 
   @doc """
-  Whether the host's own conditions on the relation `target`, that the query joins
-  as `name`, hold it to `limit`.
+  What the host's conditions on the tenant column of a joined relation say about
+  the relation joined as `name`, whose tenant field is `field`: nothing at all
+  (`:none`), its own conditions (`:named`), the ids of another one (a list), or
+  something that cannot be told for it (`:undecidable`).
   """
-  @spec joined?(t(), map(), String.t(), limit()) :: boolean()
-  def joined?(scope, target, name, limit) do
+  @spec passed_on(Selecto.t(), String.t(), String.t()) ::
+          :none | :named | :undecidable | [term()]
+  def passed_on(query, name, field) do
+    conditions = Tenant.conditions(query, :host)
+
+    case Tenant.joined_conditions(query, conditions) do
+      [] ->
+        :none
+
+      joined ->
+        named = Tenant.column_conditions(conditions, name <> "." <> field)
+        if named == {[], []}, do: passed_ids(joined, field, query), else: :named
+    end
+  end
+
+  defp passed_ids(joined, field, query) do
+    type = relation_type(query, field)
+
+    case List.keyfind(joined, field, 0) || joined do
+      {_column, {sets, []}} -> sets |> common(type) |> values([]) |> typed_ids(type)
+      [{_column, {sets, []}}] -> sets |> common(type) |> values([]) |> typed_ids(type)
+      _undecidable -> :undecidable
+    end
+  end
+
+  defp typed_ids(:undecidable, _type), do: :undecidable
+  defp typed_ids(ids, type), do: Enum.map(ids, &typed(&1, type))
+
+  # The type that every relation with this tenant field declares for it.
+  defp relation_type(query, field) do
+    types =
+      for {_name, relation} <- Map.get(query.domain, :schemas) || %{},
+          tenant_field(relation) == field,
+          uniq: true,
+          do: ExactCompare.declared_type_of(relation, field)
+
+    with [type] <- types, do: type, else: (_types -> nil)
+  end
+
+  @doc """
+  Whether the host's own conditions on the relation `target`, that the query joins
+  as `name`, or those it takes from another joined relation, hold it to `limit`.
+  """
+  @spec joined?(t(), Selecto.t(), map(), String.t(), limit()) :: boolean()
+  def joined?(scope, query, target, name, limit) do
     field = tenant_field(target)
+    type = ExactCompare.declared_type_of(target, field)
 
     case Tenant.column_conditions(scope.conditions, name <> "." <> field) do
       {[], []} ->
-        false
+        with ids when is_list(ids) <- passed_on(query, name, field),
+             do: compare(%{type: type, values: ids}, limit, field) == :ok,
+             else: (_none -> false)
 
       {sets, rest} ->
-        type = ExactCompare.declared_type_of(target, field)
         compare(%{type: type, values: values(common(sets, type), rest)}, limit, field) == :ok
     end
   end

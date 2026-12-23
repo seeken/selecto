@@ -268,9 +268,12 @@ the filter was added before or after it.
 Filters that the domain itself declares in `required_filters`, and ordinary
 filters, do not limit such a query: they restrict its root and nothing else. One in
 `required_filters` on the declared tenant column of a joined relation, such as
-`{"invoices.org_id", 1}`, does limit what is nested in the query and beside it. The
-query itself is bound by it in that join, not in a related collection or a
-`related_exists` on the same relation. Set
+`{"invoices.org_id", 1}`, does limit what is nested in the query and beside it. It
+also holds for every other relation with a tenant that the query reaches, in a join,
+a related collection, an association aggregate or a `related_exists`, which reads
+only rows of the ids that it names. A condition that names no ids, such as
+`{"invoices.org_id", {:!=, 1}}`, holds in its own join, and any other read of a
+tenant's relation is refused with `:missing_tenant_scope`. Set
 operands whose domain filters name `tenant_id` must still name the same value.
 
 A bridge table that the domain declares with a `tenant_field` is bound like any
