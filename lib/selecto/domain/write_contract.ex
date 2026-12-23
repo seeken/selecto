@@ -417,7 +417,10 @@ defmodule Selecto.Domain.WriteContract do
     scope = map_section(writes, :scopes, map_section(writes, :scope))
     source = Map.get(normalized, :source, %{})
 
-    with {:ok, compiled} <- compile_tenant_scope(scope, normalized) do
+    with {:ok, shared?} <- compile_shared(normalized),
+         {:ok, compiled} <- compile_tenant_scope(scope, normalized) do
+      compiled = if shared?, do: Map.put(compiled, :shared, true), else: compiled
+
       case WriteScope.may_leave(scope, source) do
         {:ok, []} ->
           {:ok, compiled}
@@ -429,6 +432,12 @@ defmodule Selecto.Domain.WriteContract do
           {:error,
            Error.new(:invalid_domain, message, details: %{path: [:writes, :scope, :may_leave]})}
       end
+    end
+  end
+
+  defp compile_shared(normalized) do
+    with {:error, message} <- WriteScope.shared(Map.get(normalized, :domain, normalized)) do
+      {:error, Error.new(:invalid_domain, message, details: %{path: [:writes, :scope, :shared]})}
     end
   end
 

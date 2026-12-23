@@ -56,7 +56,9 @@ defmodule Selecto.Tenant do
 
   @doc """
   Bind a scalar trusted tenant from the domain's declared field, or attach a
-  structured prefix/advanced context while preserving existing obligations.
+  structured prefix/advanced context while preserving existing obligations. A domain
+  with `writes.scope.shared` has no such field: its tenant is that of `tenant_id`
+  columns in nested rows. For another column give `%{tenant_id: id, tenant_field: field}`.
   """
   @spec with_tenant(
           Selecto.Types.t(),
@@ -68,13 +70,39 @@ defmodule Selecto.Tenant do
   def with_tenant(_selecto, empty) when empty in [[], %{}], do: raise(empty_context())
 
   def with_tenant(selecto, tenant_id) when is_binary(tenant_id) or is_number(tenant_id) do
-    field = domain_tenant_field(selecto)
-
-    if is_nil(field), do: raise(ArgumentError, "with_tenant requires source.tenant_field")
-
     if is_binary(tenant_id) and String.trim(tenant_id) == "",
       do: raise(ArgumentError, "tenant identity must be nonblank")
 
+    cond do
+      field = domain_tenant_field(selecto) ->
+        bind_tenant(selecto, field, tenant_id)
+
+      # The table has no tenant column. Its engine still has a tenant, for the
+      # children of a write and for the database context.
+      shared_table?(selecto.domain) ->
+        with_tenant(selecto, %{tenant_id: tenant_id})
+
+      true ->
+        raise(ArgumentError, "with_tenant requires source.tenant_field")
+    end
+  end
+
+  def with_tenant(selecto, tenant_context) do
+    context = normalize_domain_context(selecto, tenant_context)
+    stored = tenant(selecto)
+    ensure_context_compatible!(stored, context, :tenant)
+    ensure_context_filters_agree!(selecto, context)
+    selecto = attach_context(selecto, merge_contexts(stored, context))
+
+    # Required filters the trusted context carries bound the query at once,
+    # with or without a tenant_id; they are never left unapplied.
+    (context || %{})
+    |> Map.get(:required_filters, [])
+    |> List.wrap()
+    |> Enum.reduce(selecto, &require_tenant_filter(&2, &1))
+  end
+
+  defp bind_tenant(selecto, field, tenant_id) do
     context = normalize_context(%{tenant_id: tenant_id, tenant_field: field, required: true})
     stored = tenant(selecto)
 
@@ -94,21 +122,6 @@ defmodule Selecto.Tenant do
     selecto
     |> attach_context(merge_contexts(stored, context))
     |> apply_tenant_scope()
-  end
-
-  def with_tenant(selecto, tenant_context) do
-    context = normalize_domain_context(selecto, tenant_context)
-    stored = tenant(selecto)
-    ensure_context_compatible!(stored, context, :tenant)
-    ensure_context_filters_agree!(selecto, context)
-    selecto = attach_context(selecto, merge_contexts(stored, context))
-
-    # Required filters the trusted context carries bound the query at once,
-    # with or without a tenant_id; they are never left unapplied.
-    (context || %{})
-    |> Map.get(:required_filters, [])
-    |> List.wrap()
-    |> Enum.reduce(selecto, &require_tenant_filter(&2, &1))
   end
 
   # A trusted context whose tenant_id its own required filters exclude on the
@@ -779,6 +792,8 @@ defmodule Selecto.Tenant do
       not Selecto.RelatedRowFilter.shared_root_bound?(selecto)
   end
 
+  defp shared_table?(domain), do: Selecto.Domain.WriteScope.shared(domain) == {:ok, true}
+
   defp carry_conjunct({:and, filters}, root_field, target_field) when is_list(filters),
     do: Enum.flat_map(filters, &carry_conjunct(&1, root_field, target_field))
 
@@ -854,7 +869,9 @@ defmodule Selecto.Tenant do
   (a shared root with no such field) is refused with `:missing_tenant_scope`
   rather than read unbounded or failed later as an unknown field.
 
-  Returns `{:ok, :not_required}` when the domain declares no tenant field,
+  Returns `{:ok, :not_required}` when the domain declares no tenant field, except for
+  a write to a table that all tenants share (`writes.scope.shared`) by an engine with a
+  tenant: the tenant then bounds the children and references of the write. Returns
   `{:ok, {:tenant, tenant_id}}` when the trusted tenant bounds the surface,
   `{:ok, :host_scope}` when a tenant conjunct does, and otherwise an error whose
   `details.code` is `:missing_tenant_scope`.
@@ -869,9 +886,18 @@ defmodule Selecto.Tenant do
 
     case domain_tenant_field(selecto) do
       nil ->
-        if access == :read and unbindable_tenant?(selecto),
-          do: {:error, unbindable_tenant_error(selecto)},
-          else: {:ok, :not_required}
+        tenant_id = attached_tenant_id(selecto)
+
+        cond do
+          access == :read and unbindable_tenant?(selecto) ->
+            {:error, unbindable_tenant_error(selecto)}
+
+          access == :write and not is_nil(tenant_id) and shared_table?(selecto.domain) ->
+            {:ok, {:tenant, tenant_id}}
+
+          true ->
+            {:ok, :not_required}
+        end
 
       field ->
         tenant_id = trusted_tenant(selecto, field)
@@ -1271,7 +1297,8 @@ defmodule Selecto.Tenant do
     tenant_id = map_get(tenant_context, :tenant_id)
 
     cond do
-      not is_nil(tenant_id) and unbindable_tenant?(selecto) ->
+      not is_nil(tenant_id) and unbindable_tenant?(selecto) and
+          not (opts[:access] == :write and shared_table?(selecto.domain)) ->
         {:invalid, "not bindable to the query root", %{code: :missing_tenant_scope}}
 
       has_prefix and is_nil(tenant_id) and required_values == [] ->

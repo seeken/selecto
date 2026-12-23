@@ -85,6 +85,7 @@ defmodule Selecto.Domain.Contract do
     []
     |> validate_required_sections(authored_domain)
     |> validate_tenant_requirement(authored_domain)
+    |> Writes.validate_shared(normalized_domain.domain)
     |> Kernel.++(Selecto.RatioMeasures.errors(normalized_domain.domain))
     |> Kernel.++(Selecto.ComputedOwnerKeys.errors(normalized_domain.domain))
     |> Kernel.++(Selecto.RelatedRowFilter.domain_errors(normalized_domain.domain))

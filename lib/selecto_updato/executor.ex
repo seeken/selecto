@@ -2,6 +2,7 @@ defmodule SelectoUpdato.Executor do
   @moduledoc false
 
   alias Selecto.Domain.WriteContract, as: DomainWriteContract
+  alias Selecto.Domain.WriteScope
   alias Selecto.Write.SharedContract
   alias Selecto.Write.UniqueKeys
   alias SelectoUpdato.{Error, GovernedWrite, Limits, Operation, PortableCommand, QueryEnforcement}
@@ -38,17 +39,25 @@ defmodule SelectoUpdato.Executor do
     limits = Limits.Source.engine(selecto, operation.domain)
     filters = Limits.at(limits, :match)
 
-    with :ok <- SelectoUpdato.Tenant.ensure_options_bind(operation, opts),
+    with {:ok, shared?} <- shared_table(operation),
+         :ok <- SelectoUpdato.Tenant.ensure_options_bind(operation, opts),
          :ok <- QueryEnforcement.same_db_context(operation, selecto),
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
          :ok <- required_tenant(operation, selecto, opts),
          definitions = QueryEnforcement.field_definitions(filters, selecto),
          :ok <- QueryEnforcement.same_fields(definitions, filters, operation.domain),
-         {:ok, limits} <- bindable_tenant(operation, selecto, limits, opts) do
+         {:ok, limits} <- bindable_tenant(shared?, operation, selecto, limits, opts) do
       limits = Limits.bind_engine(operation.limits, limits, Limits.guards(operation))
 
       {:ok, %{operation | limits: limits},
        Keyword.put(opts, :graph_limits, Limits.Source.graph(selecto))}
+    end
+  end
+
+  # Only the domain that is written says that all tenants share its table.
+  defp shared_table(%Operation{domain: domain}) do
+    with {:error, message} <- WriteScope.shared(domain) do
+      {:error, Error.new(:invalid_domain, message, details: %{path: [:writes, :scope, :shared]})}
     end
   end
 
@@ -59,7 +68,10 @@ defmodule SelectoUpdato.Executor do
   # One that changes rows is refused unless the host limits the root to values of
   # that column that include the tenant, and it is then held to the tenant's rows.
   # An insert changes no row, but it may not give that column another tenant.
-  defp bindable_tenant(operation, selecto, limits, opts) do
+  # A table that all tenants share has no column for a tenant, and needs none.
+  defp bindable_tenant(true, _operation, _selecto, limits, _opts), do: {:ok, limits}
+
+  defp bindable_tenant(false, operation, selecto, limits, opts) do
     tenants = [
       Selecto.Tenant.tenant(selecto),
       SelectoUpdato.Tenant.tenant(operation),
@@ -130,7 +142,8 @@ defmodule SelectoUpdato.Executor do
      Error.new(
        :missing_tenant_scope,
        "the tenant is not bindable to the root of the write; declare #{field} as " <>
-         "the root's tenant_field, or limit the root by it with host_filter/2",
+         "the root's tenant_field, limit the root by it with host_filter/2 or, if all " <>
+         "tenants share the table, set writes.scope.shared in its domain",
        details: %{
          code: :missing_tenant_scope,
          reason: :tenant_field_not_on_root,

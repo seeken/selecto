@@ -7,7 +7,24 @@ defmodule SelectoTest.WriteSafetyCases do
 
   @path Path.expand("../fixtures/write_safety/cases.v1.json", __DIR__)
   @external_resource @path
-  @document @path |> File.read!() |> Jason.decode!()
+  # Those of a table that all tenants share. Tables, rows and domains of the same
+  # name are the same in both files.
+  @shared_path Path.expand("../fixtures/write_safety/shared.v1.json", __DIR__)
+  @external_resource @shared_path
+  @shared @shared_path |> File.read!() |> Jason.decode!()
+  @document @path
+            |> File.read!()
+            |> Jason.decode!()
+            |> Map.merge(@shared, fn
+              section, cases, shared when section in ["tables", "rows", "domains"] ->
+                Map.merge(cases, shared, fn _name, same, same -> same end)
+
+              "cases", cases, shared ->
+                cases ++ shared
+
+              _header, value, _shared ->
+                value
+            end)
 
   # Combinations that this library does not have. "*" stands for every name.
   @absent [
@@ -21,6 +38,8 @@ defmodule SelectoTest.WriteSafetyCases do
     {"guarded", "context_filter", "*", "*", "a context limits writes, not queries"},
     {"multi", "guard_query", "*", "*", "a named operation takes no guarding query"},
     {"multi", "command_scope", "*", "*", "a named operation takes no scope of its own"},
+    {"*", "shared", "request", ~r/^(command|overlay)$/,
+     "a write takes no words of its own and no overlay"},
     {"multi", "*", "*", "delete", "named operations insert and update"},
     {"multi", "*", "*", "upsert", "named operations insert and update"},
     {"nested_insert", "command_scope", "*", "*", "a child takes no scope of its own"},
@@ -48,15 +67,21 @@ defmodule SelectoTest.WriteSafetyCases do
       :upsert_rule_strategy_unsupported
     ],
     "conflict" => [:native_constraint_violation, :database_unique_violation],
-    "reserved_metadata" => [:reserved_metadata]
+    "reserved_metadata" => [:reserved_metadata],
+    "context_mismatch" => [:db_context_tenant_mismatch],
+    "invalid_domain" => [:invalid_domain]
   }
 
   @changing ~r/^\s*(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|WITH\b.*\b(?:INSERT INTO|UPDATE|DELETE FROM|MERGE INTO))\b/is
 
   def absent, do: @absent
 
-  def cases do
-    for shape <- @document["cases"], form <- forms(shape), do: Map.put(shape, "form", form)
+  # A runtime without a database context runs no case that binds a tenant to one.
+  def cases(databases \\ []) do
+    for shape <- @document["cases"],
+        Enum.all?(shape["databases"] || [], &(&1 in databases)),
+        form <- forms(shape),
+        do: Map.put(shape, "form", form)
   end
 
   def name(%{"id" => id, "form" => form}),
@@ -69,10 +94,14 @@ defmodule SelectoTest.WriteSafetyCases do
   def absent?(shape), do: Enum.any?(@absent, &absence?(&1, shape))
 
   def absence?({way, limit, attack, variant, _reason}, shape) do
-    [_way, _limit, _attack, given] = String.split(shape["id"], "/")
+    {limit_of, attack_of, given} =
+      case String.split(shape["id"], "/") do
+        ["shared", engine, given] -> {"shared", engine, given}
+        [_way, limit, attack, given] -> {limit, attack, given}
+      end
 
     Enum.all?(
-      [{way, shape["way"]}, {limit, shape["limit"]}, {attack, shape["attack"]}, {variant, given}],
+      [{way, shape["way"]}, {limit, limit_of}, {attack, attack_of}, {variant, given}],
       fn
         {%Regex{} = stated, name} -> name =~ stated
         {stated, name} -> stated in ["*", name]
@@ -170,7 +199,8 @@ defmodule SelectoTest.WriteSafetyCases do
 
     result =
       try do
-        {engine, options} = engine(db, shape["domain"], shape["limits"])
+        {engine, options} = engine(bound(db, shape["binding"]), shape["domain"], shape["limits"])
+        options = options ++ context(db, shape["binding"]) ++ requested(shape["request"])
 
         {guard, _options} =
           engine(db, shape["domain"], shape["query_limits"] || shape["limits"])
@@ -181,7 +211,8 @@ defmodule SelectoTest.WriteSafetyCases do
           guard: guard,
           options: options,
           form: shape["form"],
-          domain: shape["domain"]
+          domain: shape["domain"],
+          request: shape["request"]
         })
       rescue
         error in [Selecto.Error, ArgumentError] -> {:error, error}
@@ -195,6 +226,34 @@ defmodule SelectoTest.WriteSafetyCases do
 
     %{refusal: refusal, statements: statements(db.recorder), rows: stored(db)}
   end
+
+  # The database setting that the host binds to the engine's tenant.
+  defp bound(db, nil), do: db
+
+  defp bound(db, %{"setting" => setting}) do
+    runtime =
+      Selecto.DBContext.configure!(db.adapter, db.connection,
+        allowed_roles: [db.role],
+        allowed_settings: [setting],
+        tenant_binding: %{setting: setting}
+      )
+
+    %{db | connection: runtime}
+  end
+
+  defp context(_db, nil), do: []
+
+  defp context(db, %{"setting" => setting} = binding) do
+    settings = if binding["tenant"], do: %{setting => to_string(binding["tenant"])}, else: %{}
+    [db_context: [role: db.role, settings: settings]]
+  end
+
+  # What a request puts beside a write.
+  defp requested(%{"place" => "options", "value" => value}),
+    do: for({name, value} <- value, do: {String.to_atom(name), value})
+
+  defp requested(%{"place" => "context", "value" => value}), do: [context: value]
+  defp requested(_elsewhere), do: []
 
   # A domain as its host loads it, once.
   defp domain(name) do
@@ -243,7 +302,10 @@ defmodule SelectoTest.WriteSafetyCases do
   end
 
   defp take(way, %{"command" => command}, given) when way in ["single", "guarded"] do
-    given |> operation(command) |> SelectoUpdato.execute(given.engine, given.options)
+    given
+    |> operation(command)
+    |> request(given.request)
+    |> SelectoUpdato.execute(given.engine, given.options)
   end
 
   defp take("multi", %{"members" => members}, given) do
@@ -290,6 +352,14 @@ defmodule SelectoTest.WriteSafetyCases do
     operation
     |> SelectoUpdato.execute(given.engine, given.options)
   end
+
+  defp request(operation, %{"place" => "command_scope", "value" => scope}),
+    do: SelectoUpdato.with_tenant(operation, scope)
+
+  defp request(operation, %{"place" => "metadata", "value" => metadata}),
+    do: %{operation | metadata: Map.merge(operation.metadata, metadata)}
+
+  defp request(operation, _elsewhere), do: operation
 
   defp children(%{"sync" => true, "children" => children}), do: Enum.map(children, &row/1)
 
@@ -451,6 +521,102 @@ defmodule SelectoTest.WriteSafetyCases do
     %{codes: codes, text: text}
   end
 
+  # -- The mark of a shared table in its domain -----------------------------------
+
+  def domain_cases, do: @shared["domain_cases"]
+
+  # What the domain of a case ends with: the codes of its refusal, or none.
+  def domain_codes(db, %{"check" => "load"} = shape) do
+    case load(changed(@document["domains"][shape["domain"]], shape["change"])) do
+      {:ok, _domain} -> []
+      {:error, error} -> [error.code, error.type]
+    end
+    |> tap(fn _codes -> statements(db.recorder) end)
+  end
+
+  def domain_codes(db, %{"check" => "change_loaded"} = shape),
+    do: update_with(db, changed(domain(shape["domain"]), shape["change"]))
+
+  def domain_codes(db, %{"check" => "round_trip"} = shape) do
+    {:ok, exported} = Selecto.Domain.contract_json(domain(shape["domain"]))
+    {:ok, domain} = exported |> Jason.encode!() |> Selecto.Domain.load_json()
+    update_with(db, domain)
+  end
+
+  def domain_codes(_db, %{"check" => check} = shape) do
+    document = @document["domains"][shape["domain"]]
+    {_mark, plain} = pop_in(document, ["writes", "scope", "shared"])
+    [marked, plain] = for document <- [document, plain], do: held(document, check)
+
+    if marked != plain and marked != nil, do: [], else: [:not_held]
+  end
+
+  defp held(document, check) do
+    {:ok, domain} = load(document)
+    {:ok, contract} = Selecto.Domain.WriteContract.compile(domain)
+    {:ok, exported} = Selecto.Domain.contract_json(domain)
+
+    case check do
+      "fingerprint" -> Selecto.Domain.SchemaV2.fingerprint(exported)
+      "contract" -> contract.scope[:shared]
+      "export" -> exported["writes"]["scope"]["shared"]
+    end
+  end
+
+  # The update of shared/engine_tenant/update with this domain. A refusal sends no
+  # statement that changes data.
+  defp update_with(db, domain) do
+    fill_tables(db)
+    statements(db.recorder)
+
+    result =
+      domain
+      |> Selecto.configure!(db.connection, adapter: db.adapter, validate: false)
+      |> Selecto.with_tenant(%{tenant_id: 10})
+      |> Selecto.write()
+      |> SelectoUpdato.filters([{"id", 2}])
+      |> SelectoUpdato.update(%{"name" => "changed"})
+      |> SelectoUpdato.execute()
+
+    changing = Enum.filter(statements(db.recorder), &changes?/1)
+
+    case result do
+      {:ok, _done} ->
+        if stored(db)["rates"]["2"]["name"] == "changed", do: [], else: [:not_changed]
+
+      {:error, error} ->
+        if changing == [], do: [error.code, error.type], else: [:sent, error.type]
+    end
+  end
+
+  defp load(document), do: document |> Jason.encode!() |> Selecto.Domain.load_json()
+
+  defp changed(domain, changes) do
+    Enum.reduce(changes, domain, fn %{"path" => path, "value" => value}, domain ->
+      put_at(domain, path, value)
+    end)
+  end
+
+  defp put_at(map, [key | rest], value) do
+    key = Enum.find(Map.keys(map), key, &(to_string(&1) == key))
+
+    Map.put(
+      map,
+      key,
+      if(rest == [], do: value, else: put_at(Map.get(map, key, %{}), rest, value))
+    )
+  end
+
+  def domain_faults(%{"expect" => %{"outcome" => "allowed"}}, []), do: []
+
+  def domain_faults(%{"expect" => %{"error" => classes}}, codes) do
+    if Enum.any?(classes, fn class -> Enum.any?(@classes[class], &(&1 in codes)) end),
+      do: [],
+      else: [inspect(codes)]
+  end
+
+  def domain_faults(_shape, codes), do: [inspect(codes)]
+
   # -- Proof that the checks can fail -------------------------------------------
 
   # A case that passed fails when any part of its expectation is changed.
@@ -492,15 +658,24 @@ defmodule SelectoTest.WriteSafetyCases do
     end
   end
 
-  defmacro __using__(_options) do
+  defmacro __using__(options) do
     quote do
       alias SelectoTest.WriteSafetyCases
 
-      for shape <- WriteSafetyCases.cases(), not WriteSafetyCases.absent?(shape) do
+      for shape <- WriteSafetyCases.cases(unquote(options)[:databases] || []),
+          not WriteSafetyCases.absent?(shape) do
         @shape shape
         test WriteSafetyCases.name(shape), %{db: db} do
           outcomes = WriteSafetyCases.outcomes(db, @shape)
           assert WriteSafetyCases.faults(@shape["expect"], outcomes) == []
+        end
+      end
+
+      for shape <- WriteSafetyCases.domain_cases() do
+        @shape shape
+        test shape["id"], %{db: db} do
+          codes = WriteSafetyCases.domain_codes(db, @shape)
+          assert WriteSafetyCases.domain_faults(@shape, codes) == []
         end
       end
 

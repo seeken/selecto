@@ -1244,7 +1244,7 @@ The canonical sections are:
 | --- | --- | --- |
 | `operations` | map | Named `insert`, `update`, `delete`, or `upsert` operation policies. |
 | `fields` | map | Explicit field-level insert/update grants and restrictions. |
-| `scope` | map | Server-owned scope requirements: `tenant` and `may_leave`. |
+| `scope` | map | Server-owned scope requirements: `tenant`, `may_leave` and `shared`. |
 | `relationships` | map | Nested-write relationship ownership and mutation policy. |
 | `validations` | list | Portable or host-interpreted validation rules. |
 | `constraints` | list or map | Write constraints, including optimistic locking and foreign keys. |
@@ -1329,6 +1329,12 @@ only listed fields. The list MUST NOT name `source.tenant_field` or
 `writes.scope.tenant.field`, and any other value is `invalid_domain`. It does not need
 `tenant` beside it, has no effect on inserts, and only the domain can set it. See
 [an update that would leave a condition](tenant_scope.md#an-update-that-would-leave-a-condition).
+
+`writes.scope.shared` says that all tenants share the table, so a write that a tenant is
+bound to needs no tenant condition. It MUST be `true`, and MUST NOT stand beside
+`source.tenant_field`, `writes.scope.tenant` or `tenant_required`; otherwise the domain
+is `invalid_domain`. Only the domain can set it, and it says nothing about reads. See
+[a table that all tenants share](tenant_scope.md#a-table-that-all-tenants-share).
 
 ### Relationships
 
@@ -2108,7 +2114,8 @@ The schema-v1 DSL families are:
 - references: `defsource_relationship` and `defchoice_source`;
 - writes: `defwrite_operation`, `defwrite_field`, `defwrite_relationship`,
   `defwrite_transition`, `defwrite_validation`, `defwrite_constraint`,
-  `defwrite_tenant_scope`, and `defwrite_hook`;
+  `defwrite_tenant_scope`, `defwrite_shared`, `defwrite_may_leave`, and
+  `defwrite_hook`;
 - governance: `defaction` and `defcapability`.
 
 Block forms use property macros such as `label`, `type`, `capability`,

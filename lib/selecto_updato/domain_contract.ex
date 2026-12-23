@@ -441,7 +441,8 @@ defmodule SelectoUpdato.DomainContract do
   defp scope_entry(projection) do
     %{
       tenant: tenant_scope_entry(WriteContract.tenant_scope(projection)),
-      may_leave: may_leave_entry(WriteContract.scope_specs(projection)[:may_leave])
+      may_leave: may_leave_entry(WriteContract.scope_specs(projection)[:may_leave]),
+      shared: WriteContract.scope_specs(projection)[:shared]
     }
     |> compact()
   end

@@ -81,7 +81,11 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   # A retargeted query has no filters of its root alone, and guards no write.
   defp filters(selecto, opts) do
-    opts = Keyword.take(opts, [:include_engine_tenant, :validate_tenant])
+    opts =
+      opts
+      |> Keyword.take([:include_engine_tenant, :validate_tenant])
+      |> Keyword.put(:access, :write)
+
     if Selecto.Retarget.has_retarget?(selecto), do: [], else: Selecto.query_filters(selecto, opts)
   end
 

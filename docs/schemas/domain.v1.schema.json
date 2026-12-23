@@ -1186,6 +1186,10 @@
             "satisfied_by": {"description": "Consumer-facing sources such as trusted context or a database prefix."}
           }
         },
+        "shared": {
+          "description": "All tenants share the table: a write bound to a tenant may change it, without a tenant condition. Not beside `source.tenant_field`, `tenant` or `tenant_required`.",
+          "const": true
+        },
         "may_leave": {
           "description": "Source fields whose new values may take an updated row out of the required conditions that read no other field. Never a tenant field.",
           "type": "array",

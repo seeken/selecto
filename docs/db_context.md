@@ -56,6 +56,9 @@ compiled query/cache identity.
 
 Tenant binding requires equality with an independently trusted engine tenant.
 Missing, malformed or differing values refuse `db_context_tenant_mismatch`.
+A write needs that tenant on its root as well: a table whose policy reads a tenant
+column declares it as `tenant_field`, and one that all tenants share has
+[`writes.scope.shared`](tenant_scope.md#a-table-that-all-tenants-share).
 JSON settings support a dotted object path:
 
 ```elixir

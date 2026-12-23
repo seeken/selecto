@@ -9,8 +9,8 @@ defmodule Selecto.Config.OverlayDSL do
   `defsource_assoc`, `defsource_relationship`, `defchoice_source`,
   `defwrite_operation`, `defwrite_field`, `defwrite_relationship`,
   `defwrite_transition`, `defwrite_validation`, `defwrite_constraint`,
-  `defwrite_tenant_scope`, `defwrite_hook`, `defaction`, and
-  `defcapability` along with module attributes.
+  `defwrite_tenant_scope`, `defwrite_shared`, `defwrite_may_leave`, `defwrite_hook`,
+  `defaction`, and `defcapability` along with module attributes.
 
   ## Usage
 
@@ -143,6 +143,8 @@ defmodule Selecto.Config.OverlayDSL do
   - `defwrite_validation rule` - Append a `writes.validations` rule
   - `defwrite_constraint rule` - Append a `writes.constraints` rule
   - `defwrite_tenant_scope config_or_block` - Define `writes.scope.tenant`
+  - `defwrite_shared true` - Define `writes.scope.shared`
+  - `defwrite_may_leave fields` - Define `writes.scope.may_leave`
   - `defwrite_hook id, refs` - Define `writes.hooks[id]`
   - `defaction id, config_or_block` - Define a top-level domain action
   - `defcapability id, config_or_block` - Define a top-level capability
@@ -865,6 +867,37 @@ defmodule Selecto.Config.OverlayDSL do
   defmacro defwrite_tenant_scope(scope_config) do
     quote do
       @overlay_write_scope {:tenant, unquote(scope_config)}
+    end
+  end
+
+  @doc """
+  Defines `writes.scope.shared`: all tenants share the table, so an engine with a
+  tenant may write it. The only value is `true`.
+
+  Any tenant's engine can then change every row that the domain's other conditions
+  allow. A table that has a tenant column declares it as `tenant_field` instead.
+
+  ## Examples
+
+      defwrite_shared true
+  """
+  defmacro defwrite_shared(value) do
+    quote do
+      @overlay_write_scope {:shared, unquote(value)}
+    end
+  end
+
+  @doc """
+  Defines `writes.scope.may_leave`: the fields that an update may take out of the
+  domain's required conditions.
+
+  ## Examples
+
+      defwrite_may_leave [:status]
+  """
+  defmacro defwrite_may_leave(fields) do
+    quote do
+      @overlay_write_scope {:may_leave, unquote(fields)}
     end
   end
 

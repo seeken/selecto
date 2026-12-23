@@ -485,7 +485,8 @@ way: the child is their root.
 
 A root that declares no tenant takes a bound one for its children alone. Name the
 column, as in `Selecto.with_tenant(engine, %{tenant_id: 8, tenant_field: "tenant_id"})`;
-without a name it is `tenant_id`, and `with_tenant(engine, 8)` raises. Each child is
+without a name it is `tenant_id`, and `with_tenant(engine, 8)` raises, except on a
+[shared table](#a-table-that-all-tenants-share). Each child is
 limited on the column of that name, if it has one, and on the tenant column that it
 declares itself. The root must be limited too, as for a read: unless the host
 filters the orders as well, such as with `host_filter/2` on their column, an update,
@@ -496,7 +497,68 @@ values than the tenant holds the write to the tenant's rows. An insert that give
 tenant's column another tenant's value is refused with `:tenant_mismatch`; one that
 gives the tenant, or no value for that column, is written. A tenant on a column that
 the root has not got binds no write, nor an insert unless the tenant's required
-filters govern it.
+filters govern it. The next section has the exception.
+
+### A table that all tenants share
+
+A table without a tenant column, such as a price list or a set of units, has nothing
+that could limit a write to the engine's tenant, so the write is refused with
+`:missing_tenant_scope`. If every tenant may change the table, its domain says so:
+
+```elixir
+writes: %{scope: %{shared: true}}
+```
+
+**Any tenant's engine can then change every row of the table that the other
+conditions allow.** Use it only where the table has no tenant column. The domain's
+and the host's required conditions, rules, capabilities, expected counts and the
+tenant of referenced rows hold as before, and the tenant of a
+[database context](db_context.md) is still compared with the engine's.
+
+The value is `true` and nothing else. Beside `source.tenant_field`,
+`writes.scope.tenant` or `tenant_required` it is refused with `:invalid_domain`;
+`may_leave` may stand beside it. Only the domain can say it, not an operation, a
+context, an option or a request. Reads do not change: one of such a root under a
+tenant's engine is refused as before.
+
+In a nested write each child follows its own domain. Below a shared root, a child
+with a tenant field is limited to the engine's tenant. A child without one is refused
+with `:missing_tenant_scope` unless its own domain has the mark too. Below a parent that is limited
+to the tenant, its key holds the children, marked or not.
+
+**A table that has a tenant column declares it as `tenant_field`**, also when only a
+row-level policy of the database reads that column. Without the declaration the
+tenant's engine cannot write it:
+
+```elixir
+# create policy own on items
+#   using (tenant_id = current_setting('app.tenant_id', true))
+runtime =
+  Selecto.DBContext.configure!(SelectoDBPostgreSQL.Adapter, pool,
+    allowed_roles: ["app_user"],
+    allowed_settings: ["app."],
+    tenant_binding: %{setting: "app.tenant_id"}
+  )
+
+engine =
+  domain
+  |> Selecto.configure!(runtime)
+  |> Selecto.with_tenant(%{tenant_id: "customer-a"})
+
+engine
+|> Selecto.write()
+|> SelectoUpdato.filter({"id", 42})
+|> SelectoUpdato.update(%{name: "New"})
+|> SelectoUpdato.execute(
+  db_context: [role: "app_user", settings: %{"app.tenant_id" => "customer-a"}]
+)
+# The domain names no tenant column: {:error, %{type: :missing_tenant_scope}}
+# With source: %{tenant_field: :tenant_id, ...}: {:ok, _}
+```
+
+Add `:tenant_id` to the source's `fields` and `columns` and name it as its
+`tenant_field`. The mark would let the write through as well, but then the policy
+alone keeps the tenants apart.
 
 ### References to other relations
 

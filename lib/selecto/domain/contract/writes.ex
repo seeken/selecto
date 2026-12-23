@@ -398,6 +398,17 @@ defmodule Selecto.Domain.Contract.Writes do
     end
   end
 
+  @doc false
+  def validate_shared(errors, domain) do
+    case WriteScope.shared(domain) do
+      {:error, message} ->
+        [Core.error(:invalid_domain, [:writes, :scope, :shared], message) | errors]
+
+      {:ok, _shared?} ->
+        errors
+    end
+  end
+
   defp validate_tenant_required(errors, tenant) do
     case Core.map_value(tenant, :required) do
       nil ->

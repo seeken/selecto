@@ -105,7 +105,11 @@ defmodule SelectoUpdato.NestedGraph do
              %Limits.Graph{root_filters: root_filters},
              &%{&1 | root_filters: root_filters}
            )
-           |> limit_children(root_operation, contract, nil),
+           |> limit_children(root_operation, contract, nil)
+           |> Keyword.put(
+             :shared_parent?,
+             contract.scope[:shared] == true and not is_nil(context_value(context, :tenant_id))
+           ),
          {:ok, child_nodes} <-
            compile_relationships(
              operation.domain,
@@ -352,6 +356,7 @@ defmodule SelectoUpdato.NestedGraph do
              path
            ),
          {:ok, child_domain, child_contract, limits} <- child_domain(spec, opts, path),
+         opts = Keyword.update!(opts, :shared_parent?, &(&1 and tenantless?(child_contract))),
          :ok <- readonly_child(child_contract, relationship, parent_operation, path),
          {:ok, strategy} <- strategy(spec, parent_operation, representation, path),
          delete_missing? = strategy == :sync and delete_missing?(spec, representation),
@@ -361,6 +366,7 @@ defmodule SelectoUpdato.NestedGraph do
            limit_by_engine(written?, child_domain, child_contract, limits, opts, path),
          child = %Operation{domain: child_domain, filters: [], limits: limits},
          :ok <- required_tenant(written?, child, child_contract, opts),
+         :ok <- shared_child(written?, child_contract, opts, path),
          {:ok, child_required} <- QueryEnforcement.compile(child, child_contract),
          {:ok, child_key} <- child_key(spec, path),
          {:ok, child_relation} <- relation([], child_contract, path),
@@ -967,6 +973,32 @@ defmodule SelectoUpdato.NestedGraph do
         SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts),
       SelectoUpdato.WriteContract.relation_name(contract.source)
     )
+  end
+
+  # Below a table that all tenants share, no key ties a row to the bound tenant. A
+  # child there names its own tenant or is shared itself.
+  defp shared_child(written?, contract, opts, path) do
+    if written? and opts[:shared_parent?] and contract.scope[:shared] != true do
+      {:error,
+       Error.new(
+         :missing_tenant_scope,
+         "nothing limits the rows of #{inspect(Enum.map_join(path, ".", &to_string/1))} to the " <>
+           "tenant, as all tenants share the table above; declare the child's tenant_field or, " <>
+           "if all tenants share its table too, set writes.scope.shared in its domain",
+         details: %{
+           code: :missing_tenant_scope,
+           reason: :child_of_shared_table,
+           path: path
+         }
+       )}
+    else
+      :ok
+    end
+  end
+
+  defp tenantless?(contract) do
+    is_nil(ContractCore.map_value(contract.source, :tenant_field)) and
+      is_nil(get_in(contract.scope, [:tenant, :field]))
   end
 
   # The required filters of the engine's tenant hold every child that is written, in

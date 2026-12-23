@@ -72,7 +72,7 @@ defmodule SelectoUpdato.WriteContract do
     :expected_cardinality,
     :conflict_targets
   ]
-  @known_scope_keys [:tenant, :may_leave]
+  @known_scope_keys [:tenant, :may_leave, :shared]
   @known_tenant_scope_keys [:required, :field, :tenant_field, :satisfied_by, :sources]
   @known_tenant_scope_sources [:trusted_context, :prefix, :filter, :payload]
   @default_tenant_scope_sources [:trusted_context, :prefix]
@@ -441,6 +441,7 @@ defmodule SelectoUpdato.WriteContract do
     %{}
     |> maybe_put_scope_value(:tenant, tenant)
     |> maybe_put_scope_value(:may_leave, may_leave)
+    |> maybe_put_scope_value(:shared, if(config_value(scope, :shared) == true, do: true))
   end
 
   defp normalize_tenant_scope_spec(spec) do
@@ -889,6 +890,14 @@ defmodule SelectoUpdato.WriteContract do
         |> validate_unknown_keys([:writes, :scope], scope, @known_scope_keys)
         |> validate_tenant_scope_shape(scope, domain)
         |> validate_may_leave(scope, domain)
+        |> validate_shared(domain)
+    end
+  end
+
+  defp validate_shared(errors, domain) do
+    case Selecto.Domain.WriteScope.shared(domain) do
+      {:ok, _shared?} -> errors
+      {:error, message} -> [{[:writes, :scope, :shared], message} | errors]
     end
   end
 

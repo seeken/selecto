@@ -28,6 +28,43 @@ defmodule Selecto.Domain.WriteScope do
     end
   end
 
+  @doc false
+  # `writes.scope.shared`: all tenants share the table, so a write that a tenant is
+  # bound to may change it without a tenant condition. A domain that names a tenant
+  # of its rows, or requires one, cannot say so.
+  @spec shared(term()) :: {:ok, boolean()} | {:error, String.t()}
+  def shared(domain) do
+    writes = Core.map_value(domain, :writes)
+    scopes = Enum.map([:scopes, :scope], &Core.map_value(writes, &1))
+
+    marks =
+      for scope <- scopes,
+          (mark = Core.fetch_map_value(scope, :shared)) != :__missing__,
+          do: mark
+
+    cond do
+      marks == [] ->
+        {:ok, false}
+
+      Enum.any?(marks, &(&1 != true)) ->
+        {:error, "writes.scope.shared can only be true"}
+
+      tenant_declared?(domain, scopes) ->
+        {:error,
+         "writes.scope.shared cannot stand beside source.tenant_field, writes.scope.tenant " <>
+           "or tenant_required"}
+
+      true ->
+        {:ok, true}
+    end
+  end
+
+  defp tenant_declared?(domain, scopes) do
+    not is_nil(domain |> Core.map_value(:source) |> Core.map_value(:tenant_field)) or
+      Enum.any?(scopes, &(not is_nil(Core.map_value(&1, :tenant)))) or
+      Selecto.Tenant.domain_requirement(domain) == {:ok, true}
+  end
+
   defp check([_ | _] = fields, scope, source) do
     names = if List.improper?(fields), do: [nil], else: Enum.map(fields, &name/1)
     declared = source |> Core.relation_fields() |> Enum.map(&to_string/1)
