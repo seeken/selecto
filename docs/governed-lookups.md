@@ -40,6 +40,10 @@ A definition cannot return or search a field that the target withholds with
 `Selecto.Error` with the code `:invalid_co_domain`. The same holds for a field
 that the target does not have.
 
+Where the source domain describes the target itself, `Selecto.configure/3` already
+refuses such a declaration: see
+[Withheld fields](domain_schema_v1.md#withheld-fields).
+
 Return only `results` to the browser; the returned `query` is host-side metadata.
 `Selecto.CoDomain.plan/5` builds the same query without executing it. Target
 required filters are retained and host scope is conjoined. Lookup text is

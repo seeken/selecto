@@ -122,6 +122,13 @@ defmodule Selecto.Domain.Redaction do
 
   def at(_domain, _path, relation), do: relation
 
+  @doc "The relation that a path of association names reaches; `[]` is the source."
+  @spec relation(term(), [atom() | String.t()]) :: {:ok, term()} | :error
+  def relation(domain, path) do
+    with {:ok, _hops, relation} <- walk(domain, Core.map_value(domain, :source), path),
+         do: {:ok, relation}
+  end
+
   @doc "Whether the domain's own list withholds `field`, a full path."
   @spec withheld?(term(), String.t()) :: boolean()
   def withheld?(domain, field) when is_binary(field) do

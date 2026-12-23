@@ -128,6 +128,7 @@ defmodule Selecto.Configuration do
     # Whatever :validate says: an entry that names no field would leave the
     # field it was meant for readable.
     domain = Selecto.Domain.Redaction.normalize!(domain)
+    :ok = Selecto.Domain.LookupVisibility.check!(domain)
 
     # Validate and build metadata before acquiring a connection. Invalid
     # declarations must not open an adapter-owned resource on their way out.

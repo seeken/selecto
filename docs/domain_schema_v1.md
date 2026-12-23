@@ -501,6 +501,17 @@ related-row filter and a collection read a field on the path that leads to it. A
 query member reads a schema by its id, on no path, so only the relation's own
 list applies to it.
 
+A lookup must not name a withheld field, since it hands back the field's values or
+tells which row has them. `Selecto.configure/3` refuses a domain, also under
+`validate: false`, whose choice source (`value_source`, `caption_source`,
+`description_source`, `value_field`, `label_field`, `description_field`), column
+`reference` (`value_source`, `caption_source`, `caption_field`) or co-domain (its
+`result` and `search` fields) names a field that is redacted, hidden or `internal`.
+Fields of another domain are checked where this one describes it: by its own name,
+or as a schema with that key or table. A host that withholds more fields for one
+role or request calls `Selecto.Domain.drop_withheld_lookups/1` on the narrowed
+domain, and the reader loses those lookups instead of the domain.
+
 A computed or custom column that reads a withheld column stays a field, which is
 how a masked value is published, and so does an `association_aggregate` over one
 or a measure in `ratio_measures`: the author of the domain decides what they show.

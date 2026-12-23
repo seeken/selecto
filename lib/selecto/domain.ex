@@ -686,6 +686,25 @@ defmodule Selecto.Domain do
   defdelegate redacted_fields(relation), to: Selecto.Domain.ContractExport
 
   @doc """
+  The domain without the lookups that name a field it withholds.
+
+  `Selecto.configure/3` refuses a domain with a choice source, a column's
+  `reference` or a co-domain that names such a field. A host that withholds more
+  fields for one role or request, by an overlay or in its own code, calls this on
+  the narrowed domain, so that the reader loses those lookups and not the whole
+  domain. The `choice_source` of a column that names a dropped source goes too,
+  and so does an action with an input that looks up a dropped co-domain. Any other
+  domain is returned as it is.
+
+      domain
+      |> Map.update(:redact_fields, ["owner.email"], &["owner.email" | &1])
+      |> Selecto.Domain.drop_withheld_lookups()
+      |> Selecto.configure!(repo)
+  """
+  @spec drop_withheld_lookups(map()) :: map()
+  defdelegate drop_withheld_lookups(domain), to: Selecto.Domain.LookupVisibility, as: :drop
+
+  @doc """
   Composes an authored domain with one or more domain overlays.
 
   This is the Stage 2 composition boundary. It is opt-in and does not participate
