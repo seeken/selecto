@@ -356,29 +356,25 @@ defmodule Selecto.FieldResolver do
     end
   end
 
-  # The field "join.field" names in one join, without building the field map
-  # of every join. When no join name contains a dot, the only entry of the
-  # full map under a one-dot key "join.field" is that join's own field
-  # (another join's names would need a dot to match, and its path names,
-  # "parent.join.field", have two or more), and join entries take precedence
-  # over source and CTE entries. So with exactly one join of that name, this
-  # entry is the one get_available_fields/1 would return. Anything else takes
-  # the general path.
+  # The field "path.field" names in one join, without building the field map of
+  # every join. A path is that of a join the domain declares, or the id of one
+  # that the query added; when no such id contains a dot, the one join with that
+  # path has the only entry of the full map under this name, and join entries take
+  # precedence over source and CTE entries. Anything else takes the general path.
   defp join_field(selecto, join_name, field_name)
        when is_binary(join_name) and is_binary(field_name) do
     joins = selecto.config.joins
+    {steps, [field_name]} = Enum.split(String.split("#{join_name}.#{field_name}", "."), -1)
 
     with true <- is_map(joins),
-         false <- String.contains?(join_name, ".") or String.contains?(field_name, "."),
-         [{key, config}] <- joins_named(joins, join_name),
-         false <- renamed_nested?(key, config),
+         [{key, config}] <- joins_at(joins, steps),
          field_config when not is_nil(field_config) <-
            last_join_field(
              join_fields(selecto, key, config),
              field_name,
              declared_prefix(config)
            ) do
-      {:ok, join_field_info(key, field_name, "#{key}.#{field_name}", field_config)}
+      {:ok, join_field_info(key, field_name, Enum.join(steps ++ [field_name], "."), field_config)}
     else
       _ -> :error
     end
@@ -386,18 +382,30 @@ defmodule Selecto.FieldResolver do
 
   defp join_field(_selecto, _join_name, _field_name), do: :error
 
-  # The joins named `join_name`, or none when any join name contains a dot.
-  defp joins_named(joins, join_name) do
-    Enum.reduce_while(joins, [], fn {key, _config} = join, named ->
-      name = to_string(key)
+  # The joins at `steps`, or none when the id of a join that the query added
+  # leaves that to the general path.
+  defp joins_at(joins, steps) do
+    Enum.reduce_while(joins, [], fn
+      {_key, %{join_path: path}} = join, found ->
+        {:cont, if(same_path?(path, steps), do: [join | found], else: found)}
 
-      cond do
-        String.contains?(name, ".") -> {:halt, []}
-        name == join_name -> {:cont, [join | named]}
-        true -> {:cont, named}
-      end
+      {key, _config} = join, found ->
+        name = to_string(key)
+
+        cond do
+          String.contains?(name, ".") or match?([_, _ | _], steps) -> {:halt, []}
+          steps == [name] -> {:cont, [join | found]}
+          true -> {:cont, found}
+        end
     end)
   end
+
+  defp same_path?([], []), do: true
+
+  defp same_path?([id | ids], [step | steps]),
+    do: to_string(id) == step and same_path?(ids, steps)
+
+  defp same_path?(_path, _steps), do: false
 
   # The source field a plain name resolves to, without building the field map
   # of every join. Join and CTE field names are always qualified
@@ -516,27 +524,17 @@ defmodule Selecto.FieldResolver do
     end
   end
 
-  # The names a join goes by: its id, and its path from the root. A nested
-  # join that shares its name with another has a generated id, which only the
-  # SQL uses, so its path is its one name.
-  defp join_names(_joins, join_name, %{join_path: path} = join_config) do
-    name = Enum.map_join(path, ".", &to_string/1)
+  # A join that the domain declares goes by its path from the root. The id of a
+  # nested one is its name in the SQL only.
+  defp join_names(_joins, _join_name, %{join_path: path}),
+    do: [Enum.map_join(path, ".", &to_string/1)]
 
-    if renamed_nested?(join_name, join_config),
-      do: [name],
-      else: Enum.uniq(["#{join_name}", name])
-  end
-
+  # One that a query added goes by the id it was given there.
   defp join_names(joins, join_name, _join_config),
     do: Enum.uniq(["#{join_name}", joins |> join_path(join_name) |> Enum.join(".")])
 
-  defp renamed_nested?(join_name, %{join_path: [_, _ | _] = path}),
-    do: to_string(List.last(path)) != to_string(join_name)
-
-  defp renamed_nested?(_join_name, _join_config), do: false
-
   # A domain's join registers each field under its whole path from the root
-  # too ("assignee.manager.name").
+  # ("assignee.manager.name").
   defp declared_prefix(%{join_path: path}), do: Enum.map_join(path, ".", &to_string/1) <> "."
   defp declared_prefix(_join_config), do: nil
 

@@ -41,11 +41,15 @@ defmodule Selecto.RetargetPathTest do
     assert error.code == :unknown_association
 
     assert error.message ==
-             "join manager is ambiguous: use assignee.manager, reviewer.manager"
+             "join manager is nested: use its path, assignee.manager or reviewer.manager"
   end
 
-  test "a unique nested join is still reached by its own name", %{db: db} do
-    assert db |> configure(%{assignee: @nested}) |> names("manager") == ["Bob"]
+  test "the id of the only nested join of that name is refused too", %{db: db} do
+    query = configure(db, %{assignee: @nested})
+    error = assert_raise Retarget.Error, fn -> Selecto.retarget(query, :manager) end
+    assert error.code == :unknown_association
+    assert error.message == "join manager is nested: use its path, assignee.manager"
+    assert names(query, "assignee.manager") == ["Bob"]
   end
 
   test "only the target's own join is bound by the tenant of the retarget", %{db: db} do

@@ -678,7 +678,7 @@ defmodule Selecto.TenantRuleTest do
     assert answer(fn -> Selecto.filter(reader, {"onward.id", 1}) end) == :ok
 
     for read <- [
-          &Selecto.filter(&1, {"parent.id", 1}),
+          &Selecto.filter(&1, {"onward.parent.id", 1}),
           &Selecto.filter(&1, Expr.related_exists("onward.parent")),
           &(&1 |> Selecto.retarget("onward.parent") |> Selecto.select(["id"]))
         ] do

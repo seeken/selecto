@@ -13,9 +13,9 @@ defmodule Selecto.Domain.Shared.JoinAliases do
 
   def all(source, schemas, joins), do: walk(joins, source, schemas, source, [])
 
-  # Complete paths own their namespace before established local aliases. A
-  # repeated local name is ambiguous even when only one target has a field.
-  def index({__MODULE__, _source, _projection, _full, _local, _namespaces} = index), do: index
+  # The joins by the complete path that names their fields. The id of a nested
+  # join names none, and it hides a schema of that id.
+  def index({__MODULE__, _source, _projection, _namespaces, _ids} = index), do: index
 
   def index(normalized) do
     joins =
@@ -28,29 +28,35 @@ defmodule Selecto.Domain.Shared.JoinAliases do
         Map.merge(join, %{field_entries: entries, fields: fields})
       end)
 
-    full = Enum.group_by(joins, &Enum.join(&1.join_path, "."))
-    local = Enum.group_by(joins, &MapHelpers.field_id(&1.id))
+    namespaces = Enum.group_by(joins, &Enum.join(&1.join_path, "."))
+    ids = for %{join_path: [_, _ | _] = path} <- joins, uniq: true, do: List.last(path)
 
-    {__MODULE__, Map.get(normalized, :source), Map.get(normalized, :projection, %{}), full, local,
-     Map.merge(local, full)}
+    {__MODULE__, Map.get(normalized, :source), Map.get(normalized, :projection, %{}), namespaces,
+     ids}
   end
 
   def source(normalized), do: normalized |> index() |> elem(1)
-  def namespaces(normalized), do: normalized |> index() |> elem(5)
+  def namespaces(normalized), do: normalized |> index() |> elem(3)
 
   def claimed_field?(normalized, field) do
     field = MapHelpers.field_id(field)
 
-    Enum.any?(namespaces(normalized), fn {id, _joins} -> String.starts_with?(field, id <> ".") end)
+    index = index(normalized)
+
+    Enum.any?(namespaces(index), fn {id, _joins} -> String.starts_with?(field, id <> ".") end) or
+      nested_id?(index, field)
   end
+
+  defp nested_id?(index, field),
+    do: Enum.any?(elem(index, 4), &String.starts_with?(field, &1 <> "."))
 
   def lookup(normalized, field) do
     field = MapHelpers.field_id(field)
     index = index(normalized)
 
-    case matching_namespace(elem(index, 3), field) || matching_namespace(elem(index, 4), field) do
+    case index |> namespaces() |> matching_namespace(field) do
       nil ->
-        :error
+        if nested_id?(index, field), do: {:error, :field_not_found}, else: :error
 
       {id, [join]} ->
         suffix = String.replace_prefix(field, id <> ".", "")
@@ -130,13 +136,10 @@ defmodule Selecto.Domain.Shared.JoinAliases do
 
       if is_map(config) and not is_nil(target) and is_map(relation) do
         join_path = path ++ [MapHelpers.field_id(id)]
-        full = Enum.join(join_path, ".")
-        aliases = Enum.uniq([full, MapHelpers.field_id(id)])
 
         entry = %{
           id: id,
           join_path: join_path,
-          aliases: aliases,
           relation: relation,
           source_path: source_path,
           config: config

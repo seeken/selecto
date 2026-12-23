@@ -117,9 +117,8 @@ defmodule Selecto.HiddenPathsTest do
       assert_readable(query, "people.name")
     end
 
-    test "hides the short name of a nested join with it", %{db: db} do
-      assert [["two"], ["one"]] =
-               domain() |> configure(db) |> Selecto.select(["last_order.title"]) |> rows()
+    test "hides a nested join's field, whose short name is unknown anyway", %{db: db} do
+      refute_selectable(configure(domain(), db), "last_order.title")
 
       query = configure(redact(domain(), ["buyer.last_order.title"]), db)
       refute_readable(query, "buyer.last_order.title")
@@ -295,7 +294,7 @@ defmodule Selecto.HiddenPathsTest do
     assert names.(["buyer.email"]) == ["buyer.email"]
 
     assert names.(["buyer.last_order.title"]) ==
-             ["buyer.last_order.title", "last_order.title", "orders.title"]
+             ["buyer.last_order.title", "orders.title"]
   end
 
   test "a co-domain follows the path of its target" do

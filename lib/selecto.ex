@@ -1242,7 +1242,7 @@ defmodule Selecto do
       # Retarget from events to orders while preserving event filters
       selecto
       |> Selecto.filter([{"event_id", 123}])
-      |> Selecto.retarget(:orders)
+      |> Selecto.retarget("attendees.orders")
       |> Selecto.select(["product_name", "quantity"])
 
   ## Options

@@ -88,7 +88,7 @@ defmodule Selecto.FieldPathTest do
     test "is no available field and has the usual error", %{db: db} do
       query = configure(db, %{assignee: %{type: :left, joins: @manager}})
 
-      assert names(query) == ["assignee.manager.name", "assignee.name", "manager.name"]
+      assert names(query) == ["assignee.manager.name", "assignee.name"]
 
       assert {:error, %Selecto.Error{type: :field_resolution_error} = error} =
                FieldResolver.resolve_field(query, "assignee.manager.manager.name")
@@ -135,7 +135,7 @@ defmodule Selecto.FieldPathTest do
     end
   end
 
-  test "a root join keeps its name beside a nested one, and a unique one its short form",
+  test "a root join keeps its name beside a nested one, whose id names nothing",
        %{db: db} do
     beside =
       configure(db, %{assignee: %{type: :left, joins: @manager}, manager: %{type: :left}})
@@ -143,7 +143,19 @@ defmodule Selecto.FieldPathTest do
     assert rows(beside, ["manager.name", "assignee.manager.name"]) == [["Ann", "Bob"]]
 
     alone = configure(db, %{assignee: %{type: :left, joins: @manager}})
-    assert rows(alone, ["manager.name"]) == [["Bob"]]
+
+    for build <- [
+          &Selecto.select(&1, "manager.name"),
+          &Selecto.filter(&1, {"manager.name", "Bob"}),
+          &Selecto.filter(&1, {"id", {:ref, "manager.id"}}),
+          &Selecto.order_by(&1, "manager.name"),
+          &Selecto.group_by(&1, "manager.name"),
+          &Selecto.retarget(&1, "manager")
+        ] do
+      assert {:refused, _message} = attempt(fn -> build.(alone) end)
+    end
+
+    assert Selecto.field(alone, "manager.name") == nil
   end
 
   defp nested(joins), do: put_in(joins, [:manager, :joins], @manager)

@@ -131,9 +131,14 @@ defmodule Selecto.RetargetTest do
       end
     end
 
-    test "a join id resolves to its path in the join tree" do
-      assert Retarget.get_retarget_config(Selecto.retarget(configure(), :orders)).path ==
-               "attendees.orders"
+    test "a root join is named by its id, a nested one by its path" do
+      path = &Retarget.get_retarget_config(Selecto.retarget(configure(), &1)).path
+      assert path.(:attendees) == "attendees"
+      assert path.("attendees.orders") == "attendees.orders"
+
+      for nested <- [:orders, "orders", :product] do
+        assert error_code(fn -> path.(nested) end) == :unknown_association
+      end
     end
 
     test "compiles the context as a subquery over the original joins" do
@@ -165,7 +170,7 @@ defmodule Selecto.RetargetTest do
       {sql, _params} =
         configure()
         |> Selecto.filter({"region", "west"})
-        |> Selecto.retarget(:orders, strategy: :exists)
+        |> Selecto.retarget("attendees.orders", strategy: :exists)
         |> Selecto.select(["order_id"])
         |> sql()
 
@@ -178,7 +183,7 @@ defmodule Selecto.RetargetTest do
     test "groups and aggregates at the target grain" do
       {sql, _params} =
         configure()
-        |> Selecto.retarget(:orders)
+        |> Selecto.retarget("attendees.orders")
         |> Selecto.select(["product.name", {:count, "*"}])
         |> Selecto.group_by(["product.name"])
         |> sql()
@@ -192,7 +197,7 @@ defmodule Selecto.RetargetTest do
     test "pre_retarget_filter adds to the context and post_retarget_filter to the target" do
       retargeted =
         configure()
-        |> Selecto.retarget(:orders)
+        |> Selecto.retarget("attendees.orders")
         |> Selecto.pre_retarget_filter({"region", "east"})
         |> Selecto.post_retarget_filter({"total", {:gt, 5}})
 
@@ -213,7 +218,7 @@ defmodule Selecto.RetargetTest do
 
     test "query filters refuse a retargeted query so it cannot scope writes" do
       assert_raise ArgumentError, ~r/retarget context/, fn ->
-        configure() |> Selecto.retarget(:orders) |> Selecto.query_filters()
+        configure() |> Selecto.retarget("attendees.orders") |> Selecto.query_filters()
       end
     end
   end
@@ -226,13 +231,19 @@ defmodule Selecto.RetargetTest do
                :unknown_association
 
       assert error_code(fn ->
-               configure() |> Selecto.retarget(:orders) |> Selecto.retarget(:product)
+               configure()
+               |> Selecto.retarget("attendees.orders")
+               |> Selecto.retarget("attendees.orders.product")
              end) == :invalid_query
 
-      assert error_code(fn -> Selecto.retarget(configure(), :orders, strategy: :join) end) ==
+      assert error_code(fn ->
+               Selecto.retarget(configure(), "attendees.orders", strategy: :join)
+             end) ==
                :invalid_query
 
-      assert error_code(fn -> Selecto.retarget(configure(), :orders, preserve_filters: false) end) ==
+      assert error_code(fn ->
+               Selecto.retarget(configure(), "attendees.orders", preserve_filters: false)
+             end) ==
                :invalid_query
     end
 
@@ -241,7 +252,7 @@ defmodule Selecto.RetargetTest do
         Map.put(domain(), :retarget, %{targets: %{"attendees.orders" => %{label: "Orders"}}})
         |> configure()
 
-      assert Retarget.get_retarget_config(Selecto.retarget(governed, :orders)).path ==
+      assert Retarget.get_retarget_config(Selecto.retarget(governed, "attendees.orders")).path ==
                "attendees.orders"
 
       assert error_code(fn -> Selecto.retarget(governed, :attendees) end) ==
@@ -254,7 +265,7 @@ defmodule Selecto.RetargetTest do
         })
         |> configure()
 
-      assert error_code(fn -> Selecto.retarget(invalid_default, :orders) end) ==
+      assert error_code(fn -> Selecto.retarget(invalid_default, "attendees.orders") end) ==
                :invalid_retarget
     end
   end
@@ -279,7 +290,7 @@ defmodule Selecto.RetargetTest do
         |> configure()
         |> Selecto.Tenant.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
         |> Selecto.Tenant.apply_tenant_scope()
-        |> Selecto.retarget(:orders)
+        |> Selecto.retarget("attendees.orders")
         |> Selecto.select(["order_id"])
         |> sql()
 
@@ -295,7 +306,7 @@ defmodule Selecto.RetargetTest do
         |> configure()
         |> Selecto.Tenant.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
         |> Selecto.Tenant.apply_tenant_scope()
-        |> Selecto.retarget(:orders)
+        |> Selecto.retarget("attendees.orders")
         |> Selecto.filter({"total", {:gt, 5}})
         |> Selecto.select(["order_id"])
         |> sql()
@@ -310,7 +321,7 @@ defmodule Selecto.RetargetTest do
     test "an attached tenant that was never applied is bound through a retarget" do
       # the engine tenant binds the origin root, so the retarget
       # context and a tenant-scoped target both carry it.
-      for target <- [:orders, :product] do
+      for target <- ["attendees.orders", "attendees.orders.product"] do
         {sql, params} =
           tenant_domain()
           |> configure()
@@ -330,7 +341,8 @@ defmodule Selecto.RetargetTest do
         |> configure()
         |> Selecto.Tenant.require_tenant_filter({"region", "west"})
 
-      assert error_code(fn -> Selecto.retarget(scoped, :orders) end) == :missing_tenant_scope
+      assert error_code(fn -> Selecto.retarget(scoped, "attendees.orders") end) ==
+               :missing_tenant_scope
     end
 
     test "a target without a tenant field is bounded by the context" do
@@ -338,7 +350,7 @@ defmodule Selecto.RetargetTest do
         tenant_domain()
         |> configure()
         |> Selecto.Tenant.require_tenant_filter({"tenant_id", 7})
-        |> Selecto.retarget(:product)
+        |> Selecto.retarget("attendees.orders.product")
         |> Selecto.select(["name"])
         |> sql()
 

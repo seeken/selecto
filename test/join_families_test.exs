@@ -140,7 +140,7 @@ defmodule Selecto.JoinFamiliesTest do
         domain(%{type: :star_dimension, display_field: :name, alias: "buyer"}, %{
           where: %{active: true}
         })
-        |> compile(SelectoDBPostgreSQL.Adapter, ["id", "buyer.name"])
+        |> compile(SelectoDBPostgreSQL.Adapter, ["id", "customer.name"])
 
       assert sql =~ ~s(left join customers buyer on buyer."id" = selecto_root."customer_id")
       assert sql =~ ~s(buyer."tenant_id" = selecto_root."tenant_id")

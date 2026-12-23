@@ -143,14 +143,14 @@ defmodule Selecto.StrictFanoutAggregateTest do
 
   test "an aggregate on a to-one ancestor above a many join is refused" do
     query()
-    |> Selecto.select([{:sum, "team.total"}, "members.name"])
+    |> Selecto.select([{:sum, "team.total"}, "team.members.name"])
     |> refused(:sum, :members)
   end
 
   test "nested many joins also duplicate root rows" do
     query()
     |> Selecto.select({:sum, "total"})
-    |> Selecto.order_by("members.name")
+    |> Selecto.order_by("team.members.name")
     |> refused(:sum, :members)
   end
 
@@ -387,7 +387,7 @@ defmodule Selecto.StrictFanoutAggregateTest do
 
     test "a nested many join is on its own children's path only" do
       # members hangs below team: its rows repeat team and root, not itself.
-      assert :ok = guard(query(), %{selected: [{:sum, "members.id"}]}, [:team, :members])
+      assert :ok = guard(query(), %{selected: [{:sum, "team.members.id"}]}, [:team, :members])
 
       guard_refused(query(), %{selected: [{:sum, "team.total"}]}, :sum, :members, [
         :team,

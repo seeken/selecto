@@ -23,10 +23,10 @@ defmodule Selecto.Retarget do
 
   ## Target paths
 
-  A target is a dotted join path from the root (`"attendees.orders"`) or a
-  join id (`:orders`) of the domain's join tree. An id is the root's own join
-  of that name, or else the only nested one. Each hop keeps
-  its declared join semantics. The target must be a table-backed relation
+  A target is the join path from the root (`"attendees.orders"`), which for a
+  join of the root is its id (`:attendees`). A domain may declare a short name
+  for a longer path (`Selecto.PathAliases`). Each hop keeps its declared join
+  semantics. The target must be a table-backed relation
   whose primary key is one of its fields.
 
   ## Domain governance
@@ -591,8 +591,7 @@ defmodule Selecto.Retarget do
     end
   end
 
-  # A join id names its position in the tree; a dotted path must follow the
-  # tree from the root.
+  # A path of join ids follows the tree from the root.
   defp resolve_path!(domain, target) do
     joins = Map.get(domain, :joins, %{})
 
@@ -600,20 +599,15 @@ defmodule Selecto.Retarget do
       case target do
         atom when is_atom(atom) and not is_nil(atom) -> [to_string(atom)]
         string when is_binary(string) -> String.split(string, ".")
-        _ -> fail!(:invalid_query, "retarget requires a join id or join path")
+        _ -> fail!(:invalid_query, "retarget requires a join path")
       end
 
     unless Enum.all?(segments, &(&1 =~ ~r/\A[A-Za-z_][A-Za-z0-9_]*\z/)) do
-      fail!(:invalid_query, "retarget requires a join id or join path")
+      fail!(:invalid_query, "retarget requires a join path")
     end
 
-    case segments do
-      [single] ->
-        resolve_single_join!(joins, single)
-
-      many ->
-        follow_joins!(joins, many, [])
-    end
+    refuse_nested_id!(joins, segments)
+    follow_joins!(joins, segments, [])
   end
 
   defp follow_joins!(_joins, [], acc), do: Enum.reverse(acc)
@@ -916,30 +910,23 @@ defmodule Selecto.Retarget do
   end
 
   # The root's own join of that name, or the one nested join that has it.
-  defp resolve_single_join!(joins, single) do
-    paths = join_paths(joins, single, [])
+  # The id of a nested join is no path. The message names the paths that end in it.
+  defp refuse_nested_id!(joins, [id]) do
+    paths = join_paths(joins, id, [])
 
-    case {Enum.find(paths, &match?([_id], &1)), paths} do
-      {nil, []} ->
-        fail!(:unknown_association, "unknown join #{single}", path: single)
+    if paths != [] and not Enum.any?(paths, &match?([_root], &1)) do
+      names =
+        paths |> Enum.map(&Enum.map_join(&1, ".", fn id -> to_string(id) end)) |> Enum.sort()
 
-      {nil, [path]} ->
-        path
-
-      {nil, paths} ->
-        names =
-          paths |> Enum.map(&Enum.map_join(&1, ".", fn id -> to_string(id) end)) |> Enum.sort()
-
-        fail!(
-          :unknown_association,
-          "join #{single} is ambiguous: use #{Enum.join(names, ", ")}",
-          path: single
-        )
-
-      {root, _paths} ->
-        root
+      fail!(
+        :unknown_association,
+        "join #{id} is nested: use its path, #{Enum.join(names, " or ")}",
+        path: id
+      )
     end
   end
+
+  defp refuse_nested_id!(_joins, _path), do: :ok
 
   defp find_next_association_path(domain, association, to_schema, from_schema, visited, name) do
     case find_association_path(

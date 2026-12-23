@@ -424,8 +424,8 @@ resolved against the target relation.
 
 Complete join paths own their field namespace. A child that reuses a root
 lookup name has a distinct execution alias and cannot replace the root's
-lookup. Unambiguous established local aliases remain available alongside full
-paths; bounded self-joins do not create dependency cycles merely by revisiting
+lookup. The id of a nested join names no field without its path, unless the
+domain declares it as a [path alias](#path-aliases). Bounded self-joins do not create dependency cycles merely by revisiting
 a schema. Generated aliases for repeated names are short and avoid declared
 join IDs, independently of public path lengths.
 
@@ -495,9 +495,8 @@ A field is withheld from every query in one of two places:
   `redact_fields: ["buyer.email"]`, `seller.email` is still a field although both
   associations reach `customers`, and so is `buyer.partner.email`.
 
-A path also withholds the other names of the same join: the short name of a
-nested join (`last_order.title` for `buyer.last_order.title`), and a `through`
-list written out (`lines.item.label` for `items.label`). A retargeted query, a
+A path also withholds the same join where a `through` list is written out
+(`lines.item.label` for `items.label`). A retargeted query, a
 related-row filter and a collection read a field on the path that leads to it. A
 query member reads a schema by its id, on no path, so only the relation's own
 list applies to it.
@@ -2030,14 +2029,13 @@ providers.
 
 Source relationship validation checks:
 
-Declared association joins expose both their complete path (for example,
-`customer.region.name`) and an unambiguous established local alias (`region.name`).
-Choice bindings and query descriptors resolve these aliases to the actual target
-column, including its `choice_source` and `reference` metadata. Explicit root
-columns take precedence, followed by complete join paths, unique local aliases,
-direct schema fields, and projection columns. A declared join namespace cannot
-fall through to a coincident schema or projection if the target lacks the field;
-ambiguous local names require a complete path.
+Declared association joins expose their complete path (for example,
+`customer.region.name`). Choice bindings and query descriptors resolve it to the
+actual target column, including its `choice_source` and `reference` metadata.
+Explicit root columns take precedence, followed by complete join paths, direct
+schema fields, and projection columns. A name that starts with the path of a join
+or the id of a nested join does not fall through to a coincident schema or
+projection.
 
 - `source_relationships` must be a map when present.
 - source relationship ids must be atoms or strings.

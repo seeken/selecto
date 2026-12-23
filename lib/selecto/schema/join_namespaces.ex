@@ -3,8 +3,9 @@ defmodule Selecto.Schema.JoinNamespaces do
   @comparators ~w(eq ne neq gt gte lt lte in between is_null not_null)a
   @comparator_names ~w(eq ne neq gt gte lt lte in between is_null not_null)
 
-  # Public field namespaces follow complete relationship paths. A repeated
-  # local name must never overwrite another edge in the flat SQL join index.
+  # A joined field is named by the complete path of its join. The id of a join is
+  # its name in the SQL, and one that two joins share must never overwrite
+  # another edge in the flat SQL join index.
   def normalize(joins) do
     joins = Enum.map(joins, &Map.put_new(&1, :join_path, [&1.id]))
 
@@ -55,7 +56,15 @@ defmodule Selecto.Schema.JoinNamespaces do
     # A column the author adds is named by its key; the column it reads, which
     # the relation may withhold, keeps its own name.
     custom = join |> Map.get(:config) |> custom_names()
-    names = %{id: id, original_id: join.id, namespace: namespace, custom: custom}
+    nested? = match?([_, _ | _], join.join_path)
+
+    names = %{
+      id: id,
+      original_id: join.id,
+      namespace: namespace,
+      nested?: nested?,
+      custom: custom
+    }
 
     join
     |> Map.put(:id, id)
@@ -67,39 +76,24 @@ defmodule Selecto.Schema.JoinNamespaces do
   defp custom_names(%{custom_columns: columns}) when is_map(columns), do: Map.keys(columns)
   defp custom_names(_config), do: []
 
-  defp named(fields, %{id: id, namespace: namespace, custom: custom} = names) do
-    fields = Map.new(fields, &normalize_field(&1, names))
+  defp named(fields, names), do: Map.new(fields, &normalize_field(&1, names))
 
-    # Keep established unambiguous local aliases, and register full paths too.
-    # The root path owns its local namespace even when a child reuses its name.
-    full =
-      fields
-      |> Enum.filter(fn {key, column} -> key not in custom and Map.has_key?(column, :field) end)
-      |> Map.new(fn {_key, column} ->
-        key = namespace <> "." <> to_string(column.field)
-        {key, column |> Map.put(:colid, key) |> Map.put(:requires_join, id)}
-      end)
-
-    Map.merge(fields, full)
-  end
+  # A join of the root already names its fields by its path, which is its id.
+  defp normalize_field(field, %{id: id, original_id: id, nested?: false}), do: field
 
   defp normalize_field({key, column}, %{id: id, namespace: namespace} = names) do
-    if id == names.original_id do
-      {key, column}
-    else
-      next =
-        if key not in names.custom and Map.has_key?(column, :field),
-          do: namespace <> "." <> to_string(column.field),
-          else: key
+    next =
+      if key not in names.custom and Map.has_key?(column, :field),
+        do: namespace <> "." <> to_string(column.field),
+        else: key
 
-      column =
-        column
-        |> Map.put(:colid, next)
-        |> Map.put(:requires_join, id)
-        |> update_selector(to_string(column.requires_join) <> ".", namespace <> ".")
+    column =
+      column
+      |> Map.put(:colid, next)
+      |> Map.put(:requires_join, id)
+      |> update_selector(to_string(column.requires_join) <> ".", namespace <> ".")
 
-      {next, column}
-    end
+    {next, column}
   end
 
   defp update_selector(column, old, new) do

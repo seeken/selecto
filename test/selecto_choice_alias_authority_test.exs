@@ -26,10 +26,13 @@ defmodule SelectoChoiceAliasAuthorityTest do
            )
   end
 
-  test "nested complete and established local aliases preserve rich reference metadata" do
+  test "a nested field keeps its reference metadata, and has no short name" do
     domain = nested_domain()
+    assert {:error, %{code: :field_not_found}} = Choices.binding(domain, "region.name")
+    refute descriptor(domain, "region.name")
+    refute MapSet.member?(index(domain), "region.name")
 
-    for field <- ["owner.region.name", "region.name"] do
+    for field <- ["owner.region.name"] do
       assert {:ok, binding} = Choices.binding(domain, field)
       assert binding.path == [:schemas, :regions, :columns, :name]
       assert binding.reference == %{choice_source: :owner_choices, caption_field: :title}
@@ -146,7 +149,7 @@ defmodule SelectoChoiceAliasAuthorityTest do
              )
   end
 
-  test "ambiguous local namespace refuses even where only one target owns the field" do
+  test "the id of a nested join names no field, nor one of a schema with that id" do
     domain = ambiguous_domain()
 
     domain =
@@ -156,9 +159,9 @@ defmodule SelectoChoiceAliasAuthorityTest do
         relation("decoy", %{name: %{type: :string, choice_source: :state_choices}})
       )
 
-    assert {:error, %{code: :ambiguous_join_alias}} = Choices.binding(domain, "region.name")
+    assert {:error, %{code: :field_not_found}} = Choices.binding(domain, "region.name")
 
-    assert {:error, %{code: :ambiguous_join_alias}} =
+    assert {:error, %{code: :field_not_found}} =
              Choices.options_request(domain, "region.name")
 
     refute descriptor(domain, "region.name")

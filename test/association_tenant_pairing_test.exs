@@ -221,8 +221,8 @@ defmodule Selecto.AssociationTenantPairingTest do
       scoped =
         base
         |> with_tenant()
-        |> Selecto.select(["id", "accounts.name"])
-        |> Selecto.order_by(["accounts.name"])
+        |> Selecto.select(["id", "region.accounts.name"])
+        |> Selecto.order_by(["region.accounts.name"])
 
       {sql, _params} = Selecto.to_sql(scoped)
       assert sql =~ ~s(accounts."tenant_id" = selecto_root."tenant_id")
@@ -231,8 +231,8 @@ defmodule Selecto.AssociationTenantPairingTest do
       # An unscoped trusted read keeps the authored visibility.
       unscoped =
         base
-        |> Selecto.select(["id", "accounts.name"])
-        |> Selecto.order_by(["id", "accounts.name"])
+        |> Selecto.select(["id", "region.accounts.name"])
+        |> Selecto.order_by(["id", "region.accounts.name"])
 
       assert rows(unscoped) == [
                [1, "own"],
@@ -281,8 +281,8 @@ defmodule Selecto.AssociationTenantPairingTest do
         site_domain()
         |> Selecto.configure!(db, adapter: Adapter, validate: false)
         |> with_tenant()
-        |> Selecto.select(["id", "orders.total", "lines.name"])
-        |> Selecto.order_by(["lines.name"])
+        |> Selecto.select(["id", "orders.total", "orders.lines.name"])
+        |> Selecto.order_by(["orders.lines.name"])
 
       {sql, _params} = Selecto.to_sql(query)
       assert sql =~ "orders.site_id = lines.site_id"
@@ -364,7 +364,7 @@ defmodule Selecto.AssociationTenantPairingTest do
           |> Selecto.configure!(db, adapter: Adapter)
           |> Selecto.Tenant.require_tenant_filter(required)
 
-        assert rows(Selecto.select(base, ["id", "accounts.name"])) == [[1, "own"]]
+        assert rows(Selecto.select(base, ["id", "region.accounts.name"])) == [[1, "own"]]
 
         retargeted = base |> Selecto.retarget(:region) |> Selecto.select(["id", "accounts.name"])
         assert rows(retargeted) == [[5, "own"]]
@@ -380,7 +380,7 @@ defmodule Selecto.AssociationTenantPairingTest do
 
       # Both site-3 people (tenants 7 and 8) are admitted by the site scope;
       # the other site's line is not.
-      assert rows(base |> Selecto.select(["id", "lines.code"]) |> Selecto.order_by(["id"])) ==
+      assert rows(base |> Selecto.select(["id", "region.lines.code"]) |> Selecto.order_by(["id"])) ==
                [[1, "own-site"], [2, "own-site"]]
 
       retargeted = base |> Selecto.retarget(:region) |> Selecto.select(["id", "lines.code"])
@@ -392,7 +392,7 @@ defmodule Selecto.AssociationTenantPairingTest do
         |> Selecto.configure!(db, adapter: Adapter, validate: false)
         |> with_tenant()
 
-      assert rows(Selecto.select(engine, ["id", "lines.code"])) == [[1, "own-site"]]
+      assert rows(Selecto.select(engine, ["id", "region.lines.code"])) == [[1, "own-site"]]
 
       retargeted = engine |> Selecto.retarget(:region) |> Selecto.select(["id", "lines.code"])
       assert rows(retargeted) == [[5, "own-site"]]
@@ -447,7 +447,7 @@ defmodule Selecto.AssociationTenantPairingTest do
         base =
           regional_domain() |> Selecto.configure!(db, adapter: Adapter) |> Selecto.filter(host)
 
-        assert rows(Selecto.select(base, ["id", "accounts.name"])) == [[1, "own"]]
+        assert rows(Selecto.select(base, ["id", "region.accounts.name"])) == [[1, "own"]]
 
         retargeted = base |> Selecto.retarget(:region) |> Selecto.select(["id", "accounts.name"])
         assert rows(retargeted) == [[5, "own"]]
@@ -465,7 +465,7 @@ defmodule Selecto.AssociationTenantPairingTest do
           regional_domain()
           |> Selecto.configure!(db, adapter: Adapter)
           |> Selecto.Tenant.require_tenant_filter(required)
-          |> Selecto.select(["id", "accounts.name"])
+          |> Selecto.select(["id", "region.accounts.name"])
 
         error = assert_raise Selecto.PolicyViolation, fn -> Selecto.execute(query) end
         assert error.type == :missing_tenant_scope

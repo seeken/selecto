@@ -50,21 +50,18 @@ defmodule Selecto.Domain.Contract.Shared.Core do
   defp join_alias_fields(aliases) do
     fields = Enum.map(JoinAliases.field_columns(aliases), & &1.field)
 
-    display =
-      aliases
-      |> JoinAliases.namespaces()
-      |> Enum.flat_map(fn
-        {id, [join]} ->
-          if map_value(join.config, :type) in [:star_dimension, "star_dimension"] and
-               non_empty_atom_or_string?(map_value(join.config, :display_field)) do
-            [id <> "_display"]
-          else
-            []
-          end
+    joins = aliases |> JoinAliases.namespaces() |> Map.values() |> List.flatten()
+    ids = Enum.frequencies_by(joins, &field_id(&1.id))
 
-        {_id, _ambiguous} ->
-          []
-      end)
+    # A dimension's display column is named after the id of its join.
+    display =
+      for %{join_path: path} = join <- joins,
+          map_value(join.config, :type) in [:star_dimension, "star_dimension"],
+          non_empty_atom_or_string?(map_value(join.config, :display_field)),
+          id = field_id(join.id),
+          name <- [Enum.join(path, ".") | if(ids[id] == 1, do: [id], else: [])],
+          uniq: true,
+          do: name <> "_display"
 
     fields ++ display
   end

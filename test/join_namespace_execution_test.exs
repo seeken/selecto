@@ -47,7 +47,7 @@ defmodule Selecto.JoinNamespaceExecutionTest do
     assert {:ok, {[[1, "order client", 2], [2, "no legs", 0]], _, _}} = Selecto.execute(count)
   end
 
-  test "existing unique nested local aliases and complete paths select the same edge", %{db: db} do
+  test "a nested join is named by its complete path alone", %{db: db} do
     d = domain()
 
     d =
@@ -57,13 +57,15 @@ defmodule Selecto.JoinNamespaceExecutionTest do
 
     d = put_in(d, [:joins, :legs, :joins], %{leg_client: %{type: :left}})
 
+    engine = Selecto.configure!(d, db, adapter: Adapter)
+    assert_raise ArgumentError, fn -> Selecto.select(engine, ["leg_client.name"]) end
+
     query =
-      d
-      |> Selecto.configure!(db, adapter: Adapter)
-      |> Selecto.select(["id", "leg_client.name", "legs.leg_client.name"])
+      engine
+      |> Selecto.select(["id", "legs.leg_client.name"])
       |> Selecto.order_by(["id", "legs.id"])
 
-    assert {:ok, {[[1, "leg client", "leg client"], [1, nil, nil], [2, nil, nil]], _, _}} =
+    assert {:ok, {[[1, "leg client"], [1, nil], [2, nil]], _, _}} =
              Selecto.execute(query)
   end
 

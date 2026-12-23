@@ -177,8 +177,8 @@ defmodule Selecto.Domain.Redaction do
 
   @doc """
   Every name under which an interface may list a field withheld on a path: the
-  path itself and, where that is no path of its own, the last association
-  (`"last_order.title"`) or the schema id (`"orders.title"`) in its place.
+  path itself and, where that is no path of its own, the schema id
+  (`"orders.title"`) in its place.
   """
   @spec listed_names(term()) :: MapSet.t(String.t())
   def listed_names(domain) do
@@ -190,12 +190,12 @@ defmodule Selecto.Domain.Redaction do
         associations = domain |> Core.map_value(:source) |> Core.map_value(:associations)
 
         for %{path: path, hops: hops, field: field} <- entries,
-            {name, key} = List.last(hops),
+            schema = hops |> List.last() |> elem(1) |> to_string(),
             written = Enum.map(hops, &elem(&1, 0)),
             prefix <- [
               Enum.join(path, "."),
               Enum.join(written, ".")
-              | Enum.reject([name, to_string(key)], &entry(associations, &1))
+              | Enum.reject([schema], &entry(associations, &1))
             ],
             into: MapSet.new(),
             do: "#{prefix}.#{field}"

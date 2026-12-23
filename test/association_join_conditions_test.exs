@@ -224,7 +224,7 @@ defmodule Selecto.AssociationJoinConditionsTest do
     end
 
     test "a nested join renders its own conditions" do
-      {sql, _params} = sql(domain(), SelectoDBPostgreSQL.Adapter, ["id", "currency.label"])
+      {sql, _params} = sql(domain(), SelectoDBPostgreSQL.Adapter, ["id", "price.currency.label"])
 
       assert sql =~
                ~s[left join currencies currency on currency.id = price.currency_id ] <>

@@ -64,10 +64,10 @@ defmodule Selecto.Domain.Choices do
   Resolves the choice-source binding for a working-domain field.
 
   Rich references use `reference.choice_source`; compact bindings use
-  `choice_source` directly on the column metadata. Declared join paths and unique
-  local join aliases resolve to their actual association target columns. Join
+  `choice_source` directly on the column metadata. Declared join paths
+  resolve to their actual association target columns. Join
   namespaces take precedence over coincident schema and projection names;
-  missing target fields and ambiguous local aliases return structured errors.
+  missing target fields return structured errors.
   """
   @spec binding(map(), field()) :: {:ok, map()} | {:error, choice_error()}
   def binding(domain_or_normalized, field) when is_map(domain_or_normalized) do

@@ -1596,7 +1596,7 @@ defmodule Selecto.DomainTest do
 
       assert {:ok, contract, _diagnostics} = Domain.query_contract(domain)
       assert Enum.any?(contract.fields, &(&1.id == "customer.region.name"))
-      assert Enum.any?(contract.fields, &(&1.id == "region.name"))
+      refute Enum.any?(contract.fields, &(&1.id == "region.name"))
       assert Enum.any?(contract.joins, &(&1.path == ["customer", "region"]))
     end
 

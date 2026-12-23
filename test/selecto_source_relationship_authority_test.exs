@@ -55,11 +55,17 @@ defmodule SelectoSourceRelationshipAuthorityTest do
 
     index = field_index(domain)
     assert MapSet.member?(index, "customer.region.name")
-    assert MapSet.member?(index, "region.name")
+    refute MapSet.member?(index, "region.name")
   end
 
-  test "established local child aliases retain declared-association field authority" do
-    domain = put_in(domain(), [:source_relationships, :owner, :source_field], "region.name")
+  test "a nested field is named by its path, through declared associations only" do
+    short = put_in(domain(), [:source_relationships, :owner, :source_field], "region.name")
+    assert {:error, diagnostics} = Domain.validate(short)
+    assert error(diagnostics, :source_relationship_source_field_not_found)
+
+    domain =
+      put_in(domain(), [:source_relationships, :owner, :source_field], "customer.region.name")
+
     assert {:ok, _, _} = Domain.validate(domain)
     domain = update_in(domain, [:schemas, :customers, :associations], &Map.delete(&1, :region))
     assert {:error, diagnostics} = Domain.validate(domain)
