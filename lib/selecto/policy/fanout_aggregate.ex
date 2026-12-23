@@ -2,6 +2,7 @@ defmodule Selecto.Policy.FanoutAggregate do
   @moduledoc false
 
   alias Selecto.Advanced.CaseExpression.Spec, as: CaseSpec
+  alias Selecto.Builder.Provenance
   alias Selecto.Window.Spec, as: WindowSpec
 
   @keywords ~w(distinct all *)
@@ -115,7 +116,7 @@ defmodule Selecto.Policy.FanoutAggregate do
   defp aggregates({kind, _, _}, _) when kind in [:literal, :related_rows, :related_exists],
     do: []
 
-  defp aggregates({:ratio_of_sums, name}, {selecto, _}) do
+  defp aggregates({:ratio_of_sums, name}, {selecto, _} = context) do
     get = &Selecto.Domain.Contract.Shared.Core.map_value/2
 
     definition =
@@ -123,7 +124,8 @@ defmodule Selecto.Policy.FanoutAggregate do
         if to_string(id) == to_string(name), do: spec
       end)
 
-    for side <- [:numerator, :denominator], do: {:sum, get.(get.(definition, side), :field)}
+    for(side <- [:numerator, :denominator], do: {:sum, get.(get.(definition, side), :field)})
+    |> declared_aggregates(name, context)
   end
 
   defp aggregates({:func, name, args, _opts}, context),
@@ -163,17 +165,37 @@ defmodule Selecto.Policy.FanoutAggregate do
 
   # A selected name may be a custom column whose definition is itself an
   # aggregate: `select: {:sum, "total"}`.
-  defp aggregates(name, {selecto, seen} = context)
+  defp aggregates(name, {_selecto, seen} = context)
        when is_binary(name) or (is_atom(name) and name not in [nil, true, false]) do
     with false <- is_map_key(seen, to_string(name)),
          %{select: select} when is_tuple(select) <- resolve(context, name) do
-      aggregates(select, {selecto, Map.put(seen, to_string(name), true)})
+      select |> aggregates(body(context, name)) |> declared_aggregates(name, context)
     else
       _ -> []
     end
   end
 
   defp aggregates(_, _), do: []
+
+  # The definition of a column reads what its author wrote, withheld or not.
+  defp body({selecto, seen}, name),
+    do: {Provenance.declared_body(selecto), Map.put(seen, to_string(name), true)}
+
+  # The aggregates of a definition, their operands already placed: the caller's
+  # context has no owner for a withheld column.
+  defp declared_aggregates(found, name, context) do
+    for {kind, operand} <- found do
+      {kind, {:placed, operand |> owners(body(context, name)) |> named(name, context)}}
+    end
+  end
+
+  # A refusal names the column that the query wrote, not a withheld one it reads.
+  defp named(owners, name, context) do
+    for {field, owner} <- owners do
+      withheld? = is_binary(field) and owner != :unknown and is_nil(resolve(context, field))
+      {if(withheld?, do: name, else: field), owner}
+    end
+  end
 
   defp function_aggregates(name, args, context) do
     case aggregate_kind(name) do
@@ -186,6 +208,7 @@ defmodule Selecto.Policy.FanoutAggregate do
   # operand the guard cannot place on a join, which is refused.
   defp owners({kind, _}, _) when kind in [:literal, :param, :literal_position], do: []
   defp owners({:literal, _, _}, _), do: []
+  defp owners({:placed, owners}, _), do: owners
   defp owners({:func, _name, args}, context), do: owners(args, context)
   defp owners({:func, _name, args, _opts}, context), do: owners(args, context)
 
@@ -250,7 +273,7 @@ defmodule Selecto.Policy.FanoutAggregate do
   defp owners(list, context) when is_list(list), do: Enum.flat_map(list, &owners(&1, context))
   defp owners(_, _), do: []
 
-  defp field_owners(field, {selecto, seen} = context) do
+  defp field_owners(field, {_selecto, seen} = context) do
     name = to_string(field)
 
     case resolve(context, field) do
@@ -262,7 +285,7 @@ defmodule Selecto.Policy.FanoutAggregate do
             %{select: select} when is_tuple(select) ->
               if is_map_key(seen, name),
                 do: [],
-                else: owners(select, {selecto, Map.put(seen, name, true)})
+                else: select |> owners(body(context, name)) |> named(field, context)
 
             _ ->
               []

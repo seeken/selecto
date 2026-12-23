@@ -10,6 +10,7 @@ defmodule Selecto.Builder.Instant do
   # first. A column on its own stays as it is, for its index: a value that it is
   # compared with is converted instead.
 
+  alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.TimeText
   alias Selecto.Dialect.ComputedValue
@@ -144,7 +145,7 @@ defmodule Selecto.Builder.Instant do
   @spec declare_storage(Selecto.t(), term()) :: term()
   def declare_storage(selecto, %{type: type, select: {:computed_value, expression}} = column)
       when type in @instant_types do
-    if value_kind(selecto, expression) == :zoneless,
+    if selecto |> Provenance.declared_body() |> value_kind(expression) == :zoneless,
       do: Map.put(column, :storage, :naive_utc),
       else: column
   end
@@ -527,7 +528,7 @@ defmodule Selecto.Builder.Instant do
   def parts(selecto, field) when is_binary(field) or (is_atom(field) and field != nil) do
     case {kind(selecto, field), computed_expression(selecto, field)} do
       {nil, _expression} -> []
-      {_kind, [_ | _] = expression} -> value_parts(selecto, expression)
+      {_kind, [_ | _] = expression} -> value_parts(Provenance.declared_body(selecto), expression)
       {:zoneless, nil} -> [false]
       {:zoned, nil} -> [if(duckdb?(selecto), do: to_string(field), else: true)]
     end

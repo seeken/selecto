@@ -174,7 +174,9 @@ defmodule Selecto.AssociationAggregate do
             redact_fields: Redaction.below(query.domain, owner_path(query, owner_alias) ++ [name])
           },
           Map.take(query.domain, [:tenant_columns])
-        ),
+        )
+        # What the author aggregates may be withheld from a query.
+        |> Selecto.RelatedRowFilter.unredacted_domain(),
         query.runtime,
         adapter: query.adapter,
         validate: false
@@ -182,7 +184,7 @@ defmodule Selecto.AssociationAggregate do
 
     inner = %{inner | tenant: query.tenant}
     inner = put_in(inner.set[:related_row_condition], true)
-    inner = put_in(inner.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
+    inner = put_in(inner.set[:trusted_domain_filter], true)
     {inner, scope_alias} = Selecto.RelatedRowFilter.inherit_tenant_scope(query, inner)
 
     function = M.map_value(spec, :function) |> M.scalar_string()

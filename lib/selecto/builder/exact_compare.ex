@@ -47,6 +47,7 @@ defmodule Selecto.Builder.ExactCompare do
   #   UNIQUEIDENTIFIER, whose text form is upper case.
 
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.Provenance
   alias Selecto.Builder.SetOperations
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Domain.Contract.ComputedValues
@@ -701,7 +702,7 @@ defmodule Selecto.Builder.ExactCompare do
   # a computed column add nothing.
   defp computed_body_fields(selecto, filters, collect \\ &comparison_fields/1) do
     columns =
-      case Map.get(selecto, :config) do
+      case Map.get(Provenance.declared_body(selecto), :config) do
         %{columns: columns} when is_map(columns) -> columns
         _ -> %{}
       end

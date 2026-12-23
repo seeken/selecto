@@ -435,6 +435,8 @@ defmodule Selecto.Configuration do
         {id, if(values, do: Map.put(join, :values_relation, values), else: join)}
       end)
 
+    {joins, withheld} = withheld_columns(joins, source, domain)
+
     # Combine fields from Joins into fields list
     fields =
       List.flatten([fields | Enum.map(Map.values(joins), fn e -> e.fields end)])
@@ -464,8 +466,25 @@ defmodule Selecto.Configuration do
       filters: filters,
       functions: Map.get(domain, :functions, %{}),
       domain_data: Map.get(domain, :domain_data),
-      extensions: extension_specs
+      extensions: extension_specs,
+      withheld: withheld
     }
+  end
+
+  # The columns no query names, for the columns the domain defines over them
+  # (Selecto.Builder.Provenance.declared_body/1). Nil when nothing is withheld.
+  defp withheld_columns(joins, source, domain) do
+    by_join =
+      for {id, %{withheld_fields: fields}} <- joins,
+          map_size(fields) > 0,
+          into: %{},
+          do: {id, fields}
+
+    root = Column.withheld_columns(:selecto_root, source, domain)
+    columns = Enum.reduce(Map.values(by_join), root, &Map.merge(&2, &1))
+    joins = Map.new(joins, fn {id, join} -> {id, Map.delete(join, :withheld_fields)} end)
+
+    {joins, if(columns != %{}, do: %{columns: columns, joins: by_join})}
   end
 
   # The canonical domain format names an association by its key; the join

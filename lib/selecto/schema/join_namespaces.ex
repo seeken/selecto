@@ -52,31 +52,43 @@ defmodule Selecto.Schema.JoinNamespaces do
     namespace = Enum.map_join(join.join_path, ".", &to_string/1)
     parent = Map.get(aliases, Enum.drop(join.join_path, -1), join.requires_join)
 
-    fields =
-      Map.new(join.fields, &normalize_field(&1, id, join.id, namespace))
+    # A column the author adds is named by its key; the column it reads, which
+    # the relation may withhold, keeps its own name.
+    custom = join |> Map.get(:config) |> custom_names()
+    names = %{id: id, original_id: join.id, namespace: namespace, custom: custom}
+
+    join
+    |> Map.put(:id, id)
+    |> Map.put(:requires_join, parent)
+    |> Map.update!(:fields, &named(&1, names))
+    |> Map.replace_lazy(:withheld_fields, &named(&1, %{names | custom: []}))
+  end
+
+  defp custom_names(%{custom_columns: columns}) when is_map(columns), do: Map.keys(columns)
+  defp custom_names(_config), do: []
+
+  defp named(fields, %{id: id, namespace: namespace, custom: custom} = names) do
+    fields = Map.new(fields, &normalize_field(&1, names))
 
     # Keep established unambiguous local aliases, and register full paths too.
     # The root path owns its local namespace even when a child reuses its name.
     full =
       fields
-      |> Enum.filter(fn {_, column} -> Map.has_key?(column, :field) end)
+      |> Enum.filter(fn {key, column} -> key not in custom and Map.has_key?(column, :field) end)
       |> Map.new(fn {_key, column} ->
         key = namespace <> "." <> to_string(column.field)
         {key, column |> Map.put(:colid, key) |> Map.put(:requires_join, id)}
       end)
 
-    join
-    |> Map.put(:id, id)
-    |> Map.put(:requires_join, parent)
-    |> Map.put(:fields, Map.merge(fields, full))
+    Map.merge(fields, full)
   end
 
-  defp normalize_field({key, column}, id, original_id, namespace) do
-    if id == original_id do
+  defp normalize_field({key, column}, %{id: id, namespace: namespace} = names) do
+    if id == names.original_id do
       {key, column}
     else
       next =
-        if Map.has_key?(column, :field),
+        if key not in names.custom and Map.has_key?(column, :field),
           do: namespace <> "." <> to_string(column.field),
           else: key
 

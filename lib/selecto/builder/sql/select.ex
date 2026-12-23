@@ -1144,6 +1144,7 @@ defmodule Selecto.Builder.Sql.Select do
     get = &ContractCore.map_value/2
     numerator = get.(get.(definition, :numerator), :field)
     denominator = get.(get.(definition, :denominator), :field)
+    selecto = Provenance.declared_body(selecto)
     {n, nj, np} = prep_selector(selecto, {:sum, numerator}, aliases)
     {d, dj, dp} = prep_selector(selecto, {:sum, denominator}, aliases)
     safe = ["NULLIF(", d, ", 0)"]
@@ -1465,6 +1466,7 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   defp build_missing_field_error(selecto, selector, dynamic_columns) do
+    selecto = Provenance.outside_body(selecto)
     selector_str = to_string(selector)
 
     available_fields =
@@ -2591,6 +2593,7 @@ defmodule Selecto.Builder.Sql.Select do
         # For other selector types, process recursively
         selecto
         |> Selecto.Policy.Functions.trusted_domain_select()
+        |> Provenance.declared_body()
         |> prep_selector(sub, retarget_aliases)
     end
   end

@@ -488,7 +488,7 @@ defmodule Selecto.QueryValidator do
           :field
         )
 
-      validate_selector!(selecto, field)
+      selecto |> Provenance.declared_body() |> validate_selector!(field)
     end
   end
 

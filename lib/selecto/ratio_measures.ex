@@ -70,31 +70,21 @@ defmodule Selecto.RatioMeasures do
            ) do
       {:ok, Selecto.Domain.Shared.Map.put_map_value(spec, :unit, unit)}
     else
-      _ -> {:error, "ratio #{id} requires public numeric sum operands without owner fanout"}
+      _ -> {:error, "ratio #{id} requires numeric sum operands without owner fanout"}
     end
   end
 
   defp definition(_, id, _), do: {:error, "ratio #{id} must be a map"}
 
+  # An operand may be withheld from queries: the measure is its author's.
   defp operand(domain, part) when is_map(part) do
     with true <- Enum.all?(Map.keys(part), &(to_string(&1) in ~w(field function))),
          function when function in [:sum, "sum"] <- M.map_value(part, :function),
          field when is_binary(field) <- M.map_value(part, :field),
-         {:ok, column, relation} <-
+         {:ok, column} <-
            resolve(domain, M.map_value(domain, :source), String.split(field, ".")),
          true <- Unit.numeric_type?(M.map_value(column, :type)),
-         true <-
-           Enum.all?(
-             [:hidden, :internal, :redacted],
-             &(M.map_value(column, &1) not in [true, 1, "1"])
-           ),
-         true <- M.map_value(column, :aggregatable) not in [false, 0, "0"],
-         true <-
-           List.last(String.split(field, ".")) not in Enum.map(
-             M.map_value(relation, :redact_fields) || [],
-             &to_string/1
-           ),
-         false <- Selecto.Domain.Redaction.withheld?(domain, field) do
+         true <- M.map_value(column, :aggregatable) not in [false, 0, "0"] do
       {:ok, column}
     else
       _ -> {:error, :invalid_operand}
@@ -105,7 +95,7 @@ defmodule Selecto.RatioMeasures do
 
   defp resolve(_domain, relation, [name]) do
     case M.fetch_key(M.map_value(relation, :columns), name) do
-      {:ok, column} when is_map(column) -> {:ok, column, relation}
+      {:ok, column} when is_map(column) -> {:ok, column}
       _ -> {:error, :unknown_field}
     end
   end

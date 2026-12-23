@@ -1793,7 +1793,7 @@ defmodule Selecto.Builder.Sql.Where do
   defp computed_kind(selecto, conf) do
     case Map.get(conf, :select) do
       {:computed_value, expression} ->
-        if ExactCompare.computed_reads_timestamp?(selecto, expression),
+        if ExactCompare.computed_reads_timestamp?(Provenance.declared_body(selecto), expression),
           do:
             ExactCompare.refuse(
               :timestamp_operator,

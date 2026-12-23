@@ -65,7 +65,7 @@ defmodule Selecto.AnalyticsCatchupTest do
     assert {:error, _} = Unit.normalize_unit(Map.put(unit, "unknown", true))
   end
 
-  test "ratios require numeric public operands and cannot fan out owners" do
+  test "ratios require numeric operands and cannot fan out owners" do
     domain = %{
       source: %{columns: %{cost: %{type: :decimal}, pieces: %{type: :integer}}, associations: %{}},
       ratio_measures: %{
@@ -81,10 +81,18 @@ defmodule Selecto.AnalyticsCatchupTest do
 
     for column <- [
           %{type: :string},
-          %{type: :decimal, internal: true},
           %{type: :decimal, aggregatable: false}
         ] do
       refute domain
+             |> put_in([:source, :columns, :cost], column)
+             |> Selecto.RatioMeasures.errors() == []
+    end
+
+    # The measure's author decides what it shows.
+    for flag <- [:internal, :hidden, :redacted] do
+      column = Map.put(%{type: :decimal}, flag, true)
+
+      assert domain
              |> put_in([:source, :columns, :cost], column)
              |> Selecto.RatioMeasures.errors() == []
     end

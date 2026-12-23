@@ -185,6 +185,41 @@ defmodule Selecto.Builder.Provenance do
 
   def unredacted(selecto), do: selecto
 
+  @doc """
+  `selecto` compiling what a column's own definition reads. The domain's author
+  wrote it, so it may read the columns the domain withholds from a query, which
+  `Selecto.configure/3` keeps at `config.withheld`.
+  """
+  def declared_body(%{config: %{withheld: %{} = withheld} = config, set: set} = selecto)
+      when is_map(set) do
+    joins =
+      Enum.reduce(withheld.joins, config.joins, fn {id, fields}, joins ->
+        case joins do
+          %{^id => join} -> %{joins | id => %{join | fields: Map.merge(join.fields, fields)}}
+          _dropped -> joins
+        end
+      end)
+
+    config = %{
+      config
+      | source: Map.put(config.source, :redact_fields, []),
+        columns: Map.merge(config.columns, withheld.columns),
+        joins: joins,
+        withheld: {:read_by, config}
+    }
+
+    # An `exists` condition in the definition may read a related row's too.
+    %{selecto | config: config, set: Map.put(set, :trusted_domain_filter, true)}
+  end
+
+  def declared_body(selecto), do: selecto
+
+  @doc "`selecto` as the query sees it, for a message to its caller."
+  def outside_body(%{config: %{withheld: {:read_by, config}}} = selecto),
+    do: %{selecto | config: config}
+
+  def outside_body(selecto), do: selecto
+
   @doc "Whether `tag` is the secret of generated_filter/1."
   def generated_tag?(tag), do: tag == secret()
 

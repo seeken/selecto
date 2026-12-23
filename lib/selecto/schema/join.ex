@@ -711,7 +711,8 @@ defmodule Selecto.Schema.Join do
           Selecto.Domain.ContractExport.public_fields(queryable),
           queryable,
           config
-        )
+        ),
+      withheld_fields: Column.withheld_columns(association.field, queryable, config)
     }
     |> put_conditions(association)
   end

@@ -317,7 +317,8 @@ defmodule Selecto.RelatedRowFilter do
   def restore_tenant_scope(sql, nil), do: sql
   def restore_tenant_scope(sql, alias_name), do: OwnerKey.rename(sql, alias_name, "selecto_root")
 
-  defp unredacted_domain(domain) do
+  @doc false
+  def unredacted_domain(domain) do
     %{
       domain
       | source: unredacted_relation(domain.source),

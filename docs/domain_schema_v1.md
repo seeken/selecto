@@ -501,8 +501,10 @@ related-row filter and a collection read a field on the path that leads to it. A
 query member reads a schema by its id, on no path, so only the relation's own
 list applies to it.
 
-A custom column that reads a withheld column stays a field, which is how a masked
-value is published. An entry that names no field refuses the
+A computed or custom column that reads a withheld column stays a field, which is
+how a masked value is published, and so does an `association_aggregate` over one
+or a measure in `ratio_measures`: the author of the domain decides what they show.
+An aggregate that a query writes over a withheld column is refused. An entry that names no field refuses the
 domain, whatever `validate:` says. A schema id is no path: `customers.email` is
 refused, unless `customers` is an association of the source and so a path of its
 own.

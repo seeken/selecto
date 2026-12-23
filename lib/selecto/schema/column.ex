@@ -25,6 +25,17 @@ defmodule Selecto.Schema.Column do
     (columns ++ custom_columns) |> Map.new()
   end
 
+  @doc false
+  # The columns that `source` withholds, as configure_columns/4 builds the rest.
+  def withheld_columns(join, source, domain) do
+    names = Enum.map(Selecto.Domain.redacted_fields(source), &to_string/1)
+
+    source.columns
+    |> Map.keys()
+    |> Enum.filter(&(to_string(&1) in names))
+    |> Map.new(&configure(&1, join, source, domain))
+  end
+
   ### how to do custom columns?
   def get_custom_columns(join, _source, domain) do
     Map.get(domain, :custom_columns, %{})

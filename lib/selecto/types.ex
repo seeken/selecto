@@ -442,7 +442,8 @@ defmodule Selecto.Types do
           required(:filters) => %{String.t() => term()},
           optional(:functions) => function_registry(),
           required(:domain_data) => term(),
-          optional(:extensions) => [{module(), keyword()}]
+          optional(:extensions) => [{module(), keyword()}],
+          optional(:withheld) => nil | %{required(:columns) => map(), required(:joins) => map()}
         }
 
   @type processed_join :: %{
