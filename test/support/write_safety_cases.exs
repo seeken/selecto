@@ -1,0 +1,519 @@
+defmodule SelectoTest.WriteSafetyCases do
+  @moduledoc false
+  # Runs the shared write-safety cases (test/fixtures/write_safety): every way
+  # into a write, under every limit of a host, with every attack on it. The cases
+  # state the outcome. This file says how each way is taken here; the tests of an
+  # adapter load it and give the database.
+
+  @path Path.expand("../fixtures/write_safety/cases.v1.json", __DIR__)
+  @external_resource @path
+  @document @path |> File.read!() |> Jason.decode!()
+
+  # Combinations that this library does not have. "*" stands for every name.
+  @absent [
+    {"published", "*", "*", "*", "a domain has one write path, public or not"},
+    {"batch", "*", "*", "*", "named operations (multi) are the only batch"},
+    {"http", "*", "*", "*", "HTTP requests are served by another package"},
+    {"*", "*", "reserved_metadata", "*", "a caller gives no metadata with a write"},
+    {"nested_update", "*", "reused_key", ~r/_by_code$/,
+     "a child is named by its identity fields"},
+    {"action", "guard_query", "*", "*", "an action takes no guarding query"},
+    {"guarded", "context_filter", "*", "*", "a context limits writes, not queries"},
+    {"multi", "guard_query", "*", "*", "a named operation takes no guarding query"},
+    {"multi", "command_scope", "*", "*", "a named operation takes no scope of its own"},
+    {"multi", "*", "*", "delete", "named operations insert and update"},
+    {"multi", "*", "*", "upsert", "named operations insert and update"},
+    {"nested_insert", "command_scope", "*", "*", "a child takes no scope of its own"},
+    {"nested_update", "command_scope", "*", "*", "a child takes no scope of its own"},
+    {"sync", "command_scope", "*", "*", "a child takes no scope of its own"}
+  ]
+
+  # The codes that stand for each neutral class. A row out of reach and a
+  # reference out of reach both leave a write short of its row.
+  @classes %{
+    "not_found" => [:cardinality_mismatch, :ambiguous_candidate_identity],
+    "reference" => [:cardinality_mismatch],
+    "left_limit" => [:tenant_mismatch, :query_rule_violation],
+    "missing_limit" => [
+      :missing_tenant_scope,
+      :tenant_conflict_target_missing,
+      :query_enforcement_unsupported_operation,
+      :no_tenant_field
+    ],
+    "mixed_tenants" => [:tenant_scope_mismatch],
+    "invalid_write" => [:invalid_write, :invalid_graph, :query_rule_not_evaluable],
+    "unsupported" => [
+      :required_data_rule_pending,
+      :delete_rule_strategy_unsupported,
+      :upsert_rule_strategy_unsupported
+    ],
+    "conflict" => [:native_constraint_violation, :database_unique_violation],
+    "reserved_metadata" => [:reserved_metadata]
+  }
+
+  @changing ~r/^\s*(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|WITH\b.*\b(?:INSERT INTO|UPDATE|DELETE FROM|MERGE INTO))\b/is
+
+  def absent, do: @absent
+
+  def cases do
+    for shape <- @document["cases"], form <- forms(shape), do: Map.put(shape, "form", form)
+  end
+
+  def name(%{"id" => id, "form" => form}),
+    do: id <> if(form == "engine", do: "", else: " #{form}")
+
+  # A write starts from the engine that runs it, or from the domain alone.
+  defp forms(%{"way" => way}) when way in ["single", "guarded"], do: ["engine", "domain"]
+  defp forms(_shape), do: ["engine"]
+
+  def absent?(shape), do: Enum.any?(@absent, &absence?(&1, shape))
+
+  def absence?({way, limit, attack, variant, _reason}, shape) do
+    [_way, _limit, _attack, given] = String.split(shape["id"], "/")
+
+    Enum.all?(
+      [{way, shape["way"]}, {limit, shape["limit"]}, {attack, shape["attack"]}, {variant, given}],
+      fn
+        {%Regex{} = stated, name} -> name =~ stated
+        {stated, name} -> stated in ["*", name]
+      end
+    )
+  end
+
+  # -- The database -------------------------------------------------------------
+
+  def create_tables(db, key) do
+    for {table, %{"columns" => columns} = shape} <- @document["tables"] do
+      parts =
+        for([name, type] <- columns, do: "#{name} #{if name == "id", do: key, else: type}") ++
+          for fields <- shape["unique"] || [], do: "UNIQUE (#{Enum.join(fields, ", ")})"
+
+      sql(db, "CREATE TABLE #{table} (#{Enum.join(parts, ", ")})")
+    end
+  end
+
+  defp fill_tables(db) do
+    for {table, rows} <- @document["rows"] do
+      columns = for [name, _type] <- @document["tables"][table]["columns"], do: name
+
+      values =
+        Enum.map_join(rows, ", ", fn row ->
+          "(" <> Enum.map_join(columns, ", ", &literal(row[&1])) <> ")"
+        end)
+
+      sql(db, "DELETE FROM #{table}")
+      sql(db, "INSERT INTO #{table} (#{Enum.join(columns, ", ")}) VALUES #{values}")
+    end
+  end
+
+  defp literal(value) when is_binary(value), do: "'#{value}'"
+  defp literal(value), do: to_string(value)
+
+  defp stored(db) do
+    Map.new(@document["tables"], fn {table, %{"columns" => columns}} ->
+      names = for [name, _type] <- columns, do: name
+      rows = sql(db, "SELECT #{Enum.join(names, ", ")} FROM #{table}")
+
+      {table,
+       Map.new(rows, fn [id | _rest] = row ->
+         {to_string(id), names |> Enum.zip(row) |> Map.new()}
+       end)}
+    end)
+  end
+
+  defp sql(%{adapter: adapter, connection: connection}, statement) do
+    {:ok, %{rows: rows}} = adapter.execute(connection, statement, [], [])
+    rows
+  end
+
+  # Records the statements that reach the driver, whichever process sends them.
+  def record(functions) do
+    recorder = spawn_link(fn -> recorder([]) end)
+
+    for {module, _name, _arity} = function <- functions do
+      Code.ensure_loaded!(module)
+      1 = :erlang.trace_pattern(function, true, [:global])
+    end
+
+    :erlang.trace(:all, true, [:call, {:tracer, recorder}])
+    recorder
+  end
+
+  defp statements(recorder) do
+    ref = :erlang.trace_delivered(:all)
+    receive do: ({:trace_delivered, :all, ^ref} -> :ok)
+    send(recorder, {:take, self()})
+    receive do: ({:taken, statements} -> statements)
+  end
+
+  defp recorder(found) do
+    receive do
+      {:trace, _pid, :call, {_module, _name, [_connection, statement | _rest]}} ->
+        recorder([text(statement) | found])
+
+      {:take, caller} ->
+        send(caller, {:taken, Enum.reverse(found)})
+        recorder([])
+    end
+  end
+
+  defp text(%{statement: statement}), do: IO.iodata_to_binary(statement)
+  defp text(statement), do: IO.iodata_to_binary(statement)
+
+  # -- The ways in --------------------------------------------------------------
+
+  def outcomes(db, shape), do: Enum.map(shape["writes"], &outcome(db, shape, &1))
+
+  defp outcome(db, shape, write) do
+    fill_tables(db)
+    statements(db.recorder)
+
+    result =
+      try do
+        {engine, options} = engine(db, shape["domain"], shape["limits"])
+
+        {guard, _options} =
+          engine(db, shape["domain"], shape["query_limits"] || shape["limits"])
+
+        take(shape["way"], write, %{
+          db: db,
+          engine: engine,
+          guard: guard,
+          options: options,
+          form: shape["form"],
+          domain: shape["domain"]
+        })
+      rescue
+        error in [Selecto.Error, ArgumentError] -> {:error, error}
+      end
+
+    refusal =
+      case result do
+        {:ok, _done} -> nil
+        {:error, error} -> refusal(error, write)
+      end
+
+    %{refusal: refusal, statements: statements(db.recorder), rows: stored(db)}
+  end
+
+  # A domain as its host loads it, once.
+  defp domain(name) do
+    loaded =
+      with nil <- :persistent_term.get({__MODULE__, name}, nil) do
+        loaded =
+          @document["domains"]
+          |> Map.fetch!(name)
+          |> Jason.encode!()
+          |> Selecto.Domain.load_json()
+
+        :persistent_term.put({__MODULE__, name}, loaded)
+        loaded
+      end
+
+    case loaded do
+      {:ok, domain} -> domain
+      {:error, error} -> raise error
+    end
+  end
+
+  defp engine(db, name, limits) do
+    engine = Selecto.configure!(domain(name), db.connection, adapter: db.adapter)
+
+    Enum.reduce(limits, {engine, []}, fn
+      %{"kind" => "engine_tenant", "value" => tenant}, {engine, options} ->
+        {with_tenant(engine, tenant), options}
+
+      %{"kind" => "required_predicate"} = limit, {engine, options} ->
+        {Selecto.Tenant.host_filter(engine, {limit["field"], limit["value"]}), options}
+
+      %{"kind" => "context_filter"} = limit, {engine, options} ->
+        {engine, [context: %{required_filters: [{limit["field"], limit["value"]}]}] ++ options}
+
+      _in_the_domain_or_the_write, configured ->
+        configured
+    end)
+  end
+
+  # A root without a tenant field takes no tenant: the engine itself refuses it.
+  defp with_tenant(engine, tenant) do
+    Selecto.with_tenant(engine, tenant)
+  rescue
+    error in ArgumentError ->
+      reraise Selecto.Error.new(:no_tenant_field, error.message), __STACKTRACE__
+  end
+
+  defp take(way, %{"command" => command}, given) when way in ["single", "guarded"] do
+    given |> operation(command) |> SelectoUpdato.execute(given.engine, given.options)
+  end
+
+  defp take("multi", %{"members" => members}, given) do
+    members
+    |> Enum.reduce(SelectoUpdato.multi(), fn
+      %{"operation" => "insert"} = member, multi ->
+        SelectoUpdato.multi_insert(
+          multi,
+          String.to_atom(member["name"]),
+          domain(member["domain"]),
+          member["set"]
+        )
+
+      %{"operation" => "update"} = member, multi ->
+        SelectoUpdato.multi_update(
+          multi,
+          String.to_atom(member["name"]),
+          domain(member["domain"]),
+          filters: Enum.to_list(member["key"]),
+          changes: member["set"]
+        )
+    end)
+    |> SelectoUpdato.run(given.engine, given.options)
+  end
+
+  defp take("action", write, given) do
+    given.engine
+    |> SelectoUpdato.action(write["action"])
+    |> SelectoUpdato.target(write["target"])
+    |> SelectoUpdato.inputs(write["inputs"])
+    |> SelectoUpdato.execute(
+      [capability_resolver: fn _request, _context -> :enabled end] ++ given.options
+    )
+  end
+
+  defp take(_nested, %{"root" => root, "relationship" => name} = write, given) do
+    children = %{name => children(write)}
+
+    operation =
+      if root["operation"] == "read",
+        do: given |> start(root) |> SelectoUpdato.anchor(children),
+        else: operation(given, Map.update!(root, "set", &Map.merge(&1, children)))
+
+    operation
+    |> SelectoUpdato.execute(given.engine, given.options)
+  end
+
+  defp children(%{"sync" => true, "children" => children}), do: Enum.map(children, &row/1)
+
+  defp children(%{"children" => children}) do
+    children
+    |> Enum.group_by(
+      &if(&1["operation"] == "insert", do: "create", else: &1["operation"]),
+      &row/1
+    )
+    |> Map.put("mode", "delta")
+  end
+
+  defp row(child) do
+    deeper =
+      if child["children"], do: %{child["relationship"] => children(child)}, else: %{}
+
+    (child["key"] || %{}) |> Map.merge(child["set"] || %{}) |> Map.merge(deeper)
+  end
+
+  defp operation(given, command) do
+    operation = start(given, command)
+
+    case command["operation"] do
+      "insert" ->
+        SelectoUpdato.insert(operation, command["set"])
+
+      "update" ->
+        SelectoUpdato.update(operation, command["set"])
+
+      "delete" ->
+        SelectoUpdato.delete(operation)
+
+      "upsert" ->
+        operation
+        |> SelectoUpdato.upsert(command["set"])
+        |> SelectoUpdato.conflict_target(command["conflict"])
+        |> Map.put(:upsert_update_fields, command["update"])
+    end
+  end
+
+  # The operation with its key, its own scope and its guarding query.
+  defp start(given, command) do
+    operation =
+      if given.form == "domain",
+        do: SelectoUpdato.new(domain(given.domain)),
+        else: Selecto.write(given.engine)
+
+    operation = SelectoUpdato.filters(operation, Enum.to_list(command["key"] || %{}))
+
+    operation =
+      Enum.reduce(command["scope"] || %{}, operation, fn filter, operation ->
+        SelectoUpdato.with_tenant(operation, %{required_filters: [filter]})
+      end)
+
+    case command["guard"] do
+      nil ->
+        operation
+
+      %{"key" => key} = guard ->
+        query = Selecto.filter(given.guard, Enum.to_list(key))
+
+        # The query may bring along members, each limited by the host to its own tenant.
+        query =
+          Enum.reduce(guard["members"] || [], query, fn tenant, query ->
+            {member, []} =
+              engine(given.db, "orders", [
+                %{"kind" => "required_predicate", "field" => "tenant_id", "value" => tenant}
+              ])
+
+            Selecto.with_cte(query, "tenant_#{tenant}", fn -> Selecto.select(member, ["id"]) end)
+          end)
+
+        SelectoUpdato.enforce_query(operation, query)
+    end
+  end
+
+  # -- What is wrong with the outcomes of a case --------------------------------
+
+  def faults(expect, outcomes) do
+    refusals = for %{refusal: %{text: text}} <- outcomes, uniq: true, do: text
+
+    differ =
+      if length(refusals) > 1,
+        do: ["the refusals differ: " <> Enum.join(refusals, " / ")],
+        else: []
+
+    Enum.flat_map(outcomes, &outcome_faults(expect, &1)) ++ differ
+  end
+
+  defp outcome_faults(expect, outcome) do
+    ran = Enum.find(outcome.statements, &changes?/1)
+
+    refusal_faults(expect, outcome.refusal) ++
+      if(expect["statements"] == "none" and ran, do: ["ran " <> ran], else: []) ++
+      row_faults(expect["rows"], outcome.rows)
+  end
+
+  # The temporary tables in which candidates are checked are left out.
+  defp changes?(statement), do: statement =~ @changing and not (statement =~ "_candidate_")
+
+  defp refusal_faults(%{"outcome" => "allowed"}, nil), do: []
+  defp refusal_faults(%{"outcome" => "allowed"}, refusal), do: ["refused: " <> refusal.text]
+  defp refusal_faults(_expect, nil), do: ["allowed"]
+
+  defp refusal_faults(%{"error" => classes}, refusal) do
+    if Enum.any?(classes, &Enum.any?(@classes[&1], fn code -> code in refusal.codes end)),
+      do: [],
+      else: ["refused with another error than #{Enum.join(classes, ", ")}: #{refusal.text}"]
+  end
+
+  # The rows after a case are those of the fixture with the changes it states.
+  # Rows whose key the database gives are under "new" and compared without it.
+  defp row_faults(changes, stored) do
+    Enum.flat_map(@document["rows"], fn {table, rows} ->
+      {new, changes} = Map.pop(changes[table] || %{}, "new", [])
+      before = Map.new(rows, &{to_string(&1["id"]), &1})
+
+      expected =
+        Enum.reduce(changes, before, fn
+          {key, nil}, rows -> Map.delete(rows, key)
+          {key, change}, rows -> Map.update(rows, key, change, &Map.merge(&1, change))
+        end)
+
+      {known, rest} = Map.split(stored[table], Map.keys(expected))
+      added = for {_key, row} <- rest, do: Map.delete(row, "id")
+
+      wrong =
+        for {key, row} <- expected, known[key] != row do
+          "#{table} #{key} is #{inspect(known[key])}, expected #{inspect(row)}"
+        end
+
+      if Enum.sort(added) == Enum.sort(new),
+        do: wrong,
+        else: wrong ++ ["#{table} has new rows #{inspect(added)}, expected #{inspect(new)}"]
+    end)
+  end
+
+  # A refusal as a caller sees it, without the key that the caller sent.
+  defp refusal(error, write) do
+    details = Map.get(error, :details)
+    codes = [Map.get(error, :code), Map.get(error, :type), is_map(details) && details[:code]]
+    last = List.last(write["members"] || write["children"] || [write["command"]]) || %{}
+
+    keys =
+      for command <- [last, write["root"], List.last(last["children"] || [])],
+          command != nil,
+          key <-
+            [command["set"]["id"], command["set"]["account_id"]] ++
+              Map.values(command["key"] || %{}),
+          do: key
+
+    text =
+      for key <- [write["target"] | keys],
+          key != nil,
+          reduce: inspect({codes, Exception.message(error), details}) do
+        text -> String.replace(text, ~r/\b#{key}\b/, "KEY")
+      end
+
+    %{codes: codes, text: text}
+  end
+
+  # -- Proof that the checks can fail -------------------------------------------
+
+  # A case that passed fails when any part of its expectation is changed.
+  def missed_faults(db) do
+    [done, stopped] =
+      for id <- ["single/engine_tenant/own/update", "single/engine_tenant/other_row/update"] do
+        shape = Enum.find(cases(), &(&1["id"] == id))
+        {shape["expect"], outcomes(db, shape)}
+      end
+
+    {allowed, done} = done
+    {refused, [first | _rest] = stopped} = stopped
+    other = put_in(first.refusal.text, "x")
+
+    for {fault, expect, outcomes} <- [
+          {"an allowed write expected refused", %{refused | "rows" => allowed["rows"]}, done},
+          {"a change of a row not expected", %{allowed | "rows" => %{}}, done},
+          {"a statement where none may run", %{allowed | "statements" => "none"}, done},
+          {"a refused write expected allowed", %{refused | "outcome" => "allowed"}, stopped},
+          {"a refusal of another class", %{refused | "error" => ["reserved_metadata"]}, stopped},
+          {"a row that should have gone", %{refused | "rows" => %{"orders" => %{"101" => nil}}},
+           stopped},
+          {"two refusals that differ", refused, [other | stopped]}
+        ],
+        faults(expect, outcomes) == [],
+        do: fault
+  end
+
+  # Children on which no tenant bears may be written with MERGE. Those under a
+  # limit are written row by row, so that each row is checked. This tells the two apart on a database:
+  # the statements of the same write of children, without limits and with them.
+  def children_statements(db) do
+    shape = Enum.find(cases(), &(&1["id"] == "sync/ownership/own/replace"))
+    free = %{shape | "domain" => "orders_no_tenant_sync", "limits" => []}
+
+    for shape <- [free, shape] do
+      [%{refusal: nil, statements: statements}] = outcomes(db, shape)
+      Enum.filter(statements, &changes?/1)
+    end
+  end
+
+  defmacro __using__(_options) do
+    quote do
+      alias SelectoTest.WriteSafetyCases
+
+      for shape <- WriteSafetyCases.cases(), not WriteSafetyCases.absent?(shape) do
+        @shape shape
+        test WriteSafetyCases.name(shape), %{db: db} do
+          outcomes = WriteSafetyCases.outcomes(db, @shape)
+          assert WriteSafetyCases.faults(@shape["expect"], outcomes) == []
+        end
+      end
+
+      test "a broken expectation is noticed", %{db: db} do
+        assert WriteSafetyCases.missed_faults(db) == []
+      end
+
+      test "every stated absence concerns a case" do
+        for absence <- WriteSafetyCases.absent() do
+          assert Enum.any?(WriteSafetyCases.cases(), &WriteSafetyCases.absence?(absence, &1)),
+                 inspect(absence)
+        end
+      end
+    end
+  end
+end
