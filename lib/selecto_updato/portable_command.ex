@@ -13,6 +13,7 @@ defmodule SelectoUpdato.PortableCommand do
 
   alias SelectoUpdato.{
     ActionAuthorization,
+    AssignmentShape,
     ChoiceMembership,
     Error,
     FilterTimes,
@@ -4186,12 +4187,25 @@ defmodule SelectoUpdato.PortableCommand do
 
     with :ok <- permission,
          {:ok, value} <-
-           Mutation.assignment(value, operation_type, contract, field_id, operation.domain) do
+           Mutation.assignment(value, operation_type, contract, field_id, operation.domain),
+         :ok <- assignment_shape(value, field_id, contract) do
       {:cont, {:ok, [%{field: field_id, value: value} | assignments]}}
     else
       error -> {:halt, error}
     end
   end
+
+  defp assignment_shape({:literal, value}, field_id, contract)
+       when is_map(value) or is_list(value) or is_tuple(value) do
+    columns = Core.map_value(contract.source, :columns) || %{}
+
+    column =
+      Enum.find_value(columns, fn {field, spec} -> if to_string(field) == field_id, do: spec end)
+
+    AssignmentShape.check(value, field_id, column)
+  end
+
+  defp assignment_shape(_value, _field_id, _contract), do: :ok
 
   defp assignment_tenant_result(operation, tenant_field, context, assignments) do
     case {operation, tenant_field, context[:tenant_id]} do

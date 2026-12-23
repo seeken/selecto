@@ -316,6 +316,12 @@ Only the structs that these functions build are expressions. A JSON map such as
 scalar column refuses it and a JSON column stores it. Where a caller may write
 expressions, convert the map yourself with `SelectoUpdato.Mutation.from_map/1`.
 
+Any other map, list or tuple in a scalar column is refused too, with
+`:invalid_value` before a statement is sent. A list is a value of a column declared
+`{:array, type}`, whose elements are checked in the same way, and maps and lists are
+values of `:json`, `:jsonb` and `:map` columns. Types that Selecto does not know are
+left to the database.
+
 An expression cannot read a field that the domain withholds with `redact_fields`
 or `redacted: true`. A guarded foreign key, declared or taken from a to-one
 association, takes a literal value only, since the guard checks that value's row
