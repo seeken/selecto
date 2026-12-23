@@ -525,6 +525,20 @@ defmodule Selecto.TenantRuleTest do
     end
   end
 
+  test "a relation beside a limited query needs the limit of its own column" do
+    read = &Selecto.select(table(:two, reads: [&1]), ["id", "#{&1}.id"])
+    # The nested query is limited on both columns, so it may stand in each outer one.
+    nested = limit(table(:two), [1, {"parent_id", 10}])
+
+    for {relation, limits, allowed?} <- [
+          {:one, [{"parent_id", 10}], false},
+          {:one, [1, {"parent_id", 10}], true}
+        ] do
+      outer = limit(read.(relation), limits)
+      assert {relation, limits, :ok in nested(outer, nested)} == {relation, limits, allowed?}
+    end
+  end
+
   # Where the tenant table stands in the inner query, and how it is limited.
   defp positions do
     shared = table(:shared, reads: [:renamed], bridged: true)

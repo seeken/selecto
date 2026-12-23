@@ -24,6 +24,12 @@ defmodule Selecto.Tenant.Nested do
   # Queries the core builds from a declared association (`declared?`) pair their
   # own tenant columns and are not checked here; what they embed is.
   #
+  # Limits also reach the other way. Once the statement is compiled, every query
+  # that it nests is held to what the host limited any other one to, at every depth
+  # and in every set operand (`check_statement!/0`), and so are the tenant relations
+  # that its outer query and its operands join. Their own tables are not: a query
+  # without a tenant may nest a limited one.
+  #
   # The scope lives in the process dictionary because a nested query is also
   # compiled by adapters, through the public `Selecto.to_sql/2`. Host callbacks
   # and the reads they run are not part of the statement: `apart/1` clears it.
@@ -41,10 +47,23 @@ defmodule Selecto.Tenant.Nested do
   # scopes in `enclosing` limit the reader, and those in `limits` what the query
   # embeds. Most statements embed nothing, so the latter, like the reader's own
   # `scope`, are worked out when first needed. The scopes in `outside` are those of
-  # `enclosing` that are not of operands combined with the reader.
-  defstruct [:query, :around, :reader, :scope, :limits, enclosing: [], outside: []]
+  # `enclosing` that are not of operands combined with the reader. `root` tells the
+  # outer query, or the set operand of it, that the query is or is nested in; it is
+  # nil in a compile that is no part of a statement.
+  defstruct [
+    :query,
+    :around,
+    :reader,
+    :scope,
+    :limits,
+    :root,
+    nested?: false,
+    enclosing: [],
+    outside: []
+  ]
 
   @frame {__MODULE__, :frame}
+  @parts {__MODULE__, :parts}
   @tenant_codes [:missing_tenant_scope, :tenant_scope_mismatch]
 
   @doc """
@@ -75,13 +94,33 @@ defmodule Selecto.Tenant.Nested do
   @doc "Compiles `query` with `builder`, holding what it embeds to its tenant."
   @spec compile(Selecto.t(), boolean(), (-> result)) :: result when result: term()
   def compile(query, declared?, builder) do
-    with_frame(enter(Process.get(@frame), query, declared?), fn ->
+    case Process.get(@frame) do
+      nil -> statement(fn -> compile_in(nil, query, declared?, builder) end)
+      frame -> compile_in(frame, query, declared?, builder)
+    end
+  end
+
+  defp compile_in(around, query, declared?, builder) do
+    with_frame(enter(around, query, declared?), fn ->
       check_subquery_joins!(query)
       builder.()
     end)
   end
 
-  defp enter(nil, query, _declared?), do: %__MODULE__{query: query, reader: query}
+  # A builder may run a statement of its own while this one is compiled.
+  defp statement(compile) do
+    around = Process.delete(@parts)
+
+    try do
+      result = compile.()
+      check_statement!(Process.get(@parts, []))
+      result
+    after
+      if around, do: Process.put(@parts, around), else: Process.delete(@parts)
+    end
+  end
+
+  defp enter(nil, query, _declared?), do: %__MODULE__{query: query, reader: query, root: 0}
 
   defp enter(around, query, declared?) do
     if declared? or own_part?(query) do
@@ -95,17 +134,111 @@ defmodule Selecto.Tenant.Nested do
       # Operands were compared with each other when they were combined, and with
       # what is around them when the combined query was entered.
       scope = if not operand?, do: check!(query, enclosing)
+      frame = place(around, operand?)
+      if is_nil(SetOperations.latest(query)), do: record(frame, {:query, query, scope})
 
-      %__MODULE__{
-        query: query,
-        around: Process.get(@frame),
-        reader: query,
-        scope: scope,
-        enclosing: enclosing,
-        outside: if(operand?, do: around.outside, else: enclosing)
+      %{
+        frame
+        | query: query,
+          around: Process.get(@frame),
+          reader: query,
+          scope: scope,
+          enclosing: enclosing,
+          outside: if(operand?, do: around.outside, else: enclosing)
       }
     end
   end
+
+  defp place(%{root: nil}, _operand?), do: %__MODULE__{}
+
+  defp place(%{nested?: false}, true),
+    do: %__MODULE__{root: :erlang.unique_integer([:positive])}
+
+  defp place(around, _operand?), do: %__MODULE__{root: around.root, nested?: true}
+
+  defp record(%{root: nil}, _part), do: :ok
+
+  defp record(frame, part) do
+    Process.put(@parts, [{part, frame.root, frame.nested?} | Process.get(@parts, [])])
+    :ok
+  end
+
+  # Most statements nest nothing, and most of the others are not limited in what
+  # they nest.
+  defp check_statement!(parts) do
+    nested =
+      for {{:query, query, scope}, root, true} <- parts, do: {query, scope, root}
+
+    limits =
+      for {query, _scope, root} <- nested,
+          limit = Scope.of(query, :host),
+          Scope.limited?(limit),
+          uniq: true,
+          do: {limit, root}
+
+    if limits != [], do: parts |> Enum.reverse() |> Enum.each(&check_part!(&1, limits))
+    :ok
+  end
+
+  defp check_part!({{:query, query, scope}, _root, true}, limits) do
+    own = Scope.of(query, :host)
+    hold!(scope || Scope.of(query, :all), for({limit, _root} <- limits, limit != own, do: limit))
+  end
+
+  # The table of a set operand is held to what the others nest. An ordinary filter
+  # of it says nothing, as beside a limited operand.
+  defp check_part!({{:query, query, _scope}, root, false}, limits),
+    do: hold!(Scope.of(query, :host), for({limit, of} <- limits, of != root, do: limit))
+
+  # A reader that is limited on its own table passes that on to the relations it
+  # reaches by the same column.
+  defp check_part!({{:relation, query, reader, target, target_alias}, _root, _nested?}, limits) do
+    field = Scope.tenant_field(target)
+
+    if field && not Selecto.Retarget.bound_target?(query, target_alias) do
+      scope = Scope.of(reader, :all)
+      own = Scope.of(reader, :host)
+
+      if not Scope.carries?(scope, field) and
+           Enum.any?(limits, fn {limit, _root} ->
+             limit != own and binds?(limit, field) and
+               not joined?(own, target, target_alias, limit)
+           end),
+         do: refuse!(scope, {:relation, field}, :statement)
+    end
+  end
+
+  defp joined?(scope, target, target_alias, %{limits: [_ | _] = limits}),
+    do: Enum.all?(limits, &Scope.joined?(scope, target, target_alias, &1))
+
+  defp joined?(_scope, _target, _target_alias, _limit), do: false
+
+  defp hold!(scope, limits) do
+    # A host's filter on a table without a tenant is about that table alone.
+    scope = if Scope.shared?(scope), do: %{scope | marks: []}, else: scope
+
+    for limit <- limits do
+      verdict =
+        cond do
+          limit.limits != [] -> Scope.verdict(scope, %{limit | marks: []})
+          Scope.limited?(scope) -> :ok
+          true -> unbound(scope, limit)
+        end
+
+      if verdict != :ok, do: refuse!(scope, verdict, :statement)
+    end
+  end
+
+  # A limit on a table that declares no tenant tells only by the column's name that
+  # it is one.
+  defp unbound(scope, limit) do
+    Enum.find_value(scope.columns, :ok, fn {column, _role} ->
+      if binds?(limit, column), do: {:unbound, column}
+    end)
+  end
+
+  defp binds?(%{limits: [_ | _]}, _column), do: true
+  defp binds?(%{marks: marks}, column), do: Tenant.column_conditions(marks, column) != {[], []}
 
   # A query is refused inside another one as it is alone: where its domain requires
   # a tenant that it doesn't have, and where its tenant has no column to limit.
@@ -153,8 +286,16 @@ defmodule Selecto.Tenant.Nested do
   # with a declared member, or a tenant attached after a retarget to a shared
   # table, inside a limited query or not.
   defp ensure_own_part!(query, around) do
-    if match?(%{set: %{query_member_tenant_field: nil}}, query),
-      do: ensure_name!(around, query.domain.source)
+    case query do
+      %{set: %{query_member_tenant_field: nil}} ->
+        ensure_name!(around, query.domain.source)
+
+      %{set: %{query_member_tenant_field: _}} ->
+        record(%{around | nested?: true}, {:query, query, nil})
+
+      _query ->
+        :ok
+    end
 
     with true <- own_part?(query) and not Selecto.Retarget.bound_context?(query),
          %{columns: [{column, _role} | _]} = scope <- Scope.of(query, :all),
@@ -210,8 +351,12 @@ defmodule Selecto.Tenant.Nested do
   def ensure_no_relation!(query, target_alias, field) do
     case Process.get(@frame) do
       %{enclosing: [_ | _] = enclosing, reader: reader} ->
+        own = host_scope(reader)
+
         cond do
           Selecto.Retarget.bound_target?(query, target_alias) -> :ok
+          # What a set operand says itself of a relation it joins.
+          Enum.all?(enclosing, &(&1 == own)) -> :ok
           marked = Enum.find(enclosing, &(&1.marks != [])) -> refuse_undeclared!(marked)
           true -> refuse!(Scope.of(reader, :all), {:relation, field})
         end
@@ -239,6 +384,7 @@ defmodule Selecto.Tenant.Nested do
 
   def ensure_reach!(query, {source, source_alias}, {target, target_alias}, carried?) do
     frame = Process.get(@frame) || %__MODULE__{reader: query}
+    record(frame, {:relation, query, frame.reader, target, target_alias})
 
     own? =
       not carried? and match?([_tenant, _scope], Tenant.domain_tenant_columns(frame.reader))
@@ -411,14 +557,13 @@ defmodule Selecto.Tenant.Nested do
   defp put_frame(frame), do: Process.put(@frame, frame)
 
   # A subquery join is rendered when it is added, so it is compiled once more
-  # here, where the enclosing tenant is known. A combined query still holds the
+  # here, where it is part of the statement. A combined query still holds the
   # joins of its left operand, which checks them itself.
   defp check_subquery_joins!(%{set: %{set_operations: [_ | _]}}), do: :ok
 
   defp check_subquery_joins!(%{set: %{dynamic_joins: joins}}) when map_size(joins) > 0 do
-    for {_id, %{subquery_query: %Selecto{} = subquery}} <- joins do
-      if limits() == [], do: ensure_valid!(subquery), else: Selecto.gen_sql(subquery, [])
-    end
+    for {_id, %{subquery_query: %Selecto{} = subquery}} <- joins,
+        do: Selecto.gen_sql(subquery, [])
 
     :ok
   end
@@ -491,8 +636,8 @@ defmodule Selecto.Tenant.Nested do
   defp queries(terms) when is_list(terms), do: Enum.flat_map(terms, &queries/1)
   defp queries(_term), do: []
 
-  defp refuse!(scope, reason) do
-    {code, message} = explain(scope, reason)
+  defp refuse!(scope, reason, around \\ :enclosing) do
+    {code, message} = explain(scope, reason, around)
 
     ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(message, %{
@@ -505,9 +650,14 @@ defmodule Selecto.Tenant.Nested do
   end
 
   # The scope is one of a nested query or a set operand: what is around it.
-  defp explain(scope, reason) do
+  defp explain(scope, reason, place \\ :enclosing) do
     query = "the query on #{inspect(scope.name)}"
-    around = "the query it is nested in or combined with"
+
+    around =
+      case place do
+        :enclosing -> "the query it is nested in or combined with"
+        :statement -> "another query nested in the same statement"
+      end
 
     case reason do
       {:unbound, column} ->

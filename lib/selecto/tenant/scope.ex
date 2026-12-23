@@ -116,6 +116,18 @@ defmodule Selecto.Tenant.Scope do
   @spec limited?(t()) :: boolean()
   def limited?(scope), do: scope.limits != [] or scope.marks != []
 
+  @doc """
+  Whether the query has a limit of its own to pass on to a relation that it
+  reaches and that has the tenant field `field`: relations pair by one column.
+  """
+  @spec carries?(t() | nil, String.t()) :: boolean()
+  def carries?(nil, _field), do: false
+
+  def carries?(scope, field) do
+    role = role(scope.family, field)
+    Enum.any?(scope.own, &(&1.role == role)) or carries?(scope.origin, field)
+  end
+
   @doc "Whether nothing says that the query's own table, or the one it came from, has tenants."
   @spec shared?(t()) :: boolean()
   def shared?(scope) do
@@ -403,8 +415,6 @@ defmodule Selecto.Tenant.Scope do
   # A host filter on the tenant column of a joined relation limits the query
   # like one on its own. The column may belong to several relations, so one id
   # does not settle what another condition says.
-  defp joined_limits(%{columns: []}, _query), do: []
-
   defp joined_limits(scope, query) do
     for {column, conditions} <- Tenant.joined_conditions(query, scope.conditions) do
       conditions = with {_sets, [_ | _] = rest} <- conditions, do: {[], rest}
@@ -437,6 +447,24 @@ defmodule Selecto.Tenant.Scope do
       values: values,
       subquery?: subquery?
     }
+  end
+
+  @doc """
+  Whether the host's own conditions on the relation `target`, that the query joins
+  as `name`, hold it to `limit`.
+  """
+  @spec joined?(t(), map(), String.t(), limit()) :: boolean()
+  def joined?(scope, target, name, limit) do
+    field = tenant_field(target)
+
+    case Tenant.column_conditions(scope.conditions, name <> "." <> field) do
+      {[], []} ->
+        false
+
+      {sets, rest} ->
+        type = ExactCompare.declared_type_of(target, field)
+        compare(%{type: type, values: values(common(sets, type), rest)}, limit, field) == :ok
+    end
   end
 
   @doc "Whether `filters` leave the column of `relation` a single id."

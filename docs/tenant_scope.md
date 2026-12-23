@@ -113,6 +113,36 @@ scope, or ordinary. A required filter or host scope on the tenant column of a
 joined relation, such as `"invoices.org_id"`, limits it too. On a root that
 declares no `tenant_field`, a tenant attached together with its field does.
 
+### The whole statement
+
+A limit also reaches the other queries of a statement, not only what is nested in
+the limited one. Once the host has limited any nested query to a tenant, every
+other query that is nested in the statement is held to the table above: beside it,
+around it or inside another one, at every depth and in every operand of a set
+operation.
+
+```elixir
+one = Selecto.with_tenant(invoices, 1) |> Selecto.select(["account_id"])
+all = Selecto.select(invoices, ["account_id"])
+
+# Refused, `:missing_tenant_scope`: `all` reads the invoices of every tenant.
+regions
+|> Selecto.filter(Expr.subquery_in("id", one))
+|> Selecto.filter(Expr.subquery_in("id", all))
+```
+
+| Beside a nested query that the host limited | Answer |
+| --- | --- |
+| the table of the outer query, without a tenant | read as it is: a query without a tenant may nest a limited one |
+| a tenant relation that this outer query joins or reads through an association | refused, `:missing_tenant_scope`, unless the query is limited itself |
+| the table of a set operand, where another operand nests the limited query | refused, `:missing_tenant_scope` |
+| a query member that the domain declares, under an outer query without a tenant | refused, `:missing_tenant_scope` |
+
+Here only the host's limits count, those of `with_tenant/2`, a required filter, that
+of a domain too, and a host scope. An ordinary filter of one query says nothing about
+the others beside it. This is checked when the SQL is built. Selecto never gives one
+query the tenant of another: bind each, or bind the outer query and each of them.
+
 With a schema prefix the whole statement reads that schema, so a nested query
 needs no binding of its own.
 Tenant ids are compared as values of the nested query's tenant column: `1` and
@@ -236,7 +266,11 @@ The same holds after a retarget to a relation without a `tenant_field`, whether
 the filter was added before or after it.
 
 Filters that the domain itself declares in `required_filters`, and ordinary
-filters, do not limit such a query: they restrict its root and nothing else. Set
+filters, do not limit such a query: they restrict its root and nothing else. One in
+`required_filters` on the declared tenant column of a joined relation, such as
+`{"invoices.org_id", 1}`, does limit what is nested in the query and beside it. The
+query itself is bound by it in that join, not in a related collection or a
+`related_exists` on the same relation. Set
 operands whose domain filters name `tenant_id` must still name the same value.
 
 A bridge table that the domain declares with a `tenant_field` is bound like any
@@ -301,8 +335,8 @@ have, or read only shared tables; a mix raises `Selecto.PolicyViolation` with
 differs. An ordinary filter on one operand says nothing about the others, in
 either order.
 
-An outer query without a tenant places no demand on the queries inside it, but
-their own holds: one whose domain has `tenant_required: true`, and no tenant, is
+An outer query without a tenant places no demand on the queries inside it, except
+for [the limits they set for each other](#the-whole-statement), but their own holds: one whose domain has `tenant_required: true`, and no tenant, is
 refused at every depth as it is alone, and the two halves of a recursive CTE must
 be bound to the same tenants, as the operands of a union must
 (`:tenant_scope_mismatch`). Query members that a domain declares as data, and its associations, take the root's

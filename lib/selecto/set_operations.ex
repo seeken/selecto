@@ -300,8 +300,9 @@ defmodule Selecto.SetOperations do
     end
 
     # Check if two types are compatible for set operations
-    defp types_compatible?(:unknown, _), do: true
-    defp types_compatible?(_, :unknown), do: true
+    # A joined CTE or subquery whose fields are inferred has columns of type `:any`.
+    defp types_compatible?(type1, type2) when :unknown in [type1, type2], do: true
+    defp types_compatible?(type1, type2) when :any in [type1, type2], do: true
     defp types_compatible?(type, type), do: true
 
     # String-like types
