@@ -254,6 +254,78 @@ defmodule Selecto.GroupOrderTest do
     assert sql =~ "order by 1 asc nulls last, 2 desc nulls first"
   end
 
+  test "a rollup is ordered by the outputs that its orderings name" do
+    order = fn orders ->
+      sales_selecto()
+      |> Selecto.select(["state", {:sum, "total"}, {:field, {:count, "*"}, "orders"}])
+      |> Selecto.group_by(rollup: ["state"])
+      |> Selecto.order_by(orders)
+    end
+
+    sql = fn orders ->
+      {sql, _aliases, params} = Selecto.gen_sql(order.(orders), [])
+      assert params == []
+      [_query, order] = sql |> String.downcase() |> String.split("rollupfix")
+      order |> String.split() |> Enum.join(" ")
+    end
+
+    assert sql.([{{:sum, "total"}, :desc}]) =~ "order by 2 desc"
+    assert sql.([{"orders", :desc}, {"state", :asc}]) =~ ~r/order by 3 desc[a-z ]*, 1 asc/
+
+    assert sql.([{{:literal_position, 3}, :asc}, {{:sum, "total"}, :desc}]) =~
+             ~r/order by 3 asc[a-z ]*, 2 desc/
+
+    ranked =
+      {:case, [{{"state", "sent"}, {:literal, 0}}], {:literal, 1}} |> then(&{:func, "MIN", [&1]})
+
+    {ranked_sql, _aliases, params} =
+      sales_selecto()
+      |> Selecto.select(["state", {:sum, "total"}, {:field, ranked, "rank"}])
+      |> Selecto.group_by(rollup: ["state"])
+      |> Selecto.order_by([{ranked, :asc}])
+      |> Selecto.gen_sql([])
+
+    assert params == ["sent"]
+    assert String.downcase(ranked_sql) =~ "order by 3 asc"
+
+    {unselected, _aliases, []} =
+      sales_selecto()
+      |> Selecto.select([{:sum, "total"}])
+      |> Selecto.group_by(rollup: ["state"])
+      |> Selecto.order_by([{"state", :desc}, {{:sum, "total"}, :asc}])
+      |> Selecto.gen_sql([])
+
+    refute unselected =~ "rollupfix"
+
+    assert unselected |> String.downcase() |> String.replace("\"", "") =~
+             ~r/order by selecto_root\.state desc[a-z ]*, sum\(selecto_root\.total\) asc/
+  end
+
+  defp sales_selecto do
+    Selecto.configure!(
+      %{
+        name: "Sales",
+        source: %{
+          source_table: "sales",
+          primary_key: :id,
+          fields: [:id, :state, :total],
+          redact_fields: [],
+          columns: %{
+            id: %{type: :integer},
+            state: %{type: :string},
+            total: %{type: :decimal}
+          },
+          associations: %{}
+        },
+        schemas: %{},
+        joins: %{}
+      },
+      :mock_connection,
+      adapter: SelectoDBPostgreSQL.Adapter,
+      rollup_sort_fix: true
+    )
+  end
+
   defp orders_selecto do
     domain = %{
       source: %{

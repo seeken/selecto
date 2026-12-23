@@ -287,12 +287,28 @@ defmodule Selecto.GroupingSets do
     put_in(selecto.set.order_by, order_positions!(selecto))
   end
 
+  @doc false
+  # The orderings as positions, or nil when one names no selected output.
+  def position_orders(selecto) do
+    selected = Map.get(selecto.set, :selected, [])
+
+    orders =
+      Enum.map(Map.get(selecto.set, :order_by, []), fn order ->
+        {target, direction} = order_parts(order)
+        {{:literal_position, position(selecto, target, selected)}, direction}
+      end)
+
+    if Enum.all?(orders, &match?({{:literal_position, index}, _} when is_integer(index), &1)),
+      do: orders
+  end
+
   defp order_positions!(selecto) do
     selected = Map.get(selecto.set, :selected, [])
 
     Enum.map(Map.get(selecto.set, :order_by, []), fn order ->
       {target, direction} = order_parts(order)
-      {{:literal_position, position!(selecto, target, selected)}, direction}
+      position = position(selecto, target, selected) || not_selected!(target)
+      {{:literal_position, position}, direction}
     end)
   end
 
@@ -300,17 +316,15 @@ defmodule Selecto.GroupingSets do
   defp order_parts({target, direction}) when direction in @directions, do: {target, direction}
   defp order_parts(target), do: {target, :asc_nulls_first}
 
-  defp position!(_selecto, {:literal_position, position} = target, selected)
+  defp position(_selecto, {:literal_position, position}, selected)
        when is_integer(position) do
-    if position > 0 and position <= length(selected),
-      do: position,
-      else: not_selected!(target)
+    if position > 0 and position <= length(selected), do: position
   end
 
   # The selected item the ordering names: the same term, the expression of an
   # aliased item, its alias, or an expression compiling to the same SQL
   # (`{:sum, "amount"}` and `Selecto.Expr.sum("amount")`).
-  defp position!(selecto, target, selected) do
+  defp position(selecto, target, selected) do
     index =
       Enum.find_index(selected, fn item ->
         same?(target, item) or same?(target, unalias(item)) or
@@ -318,7 +332,7 @@ defmodule Selecto.GroupingSets do
       end) ||
         Enum.find_index(selected, &(compiled(selecto, target) == compiled(selecto, unalias(&1))))
 
-    if index, do: index + 1, else: not_selected!(target)
+    if index, do: index + 1
   end
 
   defp same?(left, right), do: left == right or key(left) == key(right)
@@ -345,7 +359,7 @@ defmodule Selecto.GroupingSets do
   defp not_selected!(target) do
     ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(
-        "an ordering of a cube or grouping sets query must name a selected output",
+        "an ordering of a rollup, cube or grouping sets query must name a selected output",
         %{reason: :ordering_not_selected, order: inspect(target)}
       )
     )

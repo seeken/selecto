@@ -162,7 +162,7 @@ defmodule Selecto.Builder.Sql do
     {group_by_section, group_by_finalized_params} =
       finalize_section(group_by_iodata, adapter, :group_by)
 
-    is_rollup_query = group_by_section != "" and rollup_query?(selecto)
+    is_rollup_query = group_by_section != "" and wrapped_rollup?(selecto)
 
     {order_by_section, order_by_finalized_params} =
       finalize_order_section(selecto, order_by_iodata, adapter, is_rollup_query)
@@ -321,7 +321,7 @@ defmodule Selecto.Builder.Sql do
         {"", false}
       else
         {section, _params} = standard_group_section(group_by_iodata, selecto)
-        {section, section != "" and rollup_query?(selecto)}
+        {section, section != "" and wrapped_rollup?(selecto)}
       end
 
     {has_order_by?, rollup_order_section} =
@@ -669,6 +669,27 @@ defmodule Selecto.Builder.Sql do
     :desc_nulls_first,
     :desc_nulls_last
   ]
+
+  defp all_positions?(orders),
+    do: orders != [] and Enum.all?(orders, &match?({{:literal_position, _}, _}, &1))
+
+  # A wrapped rollup is ordered outside the query that computes it, where a
+  # column is known by its position only. An ordering that names no selected
+  # output has none, so that query is not wrapped and orders by expressions.
+  defp wrapped_rollup?(selecto) do
+    rollup_query?(selecto) and rollup_sort_fix_enabled?(selecto) and
+      Selecto.GroupingSets.position_orders(selecto) != nil
+  end
+
+  defp rollup_position_orders(selecto) do
+    positions = Selecto.GroupingSets.position_orders(selecto)
+
+    selecto.set.order_by
+    |> Enum.zip(positions)
+    |> Enum.map_join(", ", fn {order_spec, {{:literal_position, index}, _direction}} ->
+      rollup_literal_order_sql(selecto, order_spec, index)
+    end)
+  end
 
   defp rollup_literal_order_sql(selecto, order_spec, index) do
     case rollup_order_direction(order_spec) do
@@ -2160,8 +2181,8 @@ defmodule Selecto.Builder.Sql do
   end
 
   defp finalize_rollup_order(selecto, order_by_iodata) do
-    case selecto.set.order_by do
-      [{{:literal_position, _}, _} | _] ->
+    case all_positions?(selecto.set.order_by) do
+      true ->
         # Already using literal positions, finalize normally
         {order_by_sql, order_by_sql_params} =
           Params.finalize(order_by_iodata,
@@ -2170,16 +2191,8 @@ defmodule Selecto.Builder.Sql do
 
         {"\n        order by #{order_by_sql}\n      ", order_by_sql_params}
 
-      _ ->
-        # Need to convert to literal positions for rollup
-        # This shouldn't happen if aggregate view is properly configured
-        # But as a fallback, use column positions 1, 2, 3...
-        rollup_order_parts =
-          selecto.set.order_by
-          |> Enum.with_index(1)
-          |> Enum.map_join(", ", fn {order_spec, index} ->
-            rollup_literal_order_sql(selecto, order_spec, index)
-          end)
+      false ->
+        rollup_order_parts = rollup_position_orders(selecto)
 
         if rollup_order_parts == "" do
           {"", []}
@@ -2499,20 +2512,9 @@ defmodule Selecto.Builder.Sql do
   end
 
   defp finalize_benchmark_rollup_order(selecto, order_by_iodata, adapter) do
-    case selecto.set.order_by do
-      [{{:literal_position, _}, _} | _] ->
-        Params.finalize(order_by_iodata, adapter: adapter)
-
-      _ ->
-        rollup_order_parts =
-          selecto.set.order_by
-          |> Enum.with_index(1)
-          |> Enum.map_join(", ", fn {order_spec, index} ->
-            rollup_literal_order_sql(selecto, order_spec, index)
-          end)
-
-        finalized_rollup_order(rollup_order_parts)
-    end
+    if all_positions?(selecto.set.order_by),
+      do: Params.finalize(order_by_iodata, adapter: adapter),
+      else: selecto |> rollup_position_orders() |> finalized_rollup_order()
   end
 
   defp unnest_field_iodata(field, selecto) do
