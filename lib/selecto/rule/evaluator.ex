@@ -694,7 +694,7 @@ defmodule Selecto.Rule.Evaluator do
       if Enum.any?(keys, fn key -> Enum.any?(key, &(&1 == @missing)) end) do
         failed(:missing_unique_field, "collection uniqueness fields are missing")
       else
-        if unique_json_keys?(keys, MapSet.new()),
+        if unique_json_keys?(keys, %{}),
           do: :passed,
           else: failed(:duplicate_collection_value, "collection contains duplicate values")
       end
@@ -1188,7 +1188,7 @@ defmodule Selecto.Rule.Evaluator do
 
   defp unique_json_keys?([key | rest], seen) do
     k = json_key(key)
-    if MapSet.member?(seen, k), do: false, else: unique_json_keys?(rest, MapSet.put(seen, k))
+    if is_map_key(seen, k), do: false, else: unique_json_keys?(rest, Map.put(seen, k, true))
   end
 
   # The budget admits no number that has no key.

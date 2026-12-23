@@ -2333,7 +2333,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp build_conjunction(selecto, conj, filters) do
-    conj_str = if conj == "and", do: " and ", else: " #{conj} "
+    conj_str = " #{conj} "
     {joins, clause_parts, params} = build_conjunction_loop(selecto, conj_str, filters, [], [], [])
     {joins, ["(", clause_parts, ")"], params}
   end

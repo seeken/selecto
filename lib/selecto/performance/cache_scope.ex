@@ -22,8 +22,8 @@ defmodule Selecto.Performance.CacheScope do
       else: {:ok, digest({namespace, tenant, database(selecto)})}
   end
 
-  @doc "The key of one statement in a scope."
-  @spec key(t() | nil, iodata(), list()) :: String.t()
+  @doc "The key of one statement in a scope, which a reader can tag as its own."
+  @spec key(t() | {atom(), t()} | nil, iodata(), list()) :: String.t()
   def key(scope, sql, params) do
     :sha256
     |> :crypto.hash(:erlang.term_to_binary({scope, sql, params}))

@@ -1,12 +1,13 @@
 defmodule Selecto.QueryValidator do
   @moduledoc false
 
-  require Selecto.Builder.Statistics
+  require Selecto.Builder.FunctionHeads
 
   alias Selecto.Advanced.ArrayOperations.Spec, as: ArraySpec
   alias Selecto.Advanced.CaseExpression.Spec, as: CaseSpec
   alias Selecto.Advanced.JsonOperations.Spec, as: JsonSpec
   alias Selecto.Builder.FilterExpression
+  alias Selecto.Builder.FunctionHeads
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.Statistics
   alias Selecto.Dialect.Bucket.Expression, as: BucketExpression
@@ -16,10 +17,9 @@ defmodule Selecto.QueryValidator do
   alias Selecto.Policy.Functions
   alias Selecto.Window.Spec, as: WindowSpec
 
-  @window_bivariate_functions Selecto.Window.bivariate_functions()
+  @window_bivariate_functions FunctionHeads.window_bivariates()
   @window_field_functions [:lag, :lead, :first_value, :last_value, :nth_value] ++
-                            (Selecto.Window.aggregate_functions() --
-                               Selecto.Window.bivariate_functions())
+                            FunctionHeads.window_aggregates()
 
   @skip_function_args ["*", "DISTINCT", "ALL"]
   @skip_function_arg_atoms [:*, :distinct, :all]
@@ -205,7 +205,7 @@ defmodule Selecto.QueryValidator do
   # A statistical selector's operands, ORDER BY expression and selector bounds
   # are selectors; its filter is a filter. Its shape (fractions, bucket bounds
   # and counts) is checked as it is added.
-  defp validate_selector!(selecto, selector) when Statistics.statistical_selector?(selector) do
+  defp validate_selector!(selecto, selector) when FunctionHeads.statistical_selector?(selector) do
     normalized = Statistics.normalize!(selector)
     Enum.each(Statistics.selectors(normalized), &validate_selector!(selecto, &1))
 

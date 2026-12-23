@@ -1416,7 +1416,7 @@ defmodule Selecto.Executor do
   # A statement that defines no list is not checked for a name collision, so
   # it is compiled for its names only when something asks which relations it
   # names (read_scopes/1, for an adapter that resolves them).
-  defp put_emitted_names(%{set: set} = selecto, scopes) when is_map(set) do
+  defp put_emitted_names(%{set: set} = selecto, scopes) do
     # A statement whose queries name no relation but their roots has nothing
     # to leave out: it is not compiled for its names.
     with false <- Enum.all?(scopes, &only_root?/1),
@@ -1429,8 +1429,6 @@ defmodule Selecto.Executor do
     end
   end
 
-  defp put_emitted_names(selecto, _scopes), do: selecto
-
   defp text_names(selecto, lists) do
     case compile_read(selecto, false) do
       {:ok, %{sql: sql}, _joins, _marked?, _nodes} -> compiled_names(sql, lists)
@@ -1440,10 +1438,8 @@ defmodule Selecto.Executor do
     _kind, _reason -> :all
   end
 
-  defp put_read_queries(%{set: set} = selecto, queries) when is_map(set),
+  defp put_read_queries(%{set: set} = selecto, queries),
     do: %{selecto | set: Map.put(set, @read_queries, queries)}
-
-  defp put_read_queries(selecto, _queries), do: selecto
 
   defp drop_emitted_names(%{set: set} = selecto) when is_map(set),
     do: %{selecto | set: Map.drop(set, [@emitted_names, @read_queries])}

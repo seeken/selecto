@@ -1271,7 +1271,7 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp limit_references(operation, opts) do
     above = for {_tenant, host, _relation} <- Keyword.fetch!(opts, :graph_limits), do: host
-    %{operation | opts: Keyword.put(operation.opts || [], :limits_above, above)}
+    %{operation | opts: Keyword.put(operation.opts, :limits_above, above)}
   end
 
   # The limits of each parent above on its tenant columns are required filters of

@@ -517,6 +517,7 @@ defmodule Selecto.Reproducibility do
   defp adapter_module(adapter) when is_atom(adapter) and not is_nil(adapter), do: adapter
   defp adapter_module(_other), do: nil
 
+  @spec seed_out_of_range!(term()) :: no_return()
   defp seed_out_of_range!(seed),
     do:
       invalid!(
@@ -525,6 +526,8 @@ defmodule Selecto.Reproducibility do
           "[-1.0, 1.0], got: #{inspect(seed)}"
       )
 
+  @spec refuse!(atom(), String.t(), term()) :: no_return()
+  @spec refuse!(atom(), String.t(), term(), atom()) :: no_return()
   defp refuse!(code, message, adapter, feature \\ :tablesample) do
     ScopeRefusal.unsupported!(
       Selecto.Error.validation_error(message, %{

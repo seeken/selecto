@@ -22,6 +22,10 @@ filter_input_aliases() {
       case "$path:$body" in
         lib/selecto_updato/query_enforcement/scalar.ex:'  @integer_key_spellings ~w(integer int int2 int4 int8 int64 smallint bigint tinyint mediumint' | \
         lib/selecto_updato/query_enforcement/scalar.ex:'                            serial serial2 serial4 serial8 smallserial bigserial id hugeint') continue ;;
+        # Cross-dialect type names that a scalar column can be declared with.
+        lib/selecto_updato/assignment_shape.ex:'              serial bigserial decimal numeric float double real boolean bool date time timetz' | \
+        lib/selecto_updato/assignment_shape.ex:'              naive_datetime utc_datetime datetime timestamp timestamptz uuid binary_id' | \
+        lib/selecto_updato/assignment_shape.ex:'              binary bytea blob)') continue ;;
         # The databases whose session has a time zone, by name as elsewhere in the writer.
         lib/selecto_updato/filter_times.ex:'  @zoned_backends [:postgresql, :duckdb]') continue ;;
       esac

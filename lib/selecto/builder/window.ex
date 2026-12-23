@@ -15,6 +15,7 @@ defmodule Selecto.Builder.Window do
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.FilterExpression
+  alias Selecto.Builder.FunctionHeads
   alias Selecto.Builder.Instant
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
@@ -24,9 +25,8 @@ defmodule Selecto.Builder.Window do
   alias Selecto.Error
   alias Selecto.Window.{Frame, Named, Spec}
 
-  @aggregate_functions Selecto.Window.aggregate_functions() --
-                         Selecto.Window.bivariate_functions()
-  @bivariate_functions Selecto.Window.bivariate_functions()
+  @aggregate_functions FunctionHeads.window_aggregates()
+  @bivariate_functions FunctionHeads.window_bivariates()
 
   @no_filter_clause [:mysql, :mariadb]
   @no_frame_extensions [:mysql, :mariadb]

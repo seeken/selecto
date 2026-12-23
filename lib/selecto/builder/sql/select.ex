@@ -8,10 +8,11 @@ defmodule Selecto.Builder.Sql.Select do
   """
 
   import Selecto.Builder.Sql.Helpers
-  require Selecto.Builder.Statistics
+  require Selecto.Builder.FunctionHeads
 
   alias Selecto.Builder.CaseExpression
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.FunctionHeads
   alias Selecto.Builder.Instant
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
@@ -328,7 +329,7 @@ defmodule Selecto.Builder.Sql.Select do
   # generic `{func, field, filter}` shape, which would read a second operand
   # as a filter.
   def prep_selector(selecto, selector, retarget_aliases)
-      when Statistics.statistical_selector?(selector) do
+      when FunctionHeads.statistical_selector?(selector) do
     Statistics.prep_selector(selecto, selector, retarget_aliases)
   end
 
@@ -2780,6 +2781,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp naive_literal(selector), do: selector
 
+  @spec invalid_time!({:literal, term()}) :: no_return()
   defp invalid_time!({:literal, value}) do
     ScopeRefusal.unsupported!(
       Selecto.Error.validation_error("Filter value is not a valid date or datetime", %{

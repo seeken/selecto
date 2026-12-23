@@ -29,6 +29,7 @@
 - Security: a guarded foreign key, declared or taken from a to-one association, takes a literal value only (`:foreign_key_value_not_literal`). Before, `coalesce(null, 99)` passed the guard and could name another tenant's row.
 - Fixed: a condition that `iif` cannot compile raises `ArgumentError`. Before, it was written as `true`.
 - Fixed: a nested collection is a JSON array on SQLite 3.54 and later, which `exqlite` bundles from 0.43. SQLite no longer keeps the JSON type of a subquery's value there, so `%{"id" => 1, "notes" => ["two"]}` came back as `%{"id" => 1, "notes" => "[\"two\"]"}`. Older releases were right.
+- Fixed: the refusal of an unknown sampling method given as text names it, as in `got: "hash"`. Before, it said `got: :invalid`. Its code is unchanged.
 - Fixed: only a `{:rollup, ...}` in `group_by` makes a rollup query. Before, a column with `rollup` in its name was wrapped and sorted as one.
 - Fixed: `use Selecto.DomainValidator` fails the compilation for an invalid domain, as documented. Before, the error was swallowed and left for runtime.
 - Security: long hostile text in a subselect or field name is refused in linear time.

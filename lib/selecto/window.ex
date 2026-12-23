@@ -63,6 +63,7 @@ defmodule Selecto.Window do
   outside. There, an `order_by` must name a selected column or a window alias.
   """
 
+  alias Selecto.Builder.FunctionHeads
   alias Selecto.Window.{Frame, Spec}
 
   defmodule Spec do
@@ -243,29 +244,8 @@ defmodule Selecto.Window do
 
   @null_treatment_functions [:lag, :lead, :first_value, :last_value, :nth_value]
 
-  @aggregate_functions [
-    :sum,
-    :avg,
-    :count,
-    :min,
-    :max,
-    :stddev,
-    :variance,
-    :stddev_samp,
-    :stddev_pop,
-    :var_samp,
-    :var_pop
-  ]
-
-  @bivariate_functions [
-    :corr,
-    :covar_samp,
-    :covar_pop,
-    :regr_slope,
-    :regr_intercept,
-    :regr_r2,
-    :regr_count
-  ]
+  @aggregate_functions FunctionHeads.window_aggregates()
+  @bivariate_functions FunctionHeads.window_bivariates()
 
   @exclusions [:current_row, :group, :ties, :no_others]
 

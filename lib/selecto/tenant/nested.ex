@@ -339,6 +339,7 @@ defmodule Selecto.Tenant.Nested do
       else: refuse_undeclared!(Scope.of(query, :all))
   end
 
+  @spec refuse_undeclared!(Scope.t()) :: no_return()
   defp refuse_undeclared!(scope),
     do: refuse!(scope, {:undeclared, scope, "a relation that belongs to a tenant"})
 
@@ -636,6 +637,8 @@ defmodule Selecto.Tenant.Nested do
   defp queries(terms) when is_list(terms), do: Enum.flat_map(terms, &queries/1)
   defp queries(_term), do: []
 
+  @spec refuse!(Scope.t(), term()) :: no_return()
+  @spec refuse!(Scope.t(), term(), atom()) :: no_return()
   defp refuse!(scope, reason, around \\ :enclosing) do
     {code, message} = explain(scope, reason, around)
 

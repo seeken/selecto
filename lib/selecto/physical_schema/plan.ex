@@ -187,16 +187,16 @@ defmodule Selecto.PhysicalSchema.Plan do
 
       redundant_keys =
         if dedupe_skip_scan? do
-          MapSet.new(skip_findings, &{&1.schema, &1.table, &1.name})
+          Map.new(skip_findings, &{{&1.schema, &1.table, &1.name}, true})
         else
-          MapSet.new()
+          %{}
         end
 
       operations =
         diff.operations
         |> Enum.reject(fn
           %{op: :add_index, schema: s, table: t, index: %{name: name}} ->
-            MapSet.member?(redundant_keys, {s, t, name})
+            is_map_key(redundant_keys, {s, t, name})
 
           _ ->
             false

@@ -268,6 +268,7 @@ defmodule Selecto.ReadClock do
   end
 
   @doc false
+  @spec demand_clock!() :: no_return()
   def demand_clock!, do: clock_required!()
 
   defp read_clocked(query, opts, fun, :sample),

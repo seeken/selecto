@@ -220,12 +220,15 @@ defmodule Selecto.Reproducibility.Sample do
 
   defp method!(method) when is_binary(method) do
     case Enum.find(@methods, &(Atom.to_string(&1) == String.downcase(method))) do
-      nil -> method!(:invalid)
+      nil -> unsupported_method!(method)
       known -> known
     end
   end
 
-  defp method!(method),
+  defp method!(method), do: unsupported_method!(method)
+
+  @spec unsupported_method!(term()) :: no_return()
+  defp unsupported_method!(method),
     do:
       invalid!(
         :sampling_method_unsupported,

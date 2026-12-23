@@ -410,7 +410,6 @@ defmodule Selecto.Reproducibility.Provenance do
   defp code_for(:rounding_policy), do: :rounding_policy_inconsistent
   defp code_for(:precision_mode), do: :precision_mode_unsupported
   defp code_for(:parallel_determinism), do: :provenance_determinism_invalid
-  defp code_for(:sampling), do: :sampling_invalid
   defp code_for(_key), do: :provenance_count_mismatch
 
   defp estimator!(nil), do: nil

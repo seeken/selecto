@@ -26,7 +26,7 @@ defmodule Selecto.Policy.FanoutAggregate do
         Map.values(Map.take(selecto.set, [:selected, :order_by, :group_by, :filtered]))
 
       windows = selecto.set |> Map.get(:window_functions, []) |> List.wrap()
-      context = {selecto, MapSet.new()}
+      context = {selecto, %{}}
 
       found =
         aggregates(expressions, context) ++
@@ -165,9 +165,9 @@ defmodule Selecto.Policy.FanoutAggregate do
   # aggregate: `select: {:sum, "total"}`.
   defp aggregates(name, {selecto, seen} = context)
        when is_binary(name) or (is_atom(name) and name not in [nil, true, false]) do
-    with false <- MapSet.member?(seen, to_string(name)),
+    with false <- is_map_key(seen, to_string(name)),
          %{select: select} when is_tuple(select) <- resolve(context, name) do
-      aggregates(select, {selecto, MapSet.put(seen, to_string(name))})
+      aggregates(select, {selecto, Map.put(seen, to_string(name), true)})
     else
       _ -> []
     end
@@ -260,9 +260,9 @@ defmodule Selecto.Policy.FanoutAggregate do
         nested =
           case definition do
             %{select: select} when is_tuple(select) ->
-              if MapSet.member?(seen, name),
+              if is_map_key(seen, name),
                 do: [],
-                else: owners(select, {selecto, MapSet.put(seen, name)})
+                else: owners(select, {selecto, Map.put(seen, name, true)})
 
             _ ->
               []

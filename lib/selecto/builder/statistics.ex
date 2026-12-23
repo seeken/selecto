@@ -55,30 +55,20 @@ defmodule Selecto.Builder.Statistics do
       {:median, "amount", [{"status", "paid"}]}
   """
 
+  require Selecto.Builder.FunctionHeads
+
   alias Selecto.AdapterSupport
+  alias Selecto.Builder.FunctionHeads
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Select
   alias Selecto.Builder.Sql.Where
   alias Selecto.Reproducibility.FloatAggregate
 
-  @ordered_set [:percentile_cont, :percentile_disc, :median, :mode]
-  @dispersion [:stddev_samp, :stddev_pop, :var_samp, :var_pop]
-  @bivariate [
-    :corr,
-    :covar_samp,
-    :covar_pop,
-    :regr_slope,
-    :regr_intercept,
-    :regr_r2,
-    :regr_count,
-    :regr_avgx,
-    :regr_avgy,
-    :regr_sxx,
-    :regr_syy,
-    :regr_sxy
-  ]
-  @moments [:skewness, :kurtosis]
-  @functions @ordered_set ++ @dispersion ++ @bivariate ++ @moments ++ [:width_bucket]
+  @ordered_set FunctionHeads.ordered_set()
+  @dispersion FunctionHeads.dispersion()
+  @bivariate FunctionHeads.bivariate()
+  @moments FunctionHeads.moments()
+  @functions FunctionHeads.statistical()
 
   @directions [
     :asc,
@@ -127,8 +117,7 @@ defmodule Selecto.Builder.Statistics do
 
   @doc "True when the term is a statistical selector this module compiles."
   defguard statistical_selector?(selector)
-           when is_tuple(selector) and tuple_size(selector) >= 2 and tuple_size(selector) <= 5 and
-                  elem(selector, 0) in @functions
+           when FunctionHeads.statistical_selector?(selector)
 
   @doc """
   Validate a statistical selector's shape and return its normalized form.

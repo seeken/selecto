@@ -53,6 +53,10 @@ filter_input_aliases() {
         lib/selecto_updato/query_enforcement/scalar.ex:'  @integer_key_spellings ~w(integer int int2 int4 int8 int64 smallint bigint tinyint mediumint') continue ;;
         # Cross-dialect key validation recognizes existing integer aliases.
         lib/selecto_updato/query_enforcement/scalar.ex:'                            serial serial2 serial4 serial8 smallserial bigserial id hugeint') continue ;;
+        # Cross-dialect type names that a scalar column can be declared with.
+        lib/selecto_updato/assignment_shape.ex:'              serial bigserial decimal numeric float double real boolean bool date time timetz' | \
+        lib/selecto_updato/assignment_shape.ex:'              naive_datetime utc_datetime datetime timestamp timestamptz uuid binary_id' | \
+        lib/selecto_updato/assignment_shape.ex:'              binary bytea blob)') continue ;;
         # Cross-dialect integer input recognition selects a portable type family.
         lib/selecto/builder/exact_compare.ex:'  @integer_type ~r/\A(u?(tiny|small|medium|big|huge)?int(eger)?\d*|int\d+|serial|bigserial)( unsigned)?\z/') continue ;;
         # Cross-dialect reserved identifier lists control quoting only.

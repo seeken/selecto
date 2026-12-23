@@ -231,6 +231,12 @@ defmodule Selecto.ReproducibilityTest do
       assert_code(:sampling_invalid, method: :reservoir, rows: 1.5)
       assert_code(:sampling_method_unsupported, method: :hash, percent: 10)
       assert_code(:sampling_method_unsupported, method: "bernoulli(10); --", percent: 10)
+
+      # The message names the value that was given.
+      assert_raise Selecto.Reproducibility.Error, ~r/got: "hash"/, fn ->
+        sampled(method: "hash", percent: 10)
+      end
+
       assert_code(:sampling_invalid, percent: 10, sql: "TABLESAMPLE SYSTEM (100)")
       assert_code(:sampling_invalid, percent: 10, bind: :raw)
       assert_code(:sampling_invalid, "percent=10")
