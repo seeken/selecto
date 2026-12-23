@@ -432,6 +432,8 @@ defmodule Selecto.Schema.Join do
       invalid!(id, "tag_field #{inspect(tag_field)} is not a field of the tag relation")
     end
 
+    authored = config
+
     config =
       config
       |> Map.put(
@@ -461,6 +463,12 @@ defmodule Selecto.Schema.Join do
             source_field: tag_field
           }
         )
+      )
+
+    config =
+      readable_names(config, authored, queryable, [tag_field],
+        custom_columns: ["#{id}_list"],
+        custom_filters: ["#{id}_filter"]
       )
 
     id
@@ -497,6 +505,8 @@ defmodule Selecto.Schema.Join do
         unless to_string(key) == to_string(association.owner_key),
           do: invalid!(id, "star dimension key must match the association owner key")
     end
+
+    authored = config
 
     config =
       config
@@ -541,6 +551,12 @@ defmodule Selecto.Schema.Join do
             is_dimension: true
           }
         )
+      )
+
+    config =
+      readable_names(config, authored, queryable, [display_field],
+        custom_columns: ["#{id}_display"],
+        custom_filters: ["#{id}_facet"]
       )
 
     id
@@ -590,6 +606,8 @@ defmodule Selecto.Schema.Join do
     if Enum.any?(queryable.fields, &(to_string(&1) in ["level", "path", "path_array"])),
       do: invalid!(id, "a hierarchy target cannot declare fields named level, path or path_array")
 
+    authored = config
+
     config =
       Map.put(
         config,
@@ -624,6 +642,12 @@ defmodule Selecto.Schema.Join do
         )
       )
 
+    # A path is made of the keys of the row's parents and its own.
+    config =
+      readable_names(config, authored, queryable, [id_field, parent_field],
+        custom_columns: ["#{id}_path", "#{id}_path_array"]
+      )
+
     id
     |> std_config(association, config, parent, from_source, queryable)
     |> Map.merge(%{
@@ -636,6 +660,21 @@ defmodule Selecto.Schema.Join do
       hierarchy_where: Map.get(association, :where),
       hierarchy_tenant_field: Map.get(queryable, :tenant_field)
     })
+  end
+
+  # The names the join itself adds are left out where the target withholds a
+  # column they read, as the column itself is. What the author declared under
+  # such a name stays.
+  defp readable_names(config, authored, queryable, fields, names) do
+    public = Selecto.Domain.ContractExport.public_fields(queryable)
+
+    if Enum.all?(fields, fn field -> Enum.any?(public, &same_key?(&1, field)) end),
+      do: config,
+      else:
+        Enum.reduce(names, config, fn {key, ids}, acc ->
+          declared = authored |> Map.get(key, %{}) |> Map.take(ids)
+          Map.update!(acc, key, &(&1 |> Map.drop(ids) |> Map.merge(declared)))
+        end)
   end
 
   defp std_config(id, association, config, parent, from_source, queryable) do

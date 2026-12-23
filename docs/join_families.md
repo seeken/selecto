@@ -36,6 +36,9 @@ or `full`; the adapter must support the join.
 A `star_dimension` adds `<id>_display` (the `display_field` value) and an
 `<id>_facet` filter. `display_field` defaults to `:name` and must be a target
 field; `dimension_key`, when given, must equal the association's owner key.
+Where the target withholds the `display_field` (`redact_fields` or
+`redacted: true`), neither is added. The same holds for the names that a
+tagging join and a hierarchy add (below).
 A star dimension takes an `alias` like any other join, and pairs tenants like
 any other association.
 
@@ -111,7 +114,8 @@ joins: %{
 The target is joined through a recursive CTE that walks it from its roots
 (rows whose `parent_field` is NULL) down at most `depth_limit` levels. The
 CTE keeps every target column and adds `level`, `path` and `path_array`
-(the join also exposes `<id>_level`, `<id>_path` and `<id>_path_array`).
+(the join also exposes `<id>_level`, and `<id>_path` and `<id>_path_array`
+unless `id_field` or `parent_field` is withheld).
 `parent_field` and `id_field` must be target fields, and the target cannot
 declare fields named `level`, `path` or `path_array`. The association's
 `where` confines the anchor and every step, the step stays inside one tenant
