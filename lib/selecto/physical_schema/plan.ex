@@ -16,7 +16,7 @@ defmodule Selecto.PhysicalSchema.Plan do
   """
 
   alias Selecto.PhysicalSchema
-  alias Selecto.PhysicalSchema.{Diff, Error}
+  alias Selecto.PhysicalSchema.{Diff, Error, SkipScan}
 
   @dialects [:postgresql, :sqlite]
 
@@ -115,7 +115,11 @@ defmodule Selecto.PhysicalSchema.Plan do
           :external_findings,
           :warnings,
           :tables,
-          :identities
+          :identities,
+          :covered_by,
+          :skipped_columns,
+          :min_pg_version,
+          :message
         ]
         |> Map.new(&{Atom.to_string(&1), &1})
 
@@ -149,7 +153,8 @@ defmodule Selecto.PhysicalSchema.Plan do
       :missing_constraint,
       :constraint_mismatch,
       :extra_constraint,
-      :expression_unverified
+      :expression_unverified,
+      :skip_scan_redundant_index
     ],
     classification: [:noop, :compatible, :review_required, :breaking],
     dialect: @dialects,
@@ -159,17 +164,44 @@ defmodule Selecto.PhysicalSchema.Plan do
   @doc """
   Plans the change from `actual` to `desired`.
 
-  Options: `:dialect` (`:postgresql` or `:sqlite`; default: the actual schema's,
-  else `:postgresql`).
+  Options:
+    * `:dialect` (`:postgresql` or `:sqlite`; default: the actual schema's, else `:postgresql`)
+    * `:pg_version` (integer major version, e.g. `18` or `19`; enables PG 18+ B-tree Skip Scan advisories)
+    * `:deduplicate_skip_scan` (boolean; when `true` and `:pg_version >= 18`, elides redundant `:add_index` ops covered by a wider composite B-tree index)
   """
   @spec plan(PhysicalSchema.t(), PhysicalSchema.t(), keyword()) ::
           {:ok, t()} | {:error, Error.t()}
   def plan(%PhysicalSchema{} = desired, %PhysicalSchema{} = actual, opts \\ []) do
     dialect = opts[:dialect] || actual.dialect || :postgresql
+    pg_version = opts[:pg_version]
+    dedupe_skip_scan? = opts[:deduplicate_skip_scan] == true
 
     with :ok <- validate_dialect(dialect, actual.dialect),
          {:ok, diff} <- Diff.diff(desired, %{actual | dialect: dialect}) do
-      operations = Enum.map(diff.operations, &for_dialect(&1, dialect))
+      skip_findings =
+        if dialect == :postgresql and is_integer(pg_version) and pg_version >= 18 do
+          SkipScan.analyze_schema(desired)
+        else
+          []
+        end
+
+      redundant_keys =
+        if dedupe_skip_scan? do
+          MapSet.new(skip_findings, &{&1.schema, &1.table, &1.name})
+        else
+          MapSet.new()
+        end
+
+      operations =
+        diff.operations
+        |> Enum.reject(fn
+          %{op: :add_index, schema: s, table: t, index: %{name: name}} ->
+            MapSet.member?(redundant_keys, {s, t, name})
+
+          _ ->
+            false
+        end)
+        |> Enum.map(&for_dialect(&1, dialect))
 
       plan = %__MODULE__{
         store_id: desired.store_id,
@@ -180,7 +212,7 @@ defmodule Selecto.PhysicalSchema.Plan do
         transactional: not Enum.any?(operations, &concurrent?/1),
         operations: operations,
         external_findings: diff.external_findings,
-        warnings: diff.warnings,
+        warnings: diff.warnings ++ skip_findings,
         tables: scope(desired, actual),
         identities: identities(desired)
       }

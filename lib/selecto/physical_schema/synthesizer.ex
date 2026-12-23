@@ -16,11 +16,12 @@ defmodule Selecto.PhysicalSchema.Synthesizer do
     opts = Map.new(opts)
     schema = to_string(opts[:schema] || PhysicalSchema.default_schema())
     ownership = to_string(opts[:ownership] || "managed")
+    pg_version = opts[:pg_version]
 
     with {:ok, pairs} <- DomainReader.index(domains, &fallback_id/2),
          :ok <- validate_present(pairs),
          {:ok, groups} <- pairs |> references(schema) |> group_by_table(),
-         {:ok, tables} <- map_ok(groups, &table(&1, schema, ownership)),
+         {:ok, tables} <- map_ok(groups, &table(&1, schema, ownership, pg_version)),
          manifest = %{
            "format" => "selecto-schema/v1",
            "store" => %{"id" => to_string(opts[:store_id] || "default")},
@@ -119,14 +120,14 @@ defmodule Selecto.PhysicalSchema.Synthesizer do
 
   # Entities
 
-  defp table({{schema, table} = name, references}, default_schema, ownership) do
+  defp table({{schema, table} = name, references}, default_schema, ownership, pg_version) do
     id = if schema == default_schema, do: table, else: "#{schema}.#{table}"
     fields = references |> Enum.flat_map(& &1.fields) |> Enum.uniq()
 
     with {:ok, primary_key} <- primary_key(references, fields, id),
          {:ok, tenant_field} <- tenant_field(references, id),
          required = List.wrap(tenant_field) ++ primary_key,
-         {:ok, typed} <- map_ok(fields, &field(&1, references, primary_key, required, id)) do
+         {:ok, typed} <- map_ok(fields, &field(&1, references, primary_key, required, id, pg_version)) do
       entity = %{
         "id" => id,
         "schema" => schema,
@@ -194,7 +195,7 @@ defmodule Selecto.PhysicalSchema.Synthesizer do
 
   # Fields
 
-  defp field(name, references, primary_key, required, id) do
+  defp field(name, references, primary_key, required, id, pg_version) do
     references = Enum.filter(references, &(name in &1.fields))
     location = %{entity: id, concept: name}
 
@@ -209,6 +210,16 @@ defmodule Selecto.PhysicalSchema.Synthesizer do
 
       field = if name in required, do: Map.put(field, "nullable", false), else: field
       field = if name in primary_key, do: Map.put(field, "primary_key", true), else: field
+
+      # PG 18+: default single-column UUID primary keys to uuidv7() for sequential B-tree inserts.
+      field =
+        if is_integer(pg_version) and pg_version >= 18 and type == "uuid" and
+             primary_key == [name] and not Map.has_key?(field, "default") do
+          Map.put(field, "default", %{"expression" => "uuidv7()"})
+        else
+          field
+        end
+
       {:ok, {field, type}}
     end
   end

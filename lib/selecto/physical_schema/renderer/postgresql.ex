@@ -27,14 +27,23 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
     "binary" => "bytea"
   }
 
-  @doc "The plan's statements, in order."
-  @spec render(Plan.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
-  def render(%Plan{operations: operations}), do: SQL.render(operations, &render_operation/1)
+  @doc """
+  The plan's statements, in order.
+
+  Options:
+    * `:pg_version` — integer major version (e.g. `18` or `19`). When `>= 18`,
+      UUID primary key defaults using `gen_random_uuid()` are upgraded to
+      `uuidv7()` for sequential B-tree inserts (and when `:auto_uuid_default`
+      is `true`, UUID primary keys without a default receive `DEFAULT uuidv7()`).
+  """
+  @spec render(Plan.t(), keyword()) :: {:ok, [String.t()]} | {:error, Error.t()}
+  def render(%Plan{operations: operations}, opts \\ []),
+    do: SQL.render(operations, &render_operation(&1, opts))
 
   @doc "The plan as one SQL script."
-  @spec to_sql(Plan.t()) :: {:ok, String.t()} | {:error, Error.t()}
-  def to_sql(%Plan{} = plan) do
-    with {:ok, statements} <- render(plan), do: {:ok, SQL.script(statements)}
+  @spec to_sql(Plan.t(), keyword()) :: {:ok, String.t()} | {:error, Error.t()}
+  def to_sql(%Plan{} = plan, opts \\ []) do
+    with {:ok, statements} <- render(plan, opts), do: {:ok, SQL.script(statements)}
   end
 
   @doc "The native type of a column, with its length or precision."
@@ -61,9 +70,14 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
   end
 
   @doc "Renders one operation."
-  @spec render_operation(map()) :: {:ok, [String.t()]} | {:error, Error.t()}
-  def render_operation(%{op: :create_table} = operation) do
-    with {:ok, columns} <- SQL.render(operation.columns, &column/1) do
+  @spec render_operation(map(), keyword()) :: {:ok, [String.t()]} | {:error, Error.t()}
+  def render_operation(operation, opts \\ [])
+
+  def render_operation(%{op: :create_table} = operation, opts) do
+    pk_cols = MapSet.new(operation.primary_key || [])
+
+    with {:ok, columns} <-
+           SQL.render(operation.columns, &column(&1, opts, MapSet.member?(pk_cols, &1.name))) do
       %{unique: unique, check: check, foreign_keys: foreign_keys} = operation.constraints
 
       constraints =
@@ -78,35 +92,36 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
     end
   end
 
-  def render_operation(%{op: :drop_table} = operation),
+  def render_operation(%{op: :drop_table} = operation, _opts),
     do: {:ok, ["DROP TABLE #{table(operation)}"]}
 
-  def render_operation(%{op: :rename_table, schema: schema, from: from, to: to}),
+  def render_operation(%{op: :rename_table, schema: schema, from: from, to: to}, _opts),
     do: alter(%{schema: schema, table: from}, "RENAME TO #{quote_name(to)}")
 
-  def render_operation(%{op: :rename_column, from: from, to: to} = operation),
+  def render_operation(%{op: :rename_column, from: from, to: to} = operation, _opts),
     do: alter(operation, "RENAME COLUMN #{quote_name(from)} TO #{quote_name(to)}")
 
-  def render_operation(%{op: :add_column, definition: definition} = operation) do
-    with {:ok, [column]} <- column(definition), do: alter(operation, "ADD COLUMN #{column}")
+  def render_operation(%{op: :add_column, definition: definition} = operation, opts) do
+    with {:ok, [column]} <- column(definition, opts, false),
+         do: alter(operation, "ADD COLUMN #{column}")
   end
 
-  def render_operation(%{op: :drop_column, column: column} = operation),
+  def render_operation(%{op: :drop_column, column: column} = operation, _opts),
     do: alter(operation, "DROP COLUMN #{quote_name(column)}")
 
-  def render_operation(%{op: :alter_column_type, to: definition} = operation) do
+  def render_operation(%{op: :alter_column_type, to: definition} = operation, _opts) do
     with {:ok, type} <- native_type(definition) do
       name = quote_name(operation.column)
       alter(operation, "ALTER COLUMN #{name} TYPE #{type} USING CAST(#{name} AS #{type})")
     end
   end
 
-  def render_operation(%{op: :alter_column_nullability, to: %{nullable: nullable}} = operation) do
+  def render_operation(%{op: :alter_column_nullability, to: %{nullable: nullable}} = operation, _opts) do
     action = if nullable, do: "DROP NOT NULL", else: "SET NOT NULL"
     alter(operation, "ALTER COLUMN #{quote_name(operation.column)} #{action}")
   end
 
-  def render_operation(%{op: :alter_column_default, from: from, to: to} = operation) do
+  def render_operation(%{op: :alter_column_default, from: from, to: to} = operation, _opts) do
     if from.generated != to.generated do
       Error.error(
         :unsupported_operation,
@@ -121,14 +136,14 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
     end
   end
 
-  def render_operation(%{op: :add_constraint} = operation),
+  def render_operation(%{op: :add_constraint} = operation, _opts),
     do: alter(operation, "ADD #{constraint(operation.constraint_type, operation.constraint)}")
 
-  def render_operation(%{op: :drop_constraint, constraint: %{name: name}} = operation)
+  def render_operation(%{op: :drop_constraint, constraint: %{name: name}} = operation, _opts)
       when is_binary(name),
       do: alter(operation, "DROP CONSTRAINT #{quote_name(name)}")
 
-  def render_operation(%{op: :add_index, index: index} = operation) do
+  def render_operation(%{op: :add_index, index: index} = operation, _opts) do
     unique = if index.unique, do: "UNIQUE ", else: ""
     concurrently = if Plan.concurrent?(operation), do: "CONCURRENTLY ", else: ""
     where = if index.predicate, do: " WHERE #{index.predicate}", else: ""
@@ -140,10 +155,10 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
      ]}
   end
 
-  def render_operation(%{op: :drop_index, schema: schema, index: index}),
+  def render_operation(%{op: :drop_index, schema: schema, index: index}, _opts),
     do: {:ok, ["DROP INDEX #{quote_name(schema)}.#{quote_name(index.name)}"]}
 
-  def render_operation(operation) do
+  def render_operation(operation, _opts) do
     Error.error(:unsupported_operation, "PostgreSQL cannot render the operation", %{
       key: Map.get(operation, :key)
     })
@@ -153,8 +168,10 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
 
   defp table(%{schema: schema, table: table}), do: "#{quote_name(schema)}.#{quote_name(table)}"
 
-  defp column(definition) do
+  defp column(definition, opts, is_pk) do
     with {:ok, type} <- native_type(definition) do
+      default_expr = resolved_default(definition, opts, is_pk)
+
       value =
         cond do
           definition.generated ->
@@ -163,8 +180,8 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
           definition.identity ->
             " " <> generated_identity(definition.identity)
 
-          definition.default ->
-            " DEFAULT #{definition.default}"
+          default_expr ->
+            " DEFAULT #{default_expr}"
 
           true ->
             ""
@@ -174,6 +191,29 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
       {:ok, ["#{quote_name(definition.name)} #{type}#{value}#{null}"]}
     end
   end
+
+  defp resolved_default(%{type: "uuid", default: default}, opts, true) do
+    pg_version = opts[:pg_version]
+
+    cond do
+      is_integer(pg_version) and pg_version >= 18 and is_binary(default) and
+          String.downcase(String.trim(default)) == "gen_random_uuid()" ->
+        "uuidv7()"
+
+      is_integer(pg_version) and pg_version >= 18 and is_nil(default) and
+          opts[:auto_uuid_default] == true ->
+        "uuidv7()"
+
+      is_integer(pg_version) and pg_version < 18 and is_nil(default) and
+          opts[:auto_uuid_default] == true ->
+        "gen_random_uuid()"
+
+      true ->
+        default
+    end
+  end
+
+  defp resolved_default(%{default: default}, _opts, _is_pk), do: default
 
   defp generated_identity(:always), do: "GENERATED ALWAYS AS IDENTITY"
   defp generated_identity(:by_default), do: "GENERATED BY DEFAULT AS IDENTITY"
