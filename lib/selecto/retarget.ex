@@ -23,8 +23,9 @@ defmodule Selecto.Retarget do
 
   ## Target paths
 
-  A target is a join id (`:orders`) or a dotted join path from the root
-  (`"attendees.orders"`) that names the domain's join tree. Each hop keeps
+  A target is a dotted join path from the root (`"attendees.orders"`) or a
+  join id (`:orders`) of the domain's join tree. An id is the root's own join
+  of that name, or else the only nested one. Each hop keeps
   its declared join semantics. The target must be a table-backed relation
   whose primary key is one of its fields.
 
@@ -259,12 +260,12 @@ defmodule Selecto.Retarget do
   """
   @spec context(Types.t()) :: Types.t()
   def context(selecto) do
-    %{origin: origin, join: join, primary_key: primary_key} =
+    %{origin: origin, path: path, primary_key: primary_key} =
       config = get_retarget_config(selecto)
 
     # A target confined by scope keys repeats its primary key across scopes,
     # so the context also selects the scope keys that identify the row.
-    selected = Enum.map([primary_key | scope_keys(config)], &"#{join}.#{&1}")
+    selected = Enum.map([primary_key | scope_keys(config)], &"#{path}.#{&1}")
 
     set =
       origin.set
@@ -280,9 +281,19 @@ defmodule Selecto.Retarget do
         :json_order_by,
         :array_operations
       ])
-      |> Map.put(:retarget_context, if(Selecto.Tenant.root_scoped?(selecto), do: join))
+      |> Map.put(
+        :retarget_context,
+        if(Selecto.Tenant.root_scoped?(selecto), do: target_alias(origin, path))
+      )
 
     %{origin | set: set, tenant_limits: Selecto.Tenant.tenant_limits(selecto)}
+  end
+
+  # The SQL alias of the join at `path`: another join may have its last name.
+  defp target_alias(origin, path) do
+    Enum.find_value(origin.config.joins, fn {id, join} ->
+      if Enum.map_join(Map.get(join, :join_path, [id]), ".", &to_string/1) == path, do: id
+    end)
   end
 
   @doc false
@@ -618,24 +629,23 @@ defmodule Selecto.Retarget do
     end
   end
 
-  defp find_join_path(joins, target, prefix) when is_map(joins) do
-    target = to_string(target)
+  # The first join named `target`, the root's own before a nested one.
+  defp find_join_path(joins, target, []) do
+    case join_paths(joins, to_string(target), []) do
+      [] -> :not_found
+      paths -> {:ok, Enum.min_by(paths, &min(length(&1), 2))}
+    end
+  end
 
-    Enum.reduce_while(joins, :not_found, fn {id, config}, _acc ->
-      cond do
-        to_string(id) == target ->
-          {:halt, {:ok, Enum.reverse([id | prefix])}}
-
-        is_map(config) and is_map(Map.get(config, :joins)) ->
-          find_nested_join_path(config, target, id, prefix)
-
-        true ->
-          {:cont, :not_found}
-      end
+  defp join_paths(joins, target, prefix) when is_map(joins) do
+    Enum.flat_map(joins, fn {id, config} ->
+      path = prefix ++ [id]
+      nested = if is_map(config), do: join_paths(Map.get(config, :joins), target, path), else: []
+      if to_string(id) == target, do: [path | nested], else: nested
     end)
   end
 
-  defp find_join_path(_joins, _target, _prefix), do: :not_found
+  defp join_paths(_joins, _target, _prefix), do: []
 
   defp find_association_path(_domain, schema, schema, _visited), do: {:ok, []}
 
@@ -904,17 +914,29 @@ defmodule Selecto.Retarget do
     raise Error, code: code, message: message, details: Map.new(details)
   end
 
+  # The root's own join of that name, or the one nested join that has it.
   defp resolve_single_join!(joins, single) do
-    case find_join_path(joins, single, []) do
-      {:ok, path} -> path
-      :not_found -> fail!(:unknown_association, "unknown join #{single}", path: single)
-    end
-  end
+    paths = join_paths(joins, single, [])
 
-  defp find_nested_join_path(config, target, id, prefix) do
-    case find_join_path(config.joins, target, [id | prefix]) do
-      {:ok, path} -> {:halt, {:ok, path}}
-      :not_found -> {:cont, :not_found}
+    case {Enum.find(paths, &match?([_id], &1)), paths} do
+      {nil, []} ->
+        fail!(:unknown_association, "unknown join #{single}", path: single)
+
+      {nil, [path]} ->
+        path
+
+      {nil, paths} ->
+        names =
+          paths |> Enum.map(&Enum.map_join(&1, ".", fn id -> to_string(id) end)) |> Enum.sort()
+
+        fail!(
+          :unknown_association,
+          "join #{single} is ambiguous: use #{Enum.join(names, ", ")}",
+          path: single
+        )
+
+      {root, _paths} ->
+        root
     end
   end
 
