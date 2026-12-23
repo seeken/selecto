@@ -127,7 +127,8 @@ defmodule Selecto.PhysicalSchema.Synthesizer do
     with {:ok, primary_key} <- primary_key(references, fields, id),
          {:ok, tenant_field} <- tenant_field(references, id),
          required = List.wrap(tenant_field) ++ primary_key,
-         {:ok, typed} <- map_ok(fields, &field(&1, references, primary_key, required, id, pg_version)) do
+         {:ok, typed} <-
+           map_ok(fields, &field(&1, references, primary_key, required, id, pg_version)) do
       entity = %{
         "id" => id,
         "schema" => schema,

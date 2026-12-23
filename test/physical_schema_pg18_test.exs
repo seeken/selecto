@@ -8,6 +8,7 @@ defmodule Selecto.PhysicalSchemaPG18Test do
   describe "PG 18+ uuidv7() primary keys (SEL-316)" do
     test "renderer upgrades gen_random_uuid() UUID PK to uuidv7() on pg_version >= 18" do
       id_col = %{name: "id", type: "uuid", nullable: false, default: "gen_random_uuid()"}
+
       desired =
         PhysicalSchema.new(
           dialect: :postgresql,
@@ -71,7 +72,9 @@ defmodule Selecto.PhysicalSchemaPG18Test do
       desired =
         PhysicalSchema.new(
           dialect: :postgresql,
-          tables: [%{id: "orders", table: "orders", columns: cols, primary_key: ["id"], indexes: indexes}]
+          tables: [
+            %{id: "orders", table: "orders", columns: cols, primary_key: ["id"], indexes: indexes}
+          ]
         )
 
       empty = PhysicalSchema.new(dialect: :postgresql)
@@ -99,6 +102,7 @@ defmodule Selecto.PhysicalSchemaPG18Test do
 
       # PG 18 with deduplicate_skip_scan: true elides the redundant :add_index op
       {:ok, plan18_dedup} = Plan.plan(desired, empty, pg_version: 18, deduplicate_skip_scan: true)
+
       add_idx_names =
         plan18_dedup.operations
         |> Enum.filter(&(&1.op == :add_index))
@@ -106,7 +110,12 @@ defmodule Selecto.PhysicalSchemaPG18Test do
         |> Enum.sort()
 
       assert add_idx_names == ["orders_t_status_created_idx", "orders_unique_t_created_idx"]
-      assert SkipScan.covered_by_skip_scan?(["tenant_id", "status", "created_at"], ["tenant_id", "created_at"])
+
+      assert SkipScan.covered_by_skip_scan?(["tenant_id", "status", "created_at"], [
+               "tenant_id",
+               "created_at"
+             ])
+
       refute SkipScan.covered_by_skip_scan?(["tenant_id", "created_at"], ["status", "created_at"])
     end
   end

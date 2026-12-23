@@ -116,7 +116,10 @@ defmodule Selecto.PhysicalSchema.Renderer.Postgresql do
     end
   end
 
-  def render_operation(%{op: :alter_column_nullability, to: %{nullable: nullable}} = operation, _opts) do
+  def render_operation(
+        %{op: :alter_column_nullability, to: %{nullable: nullable}} = operation,
+        _opts
+      ) do
     action = if nullable, do: "DROP NOT NULL", else: "SET NOT NULL"
     alter(operation, "ALTER COLUMN #{quote_name(operation.column)} #{action}")
   end
