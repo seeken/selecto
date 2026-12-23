@@ -461,7 +461,7 @@ defmodule Selecto.Reproducibility do
   defp order_key!(_selecto, _mode, nil), do: nil
 
   defp order_key!(selecto, :ordered, keys) when is_list(keys) and keys != [] do
-    names = Enum.map(keys, &order_key_name!/1)
+    names = Selecto.PathAliases.Names.fields(selecto, Enum.map(keys, &order_key_name!/1))
 
     if length(names) > @max_order_keys or Enum.uniq(names) != names,
       do:

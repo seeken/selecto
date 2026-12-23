@@ -6,6 +6,7 @@ defmodule Selecto.Query do
   order_by, group_by, limit, and offset.
   """
 
+  alias Selecto.PathAliases.Names
   alias Selecto.SQL.Formatter
 
   @doc """
@@ -25,7 +26,7 @@ defmodule Selecto.Query do
   @spec select(Selecto.Types.t(), [Selecto.Types.selector()]) :: Selecto.Types.t()
   def select(selecto, fields) when is_list(fields) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :select)
-    normalized_fields = Selecto.Expr.normalize(fields)
+    normalized_fields = Names.selectors(selecto, Selecto.Expr.normalize(fields))
     Selecto.QueryValidator.validate_selectors!(selecto, normalized_fields)
     :ok = Selecto.Tenant.Nested.ensure_connection!(selecto, normalized_fields)
     set = selecto.set
@@ -90,7 +91,10 @@ defmodule Selecto.Query do
 
   def filter(selecto, filters) when is_list(filters) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :filter)
-    normalized_filters = Enum.map(filters, &Selecto.Expr.normalize_filter/1)
+
+    normalized_filters =
+      Names.filters(selecto, Enum.map(filters, &Selecto.Expr.normalize_filter/1))
+
     Selecto.QueryValidator.validate_filters!(selecto, normalized_filters)
 
     required_filters = required_filters(selecto)
@@ -355,8 +359,8 @@ defmodule Selecto.Query do
   @spec order_by(Selecto.Types.t(), [Selecto.Types.order_spec()]) :: Selecto.Types.t()
   def order_by(selecto, orders) when is_list(orders) do
     normalized_orders =
-      orders
-      |> Selecto.Expr.normalize()
+      selecto
+      |> Names.selectors(Selecto.Expr.normalize(orders))
       |> Enum.map(&validated_order!(selecto, &1))
 
     :ok = Selecto.Tenant.Nested.ensure_connection!(selecto, normalized_orders)
@@ -373,7 +377,9 @@ defmodule Selecto.Query do
 
   @spec order_by(Selecto.Types.t(), Selecto.Types.order_spec()) :: Selecto.Types.t()
   def order_by(selecto, orders) do
-    normalized_order = validated_order!(selecto, Selecto.Expr.normalize(orders))
+    normalized_order =
+      validated_order!(selecto, Names.selectors(selecto, Selecto.Expr.normalize(orders)))
+
     :ok = Selecto.Tenant.Nested.ensure_connection!(selecto, normalized_order)
     set = selecto.set
 
@@ -475,7 +481,7 @@ defmodule Selecto.Query do
   @spec group_by(Selecto.Types.t(), [Selecto.Types.field_name()]) :: Selecto.Types.t()
   def group_by(selecto, groups) when is_list(groups) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :group_by)
-    normalized_groups = Selecto.Expr.normalize(groups)
+    normalized_groups = Names.selectors(selecto, Selecto.Expr.normalize(groups))
     :ok = Selecto.GroupingSets.validate_group_by!(selecto.set.group_by, normalized_groups)
     Selecto.QueryValidator.validate_group_specs!(selecto, normalized_groups)
     put_in(selecto.set.group_by, selecto.set.group_by ++ normalized_groups)
@@ -484,7 +490,7 @@ defmodule Selecto.Query do
   @spec group_by(Selecto.Types.t(), Selecto.Types.field_name()) :: Selecto.Types.t()
   def group_by(selecto, groups) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :group_by)
-    normalized_group = Selecto.Expr.normalize(groups)
+    normalized_group = Names.selectors(selecto, Selecto.Expr.normalize(groups))
     :ok = Selecto.GroupingSets.validate_group_by!(selecto.set.group_by, [normalized_group])
     Selecto.QueryValidator.validate_group_specs!(selecto, normalized_group)
     put_in(selecto.set.group_by, selecto.set.group_by ++ [normalized_group])
@@ -567,7 +573,7 @@ defmodule Selecto.Query do
       raise ArgumentError, "root count requires an ungrouped detail query"
     end
 
-    selected = Selecto.Expr.normalize([field])
+    selected = Names.selectors(selecto, Selecto.Expr.normalize([field]))
     Selecto.QueryValidator.validate_selectors!(selecto, selected)
 
     set =

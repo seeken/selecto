@@ -36,6 +36,7 @@ defmodule Selecto.Config.Overlay do
     actions without replacing sibling actions
   - **Capabilities** (`capabilities`): Deep merge - overlay can add or override
     capability entries without replacing sibling capabilities
+  - **Path aliases** (`path_aliases`): Merge - overlay can add or replace aliases
   - **Redact fields**: Union - unique list of all redacted fields. A source field
     joins `source.redact_fields`; the path of a joined field (`"buyer.email"`) joins
     the domain's `redact_fields` and withholds that path only
@@ -161,6 +162,7 @@ defmodule Selecto.Config.Overlay do
     |> merge_writes(overlay)
     |> merge_actions(overlay)
     |> merge_capabilities(overlay)
+    |> merge_path_aliases(overlay)
     |> merge_redact_fields(overlay)
     |> merge_other_fields(overlay)
     |> refuse_second_spellings!(base)
@@ -188,7 +190,8 @@ defmodule Selecto.Config.Overlay do
     :choice_sources,
     :writes,
     :actions,
-    :capabilities
+    :capabilities,
+    :path_aliases
   ]
 
   @merged_names Enum.map(@merged_keys, &Atom.to_string/1)
@@ -351,6 +354,16 @@ defmodule Selecto.Config.Overlay do
       base
     end
   end
+
+  # Merges path aliases from overlay into base.
+  defp merge_path_aliases(base, %{path_aliases: aliases}) when is_map(aliases),
+    do: Map.update(base, :path_aliases, aliases, &merge_overlay_map(&1, aliases))
+
+  # The check of the domain refuses anything but a map.
+  defp merge_path_aliases(base, %{path_aliases: aliases}),
+    do: Map.put(base, :path_aliases, aliases)
+
+  defp merge_path_aliases(base, _overlay), do: base
 
   # Merges redact_fields from overlay into base, without duplicates.
   #

@@ -86,7 +86,7 @@ defmodule Selecto.Retarget do
 
     ensure_root_sources_absent!(selecto)
 
-    plan = plan!(selecto, target)
+    plan = plan!(selecto, Selecto.PathAliases.Names.association(selecto, target))
 
     retargeted =
       plan.domain

@@ -18,8 +18,10 @@ defmodule Selecto.TextSearch do
 
     ensure_supported!(adapter, capability, mode)
 
+    fields = Selecto.PathAliases.Names.fields(selecto, List.wrap(fields))
+
     rank = %Rank{
-      fields: Enum.map(List.wrap(fields), &to_string/1),
+      fields: Enum.map(fields, &to_string/1),
       query: Keyword.get(opts, :query),
       alias: opts |> Keyword.get(:as, "fts_rank") |> to_string(),
       mode: mode,

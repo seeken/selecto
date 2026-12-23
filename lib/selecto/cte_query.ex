@@ -8,6 +8,7 @@ defmodule Selecto.CteQuery do
   """
 
   alias Selecto.Advanced.CTE
+  alias Selecto.PathAliases.Names
   alias Selecto.QueryMembers
 
   def with_cte(selecto, member_id) when is_atom(member_id) or is_binary(member_id) do
@@ -282,6 +283,8 @@ defmodule Selecto.CteQuery do
   defp append_cte_spec(selecto, cte_spec), do: append_cte_specs(selecto, [cte_spec])
 
   defp append_cte_specs(selecto, cte_specs) when is_list(cte_specs) do
+    Enum.each(cte_specs, &Names.refuse_source!(selecto, cte_spec_name(&1)))
+
     :ok =
       Selecto.Tenant.Nested.ensure!(selecto, fn ->
         Enum.flat_map(cte_specs, &Selecto.Executor.cte_bodies/1)
@@ -302,6 +305,7 @@ defmodule Selecto.CteQuery do
 
   defp upsert_cte_spec(selecto, cte_spec) do
     cte_name = cte_spec_name!(cte_spec)
+    :ok = Names.refuse_source!(selecto, cte_name)
     current_ctes = Map.get(selecto.set, :ctes, [])
 
     updated_ctes =

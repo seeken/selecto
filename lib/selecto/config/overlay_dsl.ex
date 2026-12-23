@@ -147,6 +147,7 @@ defmodule Selecto.Config.OverlayDSL do
   - `defwrite_shared true` - Define `writes.scope.shared`
   - `defwrite_may_leave fields` - Define `writes.scope.may_leave`
   - `defwrite_hook id, refs` - Define `writes.hooks[id]`
+  - `defpath_alias id, path` - Define a short name for an association path
   - `defaction id, config_or_block` - Define a top-level domain action
   - `defcapability id, config_or_block` - Define a top-level capability
 
@@ -241,6 +242,7 @@ defmodule Selecto.Config.OverlayDSL do
       Module.register_attribute(__MODULE__, :overlay_source_associations, accumulate: true)
       Module.register_attribute(__MODULE__, :overlay_source_relationships, accumulate: true)
       Module.register_attribute(__MODULE__, :overlay_choice_sources, accumulate: true)
+      Module.register_attribute(__MODULE__, :overlay_path_aliases, accumulate: true)
       Module.register_attribute(__MODULE__, :overlay_json_schemas, accumulate: true)
       Module.register_attribute(__MODULE__, :overlay_write_operations, accumulate: true)
       Module.register_attribute(__MODULE__, :overlay_write_fields, accumulate: true)
@@ -296,6 +298,8 @@ defmodule Selecto.Config.OverlayDSL do
       Module.get_attribute(env.module, :overlay_source_relationships) |> Enum.reverse()
 
     choice_sources = Module.get_attribute(env.module, :overlay_choice_sources) |> Enum.reverse()
+
+    path_aliases = Module.get_attribute(env.module, :overlay_path_aliases) |> Enum.reverse()
 
     json_schemas = Module.get_attribute(env.module, :overlay_json_schemas) |> Enum.reverse()
 
@@ -441,6 +445,7 @@ defmodule Selecto.Config.OverlayDSL do
         redact_fields: redactions
       }
       |> maybe_put_nonempty(:writes, writes_map)
+      |> maybe_put_nonempty(:path_aliases, Map.new(path_aliases))
       |> maybe_put_nonempty(:actions, actions_map)
       |> maybe_put_nonempty(:capabilities, capabilities_map)
       |> Selecto.Extensions.deep_merge(extension_overlay)
@@ -703,6 +708,20 @@ defmodule Selecto.Config.OverlayDSL do
   defmacro defsource_assoc(association_id, association_config) do
     quote do
       @overlay_source_associations {unquote(association_id), unquote(association_config)}
+    end
+  end
+
+  @doc """
+  Defines a short name for an association path under the top-level `path_aliases`.
+  See `Selecto.PathAliases`.
+
+  ## Example
+
+      defpath_alias(:manager, "assignee.manager")
+  """
+  defmacro defpath_alias(alias_name, path) do
+    quote do
+      @overlay_path_aliases {unquote(alias_name), unquote(path)}
     end
   end
 

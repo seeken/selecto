@@ -2,13 +2,14 @@ defmodule Selecto.JsonQuery do
   @moduledoc false
 
   alias Selecto.Advanced.JsonOperations
+  alias Selecto.PathAliases.Names
 
   @spec select(Selecto.t(), list() | tuple(), keyword()) :: Selecto.t()
   def select(selecto, json_operations, opts \\ [])
 
   def select(selecto, json_operations, _opts) when is_list(json_operations) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :json_select)
-    json_specs = Enum.map(json_operations, &build_select_spec/1)
+    json_specs = Names.specifications(selecto, Enum.map(json_operations, &build_select_spec/1))
 
     selecto
     |> validate_specs!(json_specs, :select)
@@ -24,7 +25,7 @@ defmodule Selecto.JsonQuery do
 
   def filter(selecto, json_filters, _opts) when is_list(json_filters) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :json_filter)
-    json_specs = Enum.map(json_filters, &build_filter_spec/1)
+    json_specs = Names.specifications(selecto, Enum.map(json_filters, &build_filter_spec/1))
 
     selecto
     |> validate_specs!(json_specs, :filter)
@@ -62,6 +63,9 @@ defmodule Selecto.JsonQuery do
         {operation, column} ->
           spec = JsonOperations.create_json_operation(operation, column)
           {spec, :asc}
+      end)
+      |> Enum.map(fn {spec, direction} ->
+        {Names.specifications(selecto, spec), direction}
       end)
 
     selecto

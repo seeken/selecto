@@ -763,6 +763,8 @@ defmodule Selecto.QueryValidator do
     do: validate_field_reference!(outer, field)
 
   defp validate_correlation!(outer, {:foreign, reference}) do
+    reference = Selecto.PathAliases.full_path(outer, reference)
+
     case qualified_kind(outer, String.split(reference, ".")) do
       {:outer_root, field} -> validate_field_reference!(outer, field)
       :own -> validate_selector!(outer, {:ref, reference})

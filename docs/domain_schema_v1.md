@@ -162,6 +162,7 @@ Canonical sections are part of the current domain contract:
 - `query_members`
 - `query_library`
 - `ratio_measures`
+- `path_aliases`
 - `rules`
 - `domain_dependencies`
 - `operations`
@@ -519,6 +520,43 @@ An aggregate that a query writes over a withheld column is refused. An entry tha
 domain, whatever `validate:` says. A schema id is no path: `customers.email` is
 refused, unless `customers` is an association of the source and so a path of its
 own.
+
+### Path aliases
+
+A joined field is named by the full path of associations that leads to it. A
+domain MAY declare a short name for a path of two or more steps:
+
+```elixir
+path_aliases: %{"manager" => "assignee.manager"}
+```
+
+A query may then name `manager.name` for `assignee.manager.name`, and
+`manager.department.name` for a path that goes on from there. The alias is
+replaced by the path before redaction, tenant scope, required filters and
+capabilities are applied, so it has the limits of the path, and results carry the
+full path. `Selecto.path_aliases/1` returns the aliases of a query's domain and
+`Selecto.full_path/2` the full path of a name. The rules are the same in every
+Selecto runtime:
+
+- An alias is one name without a dot, and aliases are case-sensitive. An alias
+  alone names an association, in `related_exists` and as a retarget target; it is
+  no field.
+- An alias has one meaning. A domain is refused if an alias is also a field, a
+  root association or join, a query member, a synonym, the end of another
+  association path, or the id of a schema that its path does not read.
+- The domain's own lists, filters, expressions and policies name fields by the
+  full path. An alias in one of them refuses the domain.
+- A source that a query adds (a CTE, a `VALUES` list, a lateral or subquery join,
+  an unnest) cannot take the name of an alias, in any case of its letters.
+- The names of a retargeted query are those of its target, so it takes no alias of
+  the root. The condition of `related_exists` names fields of the association. A
+  nested query takes the aliases of its own domain.
+- Writes take no aliases.
+
+The errors have the code `:invalid_domain` and the reason `:invalid_path_alias`,
+`:path_alias_not_found`, `:path_alias_ambiguous` or `:path_alias_in_declaration`.
+They are raised whatever `validate:` says. An overlay may add an alias
+(`defpath_alias` in the overlay DSL); the check covers the merged domain.
 
 ## Query Field Lists
 

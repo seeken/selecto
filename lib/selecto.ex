@@ -29,6 +29,7 @@ defmodule Selecto do
   alias Selecto.Advanced.ValuesClause
   alias Selecto.Builder.Sql
   alias Selecto.Configuration.Provider
+  alias Selecto.PathAliases.Names
   alias Selecto.Query.Plan
   alias Selecto.Query.Runtime
   alias Selecto.QueryMembers
@@ -623,6 +624,26 @@ defmodule Selecto do
   """
   @spec type_category(Selecto.TypeSystem.sql_type()) :: Selecto.TypeSystem.type_category()
   defdelegate type_category(type), to: Selecto.TypeSystem
+
+  @doc """
+  The short names that the domain declares for association paths, each with its
+  path. See `Selecto.PathAliases`.
+
+      Selecto.path_aliases(selecto)
+      # => %{"manager" => "assignee.manager"}
+  """
+  @spec path_aliases(t()) :: %{optional(String.t()) => String.t()}
+  defdelegate path_aliases(selecto), to: Selecto.PathAliases, as: :aliases
+
+  @doc """
+  The full path of a field name, the name that results and the domain's own lists
+  use. A name that starts with no path alias is returned as it is.
+
+      Selecto.full_path(selecto, "manager.name")
+      # => "assignee.manager.name"
+  """
+  @spec full_path(t(), String.t() | atom()) :: String.t()
+  defdelegate full_path(selecto, name), to: Selecto.PathAliases
 
   @doc """
   Get field suggestions for autocomplete or error recovery.
@@ -1718,10 +1739,12 @@ defmodule Selecto do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :unnest)
     :ok = Selecto.Policy.ensure_source_origin_allowed!(selecto, :unnest, opts)
     public_opts = Selecto.Policy.strip_internal_options(opts)
+    array_field = Names.selectors(selecto, array_field)
     Selecto.QueryValidator.validate_unnest_source!(selecto, array_field)
 
     alias_name = Keyword.get(public_opts, :as, "unnested_#{array_field}")
     ordinality = Keyword.get(public_opts, :ordinality)
+    :ok = Names.refuse_source!(selecto, alias_name)
 
     unnest_spec = %{
       field: array_field,
@@ -1791,6 +1814,7 @@ defmodule Selecto do
 
   def json_table(selecto, source_field, opts) when is_list(opts) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :json_table)
+    source_field = Names.fields(selecto, source_field)
     Selecto.QueryValidator.validate_table_source!(selecto, source_field)
 
     alias_name = opts |> Keyword.fetch!(:as) |> to_string()
@@ -1802,7 +1826,8 @@ defmodule Selecto do
       |> Keyword.fetch!(:columns)
       |> Enum.map(&normalize_json_table_column!/1)
 
-    table_function = {:json_table, normalize_json_table_source(source_field), path, columns}
+    table_function =
+      {:json_table, normalize_json_table_source(source_field), path, columns}
 
     selecto
     |> Selecto.lateral_join(join_type, table_function, alias_name)
@@ -1825,6 +1850,7 @@ defmodule Selecto do
 
   def json_rowset(selecto, source_field, opts) when is_list(opts) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :json_rowset)
+    source_field = Names.fields(selecto, source_field)
     Selecto.QueryValidator.validate_table_source!(selecto, source_field)
 
     alias_name = opts |> Keyword.fetch!(:as) |> to_string()
@@ -2135,8 +2161,11 @@ defmodule Selecto do
           {join_type, subquery_builder_or_function, alias_name, opts}
       end
 
+    :ok = Names.refuse_source!(selecto, alias_name)
     :ok = Selecto.Policy.ensure_source_origin_allowed!(selecto, :lateral, opts)
     public_opts = Selecto.Policy.strip_internal_options(opts)
+
+    subquery_builder_or_function = Names.table_function(selecto, subquery_builder_or_function)
 
     # Handle different lateral source types
     lateral_spec =
@@ -2666,6 +2695,7 @@ defmodule Selecto do
 
   defp apply_values_clause(selecto, data, opts, apply_opts) do
     values_spec = ValuesClause.create_values_clause(data, opts)
+    :ok = Names.refuse_source!(selecto, values_spec.alias)
 
     selecto =
       if Keyword.get(apply_opts, :upsert, false) do

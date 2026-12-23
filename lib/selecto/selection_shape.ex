@@ -11,6 +11,7 @@ defmodule Selecto.SelectionShape do
   """
 
   alias Selecto.Error
+  alias Selecto.PathAliases.Names
 
   @type shape_input :: list() | tuple()
 
@@ -125,7 +126,7 @@ defmodule Selecto.SelectionShape do
   end
 
   defp parse_leaf(selecto, selector, state) do
-    selector = maybe_expand_computed_alias(selecto, selector)
+    selector = maybe_expand_computed_alias(selecto, Names.selectors(selecto, selector))
     index = length(state.selected)
     next_state = %{state | selected: state.selected ++ [selector]}
     {{:leaf, index}, next_state}
@@ -293,7 +294,7 @@ defmodule Selecto.SelectionShape do
   end
 
   defp collect_candidate_leaf(selecto, leaf) do
-    with {:ok, field_ref} <- extract_field_reference(leaf),
+    with {:ok, field_ref} <- extract_field_reference(Names.selectors(selecto, leaf)),
          %{} = field_config <- Selecto.field(selecto, field_ref),
          target_schema <- Map.get(field_config, :requires_join),
          true <- subselect_join?(target_schema) do

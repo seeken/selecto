@@ -29,6 +29,7 @@ defmodule Selecto.DynamicJoin do
   """
 
   alias Selecto.Builder.Instant
+  alias Selecto.PathAliases.Names
 
   @doc """
   Enable a join from the domain configuration or add a custom join.
@@ -91,6 +92,7 @@ defmodule Selecto.DynamicJoin do
         merge_join_options(existing_join, public_options)
       else
         # Create a new custom join config
+        :ok = Names.refuse_source!(selecto, join_id)
         build_custom_join(selecto, join_id, public_options)
       end
       |> Selecto.Policy.annotate_origin(options)
@@ -233,6 +235,7 @@ defmodule Selecto.DynamicJoin do
   @spec join_subquery(Selecto.t(), atom(), Selecto.t(), keyword()) :: Selecto.t()
   def join_subquery(selecto, join_id, join_selecto, options \\ []) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :join_subquery)
+    :ok = Names.refuse_source!(selecto, join_id)
     :ok = Selecto.Policy.ensure_subquery_join_allowed!(selecto, join_id, options)
     :ok = Selecto.Tenant.Nested.ensure!(selecto, join_selecto)
     public_options = Selecto.Policy.strip_internal_options(options)

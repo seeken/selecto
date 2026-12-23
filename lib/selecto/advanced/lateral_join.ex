@@ -30,6 +30,8 @@ defmodule Selecto.Advanced.LateralJoin do
       )
   """
 
+  alias Selecto.Builder.Enclosing
+
   defmodule Spec do
     @moduledoc """
     Specification for a LATERAL join operation.
@@ -257,7 +259,7 @@ defmodule Selecto.Advanced.LateralJoin do
         else: invalid_refs
 
     if Enum.empty?(invalid_refs) do
-      {:ok, %{spec | validated: true}}
+      {:ok, %{spec | table_function: in_sql(spec.table_function, base_selecto), validated: true}}
     else
       [invalid_ref] = Enum.take(invalid_refs, 1)
 
@@ -270,6 +272,33 @@ defmodule Selecto.Advanced.LateralJoin do
        }}
     end
   end
+
+  # The text of a table function's argument is SQL, which names a joined relation
+  # by the id of its join and not by its path.
+  defp in_sql({:unnest, column}, selecto), do: {:unnest, column_in_sql(column, selecto)}
+
+  defp in_sql({:function, name, args}, selecto) when is_list(args),
+    do: {:function, name, Enum.map(args, &column_in_sql(&1, selecto))}
+
+  defp in_sql({:json_table, source, path, columns}, selecto),
+    do: {:json_table, column_in_sql(source, selecto), path, columns}
+
+  defp in_sql({function, source, path}, selecto) when function in [:json_each, :json_tree],
+    do: {function, column_in_sql(source, selecto), path}
+
+  defp in_sql(function, _selecto), do: function
+
+  defp column_in_sql({:ref, field}, selecto) when is_binary(field),
+    do: {:ref, column_in_sql(field, selecto)}
+
+  defp column_in_sql(field, selecto) when is_binary(field) do
+    case Enclosing.joined_column(selecto, field) do
+      {relation, column} -> relation <> "." <> column
+      nil -> field
+    end
+  end
+
+  defp column_in_sql(argument, _selecto), do: argument
 
   # Whether the base query lets the function read the column: one it redacts, or
   # text that is no column name, is refused.
@@ -451,6 +480,7 @@ defmodule Selecto.Advanced.LateralJoin do
           []
       end
     end)
+    |> Enum.concat(Map.keys(Map.get(selecto.config || %{}, :columns) || %{}))
   end
 
   # Check if a field is available in the list

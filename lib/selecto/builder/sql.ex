@@ -28,6 +28,7 @@ defmodule Selecto.Builder.Sql do
   alias Selecto.Advanced.ArrayOperations, as: ArrayIntent
   alias Selecto.Builder.Association
   alias Selecto.Builder.CteSql, as: Cte
+  alias Selecto.Builder.Enclosing
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.Instant
   alias Selecto.Builder.JsonOperations
@@ -95,7 +96,7 @@ defmodule Selecto.Builder.Sql do
       {iodata, aliases, nil}
     else
       :ok = Selecto.Policy.validate_query!(selecto)
-      build_query_iodata_with_joins(selecto, opts)
+      Enclosing.within(selecto, fn -> build_query_iodata_with_joins(selecto, opts) end)
     end
   end
 

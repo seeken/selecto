@@ -21,7 +21,7 @@ defmodule Selecto.Domain.JsonRuntime do
   @key_map Map.new(@keys, &{Atom.to_string(&1), &1})
   @sections ~w(actions capabilities choice_sources co_domains components detail_actions
     domain_data domain_dependencies editors events experiences extensions functions imports
-    joins json_schemas jsonb_schemas operations pagination published_views query_library
+    joins json_schemas jsonb_schemas operations pagination path_aliases published_views query_library
     query_members ratio_measures redact_fields retarget rules source_relationships subfilters
     window_functions writes)a
   @section_map Map.new(@sections, &{Atom.to_string(&1), &1})

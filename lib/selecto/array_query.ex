@@ -8,7 +8,7 @@ defmodule Selecto.ArrayQuery do
 
   def select(selecto, array_operations, _opts) when is_list(array_operations) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :array_select)
-    array_specs = Enum.map(array_operations, &build_select_spec/1)
+    array_specs = specifications(selecto, Enum.map(array_operations, &build_select_spec/1))
 
     selecto
     |> validate_specs!(array_specs)
@@ -34,6 +34,8 @@ defmodule Selecto.ArrayQuery do
           spec
       end)
 
+    array_specs = specifications(selecto, array_specs)
+
     selecto
     |> validate_specs!(array_specs)
     |> append_specs(:array_filters, array_specs)
@@ -48,7 +50,7 @@ defmodule Selecto.ArrayQuery do
 
   def manipulate(selecto, array_operations, _opts) when is_list(array_operations) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :array_manipulate)
-    array_specs = Enum.map(array_operations, &build_manipulation_spec/1)
+    array_specs = specifications(selecto, Enum.map(array_operations, &build_manipulation_spec/1))
 
     selecto
     |> validate_specs!(array_specs)
@@ -226,6 +228,9 @@ defmodule Selecto.ArrayQuery do
   end
 
   defp build_manipulation_spec(spec), do: spec
+
+  defp specifications(selecto, specs),
+    do: Selecto.PathAliases.Names.specifications(selecto, specs)
 
   defp validate_specs!(selecto, specs) do
     Selecto.QueryValidator.validate_array_specs!(selecto, specs)

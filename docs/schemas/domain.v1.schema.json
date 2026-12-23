@@ -167,6 +167,12 @@
         }
       }
     },
+    "path_aliases": {
+      "description": "Short names for association paths of two or more steps: {\"manager\": \"assignee.manager\"}. The domain's own declarations use the full path.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {"$ref": "#/$defs/fieldPath"}
+    },
     "rules": {
       "description": "Canonical. Portable validation and normalization under the independently versioned selecto.data_rules.v1 schema: versioned `definitions`, versioned `normalizers`, and `bindings` attaching them to a semantic subject. The rule-test AST is owned by that schema and left open here.",
       "type": "object",

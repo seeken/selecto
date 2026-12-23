@@ -28,6 +28,7 @@ defmodule Selecto.Domain.Sections do
     "query_members",
     "query_library",
     "ratio_measures",
+    "path_aliases",
     "rules",
     "co_domains",
     "domain_dependencies",

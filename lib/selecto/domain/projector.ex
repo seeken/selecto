@@ -35,7 +35,8 @@ defmodule Selecto.Domain.Projector do
     :required_filters,
     :required_order_by,
     :required_group_by,
-    :filters
+    :filters,
+    :path_aliases
   ]
   @ui_projection_sections [
     :columns,
@@ -68,9 +69,20 @@ defmodule Selecto.Domain.Projector do
         :query_contract
       ) do
     aliases = JoinAliases.index(normalized)
-    field_choice_bindings = query_contract_field_choice_bindings(normalized, aliases)
+    path_aliases = Selecto.PathAliases.aliases(query)
+
+    field_choice_bindings =
+      normalized
+      |> query_contract_field_choice_bindings(aliases)
+      |> Enum.reject(&named_by_alias?(path_aliases, &1.field))
+
     filters = MapHelpers.map_value(query, :filters)
-    fields = query_contract_fields(normalized, field_choice_bindings, aliases)
+
+    fields =
+      normalized
+      |> query_contract_fields(field_choice_bindings, aliases)
+      |> Enum.reject(&named_by_alias?(path_aliases, &1.id))
+
     field_ids = MapSet.new(fields, & &1.id)
 
     %{
@@ -96,6 +108,7 @@ defmodule Selecto.Domain.Projector do
     }
     |> MapHelpers.maybe_put(:domain_version, Map.get(normalized, :domain_version))
     |> MapHelpers.maybe_put(:domain_fingerprint, Map.get(normalized, :domain_fingerprint))
+    |> MapHelpers.maybe_put(:path_aliases, Map.get(query, :path_aliases))
   end
 
   def project(%{schema_version: _schema_version, domain: _domain} = normalized, :write) do
@@ -199,6 +212,16 @@ defmodule Selecto.Domain.Projector do
       field_choice_bindings,
       JoinAliases.index(normalized)
     )
+  end
+
+  # A declared alias is the one meaning of its name, and is no second field.
+  defp named_by_alias?(aliases, _field) when aliases == %{}, do: false
+
+  defp named_by_alias?(aliases, field) do
+    case field |> MapHelpers.field_id() |> String.split(".", parts: 2) do
+      [name, _field] -> is_map_key(aliases, name)
+      _root -> false
+    end
   end
 
   defp query_contract_fields(normalized, field_choice_bindings, aliases) do
@@ -1084,6 +1107,12 @@ defmodule Selecto.Domain.Projector do
       case MapHelpers.section(domain, :ratio_measures) do
         nil -> query
         ratios -> Map.put(query, :ratio_measures, ratios)
+      end
+    end)
+    |> then(fn query ->
+      case Selecto.PathAliases.aliases(domain) do
+        aliases when map_size(aliases) > 0 -> Map.put(query, :path_aliases, aliases)
+        _none -> query
       end
     end)
   end

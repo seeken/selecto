@@ -64,6 +64,7 @@ defmodule Selecto.Window do
   """
 
   alias Selecto.Builder.FunctionHeads
+  alias Selecto.PathAliases.Names
   alias Selecto.Window.{Frame, Spec}
 
   defmodule Spec do
@@ -233,7 +234,10 @@ defmodule Selecto.Window do
   """
   def add_window_function(selecto, function, arguments \\ [], options) do
     :ok = Selecto.SetOperations.ensure_query_mutation_allowed!(selecto, :window_function)
-    window_spec = build_window_spec(function, arguments, options)
+
+    window_spec =
+      Names.specifications(selecto, build_window_spec(function, arguments, options))
+
     Selecto.QueryValidator.validate_window_spec!(selecto, window_spec)
 
     current_windows = Map.get(selecto.set, :window_functions, [])
@@ -445,6 +449,7 @@ defmodule Selecto.Window do
     if named.frame && named.frame.type == :groups && is_nil(named.order_by) && is_nil(base),
       do: raise(ArgumentError, "a GROUPS frame requires an order_by")
 
+    named = Names.specifications(selecto, named)
     Selecto.QueryValidator.validate_named_window!(selecto, named)
     put_in(selecto.set[:named_windows], existing ++ [named])
   end

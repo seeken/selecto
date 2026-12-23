@@ -11,6 +11,7 @@ defmodule Selecto.Builder.Sql.Select do
   require Selecto.Builder.FunctionHeads
 
   alias Selecto.Builder.CaseExpression
+  alias Selecto.Builder.Enclosing
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.FunctionHeads
   alias Selecto.Builder.Instant
@@ -362,7 +363,8 @@ defmodule Selecto.Builder.Sql.Select do
     # Rendering them as bare SQL identifiers becomes ambiguous as soon as a
     # joined table has the same column (including RHS refs inside CASE).
     # Qualified references retain the outer/lateral correlation convention.
-    if (not String.contains?(field_ref, ".") or selecto.set[:related_row_condition] == true) and
+    # The path of a nested join is no SQL name, so it is always a field.
+    if (own_reference?(field_ref) or selecto.set[:related_row_condition] == true) and
          Map.has_key?(Selecto.columns(selecto), field_ref) do
       prep_selector(selecto, field_ref, retarget_aliases)
     else
@@ -2066,6 +2068,9 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
+  defp own_reference?(field_ref),
+    do: not match?([_relation, _column], String.split(field_ref, "."))
+
   # A reference is written into the SQL, so each part must be a plain name and
   # is quoted as one. `__selecto_outer__.` is the marker a LATERAL join replaces
   # with the enclosing query's root alias, so it stays as written.
@@ -2086,7 +2091,19 @@ defmodule Selecto.Builder.Sql.Select do
         ["__selecto_outer__.", ref_name(selecto, field_name)]
 
       segments ->
-        segments |> Enum.map(&ref_name(selecto, &1)) |> Enum.intersperse(".")
+        segments
+        |> relation_and_column(field_ref)
+        |> Enum.map(&ref_name(selecto, &1))
+        |> Enum.intersperse(".")
+    end
+  end
+
+  # A field of a query around this one, joined there over several associations.
+  # Any other name is that of a relation in the SQL and a column.
+  defp relation_and_column(segments, path) do
+    case Enclosing.column(path) do
+      {relation, column} -> [relation, column]
+      nil -> segments
     end
   end
 

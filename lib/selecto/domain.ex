@@ -39,6 +39,7 @@ defmodule Selecto.Domain do
     :query_members,
     :query_library,
     :ratio_measures,
+    :path_aliases,
     :rules,
     :operations,
     :experiences,
@@ -334,6 +335,12 @@ defmodule Selecto.Domain do
 
   @doc "Resolves an ASCII-case-insensitive term to every matching public field and association."
   defdelegate resolve_term(domain, term), to: Selecto.Domain.Synonyms
+
+  @doc "The short names declared for association paths, each with its path. See `Selecto.PathAliases`."
+  defdelegate path_aliases(domain), to: Selecto.PathAliases, as: :aliases
+
+  @doc "The full path of a field name that may start with a path alias."
+  defdelegate full_path(domain, name), to: Selecto.PathAliases
 
   @doc "Returns declared one-to-one inline-values foreign keys by owner field."
   @spec values_foreign_keys(map()) :: map()

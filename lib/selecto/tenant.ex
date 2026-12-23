@@ -967,7 +967,8 @@ defmodule Selecto.Tenant do
           Selecto.Types.t()
   def host_filter(selecto, filters) do
     filters = List.wrap(filters)
-    selecto |> Selecto.filter(filters) |> record_host_filters(Selecto.Expr.normalize(filters))
+    recorded = Selecto.PathAliases.Names.filters(selecto, Selecto.Expr.normalize(filters))
+    selecto |> Selecto.filter(filters) |> record_host_filters(recorded)
   end
 
   defp record_host_filters(selecto, []), do: selecto

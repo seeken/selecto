@@ -14,6 +14,7 @@ defmodule Selecto.Domain.Compose do
     :query_members,
     :query_library,
     :ratio_measures,
+    :path_aliases,
     :rules,
     :published_views,
     :detail_actions,
