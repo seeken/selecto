@@ -467,7 +467,7 @@ query metadata from the structural relation contract:
 | `window_functions` | map | Named window-function metadata for supporting consumers. |
 | `pagination` | map | Domain pagination metadata. |
 | `retarget` | map | Retarget governance: `targets` (join path → `label`, `default_selected`) is an allow-list for `Selecto.retarget/3`, and `default_target` must be one of them. |
-| `redact_fields` | list | Fields withheld from every query: a root field, or a joined field by its full association path, which withholds that path only. See [Withheld fields](#withheld-fields). Composition unions the lists, and runtime overlay merging also unions them into `source.redact_fields`. |
+| `redact_fields` | list | Fields withheld from every query: a root field, or a joined field by its full association path, which withholds that path only. See [Withheld fields](#withheld-fields). Composition unions the lists. Runtime overlay merging unions source fields into `source.redact_fields` and paths of joined fields into this list. |
 
 Except for the references and shapes explicitly validated elsewhere in this
 specification, these are open consumer contracts. Core normalization checks the

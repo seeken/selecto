@@ -1,6 +1,7 @@
 defmodule Selecto.HiddenPathsTest do
   use ExUnit.Case, async: false
 
+  alias Selecto.Config.Overlay
   alias Selecto.Domain.Redaction
   alias SelectoDBSQLite.Adapter
 
@@ -46,6 +47,49 @@ defmodule Selecto.HiddenPathsTest do
 
   @emails ~w(buyer.email people.email buyer.partner.email people.partner.email
              buyer.last_order.buyer.email)
+
+  defmodule PathOverlay do
+    @moduledoc false
+    use Selecto.Config.OverlayDSL
+    @redactions [:title, "buyer.email"]
+  end
+
+  describe "a path in an overlay's redact_fields" do
+    test "hides that path and no other", %{db: db} do
+      for overlay <- [
+            %{redact_fields: ["buyer.email"]},
+            %{redact_fields: [:"buyer.email"]},
+            PathOverlay.overlay()
+          ] do
+        query = domain() |> Overlay.merge(overlay) |> configure(db)
+
+        refute_readable(query, "buyer.email")
+        for path <- @emails -- ["buyer.email"], do: assert_readable(query, path)
+      end
+
+      query = domain() |> Overlay.merge(PathOverlay.overlay()) |> configure(db)
+      refute_readable(query, "title")
+    end
+
+    test "adds to the domain's own list", %{db: db} do
+      overlay = %{redact_fields: ["buyer.email", "people.email"]}
+
+      for base <- [
+            redact(domain(), ["people.email"]),
+            Map.put(domain(), "redact_fields", ["people.email"])
+          ] do
+        query = base |> Overlay.merge(overlay) |> configure(db)
+
+        for path <- ["buyer.email", "people.email"], do: refute_readable(query, path)
+        assert_readable(query, "buyer.partner.email")
+      end
+    end
+
+    test "refuses a path that names no field", %{db: db} do
+      merged = Overlay.merge(domain(), %{redact_fields: ["buyer.emial"]})
+      assert_raise Selecto.Error, ~r/names "buyer.emial"/, fn -> configure(merged, db) end
+    end
+  end
 
   describe "a path in the domain's redact_fields" do
     test "hides that path and no other", %{db: db} do

@@ -72,7 +72,8 @@ defmodule Selecto.Config.OverlayDSL do
 
   ### Module Attributes
 
-  - `@redactions` - List of field atoms to redact from queries
+  - `@redactions` - List of fields to redact from queries: source fields, and joined
+    fields by their association path (`"buyer.email"`), which redacts that path only
 
   ### JSON Schema (with `defjson_schema`)
 

@@ -34,7 +34,9 @@ defmodule Selecto.Config.Overlay do
     actions without replacing sibling actions
   - **Capabilities** (`capabilities`): Deep merge - overlay can add or override
     capability entries without replacing sibling capabilities
-  - **Redact fields**: Union - unique list of all redacted fields
+  - **Redact fields**: Union - unique list of all redacted fields. A source field
+    joins `source.redact_fields`; the path of a joined field (`"buyer.email"`) joins
+    the domain's `redact_fields` and withholds that path only
   - **Other fields**: Shallow merge - overlay takes precedence
 
   ## Examples
@@ -242,23 +244,33 @@ defmodule Selecto.Config.Overlay do
     end
   end
 
-  # Merges redact_fields from overlay into base.
+  # Merges redact_fields from overlay into base, without duplicates.
   #
-  # The result is a union of both lists (no duplicates).
-  # Also updates the source.redact_fields for consistency.
+  # A name of a source field goes to the source. A path of a joined field
+  # ("buyer.email") goes to the domain's own list, which reads it as a path.
   defp merge_redact_fields(base, overlay) do
-    overlay_redact = get_in(overlay, [:redact_fields]) || []
+    {paths, fields} =
+      overlay
+      |> Map.get(:redact_fields)
+      |> List.wrap()
+      |> Enum.split_with(&joined_path?/1)
 
-    if overlay_redact != [] do
-      base
-      |> update_in([:source, :redact_fields], fn base_redact ->
-        base_redact = base_redact || []
-        Enum.uniq(base_redact ++ overlay_redact)
-      end)
-    else
-      base
-    end
+    base = if fields == [], do: base, else: union(base, [:source, :redact_fields], fields)
+    if paths == [], do: base, else: union(base, [redact_key(base)], paths)
   end
+
+  # A domain read from JSON may hold its own list under a string.
+  defp redact_key(%{redact_fields: _}), do: :redact_fields
+  defp redact_key(%{"redact_fields" => _}), do: "redact_fields"
+  defp redact_key(_base), do: :redact_fields
+
+  defp union(base, path, names),
+    do: update_in(base, path, fn listed -> Enum.uniq(List.wrap(listed) ++ names) end)
+
+  defp joined_path?(name) when is_binary(name) or is_atom(name),
+    do: name |> to_string() |> String.contains?(".")
+
+  defp joined_path?(_name), do: false
 
   # Merges named query members from overlay into base.
   #
