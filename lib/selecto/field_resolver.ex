@@ -359,8 +359,13 @@ defmodule Selecto.FieldResolver do
     with true <- is_map(joins),
          false <- String.contains?(join_name, ".") or String.contains?(field_name, "."),
          [{key, config}] <- joins_named(joins, join_name),
+         false <- renamed_nested?(key, config),
          field_config when not is_nil(field_config) <-
-           last_join_field(join_fields(selecto, key, config), field_name) do
+           last_join_field(
+             join_fields(selecto, key, config),
+             field_name,
+             declared_prefix(config)
+           ) do
       {:ok, join_field_info(key, field_name, "#{key}.#{field_name}", field_config)}
     else
       _ -> :error
@@ -488,30 +493,51 @@ defmodule Selecto.FieldResolver do
 
   # The {name, field_info} entries one join contributes to the field map.
   defp join_field_entries(selecto, {join_name, join_config}) do
-    join_fields = join_fields(selecto, join_name, join_config)
+    names = join_names(selecto.config.joins, join_name, join_config)
+    prefix = declared_prefix(join_config)
 
-    # The join's path ("parent.join") is the same for each of its fields.
-    path =
-      if Enum.empty?(join_fields),
-        do: nil,
-        else: Enum.join(join_path(selecto.config.joins, join_name), ".")
-
-    Enum.flat_map(join_fields, fn {field_key, field_config} ->
-      field_name = extract_field_name(field_key)
-      qualified_name = "#{join_name}.#{field_name}"
-      full_name = path <> ".#{field_name}"
-      field_info = join_field_info(join_name, field_name, qualified_name, field_config)
-
-      if full_name == qualified_name do
-        [{qualified_name, field_info}]
-      else
-        [
-          {qualified_name, field_info},
-          {full_name, %{field_info | qualified_name: full_name}}
-        ]
-      end
-    end)
+    for {field_key, field_config} <- join_fields(selecto, join_name, join_config),
+        field_name = join_field_name(field_key, prefix),
+        name <- names do
+      qualified_name = "#{name}.#{field_name}"
+      {qualified_name, join_field_info(join_name, field_name, qualified_name, field_config)}
+    end
   end
+
+  # The names a join goes by: its id, and its path from the root. A nested
+  # join that shares its name with another has a generated id, which only the
+  # SQL uses, so its path is its one name.
+  defp join_names(_joins, join_name, %{join_path: path} = join_config) do
+    name = Enum.map_join(path, ".", &to_string/1)
+
+    if renamed_nested?(join_name, join_config),
+      do: [name],
+      else: Enum.uniq(["#{join_name}", name])
+  end
+
+  defp join_names(joins, join_name, _join_config),
+    do: Enum.uniq(["#{join_name}", joins |> join_path(join_name) |> Enum.join(".")])
+
+  defp renamed_nested?(join_name, %{join_path: [_, _ | _] = path}),
+    do: to_string(List.last(path)) != to_string(join_name)
+
+  defp renamed_nested?(_join_name, _join_config), do: false
+
+  # A domain's join registers each field under its whole path from the root
+  # too ("assignee.manager.name").
+  defp declared_prefix(%{join_path: path}), do: Enum.map_join(path, ".", &to_string/1) <> "."
+  defp declared_prefix(_join_config), do: nil
+
+  # The field's own name. The whole path comes off, not its first step alone:
+  # that would leave "manager.name", which names the join a second time.
+  defp join_field_name(field_key, prefix) when is_binary(field_key) and is_binary(prefix) do
+    case String.replace_prefix(field_key, prefix, "") do
+      ^field_key -> extract_field_name(field_key)
+      field_name -> field_name
+    end
+  end
+
+  defp join_field_name(field_key, _prefix), do: extract_field_name(field_key)
 
   # The fields a join declares, or those of its schema, or its CTE columns.
   # Normalized domain fields come from schemas, not directly from join config.
@@ -548,9 +574,9 @@ defmodule Selecto.FieldResolver do
 
   # The config of the last field of a join named `field_name`: the one whose
   # entry the field map keeps.
-  defp last_join_field(join_fields, field_name) do
+  defp last_join_field(join_fields, field_name, prefix) do
     Enum.reduce(join_fields, nil, fn {field_key, field_config}, found ->
-      if extract_field_name(field_key) == field_name, do: field_config, else: found
+      if join_field_name(field_key, prefix) == field_name, do: field_config, else: found
     end)
   end
 
