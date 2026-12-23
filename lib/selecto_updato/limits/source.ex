@@ -125,14 +125,20 @@ defmodule SelectoUpdato.Limits.Source do
     do: %Graph{tenant_filters: tenant_required(selecto), domain: domain_limits(selecto)}
 
   @doc """
-  The limits of the engine for a child on `source`, which `own` requires already: the
+  The limits of the engine for a child on `source`, of which `own` holds already: the
   conditions, and the fields that they keep.
   """
   @spec for_child(%Graph{}, map() | nil, [Selecto.Types.filter()]) ::
-          {[Selecto.Types.filter()], [String.t()]}
+          {[%Limit{}], [String.t()]}
   def for_child(%Graph{tenant_filters: filters, domain: domain}, source, own) do
-    {Enum.uniq(filters ++ (on_relation(domain, source) -- own)),
-     kept_fields(domain, source, filters)}
+    sources = [tenant_filter: filters, engine_domain: on_relation(domain, source) -- own]
+
+    entries =
+      for {origin, conditions} <- sources,
+          condition <- conditions,
+          do: %Limit{condition: condition, origin: origin}
+
+    {entries, kept_fields(domain, source, filters)}
   end
 
   @doc """

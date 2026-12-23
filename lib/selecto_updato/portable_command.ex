@@ -410,7 +410,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp put_caller_predicates(command, guard, operation, contract, ctx, opts) do
     trusted = Limits.at(operation.limits, :store)
     engine = Limits.at(operation.limits, :match)
-    required = List.wrap(map_value(operation.domain, :required_filters))
+    required = List.wrap(Limits.required(operation.domain, operation.limits))
     guards = Limits.guards(operation)
     {captured, read} = {Limits.held(guards), Limits.from(guards, [:caller])}
     bound = Enum.filter(operation.filters, &(&1 in trusted))
@@ -549,7 +549,7 @@ defmodule SelectoUpdato.PortableCommand do
   # guard the write, which an updated row must still meet.
   defp required_predicates(%Command{operation: :update} = command, operation, contract, opts) do
     captured = operation |> Limits.guards() |> Limits.at(:store)
-    required = List.wrap(map_value(operation.domain, :required_filters))
+    required = List.wrap(Limits.required(operation.domain, operation.limits))
 
     with {:ok, kept} <- kept_predicates(operation, contract, required ++ captured),
          do: {:ok, Enum.filter(kept, &checked_after?(&1, command, operation, contract, opts))}
@@ -605,64 +605,78 @@ defmodule SelectoUpdato.PortableCommand do
   # trusted context's required filters bind the children on their own. Where one
   # id settles a column, a condition on other columns besides needs no carrying.
   @spec graph_tenant_limits(Operation.t(), WriteContract.t(), map() | keyword()) ::
-          {[String.t()], [Selecto.Types.filter()]}
+          {[String.t()], [%Limits.Limit{}]}
   def graph_tenant_limits(%Operation{} = operation, contract, context) do
     columns = tenant_columns(contract)
 
     guards = Limits.guards(operation)
 
     host =
-      Limits.trusted(guards) ++
-        Limits.host(guards) ++
-        Limits.at(operation.limits, :match)
+      Enum.filter(guards.entries, &(&1.trusted? and :match in &1.places)) ++
+        Limits.entries(guards, Limits.host_origins(), :children) ++
+        Enum.filter(operation.limits.entries, &(:match in &1.places))
 
     limits =
-      (List.wrap(map_value(operation.domain, :required_filters)) ++ host)
-      |> Enum.flat_map(&conjuncts/1)
-      |> Enum.filter(&reads_tenant_field?(&1, columns))
+      (Limits.of_domain(operation.domain) ++ host)
+      |> limit_conjuncts()
       |> Enum.uniq()
+      |> Enum.filter(&reads_tenant_field?(&1.condition, columns))
 
-    engine = if id = context[:tenant_id], do: columns |> Enum.take(1) |> Enum.map(&{&1, id})
-    ids = limits ++ List.wrap(engine)
+    engine =
+      for id <- List.wrap(context[:tenant_id]),
+          column <- Enum.take(columns, 1),
+          do: %Limits.Limit{condition: {column, id}, origin: :tenant}
+
+    ids = Enum.map(limits ++ engine, & &1.condition)
     settled = Enum.filter(columns, &Scope.settled?(ids, contract.source, &1))
 
-    case Enum.split_with(limits, &(mixed?(&1, columns) and reads_only?(&1, columns, settled))) do
+    settled? = &(mixed?(&1.condition, columns) and reads_only?(&1.condition, columns, settled))
+
+    case Enum.split_with(limits, settled?) do
       {[], limits} -> {columns, limits}
-      {_settled, limits} -> {columns, Enum.uniq(limits ++ List.wrap(engine))}
+      {_settled, limits} -> {columns, limits ++ engine}
     end
+  end
+
+  # Each conjunct as a limit of its own, for the rows below.
+  defp limit_conjuncts(limits) do
+    for limit <- limits,
+        condition <- conjuncts(limit.condition),
+        do: %Limits.Limit{condition: condition, origin: limit.origin}
   end
 
   @doc false
   # The host's tenant filters on other columns than the declared ones, such as a
   # site, each with the root's columns that it reads.
   @spec graph_tenant_filters(Operation.t(), WriteContract.t()) ::
-          [{Selecto.Types.filter(), [String.t()]}]
+          [{%Limits.Limit{}, [String.t()]}]
   def graph_tenant_filters(%Operation{} = operation, contract) do
     # Those of the running engine's tenant limit every child by themselves.
-    filters =
-      Enum.uniq(
-        Limits.from(Limits.guards(operation), [:tenant_filter, :host_required]) ++
-          Limits.from(operation.limits, [:host_required])
-      )
+    limits =
+      Limits.entries(Limits.guards(operation), [:tenant_filter, :host_required]) ++
+        Limits.entries(operation.limits, [:host_required])
 
     fields = contract.source |> Core.relation_fields() |> Enum.map(&to_string/1)
 
-    for filter <- Enum.flat_map(filters, &conjuncts/1),
+    for %{condition: filter} = limit <- limit_conjuncts(limits),
         not reads_tenant_field?(filter, tenant_columns(contract)),
-        do: {filter, Enum.filter(fields, &reads_tenant_field?(filter, [&1]))}
+        do: {limit, Enum.filter(fields, &reads_tenant_field?(filter, [&1]))}
   end
 
   @doc false
   # The root's declared tenant columns, and the filters of the host and of the root's
   # domain. One on another column, which a child declares as its tenant, was meant as
   # the tenant's.
-  @spec graph_host_limits(Operation.t(), WriteContract.t()) ::
-          {[String.t()], [Selecto.Types.filter()]}
+  @spec graph_host_limits(Operation.t(), WriteContract.t()) :: {[String.t()], [%Limits.Limit{}]}
   def graph_host_limits(%Operation{} = operation, contract) do
-    domain = List.wrap(map_value(operation.domain, :required_filters))
-    host = Limits.host(Limits.guards(operation)) ++ Limits.host(operation.limits)
-    limits = Enum.uniq(domain ++ host)
-    {tenant_columns(contract), Enum.flat_map(limits, &conjuncts/1)}
+    origins = Limits.host_origins()
+
+    limits =
+      Limits.of_domain(operation.domain) ++
+        Limits.entries(Limits.guards(operation), origins, :children) ++
+        Limits.entries(operation.limits, origins, :children)
+
+    {tenant_columns(contract), limits |> Enum.uniq_by(& &1.condition) |> limit_conjuncts()}
   end
 
   defp mixed?(limit, columns),
@@ -1294,7 +1308,7 @@ defmodule SelectoUpdato.PortableCommand do
     {captured, read} = {Limits.held(guards), Limits.from(guards, [:caller])}
 
     host =
-      List.wrap(map_value(operation.domain, :required_filters)) ++
+      List.wrap(Limits.required(operation.domain, operation.limits)) ++
         Limits.at(operation.limits, :store) ++
         Limits.at(operation.limits, :match) ++ captured
 
@@ -2623,7 +2637,7 @@ defmodule SelectoUpdato.PortableCommand do
   # query. Such a predicate decides tenant identity even on a domain without
   # tenant_field. The caller's own write filters are not host scope.
   defp host_fields(%Operation{} = operation) do
-    (List.wrap(map_value(operation.domain, :required_filters)) ++
+    (List.wrap(Limits.required(operation.domain, operation.limits)) ++
        Limits.at(operation.limits, :store) ++
        Limits.at(Limits.guards(operation), :match))
     |> Enum.flat_map(&ExactCompare.comparison_fields/1)
@@ -2640,8 +2654,13 @@ defmodule SelectoUpdato.PortableCommand do
   # those it is limited or bound to, else the value that the write assigns it.
   defp reference_tenant(operation, contract, relation, tenant_field, context, pair \\ nil) do
     column = field_id(tenant_field)
-    {declared, limits} = graph_host_limits(operation, contract)
-    trusted = Limits.at(operation.limits, :store)
+    declared = tenant_columns(contract)
+
+    host =
+      Limits.host(Limits.guards(operation)) ++
+        Limits.host(operation.limits) ++ Limits.at(operation.limits, :store)
+
+    limits = List.wrap(Limits.required(operation.domain, operation.limits)) ++ host
     above = operation.limits.above
     bound = context[:tenant_id]
 
@@ -2656,7 +2675,7 @@ defmodule SelectoUpdato.PortableCommand do
       end
 
     {sets, others} =
-      [{declared, limits ++ Enum.flat_map(trusted, &conjuncts/1)} | above]
+      [{declared, Enum.flat_map(limits, &conjuncts/1)} | above]
       |> Enum.flat_map(&conditions_on(&1, names, bound))
       |> Enum.unzip()
 
@@ -3766,7 +3785,7 @@ defmodule SelectoUpdato.PortableCommand do
   # query enforced as the host's trusted scope. Caller filters on the write
   # and ordinary query evidence never pin a site.
   defp trusted_site_values(%Operation{} = operation, field) do
-    (List.wrap(map_value(operation.domain, :required_filters)) ++
+    (List.wrap(Limits.required(operation.domain, operation.limits)) ++
        Limits.trusted(Limits.guards(operation)) ++
        Limits.at(operation.limits, :store))
     |> site_values(field)

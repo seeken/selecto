@@ -28,32 +28,6 @@ defmodule Selecto.Domain.WriteScope do
     end
   end
 
-  @doc false
-  # The domain with `fields` taken from the list.
-  @spec keep(map(), [String.t()]) :: map()
-  def keep(domain, fields) do
-    with writes when is_map(writes) <- Core.map_value(domain, :writes),
-         section when not is_nil(section) <- Enum.find([:scopes, :scope], &has?(writes, &1)),
-         scope when is_map(scope) <- Core.map_value(writes, section),
-         [_ | _] = listed <- Core.map_value(scope, :may_leave),
-         left = Enum.reject(listed, &(name(&1) in fields)),
-         true <- left != listed do
-      scope =
-        if left == [],
-          do: Map.drop(scope, [:may_leave, "may_leave"]),
-          else: put(scope, :may_leave, left)
-
-      put(domain, :writes, put(writes, section, scope))
-    else
-      _unlisted -> domain
-    end
-  end
-
-  defp has?(map, key), do: not is_nil(Core.map_value(map, key))
-
-  defp put(map, key, value),
-    do: Map.put(map, if(Map.has_key?(map, key), do: key, else: Atom.to_string(key)), value)
-
   defp check([_ | _] = fields, scope, source) do
     names = if List.improper?(fields), do: [nil], else: Enum.map(fields, &name/1)
     declared = source |> Core.relation_fields() |> Enum.map(&to_string/1)

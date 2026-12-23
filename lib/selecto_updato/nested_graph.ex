@@ -10,7 +10,7 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Builder.{ExactCompare, ScopeRefusal}
   alias Selecto.Builder.Sql.Where
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
-  alias Selecto.Domain.{WriteContract, WriteScope}
+  alias Selecto.Domain.WriteContract
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Rule.Evaluator
   alias Selecto.Rule.Legacy
@@ -261,17 +261,17 @@ defmodule SelectoUpdato.NestedGraph do
             SelectoUpdato.RuleValidation.relationship_rules?(contract, name, operation)) and
            not MapSet.member?(submitted, to_string(name)) do
         result =
-          with {:ok, domain, child_contract} <- child_domain(spec, opts, path),
-               {:ok, domain, child_contract} <-
-                 limit_by_engine(false, domain, child_contract, opts, path),
+          with {:ok, domain, child_contract, limits} <- child_domain(spec, opts, path),
+               {:ok, limits} <-
+                 limit_by_engine(false, domain, child_contract, limits, opts, path),
+               child = %Operation{domain: domain, filters: [], limits: limits},
                {:ok, relation} <- relation([], child_contract, path),
                {:ok, key} <- child_key(spec, path),
                {:ok, identity} <- identity_fields(spec, domain, operation, path),
-               {:ok, trusted} <- trusted_scope(false, domain, opts, path),
+               {:ok, trusted} <- trusted_scope(false, child, opts, path),
                {:ok, scope} <-
-                 collection_scope_predicate(child_contract, domain, opts, trusted.filters),
-               {:ok, required} <-
-                 QueryEnforcement.compile(%Operation{domain: domain}, child_contract) do
+                 collection_scope_predicate(child_contract, child, opts, trusted.filters),
+               {:ok, required} <- QueryEnforcement.compile(child, child_contract) do
             scope = combine_scope_predicates(scope, required)
 
             collection_opts =
@@ -281,7 +281,7 @@ defmodule SelectoUpdato.NestedGraph do
               |> Keyword.put(:collection_scope_predicate, scope)
               |> Keyword.put(
                 :collection_scope_columns,
-                QueryEnforcement.candidate_columns(%Operation{domain: domain}, opts)
+                QueryEnforcement.candidate_columns(child, opts)
               )
 
             with {:ok, []} <-
@@ -351,24 +351,24 @@ defmodule SelectoUpdato.NestedGraph do
              representation,
              path
            ),
-         {:ok, child_domain, child_contract} <- child_domain(spec, opts, path),
+         {:ok, child_domain, child_contract, limits} <- child_domain(spec, opts, path),
          :ok <- readonly_child(child_contract, relationship, parent_operation, path),
          {:ok, strategy} <- strategy(spec, parent_operation, representation, path),
          delete_missing? = strategy == :sync and delete_missing?(spec, representation),
          strategy = if(strategy == :sync and not delete_missing?, do: :ordered, else: strategy),
          written? = delete_missing? or entries != [],
-         {:ok, child_domain, child_contract} <-
-           limit_by_engine(written?, child_domain, child_contract, opts, path),
-         :ok <- required_tenant(written?, child_domain, child_contract, opts),
-         {:ok, child_required} <-
-           QueryEnforcement.compile(%Operation{domain: child_domain}, child_contract),
+         {:ok, limits} <-
+           limit_by_engine(written?, child_domain, child_contract, limits, opts, path),
+         child = %Operation{domain: child_domain, filters: [], limits: limits},
+         :ok <- required_tenant(written?, child, child_contract, opts),
+         {:ok, child_required} <- QueryEnforcement.compile(child, child_contract),
          {:ok, child_key} <- child_key(spec, path),
          {:ok, child_relation} <- relation([], child_contract, path),
          {:ok, identity_fields} <- identity_fields(spec, child_domain, parent_operation, path),
          {:ok, predicate_fields} <- predicate_fields(spec, identity_fields, path),
-         {:ok, scope} <- trusted_scope(written?, child_domain, opts, path),
+         {:ok, scope} <- trusted_scope(written?, child, opts, path),
          {:ok, collection_scope} <-
-           collection_scope_predicate(child_contract, child_domain, opts, scope.filters),
+           collection_scope_predicate(child_contract, child, opts, scope.filters),
          collection_scope = combine_scope_predicates(collection_scope, child_required),
          collection_opts =
            opts
@@ -382,7 +382,7 @@ defmodule SelectoUpdato.NestedGraph do
            |> Keyword.put(:collection_scope_predicate, collection_scope)
            |> Keyword.put(
              :collection_scope_columns,
-             QueryEnforcement.candidate_columns(%Operation{domain: child_domain}, opts)
+             QueryEnforcement.candidate_columns(child, opts)
            ),
          {:ok, entries} <-
            prepare_upserts(
@@ -416,7 +416,7 @@ defmodule SelectoUpdato.NestedGraph do
          {:ok, rows_and_nested} <-
            compile_rows(
              entries,
-             child_domain,
+             child,
              child_contract,
              child_key,
              {parent_node, parent_row, parent_key},
@@ -489,7 +489,7 @@ defmodule SelectoUpdato.NestedGraph do
              |> put_scope_fields(
                PortableCommand.scope_fields(
                  scope,
-                 effective_child_contract(child_contract, child_domain, opts)
+                 effective_child_contract(child_contract, child, opts)
                )
              )
              |> put_bound_scope(bound_cleanup?(collection_scope, rows, opts))
@@ -679,7 +679,7 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp compile_rows(
          entries,
-         child_domain,
+         %Operation{domain: child_domain, limits: limits},
          child_contract,
          child_key,
          {parent_node, parent_row, parent_key},
@@ -718,7 +718,7 @@ defmodule SelectoUpdato.NestedGraph do
            child_operation =
              SelectoUpdato.row_revision(child_operation, Map.get(entry, :row_revision)),
            {:ok, child_operation} <-
-             bind_trusted_scope(child_operation, child_domain, opts, row_path),
+             bind_trusted_scope(%{child_operation | limits: limits}, opts, row_path),
            child_operation = limit_references(child_operation, opts),
            child_opts =
              opts
@@ -933,9 +933,9 @@ defmodule SelectoUpdato.NestedGraph do
   # post-image (trusted scope), so a child row outside the pin is neither
   # read, written nor left behind. A child whose relation lacks a pinned
   # column cannot be bound and refuses the graph.
-  defp bind_trusted_scope(%Operation{} = child, child_domain, opts, path) do
+  defp bind_trusted_scope(%Operation{domain: domain} = child, opts, path) do
     filters = SelectoUpdato.Tenant.requested_required_filters(child, opts)
-    source = Map.get(child_domain, :source, Map.get(child_domain, "source")) || %{}
+    source = Map.get(domain, :source, Map.get(domain, "source")) || %{}
 
     unbound =
       filters
@@ -954,36 +954,37 @@ defmodule SelectoUpdato.NestedGraph do
 
   # A child domain with `tenant_required` that the write changes takes the tenant
   # bound for the whole write, or a trusted required filter on its own tenant field.
-  defp required_tenant(false, _domain, _contract, _opts), do: :ok
+  defp required_tenant(false, _child, _contract, _opts), do: :ok
 
-  defp required_tenant(true, domain, contract, opts) do
+  defp required_tenant(true, %Operation{domain: domain, limits: limits}, contract, opts) do
     context = Keyword.get(opts, :context, %{})
 
     SelectoUpdato.Tenant.ensure_required_tenant(
       domain,
       [context, SelectoUpdato.Tenant.execution_context_tenant(context)],
-      graph_limits(opts).tenant_filters ++
+      Limits.required(nil, limits) ++
+        graph_limits(opts).tenant_filters ++
         SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts),
       SelectoUpdato.WriteContract.relation_name(contract.source)
     )
   end
 
-  # The required filters of the engine's tenant are required filters of every
-  # child that is written, in any form that a query takes. Those of the engine's
-  # domain are required of a child on the same relation.
+  # The required filters of the engine's tenant hold every child that is written, in
+  # any form that a query takes. Those of the engine's domain hold a child on the
+  # same relation.
   # A collection that isn't written is only checked, for what can limit it.
-  defp limit_by_engine(false, domain, contract, opts, path) do
-    with {:error, _unbound} <- limit_by_engine(true, domain, contract, opts, path),
-         do: {:ok, domain, contract}
+  defp limit_by_engine(false, domain, contract, limits, opts, path) do
+    with {:error, _unbound} <- limit_by_engine(true, domain, contract, limits, opts, path),
+         do: {:ok, limits}
   end
 
-  defp limit_by_engine(true, domain, contract, opts, path) do
-    own = List.wrap(value(domain, :required_filters))
+  defp limit_by_engine(true, domain, contract, limits, opts, path) do
+    own = List.wrap(Limits.required(domain, limits))
+    {entries, kept} = Limits.Source.for_child(graph_limits(opts), contract.source, own)
+    columns = entries |> Enum.map(& &1.condition) |> PortableCommand.filter_columns()
 
-    {filters, kept} = Limits.Source.for_child(graph_limits(opts), contract.source, own)
-
-    case filters |> PortableCommand.filter_columns() |> missing_fields(contract.source) do
-      [] -> limit_domain(domain, contract, filters, kept)
+    case missing_fields(columns, contract.source) do
+      [] -> {:ok, Limits.carry(limits, entries, kept)}
       unbound -> unbound_child(unbound, path)
     end
   end
@@ -1005,13 +1006,11 @@ defmodule SelectoUpdato.NestedGraph do
 
   # The trusted filters for the stored rows that a collection is compared with
   # and for those that a sync deletes, the same as for the rows that it names.
-  defp trusted_scope(false, domain, opts, path) do
-    with {:error, _unbound} <- trusted_scope(true, domain, opts, path),
-         do: {:ok, %Operation{domain: domain, filters: []}}
+  defp trusted_scope(false, child, opts, path) do
+    with {:error, _unbound} <- trusted_scope(true, child, opts, path), do: {:ok, child}
   end
 
-  defp trusted_scope(true, domain, opts, path),
-    do: bind_trusted_scope(%Operation{domain: domain, filters: []}, domain, opts, path)
+  defp trusted_scope(true, child, opts, path), do: bind_trusted_scope(child, opts, path)
 
   defp child_operation(domain, attrs, :upsert, _identity_fields, _predicate_fields, _path) do
     {:ok, SelectoUpdato.upsert(SelectoUpdato.new(domain), attrs)}
@@ -1269,13 +1268,15 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp limit_references(operation, opts) do
-    above = for {_tenant, host, _relation} <- graph_limits(opts).parents, do: host
+    above =
+      for {_tenant, {declared, host}, _relation} <- graph_limits(opts).parents,
+          do: {declared, Enum.map(host, & &1.condition)}
+
     %{operation | limits: %{operation.limits | above: above}}
   end
 
-  # The limits of each parent above on its tenant columns are required filters of
-  # each child that has such a column, so it is read, written and cleaned up under
-  # them.
+  # The limits of each parent above on its tenant columns hold each child that has
+  # such a column, so it is read, written and cleaned up under them.
   defp child_domain(spec, opts, path) do
     case value(spec, :domain) do
       domain when is_map(domain) ->
@@ -1283,8 +1284,10 @@ defmodule SelectoUpdato.NestedGraph do
              {:ok, limits} <- carried_limits(contract, opts, path),
              {:ok, filters} <- carried_filters(contract, opts, path),
              {:ok, others} <- tenant_of_child(contract, limits, filters, opts, path) do
-          filters = Enum.uniq(limits ++ filters ++ others)
-          limit_domain(domain, contract, filters, QueryEnforcement.filter_fields(filters, domain))
+          entries = limits ++ filters ++ others
+          # The child's own domain cannot let its rows leave them.
+          kept = entries |> conditions() |> QueryEnforcement.filter_fields(domain)
+          {:ok, domain, contract, Limits.carry(%Limits{}, entries, kept)}
         end
 
       _other ->
@@ -1299,11 +1302,18 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp carried_limits(contract, opts, path) do
     graph_limits(opts).parents
-    |> flat_map_ok(fn {tenant, _host, _relation} ->
-      with {:error, column} <- PortableCommand.carry_tenant_limits(tenant, contract),
-           do: unbound_limit([column], path)
+    |> flat_map_ok(fn {{columns, limits}, _host, _relation} ->
+      flat_map_ok(limits, fn limit ->
+        case PortableCommand.carry_tenant_limits({columns, [limit.condition]}, contract) do
+          {:ok, conditions} -> {:ok, Enum.map(conditions, &%{limit | condition: &1})}
+          {:error, column} -> unbound_limit([column], path)
+        end
+      end)
     end)
   end
+
+  # A condition with two origins is there twice.
+  defp conditions(limits), do: limits |> Enum.map(& &1.condition) |> Enum.uniq()
 
   defp flat_map_ok(list, fun) do
     Enum.reduce_while(list, {:ok, []}, fn item, {:ok, results} ->
@@ -1349,8 +1359,10 @@ defmodule SelectoUpdato.NestedGraph do
     end)
   end
 
-  defp tenant_under({declared, host}, relation, contract, limits, filters, opts, path) do
+  defp tenant_under({declared, limits_above}, relation, contract, limits, filters, opts, path) do
     columns = PortableCommand.tenant_columns(contract)
+    host = Enum.map(limits_above, & &1.condition)
+    {limits, filters} = {conditions(limits), conditions(filters)}
 
     trusted =
       SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts) ++
@@ -1366,26 +1378,26 @@ defmodule SelectoUpdato.NestedGraph do
     root = Keyword.get(opts, :graph_root_tenant) || %{}
     held = limits ++ bound_tenant(columns, root[:field], Keyword.get(opts, :context, %{}))
 
-    Enum.reduce_while(columns -- declared, {:ok, []}, fn column, {:ok, carried} ->
+    flat_map_ok(columns -- declared, fn column ->
       limits = Enum.filter(host, &PortableCommand.reads_field?(&1, column))
       carry = Enum.filter(left, &(&1 in limits))
       type = ExactCompare.declared_type_of(contract.source, column)
 
       cond do
         limits == [] ->
-          {:cont, {:ok, carried}}
+          {:ok, []}
 
         ids = allowed_ids(held, column, type) ->
           if Enum.all?(limits, &within?(ids, &1, column, type, relation)),
-            do: {:cont, {:ok, carried}},
-            else: {:halt, unbound_tenant(column, declared, relation, path)}
+            do: {:ok, []},
+            else: unbound_tenant(column, declared, relation, path)
 
         allowed_ids(named, column, type) &&
             Enum.all?(carry, &PortableCommand.reads_only_field?(&1, column)) ->
-          {:cont, {:ok, carried ++ carry}}
+          {:ok, Enum.filter(limits_above, &(&1.condition in carry))}
 
         true ->
-          {:halt, unbound_tenant(column, declared, relation, path)}
+          unbound_tenant(column, declared, relation, path)
       end
     end)
   end
@@ -1468,20 +1480,6 @@ defmodule SelectoUpdato.NestedGraph do
          "#{inspect(Enum.map_join(path, ".", &to_string/1))}; #{remedy}",
        details: %{code: :unbound_child_tenant, path: path, fields: [column]}
      )}
-  end
-
-  # `kept` are fields that the child's own domain cannot let its rows leave.
-  defp limit_domain(domain, contract, [], []), do: {:ok, domain, contract}
-
-  defp limit_domain(domain, _contract, limits, kept) do
-    domain = WriteScope.keep(domain, kept)
-
-    key =
-      if Map.has_key?(domain, "required_filters"), do: "required_filters", else: :required_filters
-
-    domain = Map.update(domain, key, limits, &Enum.uniq(List.wrap(&1) ++ limits))
-
-    with {:ok, contract} <- compile_contract(domain), do: {:ok, domain, contract}
   end
 
   defp child_key(spec, path) do
@@ -2323,23 +2321,17 @@ defmodule SelectoUpdato.NestedGraph do
   # What limits the rows of a child collection to its tenant, with the trusted
   # `filters`: those that are read as rule candidates, and those that a sync
   # deletes.
-  defp collection_scope_predicate(contract, child_domain, opts, filters) do
-    effective = effective_child_contract(contract, child_domain, opts)
+  defp collection_scope_predicate(contract, child, opts, filters) do
+    effective = effective_child_contract(contract, child, opts)
     context = %{tenant_id: opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id)}
 
     with {:ok, predicates} <- PortableCommand.scope_predicates(filters, effective, context),
          do: {:ok, Enum.reduce(predicates, nil, &combine_scope_predicates(&2, &1))}
   end
 
-  defp effective_child_contract(contract, child_domain, opts) do
+  defp effective_child_contract(contract, child, opts) do
     tenant_id = opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id)
-
-    PortableCommand.effective_tenant_contract(
-      contract,
-      %Operation{domain: child_domain},
-      %{tenant_id: tenant_id},
-      opts
-    )
+    PortableCommand.effective_tenant_contract(contract, child, %{tenant_id: tenant_id}, opts)
   end
 
   defp sync_predicate(:ordered, _child_key, _parent_ref, _scope), do: {:ok, nil}

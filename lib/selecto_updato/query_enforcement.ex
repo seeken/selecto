@@ -145,7 +145,7 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   @spec compile(Operation.t(), WriteContract.t()) :: {:ok, term() | nil} | {:error, Error.t()}
   def compile(%Operation{} = operation, %WriteContract{} = contract) do
-    with {:ok, required} <- required_predicate(operation.domain, contract),
+    with {:ok, required} <- required_predicate(operation, contract),
          {:ok, captured} <- captured_predicate(operation, contract),
          {:ok, engine} <- engine_predicate(operation, contract),
          predicate = required |> combine_predicates(captured) |> combine_predicates(engine),
@@ -154,8 +154,8 @@ defmodule SelectoUpdato.QueryEnforcement do
     end
   end
 
-  defp required_predicate(domain, contract) do
-    case map_value(domain, :required_filters) || [] do
+  defp required_predicate(%Operation{domain: domain, limits: limits}, contract) do
+    case Limits.required(domain, limits) do
       [] ->
         {:ok, nil}
 

@@ -7,6 +7,7 @@ defmodule SelectoUpdato.LimitsTest do
   alias Selecto.Tenant
   alias SelectoUpdato.Limits
   alias SelectoUpdato.Limits.Source
+  alias SelectoUpdato.PortableCommand
 
   @tenant {"org_id", 8}
   @open {"status", "open"}
@@ -99,10 +100,50 @@ defmodule SelectoUpdato.LimitsTest do
     assert Limits.at(limits, :match) == []
   end
 
+  test "a row below takes the limits from above with their origins, not in its domain" do
+    engine =
+      engine([@open])
+      |> Tenant.with_tenant(%{tenant_id: 8, required_filters: [@site]})
+      |> Tenant.host_filter(@region)
+
+    {entries, kept} = Source.for_child(Source.graph(engine), domain([]).source, [])
+
+    assert Enum.map(entries, &{&1.origin, &1.condition}) == [
+             tenant_filter: @site,
+             engine_domain: @open
+           ]
+
+    limits = Limits.carry(%Limits{}, entries, kept)
+    assert Enum.sort(limits.kept_fields) == ["site_id", "status"]
+    assert Enum.all?(limits.carried, &(&1.places == [:match, :store, :reference]))
+    # It asks for them as for its own, and once.
+    assert Limits.required(domain([@name, @site]), limits) == [@name, @site, @open]
+    assert Limits.required(domain([@name]), %Limits{}) == [@name]
+    # They are none that the write itself was given.
+    assert Limits.at(limits, :match) == []
+  end
+
+  test "the limits of a parent say who set them" do
+    query =
+      engine([@open]) |> Tenant.with_tenant(8) |> Tenant.host_filter({:and, [@tenant, @region]})
+
+    operation = query |> SelectoUpdato.new() |> SelectoUpdato.update(%{name: "y"})
+    {:ok, contract} = Selecto.Domain.WriteContract.compile(operation.domain)
+    origins = fn {_columns, limits} -> Enum.map(limits, &{&1.origin, &1.condition}) end
+
+    # The tenant's id is set by the tenant and by the host's filter.
+    tenant = origins.(PortableCommand.graph_tenant_limits(operation, contract, %{}))
+    assert {:tenant, @tenant} in tenant and {:host_filter, @tenant} in tenant
+    assert Enum.all?(tenant, &(elem(&1, 1) == @tenant))
+
+    host = origins.(PortableCommand.graph_host_limits(operation, contract))
+    assert {:domain, @open} in host and {:host_filter, @region} in host
+  end
+
   test "no option of a caller's sets a limit" do
     options = [graph_limits: :mine, limits: :mine, column_metadata: %{}]
 
-    assert SelectoUpdato.PortableCommand.public_options(options) |> Keyword.get(:graph_limits) ==
+    assert PortableCommand.public_options(options) |> Keyword.get(:graph_limits) ==
              nil
 
     operation = domain([]) |> SelectoUpdato.new() |> SelectoUpdato.update(%{name: "y"})

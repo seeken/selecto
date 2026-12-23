@@ -12,7 +12,8 @@ defmodule SelectoUpdato.Limits do
   #   * `:tenant_filter` - the required filters of the bound tenant
   #   * `:engine_domain` - what the domain of the engine requires, on a write that
   #     was built from another domain
-  #   * `:domain` - what the domain of a guarding query requires
+  #   * `:domain` - what the domain of a guarding query requires or, for a row of a
+  #     nested write, the domain of a write above it
   #   * `:host_required`, `:host_filter` - `require_tenant_filter/2`, `host_filter/2`
   #   * `:command` - what a query of the host's own adds, for this write alone
   #   * `:context` - the required filters of the execution's context and options
@@ -28,7 +29,10 @@ defmodule SelectoUpdato.Limits do
   #   * `:children` - on the rows of a nested write below it
   #
   # A condition with two origins is there twice, as each has its own places. What
-  # the written domain itself requires is in that domain, and not here.
+  # the written domain itself requires is in that domain, and not here; `required/2`
+  # reads both.
+
+  alias Selecto.Domain.Contract.Shared.Core
 
   defmodule Limit do
     @moduledoc false
@@ -43,14 +47,17 @@ defmodule SelectoUpdato.Limits do
     # What the rows of a nested write are held to by the writes above them:
     # the tenant's required filters on the engine, the limits of the engine's
     # domain, the root's filters on a tenant column it does not declare, and for
-    # each parent its limits, from the root down.
+    # each parent its limits, from the root down. The filters of the root and the
+    # limits of the parents are `Limit`s.
     defstruct tenant_filters: [], domain: {nil, [], []}, root_filters: [], parents: []
   end
 
   # `kept_fields`: what a row may not leave, whatever `writes.scope.may_leave` of the
   # written domain says. `added`: the filters that the execution put into the
-  # write's own. `above`: for a nested write, the limits of its parents.
-  defstruct entries: [], kept_fields: [], added: [], above: []
+  # write's own. For a row of a nested write, `carried` are the limits of the writes
+  # above that hold it as what its own domain requires does, and `above` all those of
+  # its parents, for what it refers to.
+  defstruct entries: [], kept_fields: [], added: [], carried: [], above: []
 
   @type origin ::
           :tenant
@@ -83,12 +90,17 @@ defmodule SelectoUpdato.Limits do
   Those of some origins, one origin after the other.
   """
   @spec from(t(), [origin()], place() | nil) :: [Selecto.Types.filter()]
-  def from(%__MODULE__{entries: entries}, origins, place \\ nil) do
+  def from(%__MODULE__{} = limits, origins, place \\ nil) do
+    limits |> entries(origins, place) |> Enum.map(& &1.condition) |> Enum.uniq()
+  end
+
+  @doc "The same, each with its origin."
+  @spec entries(t(), [origin()], place() | nil) :: [%Limit{}]
+  def entries(%__MODULE__{entries: entries}, origins, place \\ nil) do
     for origin <- origins,
         entry <- entries,
         entry.origin == origin and (is_nil(place) or place in entry.places),
-        uniq: true,
-        do: entry.condition
+        do: entry
   end
 
   @doc "What the host limits the rows by, and not the caller alone."
@@ -113,6 +125,45 @@ defmodule SelectoUpdato.Limits do
   @doc "The host's limits, for the rows below and those referred to."
   @spec host(t()) :: [Selecto.Types.filter()]
   def host(limits), do: from(limits, @host_origins, :children)
+
+  @doc "What a domain requires, as the limits of the writes below it."
+  @spec of_domain(map() | nil) :: [%Limit{}]
+  def of_domain(domain) do
+    for condition <- List.wrap(domain_filters(domain)),
+        do: %Limit{condition: condition, origin: :domain, places: [:children]}
+  end
+
+  @doc """
+  What every row of a write has to meet: what its domain requires and, for a row of
+  a nested write, what the writes above it carry down.
+  """
+  @spec required(map() | nil, t()) :: term()
+  def required(domain, %__MODULE__{carried: carried}) do
+    case {domain_filters(domain), carried} do
+      {filters, []} -> filters || []
+      {filters, carried} -> Enum.uniq(List.wrap(filters) ++ Enum.map(carried, & &1.condition))
+    end
+  end
+
+  defp domain_filters(domain) when is_map(domain), do: Core.map_value(domain, :required_filters)
+  defp domain_filters(_none), do: nil
+
+  @doc """
+  Holds the rows of a nested write to limits from above. Each takes its own places
+  there and keeps its origin. `kept_fields` are those that no such row may leave.
+  """
+  @spec carry(t(), [%Limit{}], [String.t()]) :: t()
+  def carry(%__MODULE__{} = limits, entries, kept_fields) do
+    carried =
+      for entry <- entries,
+          do: %{entry | places: [:match, :store, :reference], trusted?: true}
+
+    %{
+      limits
+      | carried: Enum.uniq(limits.carried ++ carried),
+        kept_fields: Enum.uniq(limits.kept_fields ++ kept_fields)
+    }
+  end
 
   @doc "What the guarding queries hold a write to."
   @spec guards(map()) :: t()
