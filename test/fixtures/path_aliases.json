@@ -443,6 +443,27 @@
       "reason": "path_alias_in_declaration"
     },
     {
+      "name": "an association with a condition",
+      "set": {
+        "query_library": {
+          "segments": {
+            "led": {
+              "filter": [
+                "exists",
+                "manager",
+                [
+                  "eq",
+                  "name",
+                  "Ann"
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "reason": "path_alias_in_declaration"
+    },
+    {
       "name": "a published view",
       "set": {
         "published_views": {
@@ -538,6 +559,80 @@
               ]
             }
           }
+        }
+      }
+    },
+    {
+      "name": "a name that starts at the association of an exists",
+      "set": {
+        "query_library": {
+          "segments": {
+            "led": {
+              "filter": [
+                "exists",
+                "assignee",
+                [
+                  "eq",
+                  "manager.name",
+                  "Ann"
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an association of the association of an exists",
+      "set": {
+        "query_library": {
+          "segments": {
+            "led": {
+              "filter": [
+                "exists",
+                "assignee",
+                [
+                  "exists",
+                  "manager",
+                  [
+                    "eq",
+                    "name",
+                    "Ann"
+                  ]
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a name that starts at the association of an aggregate",
+      "set": {
+        "source/fields": [
+          "id",
+          "assignee_id",
+          "led"
+        ],
+        "source/columns/led": {
+          "type": "integer",
+          "computed": {
+            "kind": "association_aggregate",
+            "association": "assignee",
+            "function": "count",
+            "field": "id",
+            "where": [
+              "eq",
+              "manager.name",
+              "Ann"
+            ]
+          }
+        },
+        "source/associations/assignee": {
+          "queryable": "people",
+          "owner_key": "id",
+          "related_key": "manager_id",
+          "cardinality": "many"
         }
       }
     }

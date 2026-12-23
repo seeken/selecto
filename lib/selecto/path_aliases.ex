@@ -395,10 +395,14 @@ defmodule Selecto.PathAliases do
   defp declarations(value, _path, _aliases) when is_struct(value), do: []
 
   defp declarations(value, path, aliases) when is_map(value) do
+    aggregate? =
+      Maps.map_value(value, :kind) in [:association_aggregate, "association_aggregate"]
+
     Enum.flat_map(value, fn {key, below} ->
       used = declarations(key, [key | path], aliases)
 
-      if text(key) in @plain_keys,
+      # The filter of an aggregate names fields of its association.
+      if text(key) in @plain_keys or (aggregate? and text(key) == "where"),
         do: used,
         else: used ++ declarations(below, [key | path], aliases)
     end)
@@ -491,6 +495,10 @@ defmodule Selecto.PathAliases do
       operator in ["exists", "related_exists"] and rest != [] and name?(hd(rest)) and
           is_map_key(aliases, text(hd(rest))) ->
         [{text(hd(rest)), [1 | path]}]
+
+      # The condition names fields of the association.
+      operator in ["exists", "related_exists"] ->
+        each(Enum.take(items, 2), path, aliases)
 
       true ->
         each(items, path, aliases)
