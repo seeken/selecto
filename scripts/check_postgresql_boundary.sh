@@ -112,16 +112,19 @@ filter_input_aliases() {
   done
 }
 
+# A test dependency, or the path of a page in the lists of documentation.
+not_a_dependency='only: :test|^[0-9]+:[[:space:]]+"docs/[a-z_/]+[.]md",$'
+
 if command -v rg >/dev/null 2>&1; then
   operator_matches="$(rg -n 'OPERATOR[[:space:]]*[(]' lib || true)"
   production_matches="$(rg -n -i "$boundary_pattern|$native_type_pattern" lib || true)"
   sql_literal_matches="$(rg -n -i "$sql_literal_pattern" lib/selecto/builder lib/selecto/sql/functions.ex lib/selecto/sql/formatter.ex || true)"
-  dependency_matches="$(rg -n -i 'SelectoDB(PostgreSQL|SQLite|MySQL|MariaDB|MSSQL|DuckDB)|selecto_db_(postgresql|sqlite|mysql|mariadb|mssql|duckdb)|Postgrex|postgrex|Exqlite|exqlite|MyXQL|myxql|Tds|DuckDB' mix.exs | rg -v 'only: :test' || true)"
+  dependency_matches="$(rg -n -i 'SelectoDB(PostgreSQL|SQLite|MySQL|MariaDB|MSSQL|DuckDB)|selecto_db_(postgresql|sqlite|mysql|mariadb|mssql|duckdb)|Postgrex|postgrex|Exqlite|exqlite|MyXQL|myxql|Tds|DuckDB' mix.exs | rg -v "$not_a_dependency" || true)"
 else
   operator_matches="$(grep -RnE 'OPERATOR[[:space:]]*[(]' lib || true)"
   production_matches="$(grep -RniE "$boundary_pattern|$native_type_pattern" lib || true)"
   sql_literal_matches="$(grep -RniE "$sql_literal_pattern" lib/selecto/builder lib/selecto/sql/functions.ex lib/selecto/sql/formatter.ex || true)"
-  dependency_matches="$(grep -niE 'SelectoDB(PostgreSQL|SQLite|MySQL|MariaDB|MSSQL|DuckDB)|selecto_db_(postgresql|sqlite|mysql|mariadb|mssql|duckdb)|Postgrex|postgrex|Exqlite|exqlite|MyXQL|myxql|Tds|DuckDB' mix.exs | grep -v 'only: :test' || true)"
+  dependency_matches="$(grep -niE 'SelectoDB(PostgreSQL|SQLite|MySQL|MariaDB|MSSQL|DuckDB)|selecto_db_(postgresql|sqlite|mysql|mariadb|mssql|duckdb)|Postgrex|postgrex|Exqlite|exqlite|MyXQL|myxql|Tds|DuckDB' mix.exs | grep -vE "$not_a_dependency" || true)"
 fi
 
 sql_literal_matches="$(printf '%s\n' "$sql_literal_matches" | filter_input_aliases)"

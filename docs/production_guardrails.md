@@ -34,7 +34,7 @@ This assumes those stored columns exist. Review the generated result and the
 fully merged policy. Raw Elixir maps and JSON are the **compiled portable IR**
 of the database context, not a requirement to hand-author a catalog. You can
 also author overlays with `Selecto.Config.OverlayDSL`; see
-[Domain DSL evaluation](domain_dsl_evaluation.md) for trade-offs and the
+[Domain DSL evaluation](https://github.com/seeken/selecto/blob/main/docs/domain_dsl_evaluation.md) for trade-offs and the
 `Selecto.Domain.DSL` design evaluation. JSON loading validates portable data;
 it does not execute application modules or install database extensions.
 
@@ -69,7 +69,7 @@ advanced sources must use approved named Domain query members. It still allows
 trusted SQL declared in the Domain by default. Add `domain_sql: :forbid` when
 the deployment must also prohibit declared SQL. Same-process application code
 can call a driver directly: this is a query boundary, not a BEAM sandbox.
-See [security defaults & trust boundaries](security_defaults_and_boundaries.md)
+See [security defaults & trust boundaries](https://github.com/seeken/selecto/blob/main/docs/security_defaults_and_boundaries.md)
 (including the line-cited `:mode` / `tenant_required` audit across core and
 companion entrypoints), [strict mode](strict_mode.md), and
 [tenant scope](tenant_scope.md).
@@ -114,8 +114,8 @@ parses query intent, and reject attempts to raise them through request data.
 Give export jobs separate concurrency and time limits. A one-row JSON aggregate
 can exceed a byte budget even with a tiny root limit.
 
-Core's `analyze_complexity` is an execution option, not a function named
-`Selecto.analyze_complexity/1`. It is enabled by default: execution skips the
+Core's `analyze_complexity` is an execution option, not a function of
+`Selecto`. It is enabled by default: execution skips the
 check only when the caller passes `analyze_complexity: false`. Do not pass
 that at untrusted boundaries, and do not let request data set it:
 

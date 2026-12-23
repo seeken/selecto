@@ -18,7 +18,7 @@ Because the generator reads the exact same governed Domain JSON (including `reda
 
 ## 1. Input: one portable Domain JSON contract
 
-Export your validated domain to JSON (from Elixir via `Selecto.Domain.export_json/1` / `Selecto.Domain.SchemaV2`, or maintain it directly in `domains/orders.json`):
+Keep the domain contract as JSON, for example in `domains/orders.json`. `Selecto.Domain.validate_json/1` checks such a document:
 
 ```json
 {

@@ -90,7 +90,7 @@ integration refuses a feature.
 check can be presented as conditional during preview; it is not unconditional
 permission to execute. This bridge implements `Selecto.Capabilities.Resolver`;
 it is not automatically interchangeable with the
-`SelectoUpdato.CapabilityResolver.decide/3` action callback. A host connecting
+`c:SelectoUpdato.CapabilityResolver.decide/3` action callback. A host connecting
 those boundaries must map and enforce the action policy deliberately.
 
 The integration can use already-authorized Ash records as an isolated SQLite

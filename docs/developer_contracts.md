@@ -34,7 +34,7 @@ Raw Elixir domain maps and portable Domain JSON are the **compiled, portable IR*
 of a database context — not a syntax you are expected to hand-write from scratch.
 In operational applications, start by deriving the base domain and keep
 governance rules in small overlays (see also
-[Domain DSL evaluation](domain_dsl_evaluation.md)):
+[Domain DSL evaluation](https://github.com/seeken/selecto/blob/main/docs/domain_dsl_evaluation.md)):
 
 1. **Derive the base read domain** with `mix selecto.gen.domain` (`selecto_mix`)
    or `Selecto.EctoAdapter.schema_to_domain/2`, then layer column labels,

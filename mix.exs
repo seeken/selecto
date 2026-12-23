@@ -29,6 +29,16 @@ defmodule Selecto.MixProject do
       # ExDoc configuration for better documentation
       docs: [
         main: "Selecto",
+        # Named in the docs, but not documented themselves.
+        skip_code_autolink_to: [
+          "Selecto.Builder.ScopeRefusal",
+          "Selecto.Tenant.host_filter/2"
+        ],
+        # Their specs name the hidden type `Selecto.Tenant.Scope.t()`.
+        skip_undefined_reference_warnings_on: [
+          "Selecto.Policy.ensure_set_operation_compatible!/2",
+          "Selecto.SetOperations.Spec"
+        ],
         extras: [
           "README.md",
           "LICENSE",
@@ -36,13 +46,17 @@ defmodule Selecto.MixProject do
           "docs/domain_schema_v1.md",
           "docs/field-rules-authoring.md",
           "docs/developer_contracts.md",
+          "docs/typed_field_constants.md",
           "docs/function_verification.md",
           "docs/formal_verification.md",
           "docs/telemetry.md",
           "docs/domain_check.md",
           "docs/contexts.md",
+          "docs/host_business_logic.md",
+          "docs/selecto_and_ash.md",
           "docs/db_context.md",
           "docs/query_library.md",
+          "docs/expression_dsl.md",
           "docs/related_row_filters.md",
           "docs/native_builder_migration.md",
           "docs/error_configuration_migration.md",
@@ -51,6 +65,7 @@ defmodule Selecto.MixProject do
           "docs/nested_composition_contract.md",
           "docs/source_query_plans.md",
           "docs/strict_mode.md",
+          "docs/production_guardrails.md",
           "docs/engine_configuration.md",
           "docs/tenant_scope.md",
           "docs/read_clocks.md",
@@ -58,6 +73,7 @@ defmodule Selecto.MixProject do
           "docs/guarded_json_collections.md",
           "docs/imports_and_editors.md",
           "docs/join_families.md",
+          "docs/workload_tiering_duckdb.md",
           "docs/write_adapter_protocol.md",
           "docs/updato/overview.md",
           "docs/updato/developer_action_guide.md",
@@ -183,9 +199,12 @@ defmodule Selecto.MixProject do
         "docs/domain_schema_v1.md",
         "docs/field-rules-authoring.md",
         "docs/developer_contracts.md",
+        "docs/typed_field_constants.md",
         "docs/function_verification.md",
         "docs/formal_verification.md",
         "docs/contexts.md",
+        "docs/host_business_logic.md",
+        "docs/selecto_and_ash.md",
         "docs/db_context.md",
         "docs/query_library.md",
         "docs/related_row_filters.md",
@@ -197,6 +216,7 @@ defmodule Selecto.MixProject do
         "docs/nested_composition_contract.md",
         "docs/source_query_plans.md",
         "docs/strict_mode.md",
+        "docs/production_guardrails.md",
         "docs/engine_configuration.md",
         "docs/tenant_scope.md",
         "docs/read_clocks.md",
@@ -204,6 +224,7 @@ defmodule Selecto.MixProject do
         "docs/guarded_json_collections.md",
         "docs/imports_and_editors.md",
         "docs/join_families.md",
+        "docs/workload_tiering_duckdb.md",
         "docs/telemetry.md",
         "docs/write_adapter_protocol.md",
         "docs/updato",
