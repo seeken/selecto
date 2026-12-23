@@ -26,6 +26,7 @@ defmodule Selecto.Domain.JoinConditions do
   alias Selecto.Builder.Instant
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.Redaction
 
   @limit 8
   @keys ~w(left op right open)
@@ -78,25 +79,29 @@ defmodule Selecto.Domain.JoinConditions do
     schemas = Map.get(normalized_domain, :schemas) || %{}
     authored = Map.get(normalized_domain, :authored_domain) || %{}
 
-    domain_redacted =
-      authored |> Core.map_value(:redact_fields) |> List.wrap() |> Enum.map(&Core.scalar_string/1)
+    # The domain's own list withholds a field on one path. A condition reads the
+    # owner's and the target's columns on every path that leads to the owner.
+    domain_redacted = Redaction.path_entries(authored)
+    root_redacted = Redaction.root_fields(authored)
 
     [
       {:source, source, [:source], true}
       | Enum.map(schemas, fn {id, r} -> {id, r, [:schemas, id], false} end)
     ]
-    |> Enum.flat_map(fn {_id, relation, path, root?} ->
-      relation_errors(relation, path, root?, schemas, domain_redacted)
+    |> Enum.flat_map(fn {id, relation, path, root?} ->
+      redacted = withheld_beside(if(not root?, do: to_string(id)), domain_redacted)
+      redacted = if root?, do: MapSet.union(redacted, root_redacted), else: redacted
+      relation_errors(relation, path, schemas, redacted)
     end)
   end
 
-  defp relation_errors(relation, path, root?, schemas, domain_redacted) when is_map(relation) do
+  defp relation_errors(relation, path, schemas, redacted) when is_map(relation) do
     case Core.map_value(relation, :associations) do
       associations when is_map(associations) ->
         associations
         |> Enum.sort_by(fn {name, _} -> to_string(name) end)
         |> Enum.flat_map(fn {name, association} ->
-          association_errors(name, association, relation, path, root?, schemas, domain_redacted)
+          association_errors(name, association, relation, path, schemas, redacted)
         end)
 
       _ ->
@@ -104,7 +109,27 @@ defmodule Selecto.Domain.JoinConditions do
     end
   end
 
-  defp relation_errors(_relation, _path, _root?, _schemas, _domain_redacted), do: []
+  defp relation_errors(_relation, _path, _schemas, _redacted), do: []
+
+  # The names withheld on a path to the schema `id` (nil is the root source):
+  # its own as "field" and those of its associations as "association.field".
+  defp withheld_beside(id, entries) do
+    names =
+      for %{hops: hops, field: field} <- entries,
+          {name, _key} = List.last(hops),
+          owner <- [hops |> Enum.drop(-1) |> List.last()],
+          text <- [
+            if(reached(List.last(hops)) == id, do: field),
+            if(reached(owner) == id, do: "#{name}.#{field}")
+          ],
+          text != nil,
+          do: text
+
+    MapSet.new(names)
+  end
+
+  defp reached(nil), do: nil
+  defp reached({_name, key}), do: to_string(key)
 
   # nil, or `{message, details}` for the first rule the list breaks.
   defp problem(conditions, association, context) do
@@ -203,19 +228,14 @@ defmodule Selecto.Domain.JoinConditions do
   end
 
   defp redacted?(side, name, column, relation, context) do
-    domain_name =
-      cond do
-        side == :target -> "#{context.name}.#{name}"
-        context.root? -> name
-        true -> nil
-      end
+    domain_name = if side == :target, do: "#{context.name}.#{name}", else: name
 
     Selecto.Domain.flag(column, :redacted, false) or
       Enum.any?(
         List.wrap(Core.map_value(relation, :redact_fields) || []),
         &(Core.scalar_string(&1) == name)
       ) or
-      (not is_nil(domain_name) and domain_name in context.domain_redacted)
+      domain_name in context.redacted
   end
 
   defp open_problem(condition, ordering?, index) do
@@ -295,7 +315,7 @@ defmodule Selecto.Domain.JoinConditions do
 
   defp value(map, key), do: Map.get(map, key, Map.get(map, Atom.to_string(key)))
 
-  defp association_errors(name, association, relation, path, root?, schemas, domain_redacted) do
+  defp association_errors(name, association, relation, path, schemas, redacted) do
     if is_map(association) and Core.has_key?(association, :conditions) do
       target =
         case Core.fetch_key(schemas, Core.map_value(association, :queryable)) do
@@ -307,8 +327,7 @@ defmodule Selecto.Domain.JoinConditions do
         owner: relation,
         target: target,
         name: name,
-        root?: root?,
-        domain_redacted: Enum.map(List.wrap(domain_redacted), &Core.scalar_string/1)
+        redacted: redacted
       }
 
       case problem(Core.map_value(association, :conditions), association, context) do

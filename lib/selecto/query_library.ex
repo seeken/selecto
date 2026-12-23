@@ -287,11 +287,14 @@ defmodule Selecto.QueryLibrary do
         parts = String.split(field, ".")
         name = List.last(parts)
 
+        path = Enum.drop(parts, -1)
+
         relation =
-          case Enum.drop(parts, -1) do
-            [] -> selecto.domain.source
-            path -> Selecto.RelatedRowFilter.target!(selecto.domain, Enum.join(path, "."))
-          end
+          if path == [],
+            do: selecto.domain.source,
+            else: Selecto.RelatedRowFilter.target!(selecto.domain, Enum.join(path, "."))
+
+        relation = Selecto.Domain.Redaction.at(selecto.domain, path, relation)
 
         Enum.any?(Selecto.Domain.redacted_fields(relation), &(to_string(&1) == name))
       end)

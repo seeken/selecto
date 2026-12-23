@@ -467,7 +467,7 @@ query metadata from the structural relation contract:
 | `window_functions` | map | Named window-function metadata for supporting consumers. |
 | `pagination` | map | Domain pagination metadata. |
 | `retarget` | map | Retarget governance: `targets` (join path → `label`, `default_selected`) is an allow-list for `Selecto.retarget/3`, and `default_target` must be one of them. |
-| `redact_fields` | list | Projection redaction declarations; composition unions them and runtime overlay merging also unions them into `source.redact_fields`. |
+| `redact_fields` | list | Fields withheld from every query: a root field, or a joined field by its full association path, which withholds that path only. See [Withheld fields](#withheld-fields). Composition unions the lists, and runtime overlay merging also unions them into `source.redact_fields`. |
 
 Except for the references and shapes explicitly validated elsewhere in this
 specification, these are open consumer contracts. Core normalization checks the
@@ -481,6 +481,31 @@ authorization rights from it. `extensions` is an ordered list of extension
 specifications resolved through `Selecto.Extensions`; extension callbacks are
 trusted host code and MAY contribute domain metadata, overlay DSL modules,
 adapter type mapping, and companion-package integrations.
+
+### Withheld fields
+
+A field is withheld from every query in one of two places:
+
+- In its relation: `redact_fields` of the `source` or of a schema, or
+  `redacted: true` on the column. The field is withheld on every path that
+  reaches the relation.
+- By path: the domain's own `redact_fields`, with a root field or a joined field
+  as its full association path. Only that path is withheld. With
+  `redact_fields: ["buyer.email"]`, `seller.email` is still a field although both
+  associations reach `customers`, and so is `buyer.partner.email`.
+
+A path also withholds the other names of the same join: the short name of a
+nested join (`last_order.title` for `buyer.last_order.title`), and a `through`
+list written out (`lines.item.label` for `items.label`). A retargeted query, a
+related-row filter and a collection read a field on the path that leads to it. A
+query member reads a schema by its id, on no path, so only the relation's own
+list applies to it.
+
+A custom column that reads a withheld column stays a field, which is how a masked
+value is published. An entry that names no field refuses the
+domain, whatever `validate:` says. A schema id is no path: `customers.email` is
+refused, unless `customers` is an association of the source and so a path of its
+own.
 
 ## Query Field Lists
 

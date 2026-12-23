@@ -1636,6 +1636,12 @@ defmodule Selecto.DomainValidator do
     "Missing required domain keys: #{Enum.join(keys, ", ")}"
   end
 
+  defp format_error({:redact_field_schema, {id, field}}) do
+    "redact_fields names \"#{id}.#{field}\" by a schema id: write the path of the association, " <>
+      "or list \"#{field}\" in the relation's own redact_fields (schemas.#{id}.redact_fields), " <>
+      "which withholds it on every path"
+  end
+
   defp format_error({:redact_field_unknown, {:domain, name}}) do
     "redact_fields names #{inspect(name)}, which no source or schema field declares"
   end

@@ -557,7 +557,7 @@ defmodule Selecto.Retarget do
       policy: target_policy(List.last(hops)),
       tenant_paired?: tenant_paired?(domain, hops),
       relation: relation,
-      domain: target_domain(domain, relation, join_subtree(domain, path))
+      domain: target_domain(domain, relation, path, join_subtree(domain, path))
     }
   end
 
@@ -748,13 +748,14 @@ defmodule Selecto.Retarget do
   # join subtree below the target, over the same schemas.
   # A two-column domain keeps its tenant columns so every later hop still
   # pairs by name.
-  defp target_domain(domain, relation, joins) do
+  defp target_domain(domain, relation, path, joins) do
     columns = Selecto.Tenant.domain_tenant_columns(domain)
 
     %{
       source: Map.put_new(relation, :associations, %{}),
       schemas: Map.get(domain, :schemas, %{}),
-      joins: joins || %{}
+      joins: joins || %{},
+      redact_fields: Selecto.Domain.Redaction.below(domain, path)
     }
     |> maybe_put(:name, Map.get(domain, :name))
     |> maybe_put(:tenant_columns, if(length(columns) > 1, do: columns))

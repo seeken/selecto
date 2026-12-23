@@ -9,6 +9,7 @@ defmodule Selecto.AssociationAggregate do
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Domain.Contract.ComputedValues, as: V
   alias Selecto.Domain.Contract.Shared.Core, as: M
+  alias Selecto.Domain.Redaction
   alias Selecto.Schema.Join
 
   def errors(source, schemas, field, column, spec) do
@@ -169,7 +170,8 @@ defmodule Selecto.AssociationAggregate do
             name: "Association aggregate",
             source: target,
             schemas: query.domain.schemas,
-            joins: nested
+            joins: nested,
+            redact_fields: Redaction.below(query.domain, owner_path(query, owner_alias) ++ [name])
           },
           Map.take(query.domain, [:tenant_columns])
         ),
@@ -245,6 +247,13 @@ defmodule Selecto.AssociationAggregate do
       end
 
     {value, [owner_alias], []}
+  end
+
+  defp owner_path(query, owner_alias) do
+    case get(query.config.joins, owner_alias) do
+      %{join_path: path} -> path
+      _root -> []
+    end
   end
 
   defp get(map, key) do

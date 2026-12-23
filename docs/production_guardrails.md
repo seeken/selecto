@@ -89,7 +89,9 @@ companion entrypoints), [strict mode](strict_mode.md), and
   distribution before choosing index order.
 - **`redact_fields`:** Exclude internal columns from the public query contract
   and projection. A name may be an atom or a string; one that no field declares
-  fails the configuration. Apply redactions to the effective Domain before giving it
+  fails the configuration. The domain's own list takes the path of a joined field
+  (`"buyer.email"`) and withholds that path only; to withhold a column wherever its
+  relation is joined, list it in the relation's `redact_fields`. Apply redactions to the effective Domain before giving it
   to a surface; avoid publishing sensitive descriptions, saved queries, or
   unredacted raw artifacts alongside it. Redaction does not remove data from
   the database or prevent trusted host code from accessing it.

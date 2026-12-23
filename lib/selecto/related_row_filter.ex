@@ -12,6 +12,7 @@ defmodule Selecto.RelatedRowFilter do
   """
   alias Selecto.Builder.{Association, ExactCompare, OwnerKey, Provenance, Sql}
   alias Selecto.Domain.Contract.Shared.Core, as: M
+  alias Selecto.Domain.Redaction
 
   @path ~r/\A[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\z/
 
@@ -140,7 +141,13 @@ defmodule Selecto.RelatedRowFilter do
         {target, if(authored, do: M.map_value(elem(authored, 1), :joins) || %{}, else: %{})}
       end)
 
-    domain = %{source: source, schemas: query.domain.schemas, joins: nested}
+    domain = %{
+      source: source,
+      schemas: query.domain.schemas,
+      joins: nested,
+      redact_fields: Redaction.below(query.domain, config.join_path)
+    }
+
     domain = Map.merge(domain, Map.take(query.domain, [:tenant_columns]))
     local = Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
     local = %{local | tenant: query.tenant}
@@ -210,7 +217,13 @@ defmodule Selecto.RelatedRowFilter do
         other -> other
       end
 
-    domain = %{source: target, schemas: query.domain.schemas, joins: left_joins(nested)}
+    domain = %{
+      source: target,
+      schemas: query.domain.schemas,
+      joins: left_joins(nested),
+      redact_fields: Redaction.below(query.domain, [name])
+    }
+
     domain = Map.merge(domain, Map.take(query.domain, [:tenant_columns]))
     domain = if query.set[:trusted_domain_filter], do: unredacted_domain(domain), else: domain
     domain = ensure_condition_joins(domain, condition)
@@ -309,7 +322,8 @@ defmodule Selecto.RelatedRowFilter do
       domain
       | source: unredacted_relation(domain.source),
         schemas:
-          Map.new(domain.schemas, fn {key, relation} -> {key, unredacted_relation(relation)} end)
+          Map.new(domain.schemas, fn {key, relation} -> {key, unredacted_relation(relation)} end),
+        redact_fields: []
     }
   end
 

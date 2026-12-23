@@ -159,8 +159,8 @@ Rules (violations refuse with `:invalid_join_conditions`):
 
 - a non-empty list of at most 8 entries with exactly `left`, `op`, `right`
   and optionally `open`;
-- `left` is a physical, unredacted field of the owner relation, `right` one
-  of the target;
+- `left` is a physical field of the owner relation, `right` one of the target;
+  neither may be redacted, in its relation or on a path that leads to the owner;
 - `op` is `eq`, `ne`, `lt`, `lte`, `gt` or `gte`; both sides belong to one
   type family, and ordering operators take numbers, dates, times and
   date-times only;

@@ -6,9 +6,11 @@ defmodule Selecto.Domain.Redaction do
   # name the same field, and a name nothing declares is an error: it would
   # withhold nothing while its author believes it does.
   #
-  # The domain's own `redact_fields` names fields of the root source, or
-  # `"association.field"` for a field of a joined schema. It is merged into the
-  # relation it names, which is where every reader looks.
+  # A relation's own `redact_fields` withhold on every path that reaches it. The
+  # domain's own name fields of the root source, which are merged into it, or the
+  # path of a joined field (`"buyer.email"`), which withholds that path only: a
+  # reader that knows the path asks `at/3`, and a domain rooted at a joined
+  # relation carries the entries below it (`below/2`).
   #
   # `hidden_fields` belongs to the source or a schema. The interfaces built on
   # the domain leave its fields out there; a host's own query still reads them.
@@ -17,19 +19,18 @@ defmodule Selecto.Domain.Redaction do
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.ContractExport
 
-  @doc "The domain with every listed name merged into its relation and spelled as declared."
+  @doc """
+  The domain with every name listed for a relation merged into it and spelled
+  as declared. The paths of joined fields stay in the domain's own list.
+  """
   @spec normalize(term()) :: {:ok, term()} | {:error, [tuple()]}
   def normalize(domain) when is_map(domain) do
-    {additions, errors} = domain_additions(domain)
+    {additions, errors} = root_additions(domain)
 
     {source, source_errors} =
-      normalize_relation(
-        Core.map_value(domain, :source),
-        :source,
-        Map.get(additions, :source, [])
-      )
+      normalize_relation(Core.map_value(domain, :source), :source, additions)
 
-    {schemas, schema_errors} = normalize_schemas(Core.map_value(domain, :schemas), additions)
+    {schemas, schema_errors} = normalize_schemas(Core.map_value(domain, :schemas))
 
     case errors ++ misplaced_hidden_fields(domain) ++ source_errors ++ schema_errors do
       [] -> {:ok, domain |> replace(:source, source) |> replace(:schemas, schemas)}
@@ -80,27 +81,165 @@ defmodule Selecto.Domain.Redaction do
 
   def root_fields(_domain), do: MapSet.new()
 
+  @doc """
+  The names the domain's own list withholds on `path`, a list of associations
+  from the root source, as text. The names the relation itself withholds are not
+  among them.
+  """
+  @spec names_at(term(), [atom() | String.t()]) :: [String.t()]
+  def names_at(domain, path) do
+    case path_entries(domain) do
+      [] ->
+        []
+
+      entries ->
+        path = expand(domain, path)
+        for %{path: ^path, field: field} <- entries, uniq: true, do: field
+    end
+  end
+
+  @doc "The relation at `path`, withholding what the domain withholds there too."
+  @spec at(term(), [atom() | String.t()], term()) :: term()
+  def at(domain, path, relation) when is_map(relation) do
+    case names_at(domain, path) do
+      [] ->
+        relation
+
+      names ->
+        listed = List.wrap(Core.map_value(relation, :redact_fields))
+
+        fields =
+          Enum.flat_map(names, fn name ->
+            case declared(relation, name) do
+              {:ok, field} -> [field]
+              :error -> []
+            end
+          end)
+
+        replace(relation, :redact_fields, Enum.uniq(listed ++ fields))
+    end
+  end
+
+  def at(_domain, _path, relation), do: relation
+
+  @doc "Whether the domain's own list withholds `field`, a full path."
+  @spec withheld?(term(), String.t()) :: boolean()
+  def withheld?(domain, field) when is_binary(field) do
+    {path, [name]} = field |> String.split(".") |> Enum.split(-1)
+    path != [] and name in names_at(domain, path)
+  end
+
+  @doc """
+  The `redact_fields` of the domain rooted at `path`: what this one withholds
+  there and below, as seen from that relation.
+  """
+  @spec below(term(), [atom() | String.t()]) :: [String.t()]
+  def below(domain, path) do
+    case path_entries(domain) do
+      [] ->
+        []
+
+      entries ->
+        path = expand(domain, path)
+        size = length(path)
+
+        for %{path: entry, field: field} <- entries, Enum.take(entry, size) == path do
+          Enum.join(Enum.drop(entry, size) ++ [field], ".")
+        end
+    end
+  end
+
+  @doc """
+  Every name under which an interface may list a field withheld on a path: the
+  path itself and, where that is no path of its own, the last association
+  (`"last_order.title"`) or the schema id (`"orders.title"`) in its place.
+  """
+  @spec listed_names(term()) :: MapSet.t(String.t())
+  def listed_names(domain) do
+    case path_entries(domain) do
+      [] ->
+        MapSet.new()
+
+      entries ->
+        associations = domain |> Core.map_value(:source) |> Core.map_value(:associations)
+
+        for %{path: path, hops: hops, field: field} <- entries,
+            {name, key} = List.last(hops),
+            written = Enum.map(hops, &elem(&1, 0)),
+            prefix <- [
+              Enum.join(path, "."),
+              Enum.join(written, ".")
+              | Enum.reject([name, to_string(key)], &entry(associations, &1))
+            ],
+            into: MapSet.new(),
+            do: "#{prefix}.#{field}"
+    end
+  end
+
+  @doc """
+  The entries that name a joined field: its `path` from the root (an Ecto
+  `through` list written out), its `field`, and the associations walked, each
+  with the key of the schema it reaches.
+  """
+  @spec path_entries(term()) :: [map()]
+  def path_entries(domain) when is_map(domain) do
+    for name <- listed(domain),
+        name?(name),
+        text = to_string(name),
+        String.contains?(text, "."),
+        {:ok, {path, hops}, field} <- [target(domain, name)] do
+      %{path: expand(domain, path), hops: hops, field: to_string(field)}
+    end
+  end
+
+  def path_entries(_domain), do: []
+
+  # The associations of `path`, a `through` list as the ones it goes through: the
+  # same rows under another name.
+  defp expand(domain, path), do: expand(domain, Core.map_value(domain, :source), path)
+
+  defp expand(_domain, _relation, []), do: []
+
+  defp expand(domain, relation, [name | rest]) do
+    name = to_string(name)
+    association = entry(Core.map_value(relation, :associations), name)
+
+    schema =
+      case schema(domain, Core.map_value(association, :queryable) || name) do
+        {:ok, _key, schema} -> schema
+        :error -> nil
+      end
+
+    names =
+      case Core.map_value(association, :through) do
+        [_ | _] = through -> Enum.map(through, &to_string/1)
+        _direct -> [name]
+      end
+
+    names ++ expand(domain, schema, rest)
+  end
+
   defp misplaced_hidden_fields(domain) do
     if is_map_key(domain, :hidden_fields) or is_map_key(domain, "hidden_fields"),
       do: [{:hidden_fields_misplaced, :domain}],
       else: []
   end
 
-  # The domain's own entries by the relation they name.
-  defp domain_additions(domain) do
+  # The domain's own entries for the root source, and the errors of all.
+  defp root_additions(domain) do
     domain
     |> listed()
-    |> Enum.reduce({%{}, []}, fn name, {additions, errors} ->
+    |> Enum.reduce({[], []}, fn name, {additions, errors} ->
       case target(domain, name) do
-        {:ok, relation, field} ->
-          {Map.update(additions, relation, [field], &(&1 ++ [field])), errors}
-
-        :error ->
-          {additions, errors ++ [{:redact_field_unknown, {:domain, name}}]}
+        {:ok, :source, field} -> {additions ++ [field], errors}
+        {:ok, _path, _field} -> {additions, errors}
+        {:error, error} -> {additions, errors ++ [error]}
       end
     end)
   end
 
+  # The field an entry names: `:source` or the path to its relation, and the
+  # field as that relation spells it.
   defp target(domain, name) do
     source = Core.map_value(domain, :source)
 
@@ -108,30 +247,37 @@ defmodule Selecto.Domain.Redaction do
          :error <- declared(source, name),
          {path, [field]} when path != [] <-
            name |> to_string() |> String.split(".") |> Enum.split(-1),
-         {:ok, key, schema} <- schema_at(domain, source, path),
+         {:ok, hops, schema} <- walk(domain, source, path),
          {:ok, field} <- declared(schema, field) do
-      {:ok, {:schema, key}, field}
+      {:ok, {path, hops}, field}
     else
       {:ok, field} -> {:ok, :source, field}
-      _unknown -> :error
+      _unknown -> {:error, unknown(domain, name)}
     end
   end
 
-  # The schema a path of association names leads to; one name may also be the
-  # schema's own key.
-  defp schema_at(domain, source, path) do
-    case walk(domain, source, path) do
-      {:ok, _key, _schema} = found -> found
-      :error when length(path) == 1 -> schema(domain, hd(path))
-      :error -> :error
+  # A schema's id is no path: a reader who writes it means the relation.
+  defp unknown(domain, name) do
+    with true <- name?(name),
+         [id, field] <- name |> to_string() |> String.split("."),
+         {:ok, _key, schema} <- schema(domain, id),
+         {:ok, _field} <- declared(schema, field) do
+      {:redact_field_schema, {id, field}}
+    else
+      _unknown -> {:redact_field_unknown, {:domain, name}}
     end
   end
 
-  defp walk(domain, relation, [name | rest]) do
+  # The relation a path of association names leads to, and the key of each
+  # schema on the way.
+  defp walk(domain, relation, path, hops \\ [])
+  defp walk(_domain, relation, [], hops), do: {:ok, Enum.reverse(hops), relation}
+
+  defp walk(domain, relation, [name | rest], hops) do
     with association when is_map(association) <-
            entry(Core.map_value(relation, :associations), name),
          {:ok, key, schema} <- schema(domain, Core.map_value(association, :queryable) || name) do
-      if rest == [], do: {:ok, key, schema}, else: walk(domain, schema, rest)
+      walk(domain, schema, rest, [{name, key} | hops])
     else
       _missing -> :error
     end
@@ -154,16 +300,14 @@ defmodule Selecto.Domain.Redaction do
 
   defp entry(_map, _name), do: nil
 
-  defp normalize_schemas(schemas, additions) when is_map(schemas) do
+  defp normalize_schemas(schemas) when is_map(schemas) do
     Enum.reduce(schemas, {schemas, []}, fn {key, schema}, {acc, errors} ->
-      {schema, new} =
-        normalize_relation(schema, key, Map.get(additions, {:schema, key}, []))
-
+      {schema, new} = normalize_relation(schema, key, [])
       {Map.put(acc, key, schema), errors ++ new}
     end)
   end
 
-  defp normalize_schemas(schemas, _additions), do: {schemas, []}
+  defp normalize_schemas(schemas), do: {schemas, []}
 
   defp normalize_relation(relation, id, additions)
        when is_map(relation) and not is_struct(relation) do

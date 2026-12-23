@@ -49,6 +49,7 @@ defmodule Selecto.Schema.Join do
 
   alias Selecto.Domain.JoinConditions
   alias Selecto.Domain.JoinRules
+  alias Selecto.Domain.Redaction
   alias Selecto.Schema.Column
   alias Selecto.Schema.JoinNamespaces
 
@@ -63,7 +64,7 @@ defmodule Selecto.Schema.Join do
     joins = Map.get(domain, :joins, %{})
     validate_join_aliases!(joins)
 
-    normalize_joins(source, joins, :selecto_root, domain)
+    normalize_joins(source, joins, :selecto_root, [], domain)
     |> List.flatten()
     |> JoinNamespaces.normalize()
     |> Enum.reduce(%{}, fn j, acc -> Map.put(acc, j.id, j) end)
@@ -88,8 +89,9 @@ defmodule Selecto.Schema.Join do
   ### source, the schema module name
   ### joins, the joins map from parent,
   ### parent, the 'parent' join
+  ### path, the associations from the root to the parent
 
-  defp normalize_joins(source, joins, parent, domain) do
+  defp normalize_joins(source, joins, parent, path, domain) do
     Enum.reduce(joins, [], fn
       # Non-association (custom) joins - explicitly configured without an Ecto association
       {id, %{non_assoc: true} = config}, acc ->
@@ -105,7 +107,8 @@ defmodule Selecto.Schema.Join do
             target_schema = get_target_schema_for_non_assoc(config, domain)
 
             if target_schema do
-              acc ++ normalize_nested_joins(target_schema, nested_joins, id, domain)
+              acc ++
+                normalize_nested_joins(target_schema, nested_joins, id, path ++ [id], domain)
             else
               acc
             end
@@ -129,7 +132,7 @@ defmodule Selecto.Schema.Join do
 
         case association do
           %{through: through} = assoc when is_map(through) ->
-            queryable = target_relation!(id, assoc, domain)
+            queryable = target_relation!(id, assoc, path, domain)
             assoc = Map.put_new(assoc, :field, id)
 
             boundary =
@@ -144,7 +147,7 @@ defmodule Selecto.Schema.Join do
 
             case Map.get(config, :joins) do
               nil -> acc
-              nested -> acc ++ normalize_nested_joins(queryable, nested, id, domain)
+              nested -> acc ++ normalize_nested_joins(queryable, nested, id, path ++ [id], domain)
             end
 
           # Ecto has_many/has_one :through lists: the intermediate joins
@@ -152,11 +155,11 @@ defmodule Selecto.Schema.Join do
           %{through: through_path} when is_list(through_path) ->
             refuse_alias!(id, config, "a through path")
             refuse_kind!(id, config, "a through path")
-            expand_through_joins(id, through_path, config, parent, source, domain, acc)
+            expand_through_joins(id, through_path, config, parent, path, source, domain, acc)
 
           # Direct association
           _ ->
-            queryable = target_relation!(id, association, domain)
+            queryable = target_relation!(id, association, path, domain)
 
             join =
               configure(id, association, config, parent, source, queryable)
@@ -173,14 +176,18 @@ defmodule Selecto.Schema.Join do
             acc = acc ++ [join]
 
             case Map.get(config, :joins) do
-              nil -> acc
-              nested_joins -> acc ++ normalize_nested_joins(queryable, nested_joins, id, domain)
+              nil ->
+                acc
+
+              nested_joins ->
+                acc ++ normalize_nested_joins(queryable, nested_joins, id, path ++ [id], domain)
             end
         end
     end)
   end
 
-  defp target_relation!(id, association, domain) do
+  # The relation as `path` reads it: the domain may withhold more of it there.
+  defp target_relation!(id, association, path, domain) do
     case Map.get(domain.schemas, association.queryable) do
       nil ->
         invalid!(
@@ -189,7 +196,7 @@ defmodule Selecto.Schema.Join do
         )
 
       queryable ->
-        queryable
+        Redaction.at(domain, path ++ [id], queryable)
     end
   end
 
@@ -278,9 +285,9 @@ defmodule Selecto.Schema.Join do
     :ok
   end
 
-  defp normalize_nested_joins(source, joins, parent, domain) do
+  defp normalize_nested_joins(source, joins, parent, path, domain) do
     source
-    |> normalize_joins(joins, parent, domain)
+    |> normalize_joins(joins, parent, path, domain)
     |> Enum.map(fn join ->
       Map.update(join, :join_path, [parent, join.id], &[parent | &1])
     end)
@@ -307,11 +314,11 @@ defmodule Selecto.Schema.Join do
   # segment is an association of the relation before it, joined (and bounded)
   # as a direct association; the last carries the join's own id and config.
   # A segment that is not an association refuses the domain.
-  defp expand_through_joins(id, through_path, config, parent, source, domain, acc) do
+  defp expand_through_joins(id, through_path, config, parent, path, source, domain, acc) do
     case through_path do
       [final_assoc] ->
         final = through_segment!(id, source, final_assoc)
-        final_queryable = target_relation!(id, final, domain)
+        final_queryable = target_relation!(final_assoc, final, path, domain)
 
         final_join =
           configure(id, final, config, parent, source, final_queryable)
@@ -322,13 +329,17 @@ defmodule Selecto.Schema.Join do
         acc = acc ++ [final_join]
 
         case Map.get(config, :joins) do
-          nil -> acc
-          nested_joins -> acc ++ normalize_nested_joins(final_queryable, nested_joins, id, domain)
+          nil ->
+            acc
+
+          nested_joins ->
+            path = path ++ [final_assoc]
+            acc ++ normalize_nested_joins(final_queryable, nested_joins, id, path, domain)
         end
 
       [intermediate_assoc | rest] when rest != [] ->
         intermediate = through_segment!(id, source, intermediate_assoc)
-        intermediate_queryable = target_relation!(id, intermediate, domain)
+        intermediate_queryable = target_relation!(intermediate_assoc, intermediate, path, domain)
 
         intermediate_join =
           configure(
@@ -354,6 +365,7 @@ defmodule Selecto.Schema.Join do
           rest,
           config,
           intermediate_assoc,
+          path ++ [intermediate_assoc],
           intermediate_queryable,
           domain,
           acc ++ [intermediate_join]

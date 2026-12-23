@@ -117,18 +117,24 @@ defmodule Selecto.Subselect do
   Validate that a subselect configuration is valid for the given domain.
   """
   @spec validate_subselect_config(Types.t(), Types.subselect_selector()) :: :ok
-  def validate_subselect_config(selecto, subselect_config) do
+  def validate_subselect_config(selecto, subselect_config),
+    do: validate_subselect_config(selecto, subselect_config, [])
+
+  # `parent` is the path of the collection this one is nested in.
+  defp validate_subselect_config(selecto, subselect_config, parent) do
+    path = collection_path(selecto, subselect_config, parent)
+
     with :ok <- validate_target_schema(selecto, subselect_config.target_schema),
-         :ok <- validate_fields_exist(selecto, subselect_config),
-         :ok <- validate_filters_exist(selecto, subselect_config),
-         :ok <- validate_order_fields(selecto, subselect_config),
+         :ok <- validate_fields_exist(selecto, subselect_config, path),
+         :ok <- validate_filters_exist(selecto, subselect_config, path),
+         :ok <- validate_order_fields(selecto, subselect_config, path),
          :ok <- validate_sum_config(selecto, subselect_config),
          :ok <- validate_collection_limit(subselect_config),
          :ok <- validate_collection_guard(subselect_config),
          :ok <- validate_collection_cursor(selecto, subselect_config),
          :ok <- validate_relationship_path(selecto, subselect_config) do
       Enum.each(Map.get(subselect_config, :nested, []), fn nested ->
-        validate_subselect_config(selecto, normalize_config_map(nested, :json_agg, "", []))
+        validate_subselect_config(selecto, normalize_config_map(nested, :json_agg, "", []), path)
       end)
 
       :ok
@@ -404,11 +410,11 @@ defmodule Selecto.Subselect do
     end
   end
 
-  defp validate_fields_exist(selecto, subselect_config) do
+  defp validate_fields_exist(selecto, subselect_config, path) do
     target_schema_config =
       fetch_schema_config(selecto.domain.schemas, subselect_config.target_schema)
 
-    exposed = exposed_fields(target_schema_config)
+    exposed = exposed_fields(selecto.domain, path, target_schema_config)
 
     invalid_fields =
       Enum.filter(subselect_config.fields, fn field_name ->
@@ -430,12 +436,12 @@ defmodule Selecto.Subselect do
     end
   end
 
-  defp validate_filters_exist(selecto, subselect_config) do
+  defp validate_filters_exist(selecto, subselect_config, path) do
     target_schema_config =
       fetch_schema_config(selecto.domain.schemas, subselect_config.target_schema)
 
     filters = Map.get(subselect_config, :filters, [])
-    exposed = exposed_fields(target_schema_config)
+    exposed = exposed_fields(selecto.domain, path, target_schema_config)
 
     invalid? =
       not is_list(filters) or
@@ -452,11 +458,11 @@ defmodule Selecto.Subselect do
 
   # A collection may be ordered by a field it could select, or by the target's
   # primary key, which a limited collection orders by anyway, withheld or not.
-  defp validate_order_fields(selecto, subselect_config) do
+  defp validate_order_fields(selecto, subselect_config, path) do
     target_schema_config =
       fetch_schema_config(selecto.domain.schemas, subselect_config.target_schema)
 
-    exposed = exposed_fields(target_schema_config)
+    exposed = exposed_fields(selecto.domain, path, target_schema_config)
     primary_key = Map.get(target_schema_config, :primary_key)
 
     orderable? = fn field ->
@@ -487,10 +493,29 @@ defmodule Selecto.Subselect do
     if valid?, do: :ok, else: {:error, "Subselect order is invalid"}
   end
 
-  # The target's declared fields less the ones its domain withholds: what a
-  # query of the target could select.
-  defp exposed_fields(schema_config) do
-    withheld = withheld_fields(schema_config)
+  # The associations from the root to the rows a collection reads, as the
+  # builder follows them: a nested path of one association starts at its parent.
+  defp collection_path(selecto, config, parent) do
+    path =
+      case Map.get(config, :join_path) do
+        path when is_list(path) and path != [] ->
+          path
+
+        _ ->
+          case resolve_join_path(selecto, config.target_schema) do
+            {:ok, path} -> path
+            {:error, _reason} -> []
+          end
+      end
+      |> Enum.map(&to_string/1)
+
+    if parent != [] and length(path) == 1, do: parent ++ path, else: path
+  end
+
+  # The target's declared fields less the ones its domain withholds on `path`:
+  # what a query of the target could select.
+  defp exposed_fields(domain, path, schema_config) do
+    withheld = withheld_fields(schema_config) ++ Selecto.Domain.Redaction.names_at(domain, path)
 
     schema_config
     |> Map.get(:fields, [])

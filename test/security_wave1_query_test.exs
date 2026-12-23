@@ -338,10 +338,15 @@ defmodule Selecto.SecurityWave1QueryTest do
     end
 
     test "the domain's own redact_fields are applied" do
-      for names <- [[:secret, "team.budget"], ["secret", "teams.budget"]] do
+      for names <- [[:secret, "team.budget"], ["secret", :"team.budget"]] do
         domain = Map.put(redacting([]), :redact_fields, names)
         refused?(domain)
         refused?(domain, "team.budget")
+      end
+
+      # `teams` is the id of the schema, not of an association.
+      assert_raise Selecto.Error, ~r/schemas\.teams\.redact_fields/, fn ->
+        query([], Map.put(redacting([]), :redact_fields, ["teams.budget"]))
       end
     end
   end

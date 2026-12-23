@@ -93,7 +93,8 @@ defmodule Selecto.RatioMeasures do
            List.last(String.split(field, ".")) not in Enum.map(
              M.map_value(relation, :redact_fields) || [],
              &to_string/1
-           ) do
+           ),
+         false <- Selecto.Domain.Redaction.withheld?(domain, field) do
       {:ok, column}
     else
       _ -> {:error, :invalid_operand}

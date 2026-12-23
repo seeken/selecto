@@ -70,7 +70,7 @@
       "$ref": "#/$defs/filterRegistry"
     },
     "redact_fields": {
-      "description": "Root-level projection redaction declarations (field references whose values are withheld). Array of non-empty strings.",
+      "description": "Fields withheld from every query: a root field, or a joined field by its full association path (\"buyer.email\"), which withholds that path only. Array of non-empty strings.",
       "$ref": "#/$defs/stringList"
     },
     "tenant_required": {

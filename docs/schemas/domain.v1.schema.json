@@ -354,7 +354,7 @@
       }
     },
     "redact_fields": {
-      "description": "Projection. 'Projection redaction declarations; composition unions them and runtime overlay merging also unions them into source.redact_fields.'",
+      "description": "Projection. Fields withheld from every query: a root field, or a joined field by its full association path (\"buyer.email\"), which withholds that path only. A schema id is no path. Composition unions the lists, and runtime overlay merging also unions them into source.redact_fields.",
       "type": "array",
       "items": {"$ref": "#/$defs/fieldPath"}
     },
