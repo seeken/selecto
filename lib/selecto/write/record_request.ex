@@ -6,6 +6,11 @@ defmodule Selecto.Write.RecordRequest do
   The request is supplied only inside a prepared-write transaction. Its command
   carries the scoped predicate and its field list names the record values the
   consumer needs to merge with submitted assignments before candidate rules run.
+
+  `metadata` is that of the command whose row is read, or the part of it that says
+  how the predicate compares (`tenant_fields`, `field_types`, `caller_predicates`).
+  An adapter compiles the predicate with it, so that it reads no row that the
+  command itself would not reach.
   """
 
   @enforce_keys [:operation, :relation, :predicate, :fields]
@@ -16,6 +21,7 @@ defmodule Selecto.Write.RecordRequest do
             predicate: nil,
             context: %{},
             fields: [],
+            metadata: %{},
             ownership: nil
 
   @type t :: %__MODULE__{
@@ -26,6 +32,7 @@ defmodule Selecto.Write.RecordRequest do
           predicate: term(),
           context: map(),
           fields: [String.t()],
+          metadata: map(),
           ownership: map() | nil
         }
 end

@@ -16,6 +16,8 @@ defmodule Selecto.Dialect.TimeText do
       expression is a stored column whose index should stay usable.
     * `:tag` and `:untag` - the text with its key in front, for `MIN` and `MAX`,
       and the text again.
+    * `:canonical` - the text in one form for each time, for `DISTINCT` inside an
+      aggregate; text that is no time stays as it is.
     * `:guard` - a condition that follows from the equality of the two columns in
       `values`, for their indexes.
   """
@@ -24,7 +26,7 @@ defmodule Selecto.Dialect.TimeText do
 
   @type kind :: :instant | :clock
   @type t :: %__MODULE__{
-          operation: :key | :compare | :tag | :untag | :guard,
+          operation: :key | :compare | :tag | :untag | :canonical | :guard,
           kind: kind(),
           expression: iodata() | nil,
           operator: String.t() | nil,

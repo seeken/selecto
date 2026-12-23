@@ -133,8 +133,27 @@ defmodule Selecto.Builder.Sql.Order do
     {case_iodata, all_joins, all_params ++ else_params}
   end
 
-  # The position of a time stands for the time, not for its text.
+  # A set result sorts by its columns, by position or, for a time, by its key.
   defp ordered(selecto, {:literal_position, position} = order, dir) when is_integer(position) do
+    if key = SetOperations.time_key(selecto, position) do
+      dir =
+        if null_term?(selecto, dir) do
+          require_sqlite_set_null_order!(selecto)
+          @dirs[sqlite_set_direction(dir)]
+        else
+          plain_direction(dir)
+        end
+
+      {[], [key, " ", dir], []}
+    else
+      ordered_position(selecto, order, dir)
+    end
+  end
+
+  defp ordered(selecto, order, dir), do: placed_or_plain(selecto, order, dir)
+
+  # The position of a time stands for the time, not for its text.
+  defp ordered_position(selecto, {:literal_position, position} = order, dir) do
     selected = Enum.at(List.wrap(Map.get(selecto.set, :selected)), max(position - 1, 0))
 
     if selected != nil and time?(selecto, selected, []) and
@@ -142,8 +161,6 @@ defmodule Selecto.Builder.Sql.Order do
        do: placed_or_plain(selecto, selected, dir),
        else: placed_or_plain(selecto, order, dir)
   end
-
-  defp ordered(selecto, order, dir), do: placed_or_plain(selecto, order, dir)
 
   # A stored time that the database keeps as text. A set result sorts only by its
   # own columns, and a value with parameters by its position.

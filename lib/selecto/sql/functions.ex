@@ -74,9 +74,11 @@ defmodule Selecto.SQL.Functions do
       {:unnest, "tags"}
   """
 
+  alias Selecto.Builder.JsonOperations
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql.Select
   alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.TimeText
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.DateTime.Operation, as: DateTimeOperation
   alias Selecto.Dialect.Interval
@@ -430,6 +432,7 @@ defmodule Selecto.SQL.Functions do
 
   defp prep_collection_aggregate(selecto, operation, field, opts) do
     {column, column_joins, column_params} = prep_single_arg(selecto, field)
+    column = if opts[:distinct], do: TimeText.canonical(selecto, field, column), else: column
     {order_by, order_joins, order_params} = prep_aggregate_order(selecto, opts[:order_by])
 
     options =
@@ -456,25 +459,43 @@ defmodule Selecto.SQL.Functions do
 
   defp prep_json_aggregate(selecto, field) do
     {column, joins, params} = prep_single_arg(selecto, field)
+    {json_agg(selecto, field, column), List.wrap(joins), params}
+  end
 
+  @doc false
+  # The JSON array aggregate of a selector whose SQL is `column`.
+  @spec json_agg(Selecto.t(), term(), iodata()) :: iodata()
+  def json_agg(selecto, selector, column) do
     fragment = %JsonOperation{
       operation: :json_agg,
       clause: :select,
       column: nil,
-      options: %{column_sql: column}
+      options: json_options(selecto, selector, %{column_sql: column})
     }
 
-    render_dialect_fragment(
-      Selecto.DialectSupport.render_json(
-        selecto.adapter,
-        :render_json_operation,
-        fragment,
-        selecto
-      ),
-      joins,
-      params
-    )
+    {sql, [], []} =
+      selecto.adapter
+      |> Selecto.DialectSupport.render_json(:render_json_operation, fragment, selecto)
+      |> render_dialect_fragment([], [])
+
+    sql
   end
+
+  # A dialect that holds JSON as text aggregates the value, not its text.
+  defp json_options(selecto, {:field, selector}, options),
+    do: json_options(selecto, selector, options)
+
+  defp json_options(selecto, selector, options) when is_binary(selector) or is_atom(selector) do
+    case Selecto.field(selecto, selector) do
+      %{type: type} ->
+        if JsonOperations.json_type?(type), do: Map.put(options, :json_value, true), else: options
+
+      _field ->
+        options
+    end
+  end
+
+  defp json_options(_selecto, _selector, options), do: options
 
   defp prep_json_object_aggregate(selecto, key_field, value_field) do
     {key_sql, key_joins, key_params} = prep_single_arg(selecto, key_field)
@@ -485,7 +506,7 @@ defmodule Selecto.SQL.Functions do
       clause: :select,
       key_field: nil,
       value_field: nil,
-      options: %{key_sql: key_sql, value_sql: value_sql}
+      options: json_options(selecto, value_field, %{key_sql: key_sql, value_sql: value_sql})
     }
 
     render_dialect_fragment(

@@ -154,52 +154,59 @@ defmodule Selecto.RowRevision do
         )
 
       true ->
-        request = %Selecto.Write.RecordRequest{
-          operation: :update,
-          relation: M.map_value(contract.source, :source_table),
-          predicate: predicate,
-          context: context,
-          ownership: Keyword.get(opts, :record_state_ownership),
-          fields: Enum.uniq([key | fields(contract.row_revision)])
-        }
+        with {:ok, {scope, metadata}} <- Keyword.fetch!(opts, :record_state_scope).(predicate) do
+          request = %Selecto.Write.RecordRequest{
+            operation: :update,
+            relation: M.map_value(contract.source, :source_table),
+            predicate: scope,
+            metadata: metadata,
+            context: context,
+            ownership: Keyword.get(opts, :record_state_ownership),
+            fields: Enum.uniq([key | fields(contract.row_revision)])
+          }
 
-        case provider.(request) do
-          {:ok,
-           %Selecto.Write.RecordState{
-             complete?: true,
-             exists?: true,
-             protection: protection,
-             values: values
-           }}
-          when protection in [:locked, :serializable] ->
-            adapter = Keyword.get(opts, :storage_backend)
-            expected = token(operation.domain, adapter_module(adapter), values)
-
-            if secure_equal?(expected, operation.row_revision) do
-              guards =
-                Enum.map(fields(contract.row_revision), fn field ->
-                  case get(values, field) do
-                    nil -> {:is_null, {:field, field}}
-                    value -> {:eq, {:field, field}, {:literal, value}}
-                  end
-                end)
-
-              {:ok, {:and, [predicate | guards]}}
-            else
-              SharedContract.error(:stale_revision, "row revision is stale")
-            end
-
-          {:error, %{type: :cardinality_mismatch}} ->
-            SharedContract.error(:stale_revision, "revision target is missing")
-
-          {:error, error} ->
-            {:error, error}
-
-          _ ->
-            SharedContract.error(:unsupported_feature, "record state was not protected", %{
-              unsupported_feature: :row_revision
-            })
+          compare_revision(provider.(request), operation, contract, predicate, opts)
         end
+    end
+  end
+
+  defp compare_revision(state, operation, contract, predicate, opts) do
+    case state do
+      {:ok,
+       %Selecto.Write.RecordState{
+         complete?: true,
+         exists?: true,
+         protection: protection,
+         values: values
+       }}
+      when protection in [:locked, :serializable] ->
+        adapter = Keyword.get(opts, :storage_backend)
+        expected = token(operation.domain, adapter_module(adapter), values)
+
+        if secure_equal?(expected, operation.row_revision) do
+          guards =
+            Enum.map(fields(contract.row_revision), fn field ->
+              case get(values, field) do
+                nil -> {:is_null, {:field, field}}
+                value -> {:eq, {:field, field}, {:literal, value}}
+              end
+            end)
+
+          {:ok, {:and, [predicate | guards]}}
+        else
+          SharedContract.error(:stale_revision, "row revision is stale")
+        end
+
+      {:error, %{type: :cardinality_mismatch}} ->
+        SharedContract.error(:stale_revision, "revision target is missing")
+
+      {:error, error} ->
+        {:error, error}
+
+      _ ->
+        SharedContract.error(:unsupported_feature, "record state was not protected", %{
+          unsupported_feature: :row_revision
+        })
     end
   end
 

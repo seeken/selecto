@@ -59,7 +59,7 @@ defmodule Selecto.Builder.JsonOperations do
       value_field: spec.value_field,
       table_alias: table_alias,
       # A dialect that holds JSON as text aggregates the value, not its text.
-      options: json_options(spec.options || %{}, type)
+      options: (spec.options || %{}) |> json_options(type) |> object_options(spec, opts)
     }
 
     case DialectSupport.render_json(adapter, :render_json_operation, fragment, %{
@@ -80,6 +80,35 @@ defmodule Selecto.Builder.JsonOperations do
 
   defp json_options(options, type),
     do: if(json_type?(type), do: Map.put(options, :json_value, true), else: options)
+
+  # The key and the value of an object, each resolved as a column is.
+  defp object_options(options, %Spec{operation: :json_object_agg} = spec, opts) do
+    {key_sql, _type} = qualified_column(spec.key_field, opts)
+    {value_sql, type} = qualified_column(spec.value_field, opts)
+
+    options
+    |> Map.delete(:json_value)
+    |> json_options(type)
+    |> Map.merge(%{key_sql: key_sql, value_sql: value_sql})
+  end
+
+  defp object_options(options, _spec, _opts), do: options
+
+  defp qualified_column(column, opts) do
+    adapter = Keyword.fetch!(opts, :adapter)
+
+    case resolve_column(column, opts) do
+      {name, nil, type} ->
+        {Selecto.SqlName.name(adapter, name), type}
+
+      {name, table_alias, type} ->
+        {[
+           Selecto.SqlName.name(adapter, table_alias),
+           ".",
+           Selecto.SqlName.name(adapter, name)
+         ], type}
+    end
+  end
 
   @doc false
   # Whether a column of this type holds a JSON value or an array.

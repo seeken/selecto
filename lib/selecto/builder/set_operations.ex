@@ -8,6 +8,7 @@ defmodule Selecto.Builder.SetOperations do
 
   alias Selecto.Builder.Instant
   alias Selecto.Builder.Sql
+  alias Selecto.Builder.TimeText
   alias Selecto.SQL.Params
 
   @doc """
@@ -62,20 +63,136 @@ defmodule Selecto.Builder.SetOperations do
 
     operation_sql = build_operation_sql(spec.operation, spec.options.all, spec.left_query.adapter)
 
-    combined_sql = [
-      operand_sql(left_sql, spec.left_query.adapter),
-      "\n",
-      operation_sql,
-      "\n",
-      right_sql
-      |> align_instants(spec.left_query, spec.right_query)
-      |> operand_sql(spec.left_query.adapter)
-    ]
+    combined_sql =
+      case times(spec) do
+        nil ->
+          [
+            operand_sql(left_sql, spec.left_query.adapter),
+            "\n",
+            operation_sql,
+            "\n",
+            right_sql
+            |> align_instants(spec.left_query, spec.right_query)
+            |> operand_sql(spec.left_query.adapter)
+          ]
+
+        times ->
+          by_time(spec, times, left_sql, right_sql)
+      end
 
     combined_params = left_params ++ right_params
 
     {combined_sql, combined_params}
   end
+
+  # Times that the database keeps as text (Selecto.Builder.TimeText) are the same
+  # row in every form, so the rows of both operands are grouped by the key of the
+  # time, and the operation asks which operands a group has rows of. A row shows
+  # the text of the left operand, where it has one.
+  defp by_time(%{operation: operation, options: %{all: all?}} = spec, times, left_sql, right_sql) do
+    names = Enum.map(1..length(times), &time_column/1)
+
+    columns =
+      Enum.zip_with([names, Sql.output_selectors(spec.left_query)], fn [name, selector] ->
+        [name, " AS ", quoted(spec, output_name(spec.left_query, selector) || name)]
+      end)
+
+    groups =
+      Enum.zip_with(names, times, fn name, kinds ->
+        case row_key(spec, kinds, name) do
+          nil -> name
+          # Text that is no time is a value of its own.
+          key -> ["ifnull(", key, ", ", name, ")"]
+        end
+      end)
+
+    having =
+      case operation do
+        :union -> "min(selecto_side) > 0"
+        :intersect -> "min(selecto_side) = 1 AND count(DISTINCT selecto_side) = 2"
+        :except -> "min(selecto_side) = 1 AND count(DISTINCT selecto_side) = 1"
+      end
+
+    [
+      ["SELECT ", Enum.intersperse(columns, ", "), " FROM (WITH selecto_set_rows(selecto_side, "],
+      [Enum.intersperse(names, ", "), ") AS ("],
+      ["SELECT 1, * FROM (", left_sql, ") AS selecto_set_operand\nUNION ALL\n"],
+      ["SELECT 2, * FROM (", right_sql, ") AS selecto_set_operand"],
+      ") SELECT * FROM selecto_set_rows) AS selecto_set_rows",
+      if(all?, do: [], else: ["\nGROUP BY ", Enum.intersperse(groups, ", "), "\nHAVING ", having])
+    ]
+  end
+
+  defp time_column(position), do: "selecto_c#{position}"
+
+  defp row_key(_spec, {nil, nil}, _name), do: nil
+
+  defp row_key(spec, {left, right}, name) when left == right or is_nil(right),
+    do: TimeText.key_sql(spec.left_query, left, name)
+
+  defp row_key(spec, {nil, right}, name), do: TimeText.key_sql(spec.left_query, right, name)
+
+  defp row_key(spec, {left, right}, name) do
+    [
+      ["CASE selecto_side WHEN 1 THEN ", TimeText.key_sql(spec.left_query, left, name)],
+      [" ELSE ", TimeText.key_sql(spec.left_query, right, name), " END"]
+    ]
+  end
+
+  # The kinds of time in each column of both operands, when one has any.
+  defp times(%{operation: operation, options: %{all: all?}} = spec) do
+    with true <- TimeText.text_times?(spec.left_query),
+         true <- operation == :union or not all?,
+         false <- unlisted_columns?(spec.left_query) or unlisted_columns?(spec.right_query),
+         times = Enum.zip(text_kinds(spec.left_query), text_kinds(spec.right_query)),
+         true <- Enum.any?(times, &(&1 != {nil, nil})) do
+      times
+    else
+      _none -> nil
+    end
+  end
+
+  defp text_kinds(query),
+    do: query |> Sql.output_selectors() |> Enum.map(&(&1 && TimeText.kind(query, unnamed(&1))))
+
+  defp unnamed({:as, selector, _name}), do: selector
+  defp unnamed(selector), do: selector
+
+  # Columns that `Sql.output_selectors/1` does not list.
+  defp unlisted_columns?(%{set: set}),
+    do: Enum.any?([:json_selects, :array_operations], &(Map.get(set, &1) not in [nil, []]))
+
+  @doc false
+  # What a set result sorts by for the time at this position; nil for another column.
+  @spec time_key(Selecto.t(), pos_integer()) :: iodata() | nil
+  def time_key(selecto, position) do
+    with %{} = spec <- latest(selecto),
+         [_ | _] = times <- times(spec),
+         {_left, _right} = kinds <- Enum.at(times, position - 1) do
+      row_key(spec, kinds, time_column(position))
+    else
+      _none -> nil
+    end
+  end
+
+  defp quoted(spec, name), do: Selecto.SqlName.name(spec.left_query.adapter, to_string(name))
+
+  # The name that the left operand gives a column.
+  defp output_name(_query, {tag, _selector, name}) when tag in [:as, :field], do: name
+  defp output_name(_query, %{alias: name}) when is_binary(name) or is_atom(name), do: name
+  defp output_name(query, {:field, selector}), do: output_name(query, selector)
+
+  defp output_name(query, selector) when is_binary(selector) or is_atom(selector) do
+    case selector && Selecto.field(query, selector) do
+      %{field: field} -> field
+      _other -> selector
+    end
+  end
+
+  defp output_name(_query, selector) when is_tuple(selector) and is_atom(elem(selector, 0)),
+    do: elem(selector, 0)
+
+  defp output_name(_query, _selector), do: nil
 
   # A column of instants with a zone beside one without would be combined in the
   # session's zone. The right operand's becomes what the left one's is.

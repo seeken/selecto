@@ -110,6 +110,33 @@ defmodule SelectoUpdato.AssignmentShapeTest do
         do: assert({:error, %{type: :invalid_value}} = compile(type, value))
   end
 
+  test "what a scalar column takes is for the adapter" do
+    for {type, value} <- [{:integer, "x"}, {:decimal, "abc"}, {:boolean, "maybe"}, {:text, 1}],
+        do: assert(stored(type, value) == {:literal, value})
+  end
+
+  test "an array column takes no scalar, and checks its elements" do
+    for {type, value} <- [
+          {{:array, :integer}, ["x"]},
+          {{:array, :integer}, [[1], ["x"]]},
+          {{:array, :boolean}, ["x"]},
+          {{:array, :string}, "x"},
+          {{:array, :string}, 1},
+          {:array, true}
+        ],
+        do: assert({:error, %{type: :invalid_value}} = compile(type, value))
+
+    for {type, value} <- [
+          {{:array, :integer}, ["1", 2, nil]},
+          {{:array, :float}, ["1e3", "-1.5", "NaN", "-Infinity"]},
+          {{:array, :boolean}, ["true", "F", "0", true, nil]},
+          {{:array, :string}, ~s(["a"])},
+          {{:array, :string}, "{a,b}"},
+          {{:array, :string}, nil}
+        ],
+        do: assert(stored(type, value) == {:literal, value})
+  end
+
   test "a JSON column, and one of a type not known here, takes any data" do
     for type <- [:json, :jsonb, "jsonb", :map, :geometry, {:parameterized, :custom}],
         value <- [%{"sql" => "kept"}, [%{"sql" => "kept"}], "text"],

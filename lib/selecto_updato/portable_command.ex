@@ -207,7 +207,17 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, predicate} <- predicate(operation, contract, context, query_predicate),
          {:ok, predicate} <- bind_filter_times(predicate, operation, opts),
          {:ok, predicate} <-
-           Selecto.RowRevision.check(operation, contract, predicate, context, opts),
+           Selecto.RowRevision.check(
+             operation,
+             contract,
+             predicate,
+             context,
+             Keyword.put(
+               opts,
+               :record_state_scope,
+               &record_state_scope(operation, contract, &1, context, opts)
+             )
+           ),
          {:ok, record_state_opts} <-
            record_state_options(
              operation,
@@ -1001,11 +1011,14 @@ defmodule SelectoUpdato.PortableCommand do
        )
        when operation == :update do
     if RuleValidation.requires_record_state?(operation, contract) do
-      with {:ok, predicate} <- record_state_predicate(updato_operation, predicate, assignments) do
+      with {:ok, predicate} <- record_state_predicate(updato_operation, predicate, assignments),
+           {:ok, {predicate, metadata}} <-
+             record_state_scope(updato_operation, contract, predicate, context, opts) do
         request = %RecordRequest{
           operation: operation,
           relation: relation,
           predicate: predicate,
+          metadata: metadata,
           context: context,
           ownership: Keyword.get(opts, :record_state_ownership),
           fields:
@@ -1040,6 +1053,23 @@ defmodule SelectoUpdato.PortableCommand do
          Keyword.get(opts, :require_protected_record_state, false) and
            RuleValidation.requires_record_state?(operation.type, contract)
      ]}
+  end
+
+  # The stored row is read under the conditions of the write, each compared as the
+  # write compares it: the host's as stored, the caller's by the column's collation.
+  defp record_state_scope(%Operation{type: type} = operation, contract, predicate, context, opts) do
+    command = %Command{
+      operation: type,
+      relation: nil,
+      predicate: predicate,
+      metadata: %{
+        field_types: storage_field_types(operation, contract),
+        tenant_fields: scope_fields(operation, contract)
+      }
+    }
+
+    with {:ok, command} <- put_caller_predicates(command, operation, contract, context, opts),
+         do: {:ok, {command.predicate, command.metadata}}
   end
 
   defp record_state_predicate(%Operation{type: :update}, predicate, _assignments),
@@ -4272,8 +4302,7 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  defp assignment_shape({:literal, value}, field_id, contract)
-       when is_map(value) or is_list(value) or is_tuple(value) do
+  defp assignment_shape({:literal, value}, field_id, contract) when not is_nil(value) do
     columns = Core.map_value(contract.source, :columns) || %{}
 
     column =

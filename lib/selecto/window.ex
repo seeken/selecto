@@ -67,6 +67,14 @@ defmodule Selecto.Window do
   alias Selecto.PathAliases.Names
   alias Selecto.Window.{Frame, Spec}
 
+  @type direction ::
+          :asc
+          | :desc
+          | :asc_nulls_first
+          | :asc_nulls_last
+          | :desc_nulls_first
+          | :desc_nulls_last
+
   defmodule Spec do
     @moduledoc """
     Specification for a window function operation.
@@ -132,7 +140,7 @@ defmodule Selecto.Window do
             function: window_function(),
             arguments: [String.t()] | nil,
             partition_by: [String.t()] | nil,
-            order_by: [String.t() | {String.t(), :asc | :desc}] | nil,
+            order_by: [String.t() | {String.t(), Selecto.Window.direction()}] | nil,
             frame: Frame.t() | nil,
             alias: String.t() | nil,
             window: String.t() | nil,
@@ -152,7 +160,7 @@ defmodule Selecto.Window do
             name: String.t(),
             window: String.t() | nil,
             partition_by: [term()] | nil,
-            order_by: [{term(), :asc | :desc}] | nil,
+            order_by: [{term(), Selecto.Window.direction()}] | nil,
             frame: Selecto.Window.Frame.t() | nil
           }
   end
@@ -212,7 +220,8 @@ defmodule Selecto.Window do
 
   - `:over` - Window specification (required)
     - `:partition_by` - Fields to partition by
-    - `:order_by` - Fields and directions to order by  
+    - `:order_by` - Fields and directions to order by: `:asc`, `:desc`, or one of
+      these with `_nulls_first` or `_nulls_last`
     - `:frame` - Window frame specification
   - `:as` - Output column alias
 
@@ -597,9 +606,18 @@ defmodule Selecto.Window do
   # Normalize order by specifications
   defp normalize_order_by(nil), do: nil
 
+  @directions [
+    :asc,
+    :desc,
+    :asc_nulls_first,
+    :asc_nulls_last,
+    :desc_nulls_first,
+    :desc_nulls_last
+  ]
+
   defp normalize_order_by(orders) when is_list(orders) do
     Enum.map(orders, fn
-      {field, direction} when direction in [:asc, :desc] -> {field, direction}
+      {field, direction} when direction in @directions -> {field, direction}
       field when is_binary(field) -> {field, :asc}
       _ -> raise ArgumentError, "Invalid order_by specification"
     end)

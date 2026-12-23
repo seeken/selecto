@@ -10,6 +10,7 @@ defmodule Selecto.Builder.ArrayOperations do
   alias Selecto.Advanced.ArrayOperations.Spec
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.TimeText
   alias Selecto.Dialect.Collection.Operation
   alias Selecto.DialectSupport
   alias Selecto.Error
@@ -60,13 +61,21 @@ defmodule Selecto.Builder.ArrayOperations do
   end
 
   defp operation_fragment(spec, selecto) do
+    distinct = spec.operation == :array_agg_distinct or spec.distinct
+    column = build_column_reference(spec.column, selecto)
+
+    column =
+      if distinct && spec.column,
+        do: TimeText.canonical(selecto, spec.column, column),
+        else: column
+
     %Operation{
       operation: spec.operation,
       clause: clause(spec.operation),
-      column: build_column_reference(spec.column, selecto),
+      column: column,
       dimension: spec.dimension,
       value: spec.value,
-      distinct: spec.operation == :array_agg_distinct or spec.distinct,
+      distinct: distinct,
       order_by: build_order_by(spec.order_by, selecto),
       options: options(spec.options)
     }

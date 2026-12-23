@@ -9,7 +9,13 @@ defmodule Selecto.Json do
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.Json.{ArrayContains, ArrayContainsAll, Contains, Extraction, KeyExists}
 
-  @doc "Parses a JSON dot path or returns a regular field reference."
+  @json_types [:json, :jsonb]
+
+  @doc """
+  Parses a dot path into a `:json` or `:jsonb` column, or returns a regular field
+  reference. A path that starts with the name of a join is one of the join's fields,
+  also where a JSON column has the same name.
+  """
   def parse_field_reference(field, domain) when is_binary(field) do
     columns = Map.get(domain, :columns, %{})
 
@@ -17,8 +23,11 @@ defmodule Selecto.Json do
       [first | rest] = String.split(field, ".")
 
       case Map.get(columns, first) || Map.get(columns, safe_existing_atom(first)) do
-        %{type: :json} -> {:json_path, first, rest}
-        _ -> {:regular, field}
+        %{type: type} when type in @json_types ->
+          if join?(domain, first), do: {:regular, field}, else: {:json_path, first, rest}
+
+        _ ->
+          {:regular, field}
       end
     else
       {:regular, field}
@@ -27,12 +36,17 @@ defmodule Selecto.Json do
 
   def parse_field_reference(field, _domain), do: {:regular, field}
 
+  defp join?(domain, name) do
+    joins = Map.get(domain, :joins) || %{}
+    is_map_key(joins, name) or is_map_key(joins, safe_existing_atom(name))
+  end
+
   @doc "Returns nested schema evidence for a JSON path."
   def get_path_schema(domain, column, path) when is_list(path) do
     columns = Map.get(domain, :columns, %{})
 
     case Map.get(columns, column) || Map.get(columns, safe_existing_atom(column)) do
-      %{type: :json, schema: schema} -> traverse_schema(schema, path)
+      %{type: type, schema: schema} when type in @json_types -> traverse_schema(schema, path)
       _ -> nil
     end
   end
@@ -125,7 +139,7 @@ defmodule Selecto.Json do
     columns = Map.get(domain, :columns, %{})
 
     case Map.get(columns, column) || Map.get(columns, safe_existing_atom(column)) do
-      %{type: type} when type in [:json, :jsonb] -> true
+      %{type: type} when type in @json_types -> true
       _ -> false
     end
   end

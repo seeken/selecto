@@ -832,6 +832,7 @@ defmodule SelectoUpdato.NestedGraph do
           operation: :update,
           relation: command.relation,
           predicate: command.predicate,
+          metadata: command.metadata,
           context: Keyword.get(opts, :context) || %{},
           fields: [to_string(key)],
           ownership: Keyword.fetch!(opts, :record_state_ownership)

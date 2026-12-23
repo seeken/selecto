@@ -9,6 +9,7 @@ defmodule Selecto.Builder.CaseExpression do
   require Logger
   alias Selecto.Advanced.CaseExpression.Spec
   alias Selecto.Builder.Sql.{Select, Where}
+  alias Selecto.Builder.TimeText
 
   @doc """
   Build CASE expression SQL from specification.
@@ -59,7 +60,7 @@ defmodule Selecto.Builder.CaseExpression do
     {column_sql, joins, column_params} =
       Select.prep_selector(selecto, spec.column, retarget_aliases)
 
-    # A naive datetime column on SQLite is compared as its stored text.
+    # A naive datetime column on SQLite is compared with its digits.
     when_clauses =
       if Select.sqlite_naive?(selecto, spec.column),
         do:
@@ -68,7 +69,13 @@ defmodule Selecto.Builder.CaseExpression do
           end),
         else: spec.when_clauses
 
-    {when_clauses_sql, when_params} = build_simple_when_clauses(when_clauses)
+    {column_sql, column_params, compared} =
+      case TimeText.simple_case(selecto, spec.column, column_sql) do
+        nil -> {column_sql, column_params, &{:param, &1}}
+        {key, compared} -> {key, Select.bound_values(key), compared}
+      end
+
+    {when_clauses_sql, when_params} = build_simple_when_clauses(when_clauses, compared)
 
     # Build ELSE clause
     {else_sql, else_params} = build_else_clause(spec.else_clause)
@@ -112,13 +119,13 @@ defmodule Selecto.Builder.CaseExpression do
   end
 
   # Build WHEN clauses for simple CASE
-  defp build_simple_when_clauses(when_clauses) do
+  defp build_simple_when_clauses(when_clauses, compared) do
     {when_parts, all_params} =
       when_clauses
       |> Enum.map(fn {value, result} ->
-        # For simple values, just use parameter tokens directly
-        when_clause = [" WHEN ", {:param, value}, " THEN ", {:param, result}]
-        params = [value, result]
+        value_sql = compared.(value)
+        when_clause = [" WHEN ", value_sql, " THEN ", {:param, result}]
+        params = Select.bound_values(value_sql) ++ [result]
 
         {when_clause, params}
       end)

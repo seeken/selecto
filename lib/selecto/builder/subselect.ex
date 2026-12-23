@@ -299,7 +299,7 @@ defmodule Selecto.Builder.Subselect do
     schema = get_target_schema_config(selecto, subselect_config.target_schema)
     columns = Map.get(schema, :columns) || %{}
 
-    column = Map.get(columns, to_string(field)) || Map.get(columns, field)
+    column = column_config(columns, field)
     type = if is_map(column), do: Map.get(column, :type) || Map.get(column, "type")
 
     cond do
@@ -331,6 +331,14 @@ defmodule Selecto.Builder.Subselect do
       to_string(name) == to_string(field) and is_map(column) and
         JsonOperations.json_type?(Map.get(column, :type) || Map.get(column, "type"))
     end)
+  end
+
+  # The columns of a domain are keyed by atoms or by text, as fields are named.
+  defp column_config(columns, field) do
+    Map.get(columns, field) ||
+      Enum.find_value(columns, fn {name, column} ->
+        if to_string(name) == to_string(field), do: column
+      end)
   end
 
   defp json_value!(selecto, value_sql) do

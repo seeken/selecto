@@ -693,6 +693,12 @@ defmodule Selecto.Builder.Window do
     postgresql_nulls? =
       Selecto.AdapterSupport.supports_feature?(selecto.adapter, :postgresql_null_order)
 
+    # Without NULLS FIRST and NULLS LAST, a CASE places the nulls.
+    native =
+      if Selecto.AdapterSQL.native_null_ordering?(selecto),
+        do: @order_dirs,
+        else: [:asc, :desc, "asc", "desc"]
+
     resolved =
       Enum.map(order_specs, fn {field, direction} ->
         {resolved_field, joins, params} = resolve_key(selecto, field)
@@ -702,11 +708,11 @@ defmodule Selecto.Builder.Window do
             AdapterSupport.adapter_name(selecto.adapter) == :sqlite ->
               null_placed_order(resolved_field, sqlite_order_direction(direction))
 
-            postgresql_nulls? ->
+            postgresql_nulls? or direction not in native ->
               null_placed_order(resolved_field, direction)
 
             true ->
-              [resolved_field, " ", String.upcase(to_string(direction))]
+              [resolved_field, " ", native_direction(direction)]
           end
 
         {item, joins, params}
@@ -717,6 +723,9 @@ defmodule Selecto.Builder.Window do
     {["ORDER BY ", order_items], Enum.flat_map(resolved, &elem(&1, 1)),
      Enum.flat_map(resolved, &elem(&1, 2))}
   end
+
+  defp native_direction(direction),
+    do: direction |> to_string() |> String.replace("_", " ") |> String.upcase()
 
   # The bounded SQLite lateral lowering passes these known string directions
   # through Window.Spec. Normalize only the SQLite path; other adapters retain

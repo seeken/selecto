@@ -178,6 +178,70 @@ defmodule Selecto.Builder.TimeText do
 
   defp date_kind(_selecto, _selector), do: nil
 
+  @doc "The SQL of a selector as a value that is the same text for the same time."
+  @spec canonical(Selecto.t(), term(), iodata()) :: iodata()
+  def canonical(selecto, selector, sql) do
+    case kind(selecto, selector) do
+      nil -> sql
+      kind -> render(selecto, %TimeText{operation: :canonical, kind: kind, expression: sql})
+    end
+  end
+
+  @doc "`NULLIF` of two times, or of a time and a value or a date; else nil."
+  @spec nullif(Selecto.t(), [term()], [iodata()]) :: iodata() | nil
+  def nullif(selecto, [left, right], [left_sql, right_sql]) do
+    if text_times?(selecto) do
+      kinds = {kind(selecto, left), kind(selecto, right)}
+
+      case kinds do
+        {nil, nil} ->
+          nil
+
+        {left_kind, right_kind} ->
+          left_kind = left_kind || operand_kind(selecto, left, right_kind)
+          right_kind = right_kind || operand_kind(selecto, right, left_kind)
+
+          if left_kind && right_kind do
+            [
+              ["(CASE WHEN ", key_sql(selecto, left_kind, left_sql), " = "],
+              [key_sql(selecto, right_kind, right_sql), " THEN NULL ELSE ", left_sql, " END)"]
+            ]
+          end
+      end
+    end
+  end
+
+  def nullif(_selecto, _selectors, _parts), do: nil
+
+  defp operand_kind(selecto, {:computed_value, ["field", field]}, kind),
+    do: operand_kind(selecto, field, kind)
+
+  defp operand_kind(_selecto, {:computed_value, ["literal", value | _type]}, kind),
+    do: value_kind(value, kind)
+
+  defp operand_kind(_selecto, {tag, value}, kind) when tag in [:literal, :param],
+    do: value_kind(value, kind)
+
+  defp operand_kind(selecto, selector, _kind),
+    do: if(date_kind(selecto, selector), do: :clock)
+
+  defp value_kind(value, kind) do
+    _time = time(value, %{type: kind})
+    kind
+  end
+
+  @doc "A time beside the values that it is compared with, all as keys; nil for another selector."
+  @spec simple_case(Selecto.t(), term(), iodata()) :: {iodata(), (term() -> iodata())} | nil
+  def simple_case(selecto, selector, sql) do
+    if kind = kind(selecto, selector) do
+      {key_sql(selecto, kind, sql),
+       fn value ->
+         _time = time(value, %{type: kind})
+         key_sql(selecto, kind, {:param, value})
+       end}
+    end
+  end
+
   @doc "Two joined columns by time, when both hold times; else as they are."
   @spec align_columns(Selecto.t(), {term(), iodata()}, {term(), iodata()}) ::
           {iodata(), iodata()}

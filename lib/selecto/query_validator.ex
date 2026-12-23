@@ -501,6 +501,12 @@ defmodule Selecto.QueryValidator do
        when is_tuple(call) and is_list(options),
        do: validate_window_spec!(selecto, Selecto.Window.expression_spec(call, options))
 
+  defp validate_selector!(selecto, {:json_object_agg = func, key, value}) do
+    ensure_head!(selecto, func)
+    validate_selector!(selecto, key)
+    validate_selector!(selecto, value)
+  end
+
   defp validate_selector!(selecto, {func, selector, filter}) when is_atom(func) do
     ensure_head!(selecto, func)
     validate_selector!(selecto, selector)

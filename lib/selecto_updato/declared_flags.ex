@@ -218,6 +218,7 @@ defmodule SelectoUpdato.DeclaredFlags do
         operation: :upsert,
         relation: parent.relation,
         predicate: predicate,
+        metadata: parent.metadata,
         fields: [to_string(key)],
         context: Keyword.get(opts, :context, %{})
       }
@@ -359,6 +360,7 @@ defmodule SelectoUpdato.DeclaredFlags do
       operation: :update,
       relation: parent.relation,
       predicate: parent.predicate,
+      metadata: parent.metadata,
       fields: [to_string(key)],
       context: Keyword.get(opts, :context, %{})
     }

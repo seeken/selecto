@@ -488,9 +488,12 @@ defmodule Selecto.Builder.Sql.Select do
     join = Enum.reverse(join)
     param = Enum.reverse(param)
 
-    {sel_parts, wrap} = TimeText.extreme(selecto, func, processed_fields, sel_parts)
-
-    {wrap.(function_call(selecto, func, sel_parts)), join, param}
+    if times = func == :nullif && TimeText.nullif(selecto, processed_fields, sel_parts) do
+      {times, join, bound_values(times)}
+    else
+      {sel_parts, wrap} = TimeText.extreme(selecto, func, processed_fields, sel_parts)
+      {wrap.(function_call(selecto, func, sel_parts)), join, param}
+    end
   end
 
   def prep_selector(selecto, {:extract, field, format}, retarget_aliases) do
@@ -1001,6 +1004,12 @@ defmodule Selecto.Builder.Sql.Select do
     Functions.prep_advanced_selector(selecto, selector)
   end
 
+  # A key and a value, not a field and a filter.
+  def prep_selector(selecto, {:json_object_agg, _key, _value} = selector, _retarget_aliases) do
+    _name = sql_function_name(selecto, :json_object_agg)
+    Functions.prep_advanced_selector(selecto, selector)
+  end
+
   def prep_selector(selecto, {func, field, filter}, retarget_aliases) when is_atom(func) do
     {sel_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
 
@@ -1223,6 +1232,9 @@ defmodule Selecto.Builder.Sql.Select do
 
     # Selecto.reproducibility/2: an ordered or NUMERIC float accumulation.
     case aggregate_plan(selecto, func, selector, sel_iodata, retarget_aliases) do
+      {^sel_iodata, _wrap, [], []} when func == :json_agg ->
+        {Functions.json_agg(selecto, selector, sel_iodata), join, param}
+
       {^sel_iodata, _wrap, [], []} ->
         {[func_name, "(", sel_iodata, ")"], join, param}
 
@@ -1748,6 +1760,9 @@ defmodule Selecto.Builder.Sql.Select do
       "count" when distinct == true ->
         {[TimeText.key(selecto, selector, sql)], &Function.identity/1}
 
+      _other when distinct == true ->
+        {[TimeText.canonical(selecto, selector, sql)], &Function.identity/1}
+
       _other ->
         {parts, &Function.identity/1}
     end
@@ -1892,7 +1907,7 @@ defmodule Selecto.Builder.Sql.Select do
         first = binary_part(selector, 0, dot_index)
 
         case Map.get(Map.get(domain, :columns, %{}), first) do
-          %{type: :json} -> false
+          %{type: type} when type in [:json, :jsonb] -> false
           _ -> true
         end
     end
@@ -2146,8 +2161,13 @@ defmodule Selecto.Builder.Sql.Select do
     values = Instant.value_operands(selecto, values)
     values = if collates?(selecto), do: Enum.map(values, &uncast_text/1), else: values
     {parts, joins, params} = compile_values(selecto, values, retarget_aliases)
-    [value, null] = read_instants(selecto, ["nullif" | values], values, parts)
-    {["NULLIF(", value, ", ", null, ")"], joins, params}
+
+    if times = TimeText.nullif(selecto, Enum.map(values, &{:computed_value, &1}), parts) do
+      {times, joins, bound_values(times)}
+    else
+      [value, null] = read_instants(selecto, ["nullif" | values], values, parts)
+      {["NULLIF(", value, ", ", null, ")"], joins, params}
+    end
   end
 
   defp compile_value(selecto, ["text", value], retarget_aliases) do
@@ -2402,9 +2422,11 @@ defmodule Selecto.Builder.Sql.Select do
   end
 
   # A cast may name its operand more than once, and then binds its values again.
-  defp bound_values({:param, value}), do: [value]
-  defp bound_values(sql) when is_list(sql), do: Enum.flat_map(sql, &bound_values/1)
-  defp bound_values(_sql), do: []
+  @doc false
+  @spec bound_values(iodata()) :: [term()]
+  def bound_values({:param, value}), do: [value]
+  def bound_values(sql) when is_list(sql), do: Enum.flat_map(sql, &bound_values/1)
+  def bound_values(_sql), do: []
 
   # A cast gives text a binary collation on MySQL and MariaDB. Compared without
   # one, it goes by the collation of the column, as in a filter.

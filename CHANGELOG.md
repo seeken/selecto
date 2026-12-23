@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Breaking: an array column refuses, with `:invalid_value` and before anything is sent,
+  an element that is none of its type, such as `"x"` for an integer array, and a value
+  that is no array. Before, PostgreSQL failed with `:execution_failed`, and SQLite
+  stored them.
+- Results change on SQLite: `UNION`, `INTERSECT` and `EXCEPT`, their `order_by`,
+  `nullif`, a simple `case_select` and `DISTINCT` inside an aggregate compare
+  timestamps as times, as filters, sorting and grouping do. Before, they compared the
+  stored text, so `2026-01-12 00:00:00` and `2026-01-12T00:00:00Z` were two values. A
+  row of a set result shows the text of the left operand; a distinct aggregate shows
+  ISO text. `nullif` and `case_select` refuse a value that is no time beside a
+  timestamp.
+- Fixed: `{:json_agg, field}` in `select` uses the JSON function of the database, and
+  `{:json_object_agg, key, value}` is accepted there. Before, only `json_select` did so:
+  on SQLite and MySQL the first failed in the database, and the second was read as an
+  aggregate with a filter everywhere.
+- Fixed: `json_object_agg` in `json_select` names its columns with their table and adds
+  the join of the value.
+- Fixed: on PostgreSQL a decimal in a related list is a string also when `fields:` names
+  it by text and the domain keys its columns by atoms, or the reverse. Before, it was a
+  JSON number, which decoders read as a float.
+- Fixed: a path into a `:jsonb` column (`"metadata.warehouse.zone"`) is a field, as into a `:json` one, in `select`, filters, `order_by` and `group_by`. Before, it failed with `Join 'metadata' not found`.
+- Results change: where a join and a `:json` column have the same name, a path in front of which the name stands is the join's field. Before, `metadata.zone` read the JSON column and hid the field of the join.
+- Fixed: the `order_by` of a window takes `:asc_nulls_first`, `:asc_nulls_last`, `:desc_nulls_first` and `:desc_nulls_last`, and so `Selecto.Expr.desc_nulls_first/1` and its siblings. Before, it was refused with `Invalid order_by specification`.
+- Security: the stored row that a data rule or a row revision reads before an update is read under the conditions of the write exactly, also on a column whose collation takes different tenants as equal. `Selecto.Write.RecordRequest` has a new field `metadata`, that of the command, by which an adapter compares. Before, on SQLite, a rule's outcome could tell what a row of the tenant `"ACME"` held to one of `"acme"`. Needs the matching `selecto_db_sqlite`.
 - Fixed, security: in `Selecto.Domain.compose/2`, `redact_fields` and `hidden_fields` of an overlay's schema, and `hidden_fields` of its source, add to those of the base. Before, they took their place: with `ssn` listed for `people`, an overlay that listed `name` made `owner.ssn` readable. The lists in the `overlay_fragment/2` of an extension add to the overlay's `@redactions` and to those of other extensions too, and so do those given to `Selecto.Extensions.deep_merge/2`.
 - Changed: `Selecto.Domain.validate/1` reports a lookup over a withheld field (`:choice_source_redacted_field`, `:co_domain_redacted_field`), as `Selecto.configure/3` does. Before, it answered `:ok`, so a domain could be published that no query could then use.
 - Fixed, security: a column that a query defines in the `:fields` option of `Selecto.join/3` or `Selecto.join_parameterize/4` cannot read a column the domain withholds. Before, `fields: %{"leak" => %{select: {:field, "ssn"}, ...}}` returned a redacted `ssn`, and so did a field of a declared join with `field: "ssn"`. The first now fails as `ssn` itself does (`Field 'ssn' not found`), the second raises `ArgumentError`. To show such a value, declare the column in the domain, as a computed or custom column. Computed and custom columns of the domain are unchanged.

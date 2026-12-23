@@ -38,7 +38,10 @@ defmodule Selecto.WindowExpressionTest do
         ],
         do: {:ok, _} = Adapter.execute(connection, sql, [], [])
 
-    %{sales: Selecto.configure!(@domain, connection, adapter: Adapter)}
+    %{
+      sales: Selecto.configure!(@domain, connection, adapter: Adapter),
+      connection: connection
+    }
   end
 
   test "it gives the values of window_function/4", %{sales: sales} do
@@ -79,6 +82,35 @@ defmodule Selecto.WindowExpressionTest do
         ] do
       assert {expression, rows(selected(sales, expression))} ==
                {expression, Enum.with_index(expected, &[&2 + 1, &1])}
+    end
+  end
+
+  test "the window places nulls as its order says", %{sales: sales, connection: connection} do
+    {:ok, _} =
+      Adapter.execute(connection, "UPDATE sales SET amount = NULL WHERE id = 2", [], [])
+
+    for {order, ranks} <- [
+          {Expr.asc_nulls_first("amount"), [2, 1, 3]},
+          {Expr.asc_nulls_last("amount"), [1, 3, 2]},
+          {Expr.desc_nulls_first("amount"), [3, 1, 2]},
+          {Expr.desc_nulls_last("amount"), [2, 3, 1]}
+        ],
+        over <- [[order_by: order], [order_by: [order]]] do
+      window = Expr.window(:row_number, [], over: over)
+
+      assert {order, rows(selected(sales, window))} ==
+               {order, Enum.with_index(ranks, &[&2 + 1, &1])}
+    end
+  end
+
+  test "the order is written as each database can", %{sales: sales} do
+    for {adapter, sql} <- [
+          {SelectoDBPostgreSQL.Adapter, "amount DESC NULLS LAST"},
+          {SelectoDBMySQL.Adapter, "amount DESC"}
+        ] do
+      window = Expr.window(:rank, [], over: [order_by: Expr.desc_nulls_last("amount")])
+      {text, []} = %{sales | adapter: adapter} |> selected(window) |> Selecto.to_sql()
+      assert text =~ sql <> ")"
     end
   end
 

@@ -743,8 +743,12 @@ defmodule Selecto.Builder.Sql do
       [:json_selects, :json_filters, :json_order_by]
       |> Enum.flat_map(&Map.get(selecto.set, &1, []))
       |> Enum.flat_map(fn
-        {%{column: column}, _direction} -> json_column_join(selecto, column)
-        %{column: column} -> json_column_join(selecto, column)
+        {%{column: column}, _direction} ->
+          json_column_join(selecto, column)
+
+        %{column: column} = spec ->
+          json_column_join(selecto, column) ++
+            json_column_join(selecto, Map.get(spec, :value_field))
       end)
 
     inferred_join_groups
