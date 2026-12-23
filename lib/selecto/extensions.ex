@@ -3,6 +3,8 @@ defmodule Selecto.Extensions do
   Shared extension loading and callback dispatch for the Selecto ecosystem.
   """
 
+  alias Selecto.Domain.Redaction
+
   @typedoc "Normalized extension entries: `{module, opts}`"
   @type normalized_spec :: {module(), keyword()}
 
@@ -151,18 +153,27 @@ defmodule Selecto.Extensions do
   def ecto_type_to_selecto_type(_ecto_type, _specs), do: nil
 
   @doc """
-  Deep-merge maps recursively.
+  Deep-merge maps recursively. A value of `right` wins, except in the lists of a
+  domain that withhold fields: `redact_fields` of the domain, and `redact_fields`
+  and `hidden_fields` of its source and schemas are the union of both.
   """
   @spec deep_merge(map(), map()) :: map()
-  def deep_merge(left, right) when is_map(left) and is_map(right) do
-    Map.merge(left, right, fn _key, left_val, right_val ->
-      if is_map(left_val) and is_map(right_val),
-        do: deep_merge(left_val, right_val),
-        else: right_val
-    end)
-  end
+  def deep_merge(left, right) when is_map(left) and is_map(right),
+    do: deep_merge(left, right, [])
 
   def deep_merge(left, _right), do: left
+
+  defp deep_merge(left, right, path) do
+    Map.merge(left, right, fn key, left_val, right_val ->
+      path = path ++ [key]
+
+      cond do
+        is_map(left_val) and is_map(right_val) -> deep_merge(left_val, right_val, path)
+        is_nil(right_val) or not Redaction.list?(path) -> right_val
+        true -> Redaction.union(left_val, right_val)
+      end
+    end)
+  end
 
   defp normalize_spec!(module) when is_atom(module) do
     {module, []}

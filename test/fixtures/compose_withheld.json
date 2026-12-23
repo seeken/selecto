@@ -1,0 +1,127 @@
+{
+  "base": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "fields": ["id", "owner_id", "total", "cost", "note"],
+      "columns": {
+        "id": {"type": "integer"},
+        "owner_id": {"type": "integer"},
+        "total": {"type": "decimal"},
+        "cost": {"type": "decimal"},
+        "note": {"type": "string"}
+      },
+      "redact_fields": ["cost"],
+      "associations": {
+        "owner": {
+          "queryable": "people",
+          "field": "owner",
+          "owner_key": "owner_id",
+          "related_key": "id"
+        }
+      }
+    },
+    "schemas": {
+      "people": {
+        "source_table": "people",
+        "primary_key": "id",
+        "fields": ["id", "team_id", "name", "phone", "ssn", "badge"],
+        "columns": {
+          "id": {"type": "integer"},
+          "team_id": {"type": "integer"},
+          "name": {"type": "string"},
+          "phone": {"type": "string"},
+          "ssn": {"type": "string"},
+          "badge": {"type": "string"}
+        },
+        "redact_fields": ["ssn"],
+        "associations": {
+          "team": {
+            "queryable": "teams",
+            "field": "team",
+            "owner_key": "team_id",
+            "related_key": "id"
+          }
+        }
+      },
+      "teams": {
+        "source_table": "teams",
+        "primary_key": "id",
+        "fields": ["id", "title", "budget"],
+        "columns": {
+          "id": {"type": "integer"},
+          "title": {"type": "string"},
+          "budget": {"type": "decimal"}
+        },
+        "associations": {}
+      }
+    },
+    "joins": {
+      "owner": {"type": "left", "joins": {"team": {"type": "left"}}}
+    },
+    "redact_fields": ["owner.phone"]
+  },
+  "fields": [
+    "id", "total", "cost", "note",
+    "owner.name", "owner.phone", "owner.ssn", "owner.badge",
+    "owner.team.title", "owner.team.budget"
+  ],
+  "cases": [
+    {
+      "name": "an overlay that names no field withholds what the base does",
+      "overlays": [{"filters": {}}],
+      "withheld": ["cost", "owner.phone", "owner.ssn"]
+    },
+    {
+      "name": "a schema's list adds to the base's",
+      "overlays": [{"schemas": {"people": {"redact_fields": ["name"]}}}],
+      "withheld": ["cost", "owner.phone", "owner.ssn", "owner.name"],
+      "lists": {"people": ["ssn", "name"]}
+    },
+    {
+      "name": "each later layer adds to those before it",
+      "overlays": [
+        {"schemas": {"people": {"redact_fields": ["name"]}}},
+        {"schemas": {"people": {"redact_fields": ["badge"]}}}
+      ],
+      "withheld": ["cost", "owner.phone", "owner.ssn", "owner.name", "owner.badge"],
+      "lists": {"people": ["ssn", "name", "badge"]}
+    },
+    {
+      "name": "a name listed twice is there once",
+      "overlays": [{"schemas": {"people": {"redact_fields": ["ssn", "name"]}}}],
+      "withheld": ["cost", "owner.phone", "owner.ssn", "owner.name"],
+      "lists": {"people": ["ssn", "name"]}
+    },
+    {
+      "name": "an empty list removes no name",
+      "overlays": [
+        {
+          "redact_fields": [],
+          "source": {"redact_fields": []},
+          "schemas": {"people": {"redact_fields": []}}
+        }
+      ],
+      "withheld": ["cost", "owner.phone", "owner.ssn"],
+      "lists": {"people": ["ssn"]}
+    },
+    {
+      "name": "a schema without a list takes the overlay's",
+      "overlays": [{"schemas": {"teams": {"redact_fields": ["budget"]}}}],
+      "withheld": ["cost", "owner.phone", "owner.ssn", "owner.team.budget"],
+      "lists": {"people": ["ssn"], "teams": ["budget"]}
+    },
+    {
+      "name": "the source's list adds to the base's",
+      "overlays": [{"source": {"redact_fields": ["note"]}}],
+      "withheld": ["cost", "note", "owner.phone", "owner.ssn"]
+    },
+    {
+      "name": "the domain's own list adds to the base's",
+      "overlays": [{"redact_fields": ["total", "owner.team.title"]}],
+      "withheld": ["cost", "total", "owner.phone", "owner.ssn", "owner.team.title"]
+    }
+  ]
+}

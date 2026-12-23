@@ -723,7 +723,8 @@ defmodule Selecto.Domain do
   semantics:
 
   - maps deep-merge by section
-  - `redact_fields`, including `source.redact_fields`, are unioned
+  - `redact_fields` of the domain, and `redact_fields` and `hidden_fields` of its
+    `source` and of each schema, are unioned
   - `extensions` are appended uniquely
   - other lists and scalar values are replaced by later overlays
 

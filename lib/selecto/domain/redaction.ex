@@ -53,6 +53,25 @@ defmodule Selecto.Domain.Redaction do
     end
   end
 
+  @doc """
+  Whether `path`, the keys from the domain down, is a list that withholds fields:
+  the domain's `redact_fields`, or the `redact_fields` or `hidden_fields` of the
+  source or of a schema.
+  """
+  @spec list?([term()]) :: boolean()
+  def list?(path) do
+    case Enum.map(path, &if(name?(&1), do: to_string(&1), else: &1)) do
+      ["redact_fields"] -> true
+      ["source", key] -> key in ["redact_fields", "hidden_fields"]
+      ["schemas", _name, key] -> key in ["redact_fields", "hidden_fields"]
+      _path -> false
+    end
+  end
+
+  @doc "The names of both lists, each once."
+  @spec union(term(), term()) :: [term()]
+  def union(base, added), do: Enum.uniq(List.wrap(base) ++ List.wrap(added))
+
   @doc "The errors of the domain's `redact_fields` entries."
   @spec errors(term()) :: [tuple()]
   def errors(domain) do

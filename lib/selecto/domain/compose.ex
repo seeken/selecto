@@ -2,6 +2,7 @@ defmodule Selecto.Domain.Compose do
   @moduledoc false
 
   alias Selecto.Domain.Diagnostics
+  alias Selecto.Domain.Redaction
   alias Selecto.Domain.Shared.Map, as: MapHelpers
   alias Selecto.Domain.Shorthand
 
@@ -163,10 +164,6 @@ defmodule Selecto.Domain.Compose do
       when is_map(base) and is_map(overlay),
       do: deep_merge_domain_maps(base, overlay, path)
 
-  def merge_section_value(:redact_fields, base, overlay, _path)
-      when is_list(base) and is_list(overlay),
-      do: unique_list(base ++ overlay)
-
   def merge_section_value(:source, base, overlay, path) when is_map(base) and is_map(overlay) do
     deep_merge_domain_maps(base, overlay, path)
   end
@@ -181,7 +178,7 @@ defmodule Selecto.Domain.Compose do
     deep_merge_domain_maps(base, overlay, path)
   end
 
-  def merge_section_value(_section, _base, overlay, _path), do: overlay
+  def merge_section_value(_section, base, overlay, path), do: merge_leaf(path, base, overlay)
 
   def deep_merge_domain_maps(base, overlay, path) do
     Enum.reduce(overlay, base, fn {key, value}, acc ->
@@ -199,15 +196,19 @@ defmodule Selecto.Domain.Compose do
     end)
   end
 
-  def merge_nested_value([:source, :redact_fields], base, overlay)
-      when is_list(base) and is_list(overlay),
-      do: unique_list(base ++ overlay)
-
-  def merge_nested_value(_path, base, overlay) when is_map(base) and is_map(overlay) do
-    deep_merge_domain_maps(base, overlay, [])
+  def merge_nested_value(path, base, overlay) when is_map(base) and is_map(overlay) do
+    deep_merge_domain_maps(base, overlay, path)
   end
 
-  def merge_nested_value(_path, _base, overlay), do: overlay
+  def merge_nested_value(path, base, overlay), do: merge_leaf(path, base, overlay)
+
+  # A list that withholds fields keeps the names it has, so that an overlay
+  # which names one more field reveals none that was withheld before.
+  defp merge_leaf(path, base, overlay) do
+    if is_nil(overlay) or not Redaction.list?(path),
+      do: overlay,
+      else: Redaction.union(base, overlay)
+  end
 
   def merge_registry_maps(base, overlay, path) do
     Enum.reduce(overlay, base, fn {overlay_key, overlay_value}, acc ->
