@@ -2164,7 +2164,8 @@ and `execution`. Map forms remain useful when a complete nested shape is clearer
 registries and column metadata deep-merge, redactions union, and overlay values
 win where no section-specific rule applies. Its section keys are atoms, and it
 refuses a key that the overlay and the base domain spell differently (atom and
-string), since one of the two would be ignored. `Selecto.Domain.compose/2` is the
+string), since one of the two would be ignored. An overlay's `source` takes
+`associations` only; another key there is refused. `Selecto.Domain.compose/2` is the
 portable normalization/composition API described above. Producers SHOULD choose
 one boundary deliberately and validate the fully merged domain, rather than
 assuming every overlay mechanism has identical collision semantics.

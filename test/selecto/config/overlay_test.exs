@@ -45,6 +45,52 @@ defmodule Selecto.Config.OverlayTest do
       end
     end
 
+    test "a key of the source that no rule reads is refused" do
+      for source <- [
+            %{redact_fields: [:title]},
+            %{hidden_fields: [:title]},
+            %{columns: %{title: %{redacted: true}}},
+            %{tenant_field: :org_id, associations: %{}},
+            %{"redact_fields" => ["title"]}
+          ] do
+        assert_raise ArgumentError, ~r/source takes :associations only/, fn ->
+          Overlay.merge(spelled(), %{source: source})
+        end
+      end
+
+      owner = %{queryable: :people, owner_key: :owner_id, related_key: :id}
+      merged = Overlay.merge(spelled(), %{source: %{associations: %{owner: owner}}})
+      assert merged.source.associations.owner == owner
+    end
+
+    test "an overlay or a section of another shape is refused" do
+      for section <- [:schemas, :joins, :source, :writes] do
+        assert_raise ArgumentError, "overlay section :#{section} must be a map", fn ->
+          Overlay.merge(spelled(), %{section => [people: %{redact_fields: [:email]}]})
+        end
+
+        assert Overlay.merge(spelled(), %{section => nil}) == spelled()
+      end
+
+      assert_raise ArgumentError, "an overlay must be a map", fn ->
+        Overlay.merge(spelled(), redact_fields: [:title])
+      end
+    end
+
+    test "a schema's withheld fields add to those of the base" do
+      base = put_in(spelled(), [:schemas, :people, :redact_fields], [:ssn])
+
+      for {added, all} <- [{[:email], [:ssn, :email]}, {[], [:ssn]}, {[:ssn], [:ssn]}] do
+        overlay = %{schemas: %{people: %{redact_fields: added}}}
+        assert Overlay.merge(base, overlay).schemas.people.redact_fields == all
+      end
+
+      overlay = %{schemas: %{people: %{hidden_fields: [:email]}, notes: %{redact_fields: [:x]}}}
+      merged = Overlay.merge(base, overlay).schemas
+      assert %{people: %{redact_fields: [:ssn], hidden_fields: [:email]}} = merged
+      assert merged.notes == %{redact_fields: [:x]}
+    end
+
     test "string keys that the base does not hold as atoms are kept" do
       merged =
         Overlay.merge(spelled(), %{

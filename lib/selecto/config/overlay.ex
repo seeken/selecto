@@ -19,11 +19,13 @@ defmodule Selecto.Config.Overlay do
   - **Query members** (`query_members.ctes/values/subqueries`): Deep merge - overlay can
     add or override named query-member presets without replacing the full registry
   - **Schemas** (`schemas`): Deep merge - overlay can add/override schema entries
-    without replacing the full schemas map
+    without replacing the full schemas map. A schema's `redact_fields` and
+    `hidden_fields` are the union of both
   - **Joins** (`joins`): Deep merge - overlay can add/override join entries
     without replacing the full joins map
   - **Source associations** (`source.associations`): Deep merge - overlay can add
-    or override root associations without replacing the full source map
+    or override root associations without replacing the full source map. Another key
+    of `source` is refused: `columns` and `redact_fields` are sections of the overlay
   - **Source relationships** (`source_relationships`): Deep merge - overlay can add
     or override relationship entries
   - **Choice sources** (`choice_sources`): Deep merge - overlay can add or override
@@ -126,7 +128,7 @@ defmodule Selecto.Config.Overlay do
   - Other fields use overlay value if present
 
   Returns the merged configuration map. Raises `ArgumentError` for a key whose
-  spelling would make it, or the base's own entry, go unread.
+  spelling or place would make it, or the base's own entry, go unread.
 
   ## Parameters
 
@@ -142,6 +144,7 @@ defmodule Selecto.Config.Overlay do
   """
   def merge(base, overlay) when is_map(base) and is_map(overlay) do
     refuse_string_keys!(overlay)
+    refuse_unread_sections!(overlay)
 
     base
     |> merge_columns(overlay)
@@ -163,10 +166,12 @@ defmodule Selecto.Config.Overlay do
     |> refuse_second_spellings!(base)
   end
 
-  def merge(base, _overlay) when is_map(base) do
-    # No overlay or invalid overlay, return base as-is
+  def merge(base, nil) when is_map(base) do
     base
   end
+
+  def merge(base, _overlay) when is_map(base),
+    do: raise(ArgumentError, "an overlay must be a map")
 
   @merged_keys [
     :columns,
@@ -198,6 +203,33 @@ defmodule Selecto.Config.Overlay do
       [name | _] ->
         raise ArgumentError, "overlay key #{inspect(name)} must be the atom :#{name}"
     end
+  end
+
+  @map_sections @merged_keys -- [:redact_fields]
+
+  # Of an overlay's source, the merge reads the associations. What else the source
+  # may change has a section of its own.
+  defp refuse_unread_sections!(overlay) do
+    for section <- @map_sections,
+        value = Map.get(overlay, section),
+        not is_map(value),
+        do: raise(ArgumentError, "overlay section :#{section} must be a map")
+
+    source = Map.get(overlay, :source) || %{}
+
+    case Map.keys(source) -- [:associations] do
+      [] ->
+        :ok
+
+      keys ->
+        raise ArgumentError,
+              "an overlay's source takes :associations only, not " <>
+                "#{Enum.map_join(Enum.sort(keys), ", ", &inspect/1)}; write columns and " <>
+                "redact_fields as sections of the overlay itself"
+    end
+
+    unless is_map(Map.get(source, :associations) || %{}),
+      do: raise(ArgumentError, "associations of an overlay's source must be a map")
   end
 
   # A map that holds one name as an atom and as a string is read by one of them,
@@ -374,10 +406,25 @@ defmodule Selecto.Config.Overlay do
 
     if is_map(overlay_schemas) and map_size(overlay_schemas) > 0 do
       update_in(base, [:schemas], fn base_schemas ->
-        merge_overlay_map(base_schemas, overlay_schemas)
+        base_schemas
+        |> merge_overlay_map(overlay_schemas)
+        |> keep_redactions(base_schemas || %{}, overlay_schemas)
       end)
     else
       base
+    end
+  end
+
+  # A list of the overlay takes the place of the base's list, except where it
+  # withholds fields: there both count.
+  defp keep_redactions(merged, base, overlay) do
+    for {name, schema} <- overlay,
+        is_map(schema),
+        key <- [:redact_fields, "redact_fields", :hidden_fields, "hidden_fields"],
+        is_map_key(schema, key),
+        listed = List.wrap(get_in(base, [name, key])),
+        reduce: merged do
+      schemas -> put_in(schemas, [name, key], Enum.uniq(listed ++ List.wrap(schema[key])))
     end
   end
 
