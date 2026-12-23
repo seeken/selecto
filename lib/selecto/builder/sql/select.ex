@@ -992,6 +992,13 @@ defmodule Selecto.Builder.Sql.Select do
       when is_tuple(call) and is_list(options),
       do: Window.expression(selecto, Selecto.Window.expression_spec(call, options))
 
+  # A string in the third place is a delimiter, not a filter.
+  def prep_selector(selecto, {:string_agg, _field, delimiter} = selector, _retarget_aliases)
+      when is_binary(delimiter) do
+    :ok = Selecto.Policy.Functions.ensure_allowed!(selecto, "string_agg")
+    Functions.prep_advanced_selector(selecto, selector)
+  end
+
   def prep_selector(selecto, {func, field, filter}, retarget_aliases) when is_atom(func) do
     {sel_iodata, join, param} = prep_selector(selecto, field, retarget_aliases)
 
