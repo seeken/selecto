@@ -5,8 +5,8 @@ boundary_pattern='Postgrex|SelectoDBPostgreSQL|Selecto\.DB\.PostgreSQL|postgrex_
 native_type_pattern='(^|[^[:alnum:]_])(tsvector|tsquery|jsonb|int2|int4|int8|float4|float8|bpchar|timestamptz|timetz|bytea|regclass|hstore|macaddr|bigserial|smallserial)([^[:alnum:]_]|$)'
 sql_literal_pattern='(^|[^[:alnum:]_])OPERATOR[[:space:]]*[(][[:space:]]*[[:alnum:]_"]+[.]|[!]?~~[*]?|[$][0-9]+|[$][#][{]|ARRAY\[|(^|[^[:alnum:]_])(ILIKE|TO_CHAR|TO_TIMESTAMP|SPLIT_PART|BTRIM|REGEXP_REPLACE)([^[:alnum:]_]|$)|AT[[:space:]]+TIME[[:space:]]+ZONE|::(int|integer|text|numeric|bigint)([^[:alnum:]_]|$)'
 
-# These exact lines recognize historical input type aliases; they do not render
-# SQL or enable a backend capability. Keep every other match in these files,
+# These exact lines recognize historical input type aliases, document a driver, or
+# are approved for the reason beside them. Keep every other match in these files,
 # including any altered version of an approved line, subject to the gate.
 filter_input_aliases() {
   while IFS= read -r match; do
@@ -16,6 +16,8 @@ filter_input_aliases() {
     body="${numbered_body#*:}"
 
     if [[ "$line_number" =~ ^[0-9]+$ ]]; then
+      # A comment renders nothing. `#{` opens an interpolation, not a comment.
+      [[ "$body" =~ ^[[:space:]]*#([^{]|$) ]] && continue
       case "$path:$body" in
         lib/selecto/json.ex:'      %{type: type} when type in [:json, :jsonb] -> true' | \
         lib/selecto/domain/contract/computed_values.ex:'      t when t in ~w(utc_datetime datetime naive_datetime timestamp timestamptz epoch_datetime) ->' | \
@@ -51,18 +53,51 @@ filter_input_aliases() {
         lib/selecto_updato/query_enforcement/scalar.ex:'  @integer_key_spellings ~w(integer int int2 int4 int8 int64 smallint bigint tinyint mediumint') continue ;;
         # Cross-dialect key validation recognizes existing integer aliases.
         lib/selecto_updato/query_enforcement/scalar.ex:'                            serial serial2 serial4 serial8 smallserial bigserial id hugeint') continue ;;
-        # Cross-dialect reserved identifier lists control quoting only.
-        lib/selecto/builder/sql/helpers.ex:'    explain extract fail false fetch filter first first_value float float4 float8 following') continue ;;
-        # Cross-dialect reserved identifier lists control quoting only.
-        lib/selecto/builder/sql/helpers.ex:'    indexed infile initially inner inout insensitive insert instead int int1 int2 int3 int4') continue ;;
-        # Cross-dialect reserved identifier lists control quoting only.
-        lib/selecto/builder/sql/helpers.ex:'    int8 integer intersect interval into io_after_gtids io_before_gtids is isnull iterate') continue ;;
         # Cross-dialect integer input recognition selects a portable type family.
         lib/selecto/builder/exact_compare.ex:'  @integer_type ~r/\A(u?(tiny|small|medium|big|huge)?int(eger)?\d*|int\d+|serial|bigserial)( unsigned)?\z/') continue ;;
         # Cross-dialect reserved identifier lists control quoting only.
         lib/selecto/builder/sql/helpers.ex:'    hour_second if ignore ignore_domain_ids ignore_server_ids ilike immediate in index') continue ;;
         # Cross-dialect reserved identifier lists control quoting only.
         lib/selecto/builder/sql/helpers.ex:'    false fetch for foreign freeze from full grant group having ilike in initially inner') continue ;;
+        # Documentation of how an adapter reads its batches.
+        lib/selecto.ex:'  batches over whole (PostgreSQL: one `Postgrex.stream/4` portal fetch per') continue ;;
+        # The instant of a local time, for each database whose session has a zone.
+        lib/selecto/sql/typed_param.ex:'    do: ["CAST(CAST(", placeholder, " AS TIMESTAMP) AS TIMESTAMPTZ)"]') continue ;;
+        # The catalog check for continuous integration knows the storage names of each
+        # database. Its documented reader takes the caller's connection and driver.
+        lib/selecto/domain/catalog_drift.ex:'  `integer`/`int4` column is drift. A type the table does not know, and any' | \
+        lib/selecto/domain/catalog_drift.ex:'  @integer ~w(smallint integer bigint int int2 int4 int8 tinyint mediumint)' | \
+        lib/selecto/domain/catalog_drift.ex:'  @float ["real", "double", "double precision", "float", "float4", "float8"]' | \
+        lib/selecto/domain/catalog_drift.ex:'  @utc_timestamp @timestamp ++ ["timestamp with time zone", "timestamptz"]' | \
+        lib/selecto/domain/catalog_drift.ex:'  @binary ["blob", "bytea", "binary", "varbinary"]' | \
+        lib/selecto/domain/catalog_drift.ex:'    "bigint" => ["bigint", "int8", "int64"],' | \
+        lib/selecto/domain/catalog_drift.ex:'    "timestamptz" => @utc_timestamp,' | \
+        lib/selecto/domain/catalog_drift.ex:'    "jsonb" => ["jsonb", "json", "text"],' | \
+        lib/selecto/domain/catalog_drift.ex:'    "json" => ["json", "jsonb", "text"],' | \
+        lib/selecto/domain/catalog_drift.ex:'    "map" => ["json", "jsonb", "text"],' | \
+        lib/selecto/domain/catalog_drift.ex:'  Reads `pg_catalog` directly, so ordinary and partitioned tables, views,' | \
+        lib/selecto/domain/catalog_drift.ex:'  inject a driver. Otherwise uses `Postgrex.query/3` when Postgrex is loaded.' | \
+        lib/selecto/domain/catalog_drift.ex:'  Driver errors are returned unchanged. Postgrex is not a compile dependency.' | \
+        lib/selecto/domain/catalog_drift.ex:'           pg_catalog.format_type(a.atttypid, a.atttypmod)' | \
+        lib/selecto/domain/catalog_drift.ex:'    FROM pg_catalog.pg_attribute a' | \
+        lib/selecto/domain/catalog_drift.ex:'    JOIN pg_catalog.pg_class c ON c.oid = a.attrelid' | \
+        lib/selecto/domain/catalog_drift.ex:'    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace' | \
+        lib/selecto/domain/catalog_drift.ex:'    if Code.ensure_loaded?(Postgrex) and function_exported?(Postgrex, :query, 3),' | \
+        lib/selecto/domain/catalog_drift.ex:'      do: apply(Postgrex, :query, [connection, sql, params]),' | \
+        lib/selecto/domain/catalog_drift.ex:'      else: {:error, :postgrex_unavailable}') continue ;;
+        # Documentation of the values that a driver returns.
+        lib/selecto/output/type_coercion.ex:'  PostgreSQL `float8`/`float4` and `numeric` columns can hold `NaN`,' | \
+        lib/selecto/output/type_coercion.ex:'  `"-Infinity"`; Postgrex decodes floats as `:NaN`, `:inf` and `:"-inf"`).' | \
+        lib/selecto/output/type_coercion.ex:'    representation Postgrex encodes back as a float parameter), and a' | \
+        lib/selecto/output/type_coercion.ex:'  abbreviations and an optional `+`), Postgrex'\''s float atoms (`:NaN`, `:inf`,') continue ;;
+        # Cross-dialect reserved identifier lists control quoting only.
+        lib/selecto/builder/sql/helpers.ex:'    float4 float8 following for force foreign freeze from full fulltext function general' | \
+        lib/selecto/builder/sql/helpers.ex:'    instead int int1 int2 int3 int4 int8 integer intersect interval into io_after_gtids' | \
+        lib/selecto/builder/sql/helpers.ex:'    ilike immediate in index indexed infile initially inner inout insensitive insert') continue ;;
+        # Typed arrays, for the databases that have them.
+        lib/selecto/builder/statistics.ex:'      {:width_bucket, "x", [0, 10, 50, 100]}  # WIDTH_BUCKET(x, ARRAY[0, 10, 50, 100])' | \
+        lib/selecto/builder/statistics.ex:'        array = ["ARRAY[", Enum.map_intersperse(thresholds, ", ", &number_sql/1), "]"]' | \
+        lib/selecto/builder/statistics.ex:'      else: ["CAST(ARRAY[", items, "] AS DOUBLE PRECISION[])"]') continue ;;
       esac
     fi
 

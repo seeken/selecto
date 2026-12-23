@@ -401,9 +401,16 @@ defmodule SelectoUpdato.PortableCommand do
 
   # The adapter compares the columns of the host's scope as they are stored. The
   # caller's own conditions on them keep the column's collation, as in a read:
-  # compared as stored, `!=` would reach more rows than the query shows.
-  defp put_caller_predicates(%Command{operation: type} = command, operation, contract, ctx, opts)
-       when type in [:update, :delete] do
+  # compared as stored, `!=` would reach more rows than the query shows, and an
+  # insert would refuse a row that it shows.
+  defp put_caller_predicates(command, operation, contract, ctx, opts) do
+    case guard_predicate(command) do
+      nil -> {:ok, command}
+      guard -> put_caller_predicates(command, guard, operation, contract, ctx, opts)
+    end
+  end
+
+  defp put_caller_predicates(command, guard, operation, contract, ctx, opts) do
     trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
     engine = Keyword.get(operation.opts || [], :engine_filters, [])
     required = List.wrap(map_value(operation.domain, :required_filters))
@@ -426,13 +433,14 @@ defmodule SelectoUpdato.PortableCommand do
          written = Enum.flat_map(written, &compiled_filter/1),
          {:ok, host} <- bind_filter_times(bound ++ conjuncts(host), operation, opts),
          {:ok, caller} <- bind_filter_times(written ++ conjuncts(read), operation, opts) do
-      all = conjuncts(command.predicate)
+      all = conjuncts(guard)
       exact = scope_fields(operation, contract)
 
+      # The admission of an insert compares every field as stored.
       caller =
         caller
         |> Enum.uniq()
-        |> Enum.filter(&(&1 in all and compares?(&1, exact)))
+        |> Enum.filter(&(&1 in all and (operation.type == :insert or compares?(&1, exact))))
 
       # Only beside every condition of the host.
       if Enum.any?(host, &(&1 not in all)),
@@ -441,8 +449,26 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  defp put_caller_predicates(command, _operation, _contract, _context, _opts),
-    do: {:ok, command}
+  # What limits the rows of a write: the row that an insert leaves, or those that
+  # an update or delete reaches.
+  defp guard_predicate(%Command{operation: type, predicate: predicate})
+       when type in [:update, :delete],
+       do: predicate
+
+  defp guard_predicate(%Command{metadata: %{insert_admission: %{predicate: predicate}}}),
+    do: predicate
+
+  defp guard_predicate(_command), do: nil
+
+  defp narrow_guard(command, []), do: command
+
+  defp narrow_guard(%Command{metadata: %{insert_admission: admission}} = command, predicates) do
+    admission = %{admission | predicate: {:and, [admission.predicate | predicates]}}
+    %{command | metadata: %{command.metadata | insert_admission: admission}}
+  end
+
+  defp narrow_guard(command, predicates),
+    do: %{command | predicate: {:and, [command.predicate | predicates]}}
 
   # A condition that the caller and the host spell differently holds in both ways.
   # Within :or it is told from the host's. An equality is narrower as the host's.
@@ -454,12 +480,8 @@ defmodule SelectoUpdato.PortableCommand do
         command
 
       caller ->
-        metadata = Map.put(command.metadata, :caller_predicates, caller)
-
-        predicate =
-          if shared == [], do: command.predicate, else: {:and, [command.predicate | shared]}
-
-        %{command | predicate: predicate, metadata: metadata}
+        command = narrow_guard(command, shared)
+        %{command | metadata: Map.put(command.metadata, :caller_predicates, caller)}
     end
   end
 

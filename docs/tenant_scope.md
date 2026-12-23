@@ -51,9 +51,11 @@ compiles with the server's collated comparison. A host that pins a site or
 scopes a tenantless domain with `Selecto.filter/2` and needs exact matching
 must use one of the mechanisms above.
 
-An update or delete compares the same way: the ordinary filters of
-`SelectoUpdato.filter/2` and of the query given to `SelectoUpdato.enforce_query/2`
-use the column's collation, and only host scope is exact. SQLite columns with a
+A write compares the same way: the ordinary filters of `SelectoUpdato.filter/2`
+and of the query given to `SelectoUpdato.enforce_query/2` use the column's
+collation, and only host scope is exact. This also decides whether an insert is
+inside its query. Where the caller and the host name the same condition, the
+host's stays exact. SQLite columns with a
 `COLLATE` clause behave the same.
 PostgreSQL columns with a nondeterministic collation are not compared exactly.
 

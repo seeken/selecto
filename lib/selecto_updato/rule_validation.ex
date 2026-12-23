@@ -950,7 +950,9 @@ defmodule SelectoUpdato.RuleValidation do
             end
           else
             CandidateState.materialize(
-              Keyword.get(opts, :candidate_state_provider),
+              opts
+              |> Keyword.get(:candidate_state_provider)
+              |> SelectoUpdato.DeclaredFlags.scoped_loader(opts),
               request,
               entries
             )

@@ -22,6 +22,8 @@ filter_input_aliases() {
       case "$path:$body" in
         lib/selecto_updato/query_enforcement/scalar.ex:'  @integer_key_spellings ~w(integer int int2 int4 int8 int64 smallint bigint tinyint mediumint' | \
         lib/selecto_updato/query_enforcement/scalar.ex:'                            serial serial2 serial4 serial8 smallserial bigserial id hugeint') continue ;;
+        # The databases whose session has a time zone, by name as elsewhere in the writer.
+        lib/selecto_updato/filter_times.ex:'  @zoned_backends [:postgresql, :duckdb]') continue ;;
       esac
     fi
     printf '%s\n' "$match"

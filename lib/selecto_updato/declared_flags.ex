@@ -187,7 +187,7 @@ defmodule SelectoUpdato.DeclaredFlags do
                 predicate_value(parent.predicate, parent_key)
 
             with {:ok, owner} <- resolve_owner(owner, parent, parent_key, loader, opts),
-                 {:ok, rows} <- scoped_rows(rows, request.scope_predicate, opts) do
+                 {:ok, rows} <- scoped_rows(rows, request.scope_predicate, revision, opts) do
               {:ok, %{state | rows: rows}, owner}
             end
 
@@ -318,9 +318,26 @@ defmodule SelectoUpdato.DeclaredFlags do
       ]
   end
 
-  defp scoped_rows(rows, nil, _opts), do: {:ok, rows}
+  @doc "`loader`, whose candidate rows are only those inside the request's scope."
+  def scoped_loader(loader, opts) when is_function(loader, 1) do
+    fn request ->
+      # Too many rows, or none that can be read, is for the caller to refuse.
+      with {:ok, %CandidateState{complete?: true, rows: rows} = state}
+           when is_list(rows) and length(rows) <= request.max_rows <- loader.(request),
+           {:ok, rows} <- scoped_rows(rows, request.scope_predicate, state.revision, opts) do
+        {:ok, %{state | rows: rows}}
+      end
+    end
+  end
 
-  defp scoped_rows(rows, scope, opts) do
+  def scoped_loader(loader, _opts), do: loader
+
+  defp scoped_rows(rows, nil, _revision, _opts), do: {:ok, rows}
+
+  # The loader read only the rows inside this scope, compared as they are stored.
+  defp scoped_rows(rows, scope, %{scope_predicate: scope}, _opts), do: {:ok, rows}
+
+  defp scoped_rows(rows, scope, _revision, opts) do
     columns = Keyword.get(opts, :collection_scope_columns, %{})
 
     Enum.reduce_while(rows, {:ok, []}, fn row, {:ok, kept} ->
