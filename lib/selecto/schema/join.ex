@@ -455,7 +455,7 @@ defmodule Selecto.Schema.Join do
           "#{id}_list",
           %{
             name: "#{name} List",
-            select: {:string_agg, "#{association.field}.#{tag_field}", ", "},
+            select: {:string_agg, "#{id}.#{tag_field}", ", "},
             group_by_format: fn {a, _id}, _def -> a end,
             # Aggregate fields typically aren't filterable
             filterable: false
@@ -534,13 +534,13 @@ defmodule Selecto.Schema.Join do
                 do:
                   {:coalesce,
                    [
-                     "#{association.field}.#{display_field}",
+                     "#{id}.#{display_field}",
                      if(parent == :selecto_root,
                        do: to_string(association.owner_key),
                        else: "#{parent}.#{association.owner_key}"
                      )
                    ]},
-                else: "#{association.field}.#{display_field}"
+                else: "#{id}.#{display_field}"
               ),
             group_by_format: fn {a, _id}, _def -> a end,
             filterable: true,
@@ -707,12 +707,12 @@ defmodule Selecto.Schema.Join do
       filters: make_filters(config),
       fields:
         Column.configure_columns(
-          association.field,
+          id,
           Selecto.Domain.ContractExport.public_fields(queryable),
           queryable,
           config
         ),
-      withheld_fields: Column.withheld_columns(association.field, queryable, config)
+      withheld_fields: Column.withheld_columns(id, queryable, config)
     }
     |> put_conditions(association)
   end
