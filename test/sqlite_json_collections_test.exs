@@ -133,6 +133,10 @@ defmodule Selecto.SQLiteJsonCollectionsTest do
            ]
 
     assert Jason.decode!(second) == [%{"id" => 4, "notes" => []}]
+
+    # An older SQLite gives the right rows without this, too.
+    {sql, _params} = Selecto.to_sql(query)
+    assert sql =~ "'notes', json("
   end
 
   defp rows(query) do

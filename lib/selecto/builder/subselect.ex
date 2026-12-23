@@ -377,6 +377,13 @@ defmodule Selecto.Builder.Subselect do
       ")"
     ]
 
+    # SQLite does not promise that a subquery's value keeps its JSON type, and
+    # from 3.54 it does not: json_object would hold the array as a string.
+    subquery =
+      if AdapterSupport.adapter_name(Map.get(selecto, :adapter)) == :sqlite,
+        do: ["json(", subquery, ")"],
+        else: subquery
+
     {[escape_string(child_key), ", ", subquery],
      child_params ++ correlation_params ++ additional_params ++ cursor_params ++ empty_params}
   end
