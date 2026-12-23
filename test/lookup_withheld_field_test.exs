@@ -113,6 +113,19 @@ defmodule Selecto.LookupWithheldFieldTest do
     for mark <- @marks, do: assert(%Selecto{} = configure!(withheld("owner.email", mark)))
   end
 
+  test "validation reports what configuring the domain refuses" do
+    invalid = fn domain ->
+      assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+      Enum.map(diagnostics.errors, & &1.code)
+    end
+
+    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(domain())
+
+    for mark <- @marks, mark != :hidden_fields do
+      assert :choice_source_redacted_field in invalid.(withheld("owner.name", mark)), "#{mark}"
+    end
+  end
+
   test "a lookup that names a withheld field is refused, however it is withheld" do
     for mark <- @marks do
       assert codes(withheld("title", mark)) == [:choice_source_redacted_field], "#{mark}"

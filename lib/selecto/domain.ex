@@ -576,10 +576,14 @@ defmodule Selecto.Domain do
   end
 
   defp version_1_result(normalized, diagnostics, []) do
-    if diagnostics.errors == [] do
+    # `Selecto.configure/3` refuses such a domain, so nothing may publish one.
+    errors =
+      diagnostics.errors ++ Selecto.Domain.LookupVisibility.errors(normalized.authored_domain)
+
+    if errors == [] do
       {:ok, normalized, diagnostics}
     else
-      {:error, diagnostics}
+      {:error, %{diagnostics | errors: errors}}
     end
   end
 

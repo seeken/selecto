@@ -31,6 +31,21 @@ defmodule Selecto.Domain.LookupVisibility do
     end
   end
 
+  @doc "The same errors as data. Wrong `redact_fields` are for `Redaction.errors/1`."
+  @spec errors(term()) :: [map()]
+  def errors(domain) when is_map(domain) do
+    case Redaction.normalize(domain) do
+      {:ok, domain} ->
+        for %{code: code, path: path, message: message} <- exposed(domain),
+            do: Core.error(code, path, message)
+
+      {:error, _errors} ->
+        []
+    end
+  end
+
+  def errors(_domain), do: []
+
   @doc "The domain without the lookups that name a withheld field, and what uses them."
   @spec drop(map()) :: map()
   def drop(domain) do

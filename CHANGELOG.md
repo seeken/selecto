@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed: `Selecto.Domain.validate/1` reports a lookup over a withheld field (`:choice_source_redacted_field`, `:co_domain_redacted_field`), as `Selecto.configure/3` does. Before, it answered `:ok`, so a domain could be published that no query could then use.
 - Fixed, security: a column that a query defines in the `:fields` option of `Selecto.join/3` or `Selecto.join_parameterize/4` cannot read a column the domain withholds. Before, `fields: %{"leak" => %{select: {:field, "ssn"}, ...}}` returned a redacted `ssn`, and so did a field of a declared join with `field: "ssn"`. The first now fails as `ssn` itself does (`Field 'ssn' not found`), the second raises `ArgumentError`. To show such a value, declare the column in the domain, as a computed or custom column. Computed and custom columns of the domain are unchanged.
 - Breaking refusal, security: `Selecto.Config.Overlay.merge/2` raises `ArgumentError` for a key of an overlay's `source` other than `associations`, for a section that is not a map, and for an overlay that is not a map. Before, they were dropped without an error, so `source: %{redact_fields: [:ssn]}` left `ssn` readable. Write `redact_fields` and `columns` as sections of the overlay itself.
 - Fixed, security: `redact_fields` and `hidden_fields` of an overlay's schema add to the base schema's list. Before, they took its place, so an overlay that withheld one more field showed those the base withheld.
