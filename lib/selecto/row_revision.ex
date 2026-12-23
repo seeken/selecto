@@ -159,6 +159,7 @@ defmodule Selecto.RowRevision do
           relation: M.map_value(contract.source, :source_table),
           predicate: predicate,
           context: context,
+          ownership: Keyword.get(opts, :record_state_ownership),
           fields: Enum.uniq([key | fields(contract.row_revision)])
         }
 

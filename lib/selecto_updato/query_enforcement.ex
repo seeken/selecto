@@ -171,10 +171,15 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   @doc false
   # What a host limits an engine by, for the writes that were not built from its
-  # query: every filter, and those that its children take.
-  @spec engine_limits(Selecto.t()) :: map()
-  def engine_limits(%Selecto{} = selecto) do
-    limits = host_limits(selecto)
+  # query: every filter, and those that its children take. `domain` is the write's.
+  # The filters that the engine's own domain requires limit a write to the same
+  # relation, also when the write was built from a domain without them.
+  @spec engine_limits(Selecto.t(), map() | nil) :: map()
+  def engine_limits(%Selecto{} = selecto, domain) do
+    own = List.wrap(map_value(domain, :required_filters))
+    source = map_value(domain, :source)
+    limits = (selecto |> domain_limits() |> on_relation(source)) -- own
+    limits = Enum.uniq(limits ++ host_limits(selecto))
 
     %{
       filters:
@@ -183,6 +188,39 @@ defmodule SelectoUpdato.QueryEnforcement do
       host_limits: limits
     }
   end
+
+  @doc false
+  # The filters that an engine's domain requires, with the relation they limit.
+  @spec domain_limits(Selecto.t()) :: {String.t() | nil, [Selecto.Types.filter()]}
+  def domain_limits(%Selecto{domain: domain}) do
+    {relation_key(map_value(domain, :source)), List.wrap(map_value(domain, :required_filters))}
+  end
+
+  @doc false
+  # Those filters for a write to `source`. A name without a schema may be any
+  # schema's, so it is taken as the same relation.
+  @spec on_relation({String.t() | nil, [Selecto.Types.filter()]}, map() | nil) ::
+          [Selecto.Types.filter()]
+  def on_relation({_relation, []}, _source), do: []
+
+  def on_relation({relation, filters}, source),
+    do: if(same_relation?(relation, relation_key(source)), do: filters, else: [])
+
+  defp same_relation?(nil, _other), do: false
+  defp same_relation?(_relation, nil), do: false
+
+  defp same_relation?(left, right) do
+    left == right or String.ends_with?(left, "." <> right) or
+      String.ends_with?(right, "." <> left)
+  end
+
+  # Some databases take names that differ in case alone as one table.
+  defp relation_key(source) when is_map(source) do
+    with name when not is_nil(name) <- relation(source),
+         do: name |> to_string() |> String.downcase()
+  end
+
+  defp relation_key(_source), do: nil
 
   @doc false
   # The bound tenant's own condition comes from the write's tenant context.
@@ -386,6 +424,9 @@ defmodule SelectoUpdato.QueryEnforcement do
   end
 
   defp repeatable_sources([]), do: :ok
+
+  defp repeatable_sources([{:refused, code, message} | _parts]),
+    do: {:error, Error.new(code, message, details: %{code: code})}
 
   defp repeatable_sources(parts) do
     error(

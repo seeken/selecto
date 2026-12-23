@@ -89,6 +89,10 @@ and supplies the trusted preparation function with a loader accepting either
 returning `%Selecto.Write.RecordState{}`. The record form names one scoped
 root update predicate and its required fields; PostgreSQL locks and loads
 exactly one root row before Updato merges stored values with submitted changes.
+For a nested child, the request's `ownership` names the parent's command, its key
+and the child's key to it. The loader must find the parent by that command's
+predicate first and look the child up under its key, or answer that no row matches:
+a child of any other parent is neither read nor locked.
 The adapter then validates the resulting portable command, batch, or graph
 against its capability report, executes it, installs committed effects, and
 commits or rolls back.

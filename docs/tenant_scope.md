@@ -352,6 +352,14 @@ from it: the domain's and the query's required filters and, like them, a
 or update that would leave one is refused and rolled back. An upsert under such a
 filter is refused.
 
+The `required_filters` of the engine's domain also limit a write that was built from
+another domain of the same table, as a step of `Multi`, a direct write or a nested
+row. A table named without its schema counts as the same one. If the write's domain
+does not have a column of such a filter, the write is refused.
+
+A query that guards a write with `enforce_query/3` is held to
+[the rule for the whole statement](#the-whole-statement), as a read is.
+
 In a nested write the same limits hold for each child relation that has the
 column: on the `tenant_field` that the child declares and on the column with the
 root's name, where it has both. A condition that reads other columns as well cannot
@@ -377,7 +385,9 @@ one value. They also limit every write of a batch and each direct write.
 
 A filter of `Selecto.Tenant.require_tenant_filter/2,3` limits each child that has
 its column; a child without it belongs to its parent. A new child has to name the
-column, or the write is refused with `:query_rule_not_evaluable`.
+column, or the write is refused with `:query_rule_not_evaluable`. Such a child is
+looked up together with its parent, at any depth: one of a parent that the write may
+not reach answers as a missing one does, and no data rule judges what it stores.
 
 A `host_filter/2` and the `required_filters` of a domain reach children only on the
 root's tenant columns, and there the same columns of a child as a bound tenant: the

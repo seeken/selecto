@@ -14,7 +14,7 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Rule.Evaluator
   alias Selecto.Rule.Legacy
-  alias Selecto.Write.{Command, Graph}
+  alias Selecto.Write.{Command, Graph, RecordRequest, RecordState}
   alias Selecto.Write.Graph.{Binding, Node, Row}
   alias SelectoUpdato.{DomainInput, Error, Operation, PortableCommand, QueryEnforcement}
 
@@ -503,7 +503,8 @@ defmodule SelectoUpdato.NestedGraph do
                %Operation{domain: value(spec, :domain)},
                child_contract,
                SelectoUpdato.WriteContract.relation_name(child_contract.source)
-             ),
+             )
+             |> put_ownership(parent_key, child_key),
              depth
            ) do
       {:ok, [node | descendant_nodes]}
@@ -720,11 +721,7 @@ defmodule SelectoUpdato.NestedGraph do
            child_opts =
              opts
              |> Keyword.put(:graph_bound_fields, [child_key])
-             |> Keyword.put(:record_state_ownership, %{
-               parent_command: Keyword.fetch!(opts, :candidate_parent_command),
-               parent_key: parent_key,
-               child_key: child_key
-             }),
+             |> put_ownership(parent_key, child_key),
            {:ok, command, _context} <-
              PortableCommand.compile_flat_internal(
                child_operation,
@@ -758,7 +755,12 @@ defmodule SelectoUpdato.NestedGraph do
           }
         }
 
-        nested_row = {row_id, row_path, command.operation, nested_payload, command}
+        held? =
+          semantic_operation == :upsert or not is_nil(child_operation.row_revision) or
+            (command.operation == :update and
+               SelectoUpdato.RuleValidation.requires_record_state?(:update, child_contract))
+
+        nested_row = {row_id, row_path, command.operation, nested_payload, command, held?}
         {:cont, {:ok, rows ++ [{row, nested_row}]}}
       else
         {:error, %Error{} = error} ->
@@ -769,17 +771,18 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp compile_descendants(nested_by_row, child_domain, child_contract, node_id, opts, depth) do
     Enum.reduce_while(nested_by_row, {:ok, []}, fn
-      {_row_id, _row_path, _operation, nested, _command}, {:ok, nodes}
+      {_row_id, _row_path, _operation, nested, _command, _held?}, {:ok, nodes}
       when map_size(nested) == 0 and map_size(child_contract.relationships) == 0 ->
         {:cont, {:ok, nodes}}
 
-      {row_id, row_path, operation, nested, command}, {:ok, nodes} ->
+      {row_id, row_path, operation, nested, command, held?}, {:ok, nodes} ->
         nested_opts =
           opts
           |> Keyword.put(:candidate_parent_command, command)
           |> Keyword.put(:collection_parent_field_types, field_types(child_contract))
 
         with {:ok, parent_key} <- primary_key(child_domain),
+             :ok <- if(held?, do: :ok, else: hold_owner(command, parent_key, opts)),
              {:ok, child_nodes} <-
                compile_relationships(
                  child_domain,
@@ -797,6 +800,44 @@ defmodule SelectoUpdato.NestedGraph do
         end
     end)
   end
+
+  defp put_ownership(opts, parent_key, child_key) do
+    Keyword.put(opts, :record_state_ownership, %{
+      parent_command: Keyword.fetch!(opts, :candidate_parent_command),
+      parent_key: parent_key,
+      child_key: child_key
+    })
+  end
+
+  # The rows below a stored child are found through its key. The child must first
+  # be known to belong to its own parent, or they would be read, and judged by a
+  # rule, for a row that the graph may not reach. A child whose own stored row was
+  # read, for a rule, a revision or an upsert, is known to belong to it.
+  defp hold_owner(%Command{operation: operation} = command, key, opts)
+       when operation in [:update, :delete] do
+    case Keyword.get(opts, :record_state_provider) do
+      nil ->
+        :ok
+
+      provider ->
+        request = %RecordRequest{
+          operation: :update,
+          relation: command.relation,
+          predicate: command.predicate,
+          context: Keyword.get(opts, :context) || %{},
+          fields: [to_string(key)],
+          ownership: Keyword.fetch!(opts, :record_state_ownership)
+        }
+
+        with {:error, %Selecto.Write.Error{} = error} <- provider.(request) do
+          {:error, Error.new(error.type, error.message, details: error.details)}
+        else
+          {:ok, %RecordState{}} -> :ok
+        end
+    end
+  end
+
+  defp hold_owner(_command, _key, _opts), do: :ok
 
   defp validate_nesting_depth(depth, _path) when depth <= @max_nesting_depth, do: :ok
 
@@ -928,7 +969,8 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   # The required filters of the engine's tenant are required filters of every
-  # child that is written, in any form that a query takes.
+  # child that is written, in any form that a query takes. Those of the engine's
+  # domain are required of a child on the same relation.
   # A collection that isn't written is only checked, for what can limit it.
   defp limit_by_engine(false, domain, contract, opts, path) do
     with {:error, _unbound} <- limit_by_engine(true, domain, contract, opts, path),
@@ -936,7 +978,14 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp limit_by_engine(true, domain, contract, opts, path) do
-    filters = Keyword.get(opts, :graph_engine_filters, [])
+    own = List.wrap(value(domain, :required_filters))
+
+    engine =
+      opts
+      |> Keyword.get(:graph_engine_domain, {nil, []})
+      |> QueryEnforcement.on_relation(contract.source)
+
+    filters = Enum.uniq(Keyword.get(opts, :graph_engine_filters, []) ++ (engine -- own))
 
     case filters |> PortableCommand.filter_columns() |> missing_fields(contract.source) do
       [] -> limit_domain(domain, contract, filters)

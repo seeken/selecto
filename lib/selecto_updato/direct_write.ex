@@ -85,7 +85,7 @@ defmodule SelectoUpdato.DirectWrite do
   # The host's limits on the target are checked against the columns' types, which
   # are read before the graph's transaction holds the connection.
   defp filtered_columns(domain, target) do
-    case SelectoUpdato.QueryEnforcement.engine_limits(target).filters do
+    case SelectoUpdato.QueryEnforcement.engine_limits(target, domain).filters do
       [] ->
         []
 

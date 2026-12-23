@@ -231,6 +231,38 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
     end
   end
 
+  describe "an association from the row's own primary key" do
+    test "to a tenant's primary key takes a missing row, but no other tenant's" do
+      expected = @customer_guard |> Map.put(:field, "id") |> Map.put(:presence, :optional)
+      assert [expected] == guards(insert(sharing_key(), %{id: 2}))
+      assert [expected] == guards(upsert(sharing_key(), %{id: 2, code: "B"}))
+    end
+
+    test "is not guarded where the tenants have their own rows of the key" do
+      pair = %{source_scope_key: :site_id, target_scope_key: :site_id}
+      assert [] == guards(insert(sharing_key(pair), %{id: 2}))
+
+      # Another pair says nothing about the tenants.
+      region = %{source_scope_key: :region_id, target_scope_key: :site_id}
+      row = %{id: 2, region_id: 10}
+      assert [%{presence: :optional}] = guards(insert(sharing_key(region), row))
+    end
+
+    test "is not guarded by another key of the target or beside the tenant's column" do
+      by_code = %{related_key: :name}
+      assert [] == guards(insert(sharing_key(by_code), %{id: 2}))
+
+      composite = put_in(sharing_key(), [:schemas, :customer, :primary_key], [:site_id, :id])
+      assert [] == guards(insert(composite, %{id: 2}))
+    end
+
+    defp sharing_key(keys \\ %{}) do
+      update_in(orders_domain(), [:source, :associations, :customer], fn association ->
+        association |> Map.put(:owner_key, :id) |> Map.merge(keys)
+      end)
+    end
+  end
+
   describe "an association with conditions to the target's primary key" do
     test "is guarded as the same association without them" do
       for filter <- @filters, variant <- [:association, :scope_keys] do

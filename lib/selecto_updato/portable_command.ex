@@ -74,6 +74,7 @@ defmodule SelectoUpdato.PortableCommand do
       :collection_delete_missing,
       :graph_root_tenant,
       :graph_engine_filters,
+      :graph_engine_domain,
       :graph_limits,
       :rule_candidate_types,
       :rule_candidate_relation,
@@ -3173,11 +3174,17 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # The owner key of a direct to-one association references the target row.
-  # Not guarded: the row's own primary key (a reverse has-one), a to-many,
-  # `through` or values-backed association, a filtered lookup by a key that is
-  # not the target's primary key, a field a declared foreign key already
-  # covers, and a null reference, which names no parent. A nested
-  # child's parent key is bound later and is never an assignment here.
+  # Not guarded: a to-many, `through` or values-backed association, a filtered
+  # lookup by a key that is not the target's primary key, a field a declared
+  # foreign key already covers, and a null reference, which names no parent. A
+  # nested child's parent key is bound later and is never an assignment here.
+  #
+  # The row's own primary key may be the target's as well. Which of the two rows
+  # comes first is not known (the target may be a has-one that is written later),
+  # so the guard takes a missing target but none outside the tenants that the write
+  # may refer to (`presence: :optional`). An association that pairs the two tenant
+  # columns says that the key is each tenant's own, and has no guard. By any other
+  # key of the target, the row is the one that is referred to, and has no guard.
   defp association_reference_guards(declared, operation, contract, assignments, context) do
     schemas =
       case Core.map_value(operation.domain, :schemas) do
@@ -3193,6 +3200,13 @@ defmodule SelectoUpdato.PortableCommand do
       tenant_field:
         get_in(contract.scope, [:tenant, :field]) ||
           Core.map_value(contract.source, :tenant_field),
+      tenant_fields:
+        [
+          get_in(contract.scope, [:tenant, :field]),
+          Core.map_value(contract.source, :tenant_field)
+        ]
+        |> Enum.filter(&field_name?/1)
+        |> Enum.map(&field_id/1),
       primary_keys:
         contract.source
         |> Core.map_value(:primary_key)
@@ -3221,12 +3235,15 @@ defmodule SelectoUpdato.PortableCommand do
     with :ok <- one_target_per_field(references, contract, context) do
       references
       |> Enum.reduce_while({:ok, []}, fn
-        %{value: value, field: field}, _guards when elem(value, 0) != :literal ->
-          {:halt, unguarded_foreign_key(field)}
-
-        reference, {:ok, guards} ->
+        %{value: value} = reference, {:ok, guards} ->
           reference = Map.drop(reference, [:value, :conditional?])
-          association_guard_step(reference, operation, contract, context, guards)
+          guarded = association_guard_step(reference, operation, contract, context, guards)
+
+          # A computed value has no guard. The row's own key needs none without a tenant.
+          if elem(value, 0) == :literal or
+               (reference[:presence] == :optional and guarded == {:cont, {:ok, guards}}),
+             do: guarded,
+             else: {:halt, unguarded_foreign_key(reference.field)}
       end)
       |> case do
         {:ok, guards} -> {:ok, Enum.reverse(guards)}
@@ -3242,6 +3259,7 @@ defmodule SelectoUpdato.PortableCommand do
   # limits has no such guard.
   defp one_target_per_field(references, contract, context) do
     references
+    |> Enum.reject(&(&1[:presence] == :optional))
     |> Enum.group_by(& &1.field)
     |> Enum.sort()
     |> Enum.find_value(:ok, fn {field, references} ->
@@ -3274,33 +3292,62 @@ defmodule SelectoUpdato.PortableCommand do
 
     with true <- field_name?(owner_key) and field_name?(related_key),
          field = field_id(owner_key),
-         false <- declared?(declared, root, field, association) or field in root.primary_keys,
+         false <- declared?(declared, root, field, association),
          %{value: value} when value != {:literal, nil} <- assignment_for(assignments, field),
          false <- is_nil(table) or not is_nil(Core.map_value(association, :through)),
          false <- values_backed?(association, target),
          key? = references_primary_key?(association, target, table, root, schemas),
          false <- conditional?(association) and not key?,
-         :one <- association_cardinality(association, target, related_key, key?) do
-      %{
+         :one <- association_cardinality(association, target, related_key, key?),
+         tenancy =
+           if(table == :undeclared,
+             do: :undeclared_relation,
+             else: association_tenancy(association, target, table, root)
+           ),
+         own_key? = field in root.primary_keys,
+         true <-
+           not own_key? or
+             (shared_key?(related_key, target, table, tenancy, root, schemas) and
+                not key_per_tenant?(association, target, root)) do
+      reference = %{
         field: field,
         value: value,
         relation: to_string(table),
         target_field: field_id(related_key),
-        tenancy:
-          if(table == :undeclared,
-            do: :undeclared_relation,
-            else: association_tenancy(association, target, table, root)
-          ),
+        tenancy: tenancy,
         relation_name: to_string(Core.map_value(association, :table)),
         conditional?: conditional?(association),
         pair: scope_pair(association, assignments)
       }
+
+      if own_key?, do: Map.put(reference, :presence, :optional), else: reference
     else
       _not_a_reference -> nil
     end
   end
 
   defp association_reference(_association, _schemas, _declared, _root, _assignments), do: nil
+
+  # Whether a row's primary key is alone the primary key of a target with tenants.
+  # Beside the tenant's column, it names another row for each tenant.
+  defp shared_key?(related_key, target, table, {:tenant, _field}, root, schemas) do
+    target = reference_target(target, table, root, schemas)
+    key = (is_map(target) && Core.map_value(target, :primary_key)) || :id
+    to_string(table) != root.relation and primary_key?(related_key, %{primary_key: key}, nil)
+  end
+
+  defp shared_key?(_related_key, _target, _table, _tenancy, _root, _schemas), do: false
+
+  # An authored pair of the two tenant columns says that each tenant has its own
+  # rows of the key, so another tenant's row of that key is not the one meant.
+  defp key_per_tenant?(association, target, root) do
+    source = Core.map_value(association, :source_scope_key)
+    paired = Core.map_value(association, :target_scope_key)
+    tenant = is_map(target) && Core.map_value(target, :tenant_field)
+
+    field_name?(source) and field_name?(paired) and field_name?(tenant) and
+      field_id(source) in root.tenant_fields and field_id(paired) == field_id(tenant)
+  end
 
   # A declared foreign key settles the reference, unless it names no tenant and an
   # association without conditions pairs the row with the referenced one.

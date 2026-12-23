@@ -35,7 +35,7 @@ defmodule SelectoUpdato.Executor do
   @spec bind_engine_tenant(Operation.t(), Selecto.t(), keyword()) ::
           {:ok, Operation.t(), keyword()} | {:error, Error.t()}
   def bind_engine_tenant(%Operation{} = operation, %Selecto{} = selecto, opts) do
-    limits = QueryEnforcement.engine_limits(selecto)
+    limits = QueryEnforcement.engine_limits(selecto, operation.domain)
 
     with :ok <- SelectoUpdato.Tenant.ensure_options_bind(operation, opts),
          :ok <- QueryEnforcement.same_db_context(operation, selecto),
@@ -47,7 +47,11 @@ defmodule SelectoUpdato.Executor do
       engine = Selecto.Tenant.tenant(selecto) || %{}
       filters = List.wrap(Map.get(engine, :required_filters))
 
-      {:ok, limit_by_engine(operation, limits), Keyword.put(opts, :graph_engine_filters, filters)}
+      {:ok, limit_by_engine(operation, limits),
+       Keyword.merge(opts,
+         graph_engine_filters: filters,
+         graph_engine_domain: QueryEnforcement.domain_limits(selecto)
+       )}
     end
   end
 

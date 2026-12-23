@@ -77,13 +77,16 @@ defmodule SelectoUpdato.QueryEnforcement.RowSources do
     :host_exact_bytes
   ]
 
+  @tenant_codes [:missing_tenant_scope, :tenant_scope_mismatch]
+
   # The parts that limit the rows of a read, with the joins that its columns need.
-  @spec read(Selecto.t()) :: [String.t()]
+  # A query that a read refuses for its tenants gives that refusal instead.
+  @spec read(Selecto.t()) :: [String.t() | {:refused, atom(), String.t()}]
   def read(%Selecto{} = selecto) do
     parts = parts(selecto)
 
     # Those that its columns and order need are known once it is compiled.
-    if parts == [] and configured(selecto) != %{},
+    if parts == [] and (configured(selecto) != %{} or nests?(selecto)),
       do: read_joins(selecto),
       else: parts ++ joined(selecto, active_joins(selecto))
   end
@@ -251,13 +254,37 @@ defmodule SelectoUpdato.QueryEnforcement.RowSources do
   defp operands(field, selecto) when is_binary(field), do: selector(field, selecto)
   defp operands(_value, _selecto), do: []
 
+  # The queries that it nests limit no row, but each reads for a tenant.
+  defp nests?(%Selecto{set: set}) do
+    Enum.any?([:ctes, :lateral_joins], &(List.wrap(set[&1]) != [])) or
+      Enum.any?([:selected, :filtered, :required_filters, :order_by], &query?(set[&1]))
+  end
+
+  defp query?(%Selecto{}), do: true
+  defp query?(%_{}), do: false
+  defp query?(%{} = map), do: map |> Map.values() |> query?()
+  defp query?(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> query?()
+  defp query?([head | tail]), do: query?(head) or query?(tail)
+  defp query?(_value), do: false
+
   defp read_joins(selecto) do
     {_iodata, _aliases, joins} = Selecto.Builder.Sql.build_iodata_with_joins(selecto, [])
     joined(selecto, joins)
   rescue
-    error in [Selecto.Error, ScopeRefusal, ArgumentError, RuntimeError] ->
-      ["a part that can't be compiled (#{Exception.message(error)})"]
+    error in Selecto.PolicyViolation ->
+      [{:refused, error.type, error.message}]
+
+    error in ScopeRefusal ->
+      if error.reason in @tenant_codes,
+        do: [{:refused, error.reason, error.message}],
+        else: uncompiled(error)
+
+    error in [Selecto.Error, ArgumentError, RuntimeError] ->
+      uncompiled(error)
   end
+
+  defp uncompiled(error),
+    do: ["a part that can't be compiled (#{Exception.message(error)})"]
 
   defp joined(selecto, joins) do
     configured = configured(selecto)

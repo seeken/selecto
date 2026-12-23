@@ -1439,6 +1439,23 @@ conditions by any other key, such as the price in effect on a date, is a lookup
 and is not guarded. For the guard, an association that declares no `cardinality`
 is to-one when its related key is the primary key in either of these senses.
 
+An owner key that is the row's own primary key, as where a profile has the `id` of
+its user, is guarded too when the related key alone is the primary key of a target
+with a `tenant_field`. Either row can come first, so the target may be missing, but
+one of another tenant refuses the write with `cardinality_mismatch`. Where tenants
+have their own rows of one key, as in tables keyed by `[:tenant_id, :id]`, say so
+with a pair of the two tenant columns, and the key is not guarded:
+
+```elixir
+user: %{
+  queryable: :users,
+  owner_key: :id,
+  related_key: :id,
+  source_scope_key: :tenant_id,
+  target_scope_key: :tenant_id
+}
+```
+
 A tenant's write to a field whose associations lead to several relations, at
 least one of them under conditions, fails with `foreign_key_relation_ambiguous`
 until `constraints.foreign_keys` declares the field; then only the declaration
