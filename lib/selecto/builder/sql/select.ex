@@ -2598,10 +2598,16 @@ defmodule Selecto.Builder.Sql.Select do
 
       sub ->
         # For other selector types, process recursively
-        selecto
-        |> Selecto.Policy.Functions.trusted_domain_select()
-        |> Provenance.declared_body()
-        |> prep_selector(sub, retarget_aliases)
+        # A column that the query defined (`Selecto.join/3`, `:fields`) has no
+        # more rights than the query.
+        selecto = Selecto.Policy.Functions.trusted_domain_select(selecto)
+
+        selecto =
+          if Map.get(conf, :defined_by_query),
+            do: selecto,
+            else: Provenance.declared_body(selecto)
+
+        prep_selector(selecto, sub, retarget_aliases)
     end
   end
 
