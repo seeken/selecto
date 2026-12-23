@@ -131,23 +131,14 @@ defmodule SelectoUpdato do
 
     (Selecto.required_filters(engine) ++ host)
     |> Enum.uniq()
-    |> SelectoUpdato.QueryEnforcement.without_bound_tenant(engine)
+    |> SelectoUpdato.Limits.Source.without_bound_tenant(engine)
   end
 
   defp enforce_engine_scope(operation, engine, required) do
     evidence =
-      engine
-      |> SelectoUpdato.QueryEnforcement.capture(host_scope: true)
-      |> Map.merge(%{
-        filters: required,
-        held: required,
-        host_scope_filters: required,
-        row_sources: []
-      })
-      # They are the engine's, not this write's own scope.
-      |> Map.put(:scope_filters, Selecto.Tenant.engine_filters(engine))
+      SelectoUpdato.QueryEnforcement.capture(engine, host_scope: :engine, conditions: required)
 
-    %{operation | query_enforcement: evidence}
+    %{operation | query_enforcement: %{evidence | row_sources: []}}
   end
 
   @doc "Start an engine-bound named action using native planning and authorization."

@@ -4,7 +4,7 @@ defmodule SelectoUpdato.Executor do
   alias Selecto.Domain.WriteContract, as: DomainWriteContract
   alias Selecto.Write.SharedContract
   alias Selecto.Write.UniqueKeys
-  alias SelectoUpdato.{Error, GovernedWrite, Operation, PortableCommand, QueryEnforcement}
+  alias SelectoUpdato.{Error, GovernedWrite, Limits, Operation, PortableCommand, QueryEnforcement}
 
   @execute_event [:selecto_updato, :execute]
   @dry_run_event [:selecto_updato, :dry_run]
@@ -35,23 +35,20 @@ defmodule SelectoUpdato.Executor do
   @spec bind_engine_tenant(Operation.t(), Selecto.t(), keyword()) ::
           {:ok, Operation.t(), keyword()} | {:error, Error.t()}
   def bind_engine_tenant(%Operation{} = operation, %Selecto{} = selecto, opts) do
-    limits = QueryEnforcement.engine_limits(selecto, operation.domain)
+    limits = Limits.Source.engine(selecto, operation.domain)
+    filters = Limits.at(limits, :match)
 
     with :ok <- SelectoUpdato.Tenant.ensure_options_bind(operation, opts),
          :ok <- QueryEnforcement.same_db_context(operation, selecto),
          {:ok, opts} <- engine_tenant_opts(operation, selecto, opts),
          :ok <- required_tenant(operation, selecto, opts),
-         definitions = QueryEnforcement.field_definitions(limits.filters, selecto),
-         :ok <- QueryEnforcement.same_fields(definitions, limits.filters, operation.domain),
+         definitions = QueryEnforcement.field_definitions(filters, selecto),
+         :ok <- QueryEnforcement.same_fields(definitions, filters, operation.domain),
          {:ok, limits} <- bindable_tenant(operation, selecto, limits, opts) do
-      engine = Selecto.Tenant.tenant(selecto) || %{}
-      filters = List.wrap(Map.get(engine, :required_filters))
+      limits = Limits.bind_engine(operation.limits, limits, Limits.guards(operation))
 
-      {:ok, limit_by_engine(operation, limits),
-       Keyword.merge(opts,
-         graph_engine_filters: filters,
-         graph_engine_domain: QueryEnforcement.domain_limits(selecto)
-       )}
+      {:ok, %{operation | limits: limits},
+       Keyword.put(opts, :graph_limits, Limits.Source.graph(selecto))}
     end
   end
 
@@ -82,7 +79,7 @@ defmodule SelectoUpdato.Executor do
 
           case unbound_tenant(operation, limits, governed?, field, id) do
             :ok -> {:cont, {:ok, limits}}
-            {:limit, filter} -> {:cont, {:ok, %{limits | filters: limits.filters ++ [filter]}}}
+            {:limit, filter} -> {:cont, {:ok, Limits.tenant(limits, filter)}}
             error -> {:halt, error}
           end
 
@@ -93,7 +90,7 @@ defmodule SelectoUpdato.Executor do
   end
 
   defp unbound_tenant(operation, limits, governed?, field, id) do
-    {sets, _rest} = Selecto.Tenant.column_conditions(limits.filters, field)
+    {sets, _rest} = Selecto.Tenant.column_conditions(Limits.at(limits, :match), field)
 
     cond do
       not root_column?(operation, field) and
@@ -176,32 +173,6 @@ defmodule SelectoUpdato.Executor do
         %{} = scope -> Map.get(scope, :field, :tenant_id)
         _none -> nil
       end
-  end
-
-  defp put_kept(opts, []), do: opts
-  defp put_kept(opts, fields), do: Keyword.put(opts, :kept_fields, fields)
-
-  defp limit_by_engine(operation, limits) do
-    # What the guarding queries already hold the write to. An equal filter of the
-    # caller's is not among their host limits.
-    evidence = Map.merge(%{filters: [], host_limits: []}, operation.query_enforcement || %{})
-    applied = Enum.filter(evidence.host_limits, &(&1 in evidence.filters))
-    # Also where the write's own conditions are the same.
-    operation = %{operation | opts: put_kept(operation.opts || [], limits.kept_fields)}
-
-    case limits.filters -- applied do
-      [] ->
-        operation
-
-      missing ->
-        opts =
-          operation.opts
-          |> Keyword.put(:engine_filters, missing)
-          |> Keyword.put(:engine_limits, limits)
-          |> Keyword.update(:trusted_required_filters, missing, &Enum.uniq(&1 ++ missing))
-
-        %{operation | opts: opts}
-    end
   end
 
   @doc false

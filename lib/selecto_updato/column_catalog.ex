@@ -134,7 +134,7 @@ defmodule SelectoUpdato.ColumnCatalog do
   # Only inserts reach the portable candidate check.
   defp needs_catalog?(%Operation{type: :insert} = operation) do
     not is_nil(operation.query_enforcement) or
-      Keyword.get(operation.opts || [], :engine_filters, []) != [] or
+      SelectoUpdato.Limits.at(operation.limits, :match) != [] or
       (map_value(operation.domain, :required_filters) || []) != []
   end
 

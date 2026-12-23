@@ -16,7 +16,7 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Rule.Legacy
   alias Selecto.Write.{Command, Graph, RecordRequest, RecordState}
   alias Selecto.Write.Graph.{Binding, Node, Row}
-  alias SelectoUpdato.{DomainInput, Error, Operation, PortableCommand, QueryEnforcement}
+  alias SelectoUpdato.{DomainInput, Error, Limits, Operation, PortableCommand, QueryEnforcement}
 
   @max_nesting_depth 32
 
@@ -90,6 +90,7 @@ defmodule SelectoUpdato.NestedGraph do
            field_types: field_types(contract),
            metadata: %{operation: operation.type}
          },
+         root_filters = PortableCommand.graph_tenant_filters(root_operation, contract),
          graph_opts =
            opts
            |> Keyword.put(:context, context)
@@ -99,9 +100,10 @@ defmodule SelectoUpdato.NestedGraph do
              :graph_root_tenant,
              PortableCommand.graph_root_tenant(root_operation, context, known)
            )
-           |> Keyword.put(
-             :graph_tenant_filters,
-             PortableCommand.graph_tenant_filters(root_operation, contract)
+           |> Keyword.update(
+             :graph_limits,
+             %Limits.Graph{root_filters: root_filters},
+             &%{&1 | root_filters: root_filters}
            )
            |> limit_children(root_operation, contract, nil),
          {:ok, child_nodes} <-
@@ -943,10 +945,8 @@ defmodule SelectoUpdato.NestedGraph do
 
     if unbound == [] do
       child = Enum.reduce(filters, child, &SelectoUpdato.Tenant.require_tenant_filter(&2, &1))
-      applied = Keyword.get(child.opts || [], :trusted_required_filters, [])
-      trusted = Enum.uniq(applied ++ filters ++ Keyword.get(opts, :graph_engine_filters, []))
-
-      {:ok, %{child | opts: Keyword.put(child.opts || [], :trusted_required_filters, trusted)}}
+      trusted = filters ++ graph_limits(opts).tenant_filters
+      {:ok, %{child | limits: Limits.trust(child.limits, trusted, :context)}}
     else
       unbound_child(unbound, path)
     end
@@ -962,7 +962,7 @@ defmodule SelectoUpdato.NestedGraph do
     SelectoUpdato.Tenant.ensure_required_tenant(
       domain,
       [context, SelectoUpdato.Tenant.execution_context_tenant(context)],
-      Keyword.get(opts, :graph_engine_filters, []) ++
+      graph_limits(opts).tenant_filters ++
         SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts),
       SelectoUpdato.WriteContract.relation_name(contract.source)
     )
@@ -980,17 +980,16 @@ defmodule SelectoUpdato.NestedGraph do
   defp limit_by_engine(true, domain, contract, opts, path) do
     own = List.wrap(value(domain, :required_filters))
 
-    limits = Keyword.get(opts, :graph_engine_domain, {nil, [], []})
-    engine = QueryEnforcement.on_relation(limits, contract.source)
-    host = Keyword.get(opts, :graph_engine_filters, [])
-    kept = QueryEnforcement.kept_fields(limits, contract.source, host)
-    filters = Enum.uniq(host ++ (engine -- own))
+    {filters, kept} = Limits.Source.for_child(graph_limits(opts), contract.source, own)
 
     case filters |> PortableCommand.filter_columns() |> missing_fields(contract.source) do
       [] -> limit_domain(domain, contract, filters, kept)
       unbound -> unbound_child(unbound, path)
     end
   end
+
+  # A graph that is compiled without an engine has none of an engine's limits.
+  defp graph_limits(opts), do: Keyword.get(opts, :graph_limits, %Limits.Graph{})
 
   defp missing_fields(names, source) do
     fields = source |> ContractCore.relation_fields() |> Enum.map(&to_string/1)
@@ -1266,12 +1265,12 @@ defmodule SelectoUpdato.NestedGraph do
     context = Keyword.fetch!(opts, :context)
     tenant = PortableCommand.graph_tenant_limits(operation, contract, context)
     limits = {tenant, PortableCommand.graph_host_limits(operation, contract), relation}
-    Keyword.update(opts, :graph_limits, [limits], &(&1 ++ [limits]))
+    Keyword.update!(opts, :graph_limits, &%{&1 | parents: &1.parents ++ [limits]})
   end
 
   defp limit_references(operation, opts) do
-    above = for {_tenant, host, _relation} <- Keyword.fetch!(opts, :graph_limits), do: host
-    %{operation | opts: Keyword.put(operation.opts, :limits_above, above)}
+    above = for {_tenant, host, _relation} <- graph_limits(opts).parents, do: host
+    %{operation | limits: %{operation.limits | above: above}}
   end
 
   # The limits of each parent above on its tenant columns are required filters of
@@ -1299,8 +1298,7 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp carried_limits(contract, opts, path) do
-    opts
-    |> Keyword.fetch!(:graph_limits)
+    graph_limits(opts).parents
     |> flat_map_ok(fn {tenant, _host, _relation} ->
       with {:error, column} <- PortableCommand.carry_tenant_limits(tenant, contract),
            do: unbound_limit([column], path)
@@ -1320,8 +1318,7 @@ defmodule SelectoUpdato.NestedGraph do
   defp carried_filters(contract, opts, path) do
     fields = contract.source |> ContractCore.relation_fields() |> Enum.map(&to_string/1)
 
-    opts
-    |> Keyword.fetch!(:graph_tenant_filters)
+    graph_limits(opts).root_filters
     |> Enum.reduce_while({:ok, []}, fn {filter, columns}, {:ok, carried} ->
       case {columns -- fields, columns} do
         {[], _columns} -> {:cont, {:ok, carried ++ [filter]}}
@@ -1346,8 +1343,7 @@ defmodule SelectoUpdato.NestedGraph do
   # Without any, a trusted filter that allows only some ids of the column holds
   # the child, together with the host's. Anything else is refused.
   defp tenant_of_child(contract, limits, filters, opts, path) do
-    opts
-    |> Keyword.fetch!(:graph_limits)
+    graph_limits(opts).parents
     |> flat_map_ok(fn {_tenant, host, relation} ->
       tenant_under(host, relation, contract, limits, filters, opts, path)
     end)
@@ -1358,7 +1354,7 @@ defmodule SelectoUpdato.NestedGraph do
 
     trusted =
       SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts) ++
-        Keyword.get(opts, :graph_engine_filters, [])
+        graph_limits(opts).tenant_filters
 
     # The trusted filters reach the child by themselves.
     host = host -- Enum.flat_map(trusted, &PortableCommand.conjuncts/1)

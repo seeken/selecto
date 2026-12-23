@@ -42,7 +42,10 @@ defmodule SelectoUpdato.OperationTest do
 
     operation = Operation.new(%{}) |> Operation.enforce_query(selecto)
 
-    assert operation.query_enforcement.filters == [{"status", "active"}]
+    assert SelectoUpdato.Limits.at(operation.query_enforcement.limits, :match) == [
+             {"status", "active"}
+           ]
+
     assert operation.query_enforcement.source.relation == "items"
     assert operation.query_enforcement.source.primary_key == :id
     assert operation.query_enforcement.source.fingerprint == "sha256:items"

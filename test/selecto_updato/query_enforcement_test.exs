@@ -289,7 +289,7 @@ defmodule SelectoUpdato.QueryEnforcementTest do
 
     for engine <- [%Selecto{adapter: SQLiteAdapter, set: %{}}, query([], other)] do
       assert {:ok, limited, _opts} = bind.(engine)
-      assert limited.opts[:engine_filters] == [{"status", "active"}]
+      assert SelectoUpdato.Limits.at(limited.limits, :match) == [{"status", "active"}]
     end
 
     assert {:error, %Error{details: %{code: :query_source_mismatch}}} = bind.(query([], retyped))

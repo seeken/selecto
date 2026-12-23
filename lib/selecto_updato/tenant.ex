@@ -8,7 +8,7 @@ defmodule SelectoUpdato.Tenant do
   governed declared-schema domain for schema-scoped writes.
   """
 
-  alias SelectoUpdato.{Operation, WriteContract}
+  alias SelectoUpdato.{Limits, Operation, WriteContract}
 
   @default_tenant_field "tenant_id"
 
@@ -187,7 +187,7 @@ defmodule SelectoUpdato.Tenant do
   # it). The compiler refuses such a write rather than drop them.
   @spec unapplied_required_filters(Operation.t(), keyword()) :: [term()]
   def unapplied_required_filters(%Operation{} = operation, opts) when is_list(opts) do
-    applied = Keyword.get(operation.opts || [], :trusted_required_filters, [])
+    applied = Limits.at(operation.limits, :store)
 
     operation
     |> tenant_context(opts)
@@ -713,22 +713,13 @@ defmodule SelectoUpdato.Tenant do
         require_tenant_filter(acc, filter)
       end)
 
-    # Trusted required filters may pin a two-column domain's sites; caller filters on the operation never do.
-    trusted =
-      Keyword.get(operation.opts || [], :trusted_required_filters, []) ++ required_filters
-
     # The filters the scope added, which a planned action's grant was issued
     # before (ActionAuthorization.operation_fingerprint/1 leaves them out).
-    added =
-      Keyword.get(operation.opts || [], :scope_filters, []) ++
-        Enum.reject(operation.filters || [], &(&1 in before))
+    added = Enum.reject(operation.filters || [], &(&1 in before))
 
-    opts =
-      (operation.opts || [])
-      |> Keyword.put(:trusted_required_filters, Enum.uniq(trusted))
-      |> Keyword.put(:scope_filters, Enum.uniq(added))
-
-    %{operation | opts: opts}
+    # Trusted required filters may pin a two-column domain's sites; caller filters on the operation never do.
+    limits = operation.limits |> Limits.trust(required_filters, :context) |> Limits.add(added)
+    %{operation | limits: limits}
   end
 
   defp apply_trusted_context_filter(%Operation{} = operation, scope, context, opts) do

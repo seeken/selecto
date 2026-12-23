@@ -54,20 +54,14 @@ defmodule Selecto.HostBindings do
                 if mode == "owner" do
                   pin = {field, value}
 
-                  opts =
-                    Keyword.update(
-                      op.opts || [],
-                      :trusted_required_filters,
-                      [pin],
-                      &Enum.uniq(&1 ++ [pin])
-                    )
+                  limits = SelectoUpdato.Limits.trust(op.limits, [pin], :owner)
 
                   filters =
                     if op.type in [:update, :delete],
                       do: (op.filters || []) ++ [pin],
                       else: op.filters
 
-                  %{op | filters: filters, opts: opts}
+                  %{op | filters: filters, limits: limits}
                 else
                   op
                 end

@@ -98,10 +98,12 @@ defmodule SelectoUpdato.OperatorFilterPredicateTest do
 
     operation = %{
       operation
-      | opts:
-          Keyword.put(operation.opts || [], :trusted_required_filters, [
-            {"day", {:between, "2024-01-01", "2024-01-03"}}
-          ])
+      | limits:
+          SelectoUpdato.Limits.trust(
+            operation.limits,
+            [{"day", {:between, "2024-01-01", "2024-01-03"}}],
+            :context
+          )
     }
 
     assert {:ok, %Command{metadata: metadata}, _context} = PortableCommand.compile(operation)

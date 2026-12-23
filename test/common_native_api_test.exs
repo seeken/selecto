@@ -92,8 +92,9 @@ defmodule SelectoUpdato.CommonNativeApiTest do
   test "only required engine filters can establish independent host scope" do
     engine = Selecto.require_tenant_filter(engine(), "site_id", 42)
     operation = Selecto.write(engine)
-    assert operation.query_enforcement.filters == [{"site_id", 42}]
-    assert operation.query_enforcement.host_scope_filters == [{"site_id", 42}]
+    limits = operation.query_enforcement.limits
+    assert SelectoUpdato.Limits.at(limits, :match) == [{"site_id", 42}]
+    assert SelectoUpdato.Limits.trusted(limits) == [{"site_id", 42}]
 
     error =
       assert_raise Selecto.Error, fn ->

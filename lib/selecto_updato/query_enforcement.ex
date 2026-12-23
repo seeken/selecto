@@ -2,13 +2,12 @@ defmodule SelectoUpdato.QueryEnforcement do
   @moduledoc false
 
   alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Domain.{WriteContract, WriteScope}
+  alias Selecto.Domain.WriteContract
   alias SelectoUpdato.ColumnCatalog
-  alias SelectoUpdato.{Error, FilterTimes, Operation}
+  alias SelectoUpdato.{Error, FilterTimes, Limits, Operation}
   alias SelectoUpdato.QueryEnforcement.{RowSources, Scalar}
 
   @comparison_operators [:eq, :neq, :gt, :gte, :lt, :lte]
-  @typep domain_limits :: {String.t() | nil, [Selecto.Types.filter()], [String.t()]}
 
   @deferrable [:not_evaluable_in_process, :untyped_candidate_value, :untyped_predicate_value]
 
@@ -31,33 +30,18 @@ defmodule SelectoUpdato.QueryEnforcement do
     domain = selecto.domain || %{}
     source = map_value(domain, :source) || %{}
     filters = filters(selecto, opts)
-    required = required_by_tenant(selecto)
-    limits = host_limits(selecto)
-    tenant = Selecto.Tenant.engine_filters(selecto)
-    host_scope? = Keyword.get(opts, :host_scope) == true
-
-    resolve = caller_times(selecto)
-    caller = if host_scope?, do: [], else: selecto |> caller_filters() |> resolve.()
-    host_limits = Enum.uniq(tenant ++ required ++ limits)
 
     %{
-      filters: resolve.(filters),
-      # What the host limits the rows by. An ordinary filter of another query that
-      # guards the write is the caller's there, and still the host's here.
-      held: resolve.(filters) -- (caller -- host_limits),
-      row_sources: row_sources(selecto, opts),
-      host_scope_filters: if(host_scope?, do: resolve.(filters), else: []),
-      # What binds an updated row whatever the domain lets it leave.
-      scope_filters:
-        if(host_scope?,
-          do: selecto |> scope_filters(opts) |> resolve.(),
-          else: Enum.filter(filters, &(&1 in tenant))
+      # An engine that a write starts from limits it without the tenant's own
+      # condition, which the write's tenant context brings.
+      limits:
+        Limits.Source.guard(
+          selecto,
+          Keyword.get(opts, :conditions, filters),
+          caller_times(selecto),
+          opts
         ),
-      tenant_filters: Enum.uniq(required ++ tenant_filters(selecto)),
-      host_limits: host_limits,
-      # The write may be built from another domain with the same name.
-      kept_fields: selecto |> domain_limits() |> kept_fields(source, required ++ limits),
-      caller_filters: caller,
+      row_sources: row_sources(selecto, opts),
       db_context: Selecto.DBContext.required(selecto),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
       field_definitions: field_definitions(filters, selecto),
@@ -77,18 +61,11 @@ defmodule SelectoUpdato.QueryEnforcement do
   def combine(nil, evidence), do: evidence
 
   def combine(first, second) do
-    ~w(filters held tenant_filters host_limits host_scope_filters scope_filters caller_filters
-       kept_fields)a
-    |> Enum.reduce(second, fn key, both ->
-      Map.update!(both, key, &Enum.uniq(Map.fetch!(first, key) ++ &1))
-    end)
+    %{second | limits: Limits.merge(first.limits, second.limits)}
     |> Map.put(:guards, guards(first) ++ [second])
   end
 
   defp guards(evidence), do: Map.get(evidence, :guards, [evidence])
-
-  defp required_by_tenant(selecto),
-    do: List.wrap(Map.get(Selecto.Tenant.tenant(selecto) || %{}, :required_filters))
 
   @doc false
   # Whether a query limits the rows of a write that it guards.
@@ -97,7 +74,7 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   # A host's scope is an engine, so only what was added to it counts.
   defp row_sources(selecto, opts) do
-    if Keyword.get(opts, :host_scope) == true,
+    if Keyword.get(opts, :host_scope) in [true, :engine],
       do: RowSources.added(selecto),
       else: RowSources.read(selecto)
   end
@@ -112,7 +89,7 @@ defmodule SelectoUpdato.QueryEnforcement do
   # A write takes the host's limits of its engine. What else limits the engine's
   # rows would be ignored without a word.
   def ensure_write_engine!(%Selecto{} = selecto) do
-    filters = if caller_filters(selecto) == [], do: [], else: ["an ordinary filter"]
+    filters = if Limits.Source.caller_filters(selecto) == [], do: [], else: ["an ordinary filter"]
 
     case filters ++ RowSources.added(selecto) do
       [] ->
@@ -139,143 +116,11 @@ defmodule SelectoUpdato.QueryEnforcement do
       Selecto.required_filters(selecto) ++
         Selecto.Tenant.engine_filters(selecto) ++ List.wrap(Map.get(set, :host_filtered))
 
-    fn filters ->
-      Enum.map(filters, fn filter ->
-        if filter in host,
-          do: filter,
-          else: [filter] |> FilterTimes.resolve(columns, selecto) |> hd()
-      end)
+    fn filter ->
+      if filter in host,
+        do: filter,
+        else: [filter] |> FilterTimes.resolve(columns, selecto) |> hd()
     end
-  end
-
-  # What a host-scope query adds to its engine's conditions: the scope of this one
-  # write, which the updated row has to stay in whatever the domain's
-  # `writes.scope.may_leave` says, as in the engine's tenant. The conditions of the
-  # domain and of the host on the engine are in `filters`, and follow it.
-  defp scope_filters(selecto, opts) do
-    set = Map.get(selecto, :set) || %{}
-
-    engine =
-      if Keyword.get(opts, :include_engine_tenant, true),
-        do: Selecto.Tenant.engine_filters(selecto),
-        else: []
-
-    own = List.wrap(Map.get(set, :filtered)) ++ List.wrap(Map.get(set, :post_retarget_filters))
-    Enum.uniq(engine ++ (own -- List.wrap(Map.get(set, :host_filtered))))
-  end
-
-  # The query's ordinary filters, without the host's. They compare under the
-  # column's collation.
-  defp caller_filters(selecto) do
-    set = Map.get(selecto, :set) || %{}
-    host = Selecto.required_filters(selecto) ++ List.wrap(Map.get(set, :host_filtered))
-
-    (List.wrap(Map.get(set, :filtered)) ++ List.wrap(Map.get(set, :post_retarget_filters)))
-    |> Enum.uniq()
-    |> Enum.reject(&(&1 in host))
-  end
-
-  @doc false
-  # What a host limits an engine by, for the writes that were not built from its
-  # query: every filter, and those that its children take. `domain` is the write's.
-  # The filters that the engine's own domain requires limit a write to the same
-  # relation, also when the write was built from a domain without them.
-  @spec engine_limits(Selecto.t(), map() | nil) :: map()
-  def engine_limits(%Selecto{} = selecto, domain) do
-    own = List.wrap(map_value(domain, :required_filters))
-    source = map_value(domain, :source)
-    limits = (selecto |> domain_limits() |> on_relation(source)) -- own
-    limits = Enum.uniq(limits ++ host_limits(selecto))
-    host = required_by_tenant(selecto) ++ host_limits(selecto)
-
-    %{
-      kept_fields: selecto |> domain_limits() |> kept_fields(source, host),
-      filters:
-        (required_by_tenant(selecto) ++ limits) |> Enum.uniq() |> without_bound_tenant(selecto),
-      tenant_filters: tenant_filters(selecto),
-      host_limits: limits
-    }
-  end
-
-  @doc false
-  # The filters that an engine's domain requires, with the relation they limit and
-  # the fields that an update may take out of them.
-  @spec domain_limits(Selecto.t()) :: domain_limits()
-  def domain_limits(%Selecto{domain: domain}) do
-    {relation_key(map_value(domain, :source)), List.wrap(map_value(domain, :required_filters)),
-     WriteScope.may_leave(domain)}
-  end
-
-  @doc false
-  # The fields that the engine's conditions bind after an update of the same
-  # relation, also when the domain that is written lets a row leave them.
-  @spec kept_fields(domain_limits(), map() | nil, [Selecto.Types.filter()]) :: [String.t()]
-  def kept_fields({relation, filters, may_leave}, source, host) do
-    if same_relation?(relation, relation_key(source)),
-      do: filter_fields(filters ++ host, nil) -- may_leave,
-      else: []
-  end
-
-  @doc false
-  # Those filters for a write to `source`. A name without a schema may be any
-  # schema's, so it is taken as the same relation.
-  @spec on_relation(domain_limits(), map() | nil) :: [Selecto.Types.filter()]
-  def on_relation({_relation, [], _may_leave}, _source), do: []
-
-  def on_relation({relation, filters, _may_leave}, source),
-    do: if(same_relation?(relation, relation_key(source)), do: filters, else: [])
-
-  defp same_relation?(nil, _other), do: false
-  defp same_relation?(_relation, nil), do: false
-
-  defp same_relation?(left, right) do
-    left == right or String.ends_with?(left, "." <> right) or
-      String.ends_with?(right, "." <> left)
-  end
-
-  # Some databases take names that differ in case alone as one table.
-  defp relation_key(source) when is_map(source) do
-    with name when not is_nil(name) <- relation(source),
-         do: name |> to_string() |> String.downcase()
-  end
-
-  defp relation_key(_source), do: nil
-
-  @doc false
-  # The bound tenant's own condition comes from the write's tenant context.
-  def without_bound_tenant(filters, %Selecto{} = engine) do
-    tenant = Selecto.Tenant.tenant(engine) || %{}
-    field = Selecto.Tenant.domain_tenant_field(engine)
-
-    Enum.reject(filters, fn
-      {key, value} when is_atom(key) or is_binary(key) ->
-        to_string(key) == field and value === Map.get(tenant, :tenant_id) and not is_nil(value)
-
-      _ ->
-        false
-    end)
-  end
-
-  # The filters of require_tenant_filter/2. Those of with_tenant/2 limit every
-  # write as trusted filters.
-  defp tenant_filters(selecto),
-    do: host_required_filters(selecto) -- required_by_tenant(selecto)
-
-  # Every filter of the host's own on the query.
-  defp host_limits(selecto) do
-    host_required_filters(selecto) ++
-      List.wrap(Map.get(Map.get(selecto, :set) || %{}, :host_filtered))
-  end
-
-  # The configured query starts its required filters with the domain's
-  # (Selecto.configure/3); the host's own required filters follow them.
-  defp host_required_filters(selecto) do
-    domain_required = List.wrap(map_value(Map.get(selecto, :domain) || %{}, :required_filters))
-    required = List.wrap(Map.get(Map.get(selecto, :set) || %{}, :required_filters))
-
-    if Enum.take(required, length(domain_required)) == domain_required,
-      do: Enum.drop(required, length(domain_required)),
-      else: required
   end
 
   @doc false
@@ -329,8 +174,9 @@ defmodule SelectoUpdato.QueryEnforcement do
   defp captured_predicate(%Operation{query_enforcement: evidence} = operation, contract)
        when is_map(evidence) do
     with :ok <- validate_guards(guards(evidence), operation.domain, contract) do
-      evidence
-      |> Map.get(:filters, [])
+      operation
+      |> Limits.guards()
+      |> Limits.at(:match)
       |> compile_root_filters(contract, field_types(operation.domain))
     end
   end
@@ -344,11 +190,13 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   defp validate_guards(guards, domain, contract) do
     Enum.find_value(guards, :ok, fn evidence ->
+      filters = Limits.at(Map.get(evidence, :limits, %Limits{}), :match)
+
       with :ok <- validate_source(evidence, domain, contract),
            :ok <- repeatable_sources(Map.get(evidence, :row_sources, [])),
-           :ok <- require_filters(Map.get(evidence, :filters, [])),
+           :ok <- require_filters(filters),
            definitions = Map.get(evidence, :field_definitions, %{}),
-           :ok <- same_fields(definitions, Map.get(evidence, :filters, []), domain),
+           :ok <- same_fields(definitions, filters, domain),
            do: nil
     end)
   end
@@ -459,8 +307,8 @@ defmodule SelectoUpdato.QueryEnforcement do
     )
   end
 
-  defp engine_predicate(%Operation{opts: opts, domain: domain}, contract) do
-    case Keyword.get(opts || [], :engine_filters, []) do
+  defp engine_predicate(%Operation{limits: limits, domain: domain}, contract) do
+    case Limits.at(limits, :match) do
       [] -> {:ok, nil}
       filters -> compile_root_filters(filters, contract, field_types(domain))
     end
@@ -1108,7 +956,8 @@ defmodule SelectoUpdato.QueryEnforcement do
   defp sql_or(left, false), do: left
   defp sql_or(:unknown, :unknown), do: :unknown
 
-  defp relation(source),
+  @doc false
+  def relation(source),
     do: SelectoUpdato.WriteContract.relation_name(source)
 
   defp primary_key(source), do: source |> map_value(:primary_key) |> Kernel.||(:id)

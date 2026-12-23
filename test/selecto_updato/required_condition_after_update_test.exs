@@ -112,7 +112,8 @@ defmodule SelectoUpdato.RequiredConditionAfterUpdateTest do
 
   test "a trusted filter follows the list, and a tenant always binds" do
     domain = may_leave(domain(), [:status])
-    trusted = &%{&1 | opts: [trusted_required_filters: [@open, {"site", "S1"}]]}
+    filters = [@open, {"site", "S1"}]
+    trusted = &%{&1 | limits: SelectoUpdato.Limits.trust(&1.limits, filters, :context)}
     assert domain |> update() |> trusted.() |> bound() == ["site"]
 
     tenant = put_in(domain.writes.scope[:tenant], %{field: :org, required: true})

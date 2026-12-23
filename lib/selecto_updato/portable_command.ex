@@ -17,6 +17,7 @@ defmodule SelectoUpdato.PortableCommand do
     ChoiceMembership,
     Error,
     FilterTimes,
+    Limits,
     Mutation,
     NestedGraph,
     Operation,
@@ -73,8 +74,6 @@ defmodule SelectoUpdato.PortableCommand do
       :collection_path,
       :collection_delete_missing,
       :graph_root_tenant,
-      :graph_engine_filters,
-      :graph_engine_domain,
       :graph_limits,
       :rule_candidate_types,
       :rule_candidate_relation,
@@ -409,10 +408,11 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   defp put_caller_predicates(command, guard, operation, contract, ctx, opts) do
-    trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
-    engine = Keyword.get(operation.opts || [], :engine_filters, [])
+    trusted = Limits.at(operation.limits, :store)
+    engine = Limits.at(operation.limits, :match)
     required = List.wrap(map_value(operation.domain, :required_filters))
-    {captured, read} = captured_filters(operation.query_enforcement)
+    guards = Limits.guards(operation)
+    {captured, read} = {Limits.held(guards), Limits.from(guards, [:caller])}
     bound = Enum.filter(operation.filters, &(&1 in trusted))
     # A graph names its children by their identity fields.
     child? = Keyword.has_key?(opts, :graph_bound_fields)
@@ -490,11 +490,6 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  defp captured_filters(nil), do: {[], []}
-
-  # One guard's ordinary filter may be another's host limit. It is both then.
-  defp captured_filters(%{held: held, caller_filters: caller}), do: {held, caller}
-
   defp compares?({junction, predicates}, fields) when junction in [:and, :or],
     do: Enum.any?(predicates, &compares?(&1, fields))
 
@@ -542,8 +537,8 @@ defmodule SelectoUpdato.PortableCommand do
           |> Enum.map(&{:eq, {:field, &1}, {:literal, tenant_id}})
       end
 
-    trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
-    scope = captured(operation, :scope_filters)
+    trusted = Limits.at(operation.limits, :store)
+    scope = operation |> Limits.guards() |> Limits.bound()
 
     with {:ok, trusted} <- kept_predicates(operation, contract, trusted),
          {:ok, scope} <- QueryEnforcement.compile_scope_filters(scope, operation.domain),
@@ -553,7 +548,7 @@ defmodule SelectoUpdato.PortableCommand do
   # The required conditions of the domain and of the queries and the engine that
   # guard the write, which an updated row must still meet.
   defp required_predicates(%Command{operation: :update} = command, operation, contract, opts) do
-    {captured, _caller} = captured_filters(operation.query_enforcement)
+    captured = operation |> Limits.guards() |> Limits.at(:store)
     required = List.wrap(map_value(operation.domain, :required_filters))
 
     with {:ok, kept} <- kept_predicates(operation, contract, required ++ captured),
@@ -579,8 +574,7 @@ defmodule SelectoUpdato.PortableCommand do
   # What an updated row has to meet of the host's filters: each conjunct that reads
   # a field outside `writes.scope.may_leave`, or one that the engine's domain keeps.
   defp kept_predicates(%Operation{type: type, domain: domain} = operation, contract, filters) do
-    engine = Keyword.get(operation.opts || [], :kept_fields, [])
-    kept = engine ++ captured(operation, :kept_fields)
+    kept = operation.limits.kept_fields ++ Limits.guards(operation).kept_fields
     free = Map.get(contract.scope, :may_leave, []) -- kept
 
     with {:ok, predicate} <- QueryEnforcement.compile_scope_filters(Enum.uniq(filters), domain) do
@@ -615,10 +609,12 @@ defmodule SelectoUpdato.PortableCommand do
   def graph_tenant_limits(%Operation{} = operation, contract, context) do
     columns = tenant_columns(contract)
 
+    guards = Limits.guards(operation)
+
     host =
-      captured(operation, :host_scope_filters) ++
-        captured(operation, :host_limits) ++
-        Keyword.get(operation.opts || [], :engine_filters, [])
+      Limits.trusted(guards) ++
+        Limits.host(guards) ++
+        Limits.at(operation.limits, :match)
 
     limits =
       (List.wrap(map_value(operation.domain, :required_filters)) ++ host)
@@ -642,7 +638,13 @@ defmodule SelectoUpdato.PortableCommand do
   @spec graph_tenant_filters(Operation.t(), WriteContract.t()) ::
           [{Selecto.Types.filter(), [String.t()]}]
   def graph_tenant_filters(%Operation{} = operation, contract) do
-    filters = host_limits(operation, :tenant_filters)
+    # Those of the running engine's tenant limit every child by themselves.
+    filters =
+      Enum.uniq(
+        Limits.from(Limits.guards(operation), [:tenant_filter, :host_required]) ++
+          Limits.from(operation.limits, [:host_required])
+      )
+
     fields = contract.source |> Core.relation_fields() |> Enum.map(&to_string/1)
 
     for filter <- Enum.flat_map(filters, &conjuncts/1),
@@ -658,20 +660,10 @@ defmodule SelectoUpdato.PortableCommand do
           {[String.t()], [Selecto.Types.filter()]}
   def graph_host_limits(%Operation{} = operation, contract) do
     domain = List.wrap(map_value(operation.domain, :required_filters))
-    limits = Enum.uniq(domain ++ host_limits(operation, :host_limits))
+    host = Limits.host(Limits.guards(operation)) ++ Limits.host(operation.limits)
+    limits = Enum.uniq(domain ++ host)
     {tenant_columns(contract), Enum.flat_map(limits, &conjuncts/1)}
   end
-
-  # The limits of the query that a write was built from and, where it wasn't built
-  # from the engine's, those of the engine.
-  defp host_limits(%Operation{opts: opts} = operation, key) do
-    engine = Keyword.get(opts || [], :engine_limits, %{})
-    Enum.uniq(captured(operation, key) ++ Map.get(engine, key, []))
-  end
-
-  # What the queries that guard a write hold it to.
-  defp captured(%Operation{query_enforcement: evidence}, key),
-    do: Map.get(evidence || %{}, key, [])
 
   defp mixed?(limit, columns),
     do: Enum.all?(columns, &(rename_column(limit, &1, &1) == :error))
@@ -1298,13 +1290,13 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   defp caller_filter_fields(operation, tenant, opts) do
-    {captured, read} = captured_filters(operation.query_enforcement)
-    held = operation.opts || []
+    guards = Limits.guards(operation)
+    {captured, read} = {Limits.held(guards), Limits.from(guards, [:caller])}
 
     host =
       List.wrap(map_value(operation.domain, :required_filters)) ++
-        Keyword.get(held, :trusted_required_filters, []) ++
-        Keyword.get(held, :engine_filters, []) ++ captured
+        Limits.at(operation.limits, :store) ++
+        Limits.at(operation.limits, :match) ++ captured
 
     read =
       case QueryEnforcement.compile_scope_filters(read -- host, operation.domain) do
@@ -2632,8 +2624,8 @@ defmodule SelectoUpdato.PortableCommand do
   # tenant_field. The caller's own write filters are not host scope.
   defp host_fields(%Operation{} = operation) do
     (List.wrap(map_value(operation.domain, :required_filters)) ++
-       Keyword.get(operation.opts || [], :trusted_required_filters, []) ++
-       captured(operation, :filters))
+       Limits.at(operation.limits, :store) ++
+       Limits.at(Limits.guards(operation), :match))
     |> Enum.flat_map(&ExactCompare.comparison_fields/1)
     |> Enum.map(&(&1 |> String.split(".") |> List.last()))
   end
@@ -2649,8 +2641,8 @@ defmodule SelectoUpdato.PortableCommand do
   defp reference_tenant(operation, contract, relation, tenant_field, context, pair \\ nil) do
     column = field_id(tenant_field)
     {declared, limits} = graph_host_limits(operation, contract)
-    trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
-    above = Keyword.get(operation.opts || [], :limits_above, [])
+    trusted = Limits.at(operation.limits, :store)
+    above = operation.limits.above
     bound = context[:tenant_id]
 
     {names, tenant_id} =
@@ -3775,8 +3767,8 @@ defmodule SelectoUpdato.PortableCommand do
   # and ordinary query evidence never pin a site.
   defp trusted_site_values(%Operation{} = operation, field) do
     (List.wrap(map_value(operation.domain, :required_filters)) ++
-       captured(operation, :host_scope_filters) ++
-       Keyword.get(operation.opts || [], :trusted_required_filters, []))
+       Limits.trusted(Limits.guards(operation)) ++
+       Limits.at(operation.limits, :store))
     |> site_values(field)
   end
 

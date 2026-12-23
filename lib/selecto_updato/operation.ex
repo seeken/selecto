@@ -6,7 +6,7 @@ defmodule SelectoUpdato.Operation do
   then compiled into portable intent for a configured Selecto adapter.
   """
 
-  alias SelectoUpdato.{DomainInput, QueryEnforcement}
+  alias SelectoUpdato.{DomainInput, Limits, QueryEnforcement}
 
   defstruct [
     :domain,
@@ -24,6 +24,7 @@ defmodule SelectoUpdato.Operation do
     :query_enforcement,
     :opts,
     :extensions,
+    limits: %Limits{},
     reference_only: false
   ]
 
@@ -49,6 +50,7 @@ defmodule SelectoUpdato.Operation do
           query_enforcement: map() | nil,
           opts: keyword() | nil,
           extensions: [{module(), keyword()}] | nil,
+          limits: Limits.t(),
           reference_only: boolean()
         }
 

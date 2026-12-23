@@ -152,11 +152,10 @@ defmodule SelectoUpdato.ActionAuthorization do
 
     # What the execution scope added after the grant was issued is the trusted
     # context's required filters, which authorization_context/2 binds, not the plan's.
-    scope_filters = Keyword.get(operation.opts || [], :scope_filters, [])
 
     operation.filters
     |> List.wrap()
-    |> Enum.reject(&(&1 in scope_filters))
+    |> Enum.reject(&(&1 in operation.limits.added))
     |> Enum.reject(fn
       {field, _value} when not is_nil(tenant_field) -> to_string(field) == tenant_field
       _filter -> false

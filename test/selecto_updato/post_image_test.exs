@@ -58,7 +58,7 @@ defmodule SelectoUpdato.PostImageTest do
   # What SelectoUpdato.Tenant.apply_execution_scope/2 records for a trusted
   # context's required filters (the executor applies it).
   defp trusted(operation, filters),
-    do: %{operation | opts: Keyword.put(operation.opts || [], :trusted_required_filters, filters)}
+    do: %{operation | limits: SelectoUpdato.Limits.trust(operation.limits, filters, :context)}
 
   defp host_query(domain, filters) do
     %Selecto{
