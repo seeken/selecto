@@ -35,6 +35,11 @@ fails: `lookup/5` returns `{:error, %Selecto.Error{details: %{code:
 starts with `missing_tenant_scope`. Domains without `tenant_field`
 are unchanged. See `Selecto.Tenant.tenant_boundary/2`.
 
+A definition cannot return or search a field that the target withholds with
+`redact_fields` or `redacted: true`: `lookup/5` returns, and `plan/5` raises, a
+`Selecto.Error` with the code `:invalid_co_domain`. The same holds for a field
+that the target does not have.
+
 Return only `results` to the browser; the returned `query` is host-side metadata.
 `Selecto.CoDomain.plan/5` builds the same query without executing it. Target
 required filters are retained and host scope is conjoined. Lookup text is

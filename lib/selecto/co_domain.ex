@@ -30,6 +30,9 @@ defmodule Selecto.CoDomain do
   filters, its host filters, its trusted tenant, or the host `:scope`; without
   one this raises a `RuntimeError` whose message starts with
   `missing_tenant_scope`.
+
+  A result or search field that the target withholds or does not have raises a
+  `Selecto.Error` with the code `:invalid_co_domain`.
   """
   def plan(source, %Selecto{} = target, id, text, opts \\ []) do
     target =
@@ -57,12 +60,12 @@ defmodule Selecto.CoDomain do
 
     indices = selection_indices(query)
 
-    validate_result_fields!(fields, query, indices)
+    validate_result_fields!(fields, query, indices, id)
 
     search = fetch(definition, :search)
     search_fields = Enum.map(fetch(search, :fields), &to_string/1)
 
-    validate_search_fields!(search_fields, query)
+    Enum.each(search_fields, &available_field!(&1, query, id))
 
     mode = fetch(search, :mode) || :plain
 
@@ -95,7 +98,9 @@ defmodule Selecto.CoDomain do
   Executes the governed lookup through the host-supplied target adapter.
 
   Returns `{:error, %Selecto.Error{details: %{code: :missing_tenant_scope}}}`
-  when the target lacks the tenant boundary `plan/5` requires.
+  when the target lacks the tenant boundary `plan/5` requires, and an error with
+  the code `:invalid_co_domain` when the definition returns or searches a field
+  that the target withholds or does not have.
   """
   def lookup(source, %Selecto{} = target, id, text, opts \\ []) do
     with {:ok, target} <-
@@ -108,6 +113,11 @@ defmodule Selecto.CoDomain do
         execute_lookup(plan)
       end
     end
+  rescue
+    error in Selecto.Error ->
+      if error.code == :invalid_co_domain,
+        do: {:error, error},
+        else: reraise(error, __STACKTRACE__)
   end
 
   defp apply_definition(target, definition, parameters) do
@@ -205,19 +215,26 @@ defmodule Selecto.CoDomain do
     end
   end
 
-  defp validate_result_fields!(fields, query, indices) do
+  defp validate_result_fields!(fields, query, indices, id) do
     Enum.each(fields, fn field ->
-      if is_nil(Selecto.field(query, to_string(field))) or
-           not Map.has_key?(indices, to_string(field)),
-         do: raise(ArgumentError, "co-domain result field is absent from its projection")
+      available_field!(to_string(field), query, id)
+
+      unless Map.has_key?(indices, to_string(field)),
+        do: raise(ArgumentError, "co-domain result field is absent from its projection")
     end)
   end
 
-  defp validate_search_fields!(search_fields, query) do
-    Enum.each(search_fields, fn field ->
-      if is_nil(Selecto.field(query, field)),
-        do: raise(ArgumentError, "unknown lookup search field")
-    end)
+  # A configured target has no withheld field, so one is not found here.
+  defp available_field!(field, query, id) do
+    if is_nil(Selecto.field(query, field)) do
+      raise Selecto.Error.new(
+              :validation_error,
+              "co-domain lookup uses a field that is not public or does not exist",
+              code: :invalid_co_domain,
+              field: field,
+              details: %{co_domain: to_string(id), field: field}
+            )
+    end
   end
 
   defp validate_search_capability!(capability, mode) do
