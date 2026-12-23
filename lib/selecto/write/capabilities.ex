@@ -8,7 +8,7 @@ defmodule Selecto.Write.Capabilities do
   side is allowed to infer support from the other package's identity.
   """
 
-  alias Selecto.Write.{Batch, Command, DocumentMutation, Error, Graph}
+  alias Selecto.Write.{Batch, Command, DocumentMutation, Error, Graph, ReferenceConditions}
 
   @protocol_version 1
 
@@ -57,15 +57,46 @@ defmodule Selecto.Write.Capabilities do
           :ok
 
         _ ->
-          {:error,
-           Error.new(
-             :write_capability_missing,
-             "configured adapter cannot preserve the requested write semantics",
-             details: %{required: required, missing: missing}
-           )}
+          missing(required, missing)
       end
     end
   end
+
+  defp missing(required, missing) do
+    {:error,
+     Error.new(
+       :write_capability_missing,
+       "configured adapter cannot preserve the requested write semantics",
+       details: %{required: required, missing: missing}
+     )}
+  end
+
+  @doc false
+  # A preparation makes its write inside the adapter's transaction. An adapter that does
+  # not know this check would store the rows without it.
+  def prepared(capabilities, prepare) do
+    fn state ->
+      result = prepare.(state)
+
+      with {:ok, write} <- prepared_write(result),
+           true <- :reference_conditions in requirements(write),
+           false <- supported?(capabilities, :reference_conditions) do
+        missing([:reference_conditions], [:reference_conditions])
+      else
+        _supported -> result
+      end
+    end
+  end
+
+  defp prepared_write(result)
+       when is_tuple(result) and tuple_size(result) >= 2 and elem(result, 0) == :ok do
+    case elem(result, 1) do
+      %module{} = write when module in [Command, Batch, Graph] -> {:ok, write}
+      _other -> :error
+    end
+  end
+
+  defp prepared_write(_result), do: :error
 
   @spec requirements(Command.t() | Batch.t() | Graph.t()) :: [capability()]
   def requirements(%Command{} = command), do: command_requirements(command, true)
@@ -118,10 +149,15 @@ defmodule Selecto.Write.Capabilities do
 
     ([command.operation | command.required_capabilities] ++
        reference_only ++
+       reference_requirements(command) ++
        native_constraint_requirements(command) ++ document_requirements(command))
     |> maybe_require_returning(command, include_returning?)
     |> Enum.uniq()
   end
+
+  # Derived from the checks, so that a write that is taken apart keeps the requirement.
+  defp reference_requirements(command),
+    do: if(ReferenceConditions.checks?(command), do: [:reference_conditions], else: [])
 
   defp document_requirements(%Command{
          metadata: %{document: %Selecto.Write.DocumentMutation{} = document},

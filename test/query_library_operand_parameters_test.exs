@@ -13,12 +13,7 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
   @tag :requires_db
   test "portable operands execute with Perl's rows on PostgreSQL" do
     {:ok, conn} =
-      Postgrex.start_link(
-        hostname: System.get_env("SELECTO_POSTGRES_HOST", "localhost"),
-        port: String.to_integer(System.fetch_env!("SELECTO_POSTGRES_PORT")),
-        username: System.get_env("SELECTO_POSTGRES_USER", "postgres"),
-        database: System.get_env("SELECTO_POSTGRES_DATABASE", "selecto_test")
-      )
+      Postgrex.start_link(Selecto.PostgresTestServer.options())
 
     check_rows(conn, SelectoDBPostgreSQL.Adapter)
   end

@@ -155,7 +155,8 @@ defmodule SelectoTest.WriteSafetyCases do
     rows
   end
 
-  # Records the statements that reach the driver, whichever process sends them.
+  # Records the statements that reach the driver, whichever process sends them, until the
+  # tests of the module are done: a process has one tracer, so others could not trace.
   def record(functions) do
     recorder = spawn_link(fn -> recorder([]) end)
 
@@ -165,6 +166,12 @@ defmodule SelectoTest.WriteSafetyCases do
     end
 
     :erlang.trace(:all, true, [:call, {:tracer, recorder}])
+
+    ExUnit.Callbacks.on_exit(fn ->
+      :erlang.trace(:all, false, [:call])
+      for function <- functions, do: :erlang.trace_pattern(function, false, [:global])
+    end)
+
     recorder
   end
 

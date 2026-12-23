@@ -313,9 +313,9 @@
       "additionalProperties": {"$ref": "#/$defs/coDomain"}
     },
     "columns": {
-      "description": "Projection. 'Overlay-style root column customizations; Selecto.Config.Overlay.merge/2 deep-merges them into source.columns.'",
+      "description": "Projection. Overlay-style column customizations, by root field or by the full association path of a joined field (\"buyer.email\"). A true hidden, internal or redacted withholds that field from every query, as an entry of redact_fields does. Runtime overlay merging puts root columns into source.columns and paths into this map.",
       "type": "object",
-      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "propertyNames": {"$ref": "#/$defs/fieldPath"},
       "additionalProperties": {"$ref": "#/$defs/column"}
     },
     "custom_columns": {
@@ -540,7 +540,7 @@
         "unit": {"description": "Semantic unit of a numeric column's stored value.", "$ref": "#/$defs/unit"},
         "behavior": {"description": "Analytical behavior of a numeric column.", "enum": ["flow", "stock", "ratio", "rate"]},
         "storage": {"description": "Only on a non-computed utc_datetime column: the database column is a time-zone-less timestamp holding UTC wall time. 'naive_utc is the only value.'", "const": "naive_utc"},
-        "internal": {"description": "'Marks presentation-only data for consumers that honor the hint; it is not a permission or secrecy boundary.'", "type": "boolean"},
+        "internal": {"description": "When true, callers of the API, Explorer and MCP cannot list, select, filter, sort or group by the column. The domain's own filters and computed columns may use it, and so may a query that the host builds; redact_fields withholds it from those too.", "type": "boolean"},
         "computed": {"description": "Query-computed value; the portable form is a predicate-computed boolean.", "$ref": "#/$defs/computedPredicate"},
         "capability": {"description": "Capability id reference; must exist in `capabilities`.", "$ref": "#/$defs/nonEmptyString"},
         "choice_source": {

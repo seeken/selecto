@@ -2421,7 +2421,7 @@ defmodule Selecto.Builder.Sql.Select do
 
   # A cast may name its operand more than once, and then binds its values again.
   @doc false
-  @spec bound_values(iodata()) :: [term()]
+  @spec bound_values(Selecto.SQL.Params.fragment()) :: [term()]
   def bound_values({:param, value}), do: [value]
   def bound_values(sql) when is_list(sql), do: Enum.flat_map(sql, &bound_values/1)
   def bound_values(_sql), do: []

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://selecto.dev/schemas/published-domain-json.v1.schema.json",
   "title": "Selecto published Domain JSON (strict read-side subset), schema version 1",
-  "description": "The closed, string-keyed subset of the canonical Selecto domain v1 format (https://selecto.dev/schemas/domain.v1.schema.json) that SelectoMCP.JSONDomain.load/1 translates into a runtime Domain. It mirrors selecto_mcp/lib/selecto_mcp/json_domain.ex: only the listed structural keys and enum values are accepted, any other key, any null, and any value outside an enum is refused with its JSON path. Field, column, relation, association, join and filter identifiers stay strings. Write contracts and actions are not served: `writes` is accepted only as {\"operations\": {}}. Passing this schema is necessary but not sufficient for publication: SelectoMCP.RuntimeDomainResolver additionally requires the translated domain's JSON-safe snapshot and rebuilt Domain Artifact to equal the publication exactly, and referential checks (fields listed in `columns`, join keys naming associations, and so on) are left to Selecto's domain validators. The root keys schema_version, name, source and schemas are required here because the loader's callers depend on them; the loader itself only refuses unknown or malformed keys.",
+  "description": "The closed, string-keyed subset of the canonical Selecto domain v1 format (https://selecto.dev/schemas/domain.v1.schema.json) that SelectoMCP.JSONDomain.load/1 translates into a runtime Domain. It mirrors selecto_mcp/lib/selecto_mcp/json_domain.ex: only the listed structural keys and enum values are accepted, any other key, any null, and any value outside an enum is refused with its JSON path. Field, column, relation, association, join and filter identifiers stay strings. Write contracts and actions are not served: `writes` is accepted only as {\"operations\": {}}. Passing this schema is necessary but not sufficient for publication: SelectoMCP.RuntimeDomainResolver additionally requires the translated domain's JSON-safe snapshot and rebuilt Domain Artifact to equal the publication exactly, and referential checks (fields listed in `columns`, join keys naming associations, and so on) are left to Selecto's domain validators. The loader refuses a domain without one of the root keys schema_version, name, source and schemas.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,6 +12,10 @@
     "schemas"
   ],
   "properties": {
+    "database_schema": {
+      "description": "Database schema that holds every relation of the domain. The default is \"public\". The deployment must allow the schema.",
+      "$ref": "#/$defs/nonEmptyString"
+    },
     "schema_version": {
       "description": "Canonical Selecto domain schema compatibility version. The loader accepts only the integer 1 (\"schema_version must be 1\").",
       "const": 1
@@ -41,7 +45,7 @@
       "$ref": "#/$defs/joinRegistry"
     },
     "default_selected": {
-      "description": "Fields selected when a query names none. Array of non-empty field references (root fields or \"schema.field\" paths).",
+      "description": "Fields selected when a query names none. Array of non-empty field references (a root field, or a joined field by its association path, such as \"buyer.email\").",
       "$ref": "#/$defs/stringList"
     },
     "required_filters": {
@@ -72,6 +76,16 @@
     "redact_fields": {
       "description": "Fields withheld from every query: a root field, or a joined field by its full association path (\"buyer.email\"), which withholds that path only. Array of non-empty strings.",
       "$ref": "#/$defs/stringList"
+    },
+    "path_aliases": {
+      "description": "Short names for association paths, keyed by alias: {\"manager\": \"assignee.manager\"} lets a query say manager.name for assignee.manager.name. Selecto checks that each path exists and that no alias has another meaning.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/nonEmptyString"
+      }
     },
     "tenant_required": {
       "description": "Boolean runtime tenant policy flag read by Selecto.Tenant: when true, queries require a trusted tenant scope.",
@@ -224,7 +238,7 @@
           }
         },
         "redact_fields": {
-          "description": "Fields of this relation whose values are redacted from results. Array of non-empty strings.",
+          "description": "Fields of this relation that are withheld from every query, on every path that reaches the relation. Array of non-empty strings.",
           "$ref": "#/$defs/stringList"
         }
       }
@@ -278,22 +292,26 @@
           "description": "Whether grouping may use the field.",
           "type": "boolean"
         },
+        "aggregatable": {
+          "description": "Whether aggregates may use the field.",
+          "type": "boolean"
+        },
         "hidden": {
-          "description": "Presentation hint: hide the field by default.",
+          "description": "When true, the interfaces for callers (API, Explorer, MCP) neither list nor read the field. A query that the host builds still can; `redact_fields` withholds a field from every query.",
           "type": "boolean"
         },
         "internal": {
-          "description": "Marks presentation-only data for consumers that honor the hint; it is not a permission or secrecy boundary.",
+          "description": "As `hidden`, for a field that serves the host only.",
           "type": "boolean"
         },
         "computed": {
-          "description": "Query-computed value. Only predicate-computed booleans are accepted.",
+          "description": "Query-computed value: a boolean from a predicate.",
           "$ref": "#/$defs/computed"
         }
       }
     },
     "computed": {
-      "description": "A predicate-computed boolean field: SQL-backed row eligibility expressed with the portable filter AST. The expression may not read a field its relation redacts (the relation's `redact_fields`, and for `source` the root `redact_fields`) or a column marked `hidden` or `internal`: a selected boolean per row would reveal it. Loaders refuse such a domain (\"computed expression reads a redacted or hidden field <f>\").",
+      "description": "A predicate-computed boolean field: SQL-backed row eligibility expressed with the portable filter AST. The expression may read a withheld field, whether redacted, `hidden` or `internal`. Its author decides what the result tells about that field.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -302,11 +320,11 @@
       ],
       "properties": {
         "kind": {
-          "description": "Computed kind. Only \"predicate\" is accepted.",
+          "description": "Computed kind. This schema describes \"predicate\" only.",
           "const": "predicate"
         },
         "expression": {
-          "description": "Predicate AST evaluated per row. No string operand may name a redacted, hidden or internal field of the relation.",
+          "description": "Predicate AST evaluated per row.",
           "$ref": "#/$defs/predicate"
         }
       }
@@ -522,7 +540,7 @@
       "additionalProperties": false,
       "properties": {
         "field": {
-          "description": "Field reference the filter applies to (a root field or a \"schema.field\" path).",
+          "description": "Field reference the filter applies to (a root field, or a joined field by its association path, such as \"buyer.email\").",
           "$ref": "#/$defs/nonEmptyString"
         },
         "type": {

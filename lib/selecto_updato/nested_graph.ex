@@ -129,7 +129,8 @@ defmodule SelectoUpdato.NestedGraph do
                root_returning: operation.returning || :none,
                membership_parent_lock: membership_parent_lock(root_command.operation, root_key)
              }
-           ) do
+           ),
+         {:ok, graph} <- Selecto.Write.Members.limit(graph, operation.members) do
       {:ok, graph, context}
     else
       {:error, %Selecto.Write.Error{} = error} ->
@@ -406,7 +407,7 @@ defmodule SelectoUpdato.NestedGraph do
          {:ok, entries} <-
            prepare_upserts(
              entries,
-             child_domain,
+             child,
              child_contract,
              parent_operation,
              relationship,
@@ -534,7 +535,7 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp prepare_upserts(
          entries,
-         domain,
+         %Operation{domain: domain} = child,
          contract,
          operation,
          relationship,
@@ -546,6 +547,7 @@ defmodule SelectoUpdato.NestedGraph do
        ) do
     if Enum.any?(entries, &(&1.operation == :upsert)) do
       parent = Keyword.fetch!(opts, :candidate_parent_command)
+      bound = bound_values(contract, child, opts)
 
       with {:ok, state, owner} <-
              SelectoUpdato.DeclaredFlags.prior(
@@ -566,27 +568,25 @@ defmodule SelectoUpdato.NestedGraph do
                      SelectoUpdato.upsert(SelectoUpdato.new(domain), entry.attrs)
                    ) do
               target = op.conflict_target
-              attrs = Map.put(entry.attrs, to_string(child_key), owner)
+              given = Map.new(entry.attrs, fn {field, value} -> {to_string(field), value} end)
+              attrs = bound |> Map.merge(given) |> Map.put(to_string(child_key), owner)
+              entry = Map.put(entry, :conflict_target, stated_target(target, given, bound))
 
               matches =
                 Enum.filter(state.rows, fn row ->
                   Enum.all?(target, fn f ->
                     key = to_string(f)
-                    value = Map.get(attrs, key, Map.get(attrs, f))
+                    value = Map.get(attrs, key)
                     not is_nil(value) and Map.get(row, key, Map.get(row, f)) == value
                   end)
                 end)
 
               case matches do
                 [] ->
-                  {:cont,
-                   {:ok,
-                    result ++ [Map.merge(entry, %{conflict_target: target, owned_prior: nil})]}}
+                  {:cont, {:ok, result ++ [Map.put(entry, :owned_prior, nil)]}}
 
                 [row] ->
-                  {:cont,
-                   {:ok,
-                    result ++ [Map.merge(entry, %{conflict_target: target, owned_prior: row})]}}
+                  {:cont, {:ok, result ++ [Map.put(entry, :owned_prior, row)]}}
 
                 _ ->
                   {:halt,
@@ -602,6 +602,37 @@ defmodule SelectoUpdato.NestedGraph do
       end
     else
       {:ok, entries}
+    end
+  end
+
+  # The tenant and the site that a new row takes when the entry leaves them out. A stored
+  # row is found by them as well.
+  defp bound_values(contract, child, opts) do
+    scope = effective_child_contract(contract, child, opts).scope
+    tenant_id = opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id)
+
+    tenant =
+      for field <- [get_in(scope, [:tenant, :field]), scope[:root_tenant_column]],
+          not is_nil(field) and not is_nil(tenant_id),
+          do: {to_string(field), tenant_id}
+
+    site =
+      case scope[:site_pin] do
+        %{field: field, values: [value]} -> [{to_string(field), value}]
+        _none -> []
+      end
+
+    Map.new(site ++ tenant)
+  end
+
+  # The fields by which the entry is told from its siblings, without those that it leaves
+  # to the bound scope: every row of the collection has the same value there.
+  defp stated_target(target, given, bound) do
+    left_out = &(is_map_key(bound, to_string(&1)) and not is_map_key(given, to_string(&1)))
+
+    case Enum.reject(target, left_out) do
+      [] -> target
+      stated -> stated
     end
   end
 

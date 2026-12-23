@@ -154,14 +154,7 @@ defmodule Selecto.CaseSelectFieldTest do
 
     setup do
       {:ok, db} =
-        Postgrex.start_link(
-          hostname: System.get_env("SELECTO_POSTGRES_HOST", "localhost"),
-          port: String.to_integer(System.fetch_env!("SELECTO_POSTGRES_PORT")),
-          username: System.get_env("SELECTO_POSTGRES_USER", "postgres"),
-          password: System.get_env("SELECTO_POSTGRES_PASSWORD", "password"),
-          database: System.get_env("SELECTO_POSTGRES_DATABASE", "selecto_test"),
-          pool_size: 1
-        )
+        Postgrex.start_link(Selecto.PostgresTestServer.options(pool_size: 1))
 
       for statement <- @statements do
         statement = String.replace(statement, "CREATE TABLE", "CREATE TEMPORARY TABLE")

@@ -554,6 +554,30 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
       end
     end
 
+    test "carries its conditions when a write changes a field that they read" do
+      condition = &%{conditions: [%{left: :title, op: :eq, right: &1}]}
+      both = subject_domain(condition.(:name), condition.(:name))
+
+      assert [%{mode: :stored, field: "customer_id", associations: [customer, vendor]}] =
+               conditions(update(both, 1, %{title: "renamed"}))
+
+      assert %{relation: "customers", pairs: [{"site_id", "site_id"}]} = customer
+      assert %{relation: "vendors", conditions: [%{left: "title", right: "name"}]} = vendor
+
+      # Not a field that they read, one association alone, a filter of the target, a lookup.
+      for {domain, changes} <- [
+            {both, %{code: "B"}},
+            {subject_domain(condition.(:name), %{}), %{title: "renamed"}},
+            {subject_domain(%{where: %{name: "c"}}, %{where: %{name: "v"}}), %{title: "renamed"}},
+            {subject_domain(
+               condition.(:name),
+               Map.put(condition.(:name), :related_key, :site_id)
+             ), %{title: "renamed"}}
+          ] do
+        assert nil == conditions(update(domain, 1, changes))
+      end
+    end
+
     test "takes only the policy of a declared foreign key" do
       for {tenant_field, extra} <- [
             {:site_id, %{tenant_field: "site_id", tenant_value: 10, tenant_exact: false}},
@@ -631,6 +655,11 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
       {:ok, %Command{metadata: metadata}, _context} -> Map.get(metadata, :foreign_key_guards, [])
       other -> flunk("expected a command, got #{inspect(other)}")
     end
+  end
+
+  defp conditions(operation) do
+    {:ok, %Command{metadata: metadata}, _context} = PortableCommand.compile(operation)
+    metadata[:reference_conditions]
   end
 
   defp expected_customer_guard(:association), do: @customer_guard

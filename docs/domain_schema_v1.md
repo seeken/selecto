@@ -477,7 +477,7 @@ query metadata from the structural relation contract:
 
 | Key | Shape | Meaning |
 | --- | --- | --- |
-| `columns` | map | Overlay-style root column customizations; `Selecto.Config.Overlay.merge/2` deep-merges them into `source.columns`. |
+| `columns` | map | Overlay-style column customizations, by root field or by the full path of a joined field. A `hidden`, `internal` or `redacted` mark [withholds the field](#withheld-fields). `Selecto.Config.Overlay.merge/2` deep-merges root columns into `source.columns` and paths into the domain's own `columns`. |
 | `custom_columns` | map | Domain-declared computed or expression-backed query fields. Their ids join the known-field index. |
 | `json_schemas` | map | Typed schemas for structured JSON columns; the overlay DSL can attach each entry to its source column. |
 | `subfilters` | map | Reserved metadata; the former orphaned subfilter compiler was removed. Use correlated `related_exists` filters. |
@@ -507,7 +507,9 @@ A field is withheld from every query in one of two places:
   `redacted: true` on the column. The field is withheld on every path that
   reaches the relation.
 - By path: the domain's own `redact_fields`, with a root field or a joined field
-  as its full association path. Only that path is withheld. With
+  as its full association path. `hidden`, `internal` or `redacted: true` on that name
+  in the domain's own `columns` says the same:
+  `columns: %{"buyer.email" => %{hidden: true}}`. Only that path is withheld. With
   `redact_fields: ["buyer.email"]`, `seller.email` is still a field although both
   associations reach `customers`, and so is `buyer.partner.email`.
 
@@ -531,8 +533,8 @@ domain, and the reader loses those lookups instead of the domain.
 A computed or custom column that reads a withheld column stays a field, which is
 how a masked value is published, and so does an `association_aggregate` over one
 or a measure in `ratio_measures`: the author of the domain decides what they show.
-An aggregate that a query writes over a withheld column is refused. An entry that names no field refuses the
-domain, whatever `validate:` says. A schema id is no path: `customers.email` is
+An aggregate that a query writes over a withheld column is refused. An entry, or a marked name in `columns`, that names no field refuses the
+domain, whatever `validate:` says. Without a mark such a name in `columns` is ignored. A schema id is no path: `customers.email` is
 refused, unless `customers` is an association of the source and so a path of its
 own.
 
@@ -854,10 +856,11 @@ Predicate expressions support `and`, `or`, `not`, `eq`, `ne`, `gt`, `gte`,
 `lt`, `lte`, `in`, `between`, `is_null`, and `not_null`. Values are bound
 literals; `["field", field_id]` is the explicit field-reference form. Fields
 must be governed root columns, the declared column type must be boolean, and
-dependencies between computed predicates must be acyclic. `internal: true`
-marks presentation-only data for consumers that honor the hint; it is not a
-permission or secrecy boundary. Integrated pickers omit the field, while the
-frontend can still select it as hidden row data for eligibility presentation.
+dependencies between computed predicates must be acyclic. `internal: true` on the
+column closes it to callers of the API, Explorer and MCP: they cannot list, select,
+filter, sort or group by it. The domain's own filters and computed columns may use it,
+and so may a query that the host builds, such as a detail table that selects it to
+show which rows are eligible. `redact_fields` withholds a field from those too.
 
 ## Published Views
 
@@ -1580,7 +1583,33 @@ checked; an insert that leaves the key to another default is refused
 In a nested write, the field that a child takes from the row above is not checked
 against that row, which the same write has just written, but its references to other
 tables are. Where conditions make it a reference to that row or to another one, as for a
-note on an order or on a customer, it is that row's.
+note on an order or on a customer, it is that row's, and the row has to meet them.
+
+`conditions` are checked where they decide which row a key names: where direct to-one
+associations by the primary key of their targets take one owner key to different tables.
+
+```elixir
+customer: %{queryable: :customers, owner_key: :parent_id, related_key: :id,
+            conditions: [%{left: :parent_type, op: :eq, right: :kind}]},
+vendor: %{queryable: :vendors, owner_key: :parent_id, related_key: :id,
+          conditions: [%{left: :parent_type, op: :eq, right: :kind}]}
+```
+
+- Below a parent, its row must meet the conditions of an association that names its
+  table. A note with `parent_type: "vendor"` below a customer is refused, unless that is
+  the `kind` of this customer.
+- A write of a condition field alone, such as an update of `parent_type`, must leave a
+  row that one of these associations finds in the tenant with the stored key. A row
+  whose key is `NULL` is not checked, nor is one that shares its own primary key with
+  the targets while none of them has a row of it.
+
+The database compares the row that it has written, as a read does, and a refusal is a
+`cardinality_mismatch` that undoes the whole write, also one of many rows. A write that
+touches neither the key nor a condition field is not checked. A value that is an
+expression, and a field that an insert leaves out, are not compared. A `where` is not
+checked, nor are the conditions of a single association. A write that needs this check
+is refused with `write_capability_missing` by an adapter that does not report
+`reference_conditions`.
 
 A tenant's write to a field whose associations lead to several relations, at
 least one of them under conditions, fails with `foreign_key_relation_ambiguous`

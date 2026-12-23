@@ -1,7 +1,7 @@
 defmodule Selecto.Domain.Redaction do
   @moduledoc false
 
-  # Reads the `redact_fields` of a domain. A listed name is matched to the
+  # Reads what a domain withholds, its `redact_fields` first. A listed name is matched to the
   # fields and columns a relation declares by its text, so an atom and a string
   # name the same field, and a name nothing declares is an error: it would
   # withhold nothing while its author believes it does.
@@ -11,6 +11,9 @@ defmodule Selecto.Domain.Redaction do
   # path of a joined field (`"buyer.email"`), which withholds that path only: a
   # reader that knows the path asks `at/3`, and a domain rooted at a joined
   # relation carries the entries below it (`below/2`).
+  #
+  # A `hidden`, `internal` or `redacted` mark in the domain's own `columns` is such an
+  # entry too: `names/1` has both.
   #
   # `hidden_fields` belongs to the source or a schema. The interfaces built on
   # the domain leave its fields out there; a host's own query still reads them.
@@ -68,11 +71,34 @@ defmodule Selecto.Domain.Redaction do
     end
   end
 
+  @doc """
+  What the domain's own part withholds, as its author wrote it: the names in
+  `redact_fields`, and those with a `hidden`, `internal` or `redacted` mark in `columns`.
+  """
+  @spec names(term()) :: [term()]
+  def names(domain) when is_map(domain),
+    do: union(Core.map_value(domain, :redact_fields), marked(domain))
+
+  def names(_domain), do: []
+
+  defp marked(domain) do
+    case Core.map_value(domain, :columns) do
+      columns when is_map(columns) ->
+        for {name, column} <- columns, is_map(column), withheld_mark?(column), do: name
+
+      _columns ->
+        []
+    end
+  end
+
+  defp withheld_mark?(column),
+    do: Enum.any?([:hidden, :internal, :redacted], &ContractExport.flag(column, &1, false))
+
   @doc "The names of both lists, each once."
   @spec union(term(), term()) :: [term()]
   def union(base, added), do: Enum.uniq(List.wrap(base) ++ List.wrap(added))
 
-  @doc "The errors of the domain's `redact_fields` entries."
+  @doc "The errors of the names that the domain withholds."
   @spec errors(term()) :: [tuple()]
   def errors(domain) do
     case normalize(domain) do
@@ -88,7 +114,7 @@ defmodule Selecto.Domain.Redaction do
   @spec root_fields(term()) :: MapSet.t(String.t())
   def root_fields(domain) when is_map(domain) do
     listed =
-      for name <- listed(domain), name?(name), text = to_string(name), do: text
+      for name <- names(domain), name?(name), text = to_string(name), do: text
 
     own =
       for name <- ContractExport.redacted_fields(Core.map_value(domain, :source)),
@@ -156,7 +182,7 @@ defmodule Selecto.Domain.Redaction do
   end
 
   @doc """
-  The `redact_fields` of the domain rooted at `path`: what this one withholds
+  The `redact_fields` for the domain rooted at `path`: what this one withholds
   there and below, as seen from that relation.
   """
   @spec below(term(), [atom() | String.t()]) :: [String.t()]
@@ -209,7 +235,7 @@ defmodule Selecto.Domain.Redaction do
   """
   @spec path_entries(term()) :: [map()]
   def path_entries(domain) when is_map(domain) do
-    for name <- listed(domain),
+    for name <- names(domain),
         name?(name),
         text = to_string(name),
         String.contains?(text, "."),
@@ -254,7 +280,7 @@ defmodule Selecto.Domain.Redaction do
   # The domain's own entries for the root source, and the errors of all.
   defp root_additions(domain) do
     domain
-    |> listed()
+    |> names()
     |> Enum.reduce({[], []}, fn name, {additions, errors} ->
       case target(domain, name) do
         {:ok, :source, field} -> {additions ++ [field], errors}
@@ -370,8 +396,6 @@ defmodule Selecto.Domain.Redaction do
   end
 
   defp declared(_relation, _name), do: :error
-
-  defp listed(domain), do: List.wrap(Core.map_value(domain, :redact_fields))
 
   defp name?(name), do: is_binary(name) or (is_atom(name) and name not in [nil, true, false])
 

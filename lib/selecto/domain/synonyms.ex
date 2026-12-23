@@ -196,7 +196,7 @@ defmodule Selecto.Domain.Synonyms do
     source = value(domain, :source)
 
     root_redactions =
-      strings(value(domain, :redact_fields)) ++
+      strings(Selecto.Domain.Redaction.names(domain)) ++
         strings(Selecto.Domain.redacted_fields(source)) ++ strings(value(source, :hidden_fields))
 
     not Selecto.Domain.flag?(value(column, :internal)) and

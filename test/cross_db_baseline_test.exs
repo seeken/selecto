@@ -328,13 +328,7 @@ defmodule Selecto.CrossDBBaselineTest do
   defp normalize_scalar(value), do: to_string(value)
 
   defp postgres_opts do
-    [
-      hostname: env("SELECTO_POSTGRES_HOST", "localhost"),
-      port: String.to_integer(System.fetch_env!("SELECTO_POSTGRES_PORT")),
-      username: env("SELECTO_POSTGRES_USER", "postgres"),
-      password: env("SELECTO_POSTGRES_PASSWORD", "postgres"),
-      database: env("SELECTO_POSTGRES_DATABASE", "selecto_test")
-    ]
+    Selecto.PostgresTestServer.options()
   end
 
   defp mysql_opts do

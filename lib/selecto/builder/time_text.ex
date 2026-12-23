@@ -141,7 +141,7 @@ defmodule Selecto.Builder.TimeText do
   @spec key(Selecto.t(), term(), iodata()) :: iodata()
   def key(selecto, selector, sql), do: key_sql(selecto, kind(selecto, selector), sql)
 
-  @spec key_sql(Selecto.t(), kind(), iodata()) :: iodata()
+  @spec key_sql(Selecto.t(), kind(), Selecto.SQL.Params.fragment()) :: iodata()
   def key_sql(_selecto, nil, sql), do: sql
 
   def key_sql(selecto, kind, sql),

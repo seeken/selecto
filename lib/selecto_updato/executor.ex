@@ -547,6 +547,7 @@ defmodule SelectoUpdato.Executor do
         PortableCommand.compile_internal(operation, prepared_opts, known)
       end
 
+      prepare = Selecto.Write.Capabilities.prepared(capabilities, prepare)
       selecto.adapter.preview_prepared_write(selecto.connection, prepare, opts)
     else
       with {:ok, command, context} <-

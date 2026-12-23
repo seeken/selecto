@@ -33,14 +33,7 @@ defmodule Selecto.Integration.PostgreSQLExecuteTimeoutTest do
 
   setup do
     {:ok, conn} =
-      Postgrex.start_link(
-        hostname: System.get_env("SELECTO_POSTGRES_HOST", "localhost"),
-        port: String.to_integer(System.fetch_env!("SELECTO_POSTGRES_PORT")),
-        username: System.get_env("SELECTO_POSTGRES_USER", "postgres"),
-        password: System.get_env("SELECTO_POSTGRES_PASSWORD", "password"),
-        database: System.get_env("SELECTO_POSTGRES_DATABASE", "selecto_test"),
-        pool_size: 1
-      )
+      Postgrex.start_link(Selecto.PostgresTestServer.options(pool_size: 1))
 
     suffix = System.unique_integer([:positive])
     items = "selecto_entry_items_#{suffix}"
@@ -70,13 +63,7 @@ defmodule Selecto.Integration.PostgreSQLExecuteTimeoutTest do
 
     on_exit(fn ->
       {:ok, cleanup} =
-        Postgrex.start_link(
-          hostname: System.get_env("SELECTO_POSTGRES_HOST", "localhost"),
-          port: String.to_integer(System.fetch_env!("SELECTO_POSTGRES_PORT")),
-          username: System.get_env("SELECTO_POSTGRES_USER", "postgres"),
-          password: System.get_env("SELECTO_POSTGRES_PASSWORD", "password"),
-          database: System.get_env("SELECTO_POSTGRES_DATABASE", "selecto_test")
-        )
+        Postgrex.start_link(Selecto.PostgresTestServer.options())
 
       Postgrex.query!(cleanup, "DROP VIEW IF EXISTS #{slow}", [])
       Postgrex.query!(cleanup, "DROP TABLE IF EXISTS #{items}", [])

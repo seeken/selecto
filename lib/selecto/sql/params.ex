@@ -16,8 +16,10 @@ defmodule Selecto.SQL.Params do
     adapter = Keyword.fetch!(opts, :adapter)
     placeholder_fun = placeholder_fun(adapter)
 
+    offset = Keyword.get(opts, :offset, 0)
+
     {iodata, params, _idx} =
-      traverse(List.wrap(fragments), {[], [], 0}, placeholder_fun)
+      traverse(List.wrap(fragments), {[], [], offset}, placeholder_fun)
 
     {IO.iodata_to_binary(:lists.reverse(iodata)), :lists.reverse(params)}
   end

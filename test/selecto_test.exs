@@ -102,13 +102,7 @@ defmodule SelectoTest do
     # Give the docker container a moment to start
     Process.sleep(5000)
 
-    connection = [
-      hostname: System.get_env("SELECTO_POSTGRES_HOST", "localhost"),
-      port: String.to_integer(System.fetch_env!("SELECTO_POSTGRES_PORT")),
-      username: System.get_env("SELECTO_POSTGRES_USER", "postgres"),
-      password: System.get_env("SELECTO_POSTGRES_PASSWORD", "password"),
-      database: System.get_env("SELECTO_POSTGRES_DATABASE", "selecto_test")
-    ]
+    connection = Selecto.PostgresTestServer.options()
 
     {:ok, pid} = Postgrex.start_link(connection)
 
@@ -149,6 +143,8 @@ defmodule SelectoTest do
     selecto = Selecto.configure!(Schema.domain(), pid)
 
     on_exit(fn ->
+      # The first connection ends with the process that ran the tests.
+      {:ok, pid} = Postgrex.start_link(connection)
       Postgrex.query!(pid, "DROP TABLE users", [])
       Postgrex.query!(pid, "DROP TABLE posts", [])
       Postgrex.query!(pid, "DROP TABLE post_tags", [])

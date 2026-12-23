@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+- Added for `selecto_repo`: an adapter may get the predicate `{:member, {:field, field},
+  members}` in an update or delete of a graph, which limits its rows to those that a
+  query returns. The PostgreSQL and SQLite adapters write it. Another one refuses it.
+- Fixed: an update that changes what the conditions of a note's parent read, where that
+  parent is a row of the same table, is checked against the rows as the update leaves
+  them. Before, PostgreSQL compared the old rows, and SQLite rows of which some were
+  changed already, so the answer could depend on their order.
+- Fixed: the JSON Schema of a published domain
+  (`docs/schemas/published-domain-json.v1.schema.json`) has the root keys
+  `database_schema` and `path_aliases` and the column key `aggregatable`, which the
+  loader takes. Before, a valid domain with one of them failed the schema.
+- Security, breaking: `hidden`, `internal` or `redacted: true` on a name in the domain's
+  own `columns` withholds that field, as the same name in the domain's `redact_fields`
+  does. With `columns: %{"buyer.email" => %{hidden: true}}`, `buyer.email` is an unknown
+  field in every query and in `Selecto.available_fields/1`; `seller.email` stays. Before,
+  the mark did nothing in a query. A computed column over the field stays allowed.
+- Breaking refusal: a marked name in `columns` that is no root field and no full
+  association path, such as `"customers.email"` with a schema id, fails the
+  configuration with the message for a wrong name in `redact_fields`. So does a mark on
+  a field that a lookup names. Before, the domain loaded and the field stayed readable.
+- Fixed: `Selecto.Config.Overlay.merge/2` puts the path of a joined field in an overlay's
+  `columns` into the domain's own `columns`. Before, it became a column of the source
+  that no field has.
+- Security, breaking: where `conditions` of associations take one key to different
+  tables, as `parent_type` does for a note on a customer or on a vendor, a write may no
+  longer leave a row that contradicts them. Below customer 5, a note of type `"vendor"`
+  is refused, and so is an update of the type alone when the tenant has no vendor 5.
+  Before, both were stored, though vendor 5 could be another tenant's or missing. The
+  refusal is `:cardinality_mismatch`. A single association with conditions is as before.
+  An adapter that does not report `reference_conditions: true` in its write
+  capabilities, such as an older one, cannot make this check: such a write is refused
+  with `:write_capability_missing`. See
+  [foreign keys](docs/domain_schema_v1.md#constraints).
+- Fixed: a nested upsert finds the stored row when its entry leaves out the tenant field
+  of the conflict target, which the bound tenant gives. Before, it was an insert and
+  failed with `:native_constraint_violation`.
+- Fixed: `:lag` and `:lead` with a default run on MariaDB, as
+  `CASE WHEN LAG(1, n) OVER w IS NULL THEN default ELSE LAG(field, n) OVER w END`. Before,
+  the server refused the statement. A stored `NULL` stays `NULL`, as on the others.
 - Security, breaking: a domain that marks a table with `writes.scope.shared` and declares
   a tenant column for the same table in another part, such as a schema or a nested
   domain, is refused with `:invalid_domain`. `Selecto.configure!/3` refuses it too, also

@@ -105,7 +105,10 @@ defmodule Selecto.Write do
     protocol_operation(selecto, fn ->
       with :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
            {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
-           :ok <- prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
+           {:ok, capabilities} <-
+             prepared_preflight(adapter, connection, :execute_prepared_write, opts) do
+        prepare_fun = Capabilities.prepared(capabilities, prepare_fun)
+
         Authorization.dispatch_prepared(prepare_fun, fn checked ->
           Selecto.Telemetry.write_dispatch(fn ->
             adapter.execute_prepared_write(connection, checked, opts)
@@ -137,7 +140,10 @@ defmodule Selecto.Write do
     protocol_operation(selecto, fn ->
       with :ok <- Selecto.Tenant.Prefix.write(selecto, opts),
            {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
-           :ok <- prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
+           {:ok, capabilities} <-
+             prepared_preflight(adapter, connection, :execute_prepared_write_unsafe, opts) do
+        prepare_fun = Capabilities.prepared(capabilities, prepare_fun)
+
         Selecto.Telemetry.write_dispatch(fn ->
           adapter.execute_prepared_write_unsafe(connection, prepare_fun, opts)
         end)
@@ -157,8 +163,9 @@ defmodule Selecto.Write do
   defp prepared_preflight(adapter, connection, callback, opts) do
     with :ok <- ensure_callback(adapter, callback, 3),
          {:ok, capabilities} <- adapter_capabilities(adapter, connection),
-         :ok <- require_prepared_candidate_state(capabilities) do
-      require_committed_effect_sink(capabilities, opts)
+         :ok <- require_prepared_candidate_state(capabilities),
+         :ok <- require_committed_effect_sink(capabilities, opts) do
+      {:ok, capabilities}
     end
   end
 

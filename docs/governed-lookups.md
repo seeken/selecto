@@ -85,7 +85,8 @@ column in both `source.fields` and `source.columns`, together with all reference
 root columns. The computed-predicate AST is distinct from the authored action
 precondition grammar; do not copy one grammar into the other.
 
-`internal: true` is a UI hint, not an access-control boundary. The local
+`internal: true` closes the column to callers of the API, Explorer and MCP, not to
+queries that the host builds. It does not decide who may run an action. The local
 `selecto_components` detail table preselects eligibility data and filters IDs
 per action. Missing/false eligibility cannot enable selection. The host must
 still enforce action `preconditions`, tenant scope, capability decisions, and

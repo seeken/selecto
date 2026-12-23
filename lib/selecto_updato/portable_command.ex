@@ -303,6 +303,7 @@ defmodule SelectoUpdato.PortableCommand do
            ),
          {:ok, command} <-
            put_post_image(command, operation, contract, context, query_predicate, opts),
+         {:ok, command} <- put_reference_conditions(command, operation, contract, context, opts),
          {:ok, command} <- put_caller_predicates(command, operation, contract, context, opts),
          {:ok, command} <- SelectoUpdato.DocumentAction.compile(operation, command, context),
          {:ok, command} <- Selecto.HostBindings.augment(command, operation, contract) do
@@ -3272,36 +3273,12 @@ defmodule SelectoUpdato.PortableCommand do
   # A key that the database makes is checked when the row is written
   # (`generated: true`, Selecto.Write.ReferenceGuards).
   defp association_reference_guards(declared, operation, contract, assignments, context) do
-    schemas =
-      case Core.map_value(operation.domain, :schemas) do
-        schemas when is_map(schemas) -> schemas
-        _schemas -> %{}
-      end
+    schemas = domain_schemas(operation.domain)
 
-    root = %{
-      creates?: operation.type in [:insert, :upsert],
-      untenanted_keys: untenanted_keys(declared, operation.domain, contract),
-      table: relation_table(contract.source),
-      relation: to_string(SelectoUpdato.WriteContract.relation_name(contract.source)),
-      source: contract.source,
-      tenant_field:
-        get_in(contract.scope, [:tenant, :field]) ||
-          Core.map_value(contract.source, :tenant_field),
-      tenant_fields:
-        [
-          get_in(contract.scope, [:tenant, :field]),
-          Core.map_value(contract.source, :tenant_field)
-        ]
-        |> Enum.filter(&field_name?/1)
-        |> Enum.map(&field_id/1),
-      primary_keys:
-        contract.source
-        |> Core.map_value(:primary_key)
-        |> Kernel.||(:id)
-        |> List.wrap()
-        |> Enum.filter(&field_name?/1)
-        |> Enum.map(&field_id/1)
-    }
+    root =
+      operation
+      |> reference_root(contract)
+      |> Map.put(:untenanted_keys, untenanted_keys(declared, operation.domain, contract))
 
     case Core.map_value(contract.source, :associations) do
       associations when is_map(associations) ->
@@ -3317,6 +3294,44 @@ defmodule SelectoUpdato.PortableCommand do
       _associations ->
         {:ok, []}
     end
+  end
+
+  defp domain_schemas(domain) do
+    case Core.map_value(domain, :schemas) do
+      schemas when is_map(schemas) -> schemas
+      _schemas -> %{}
+    end
+  end
+
+  defp reference_root(operation, contract) do
+    %{
+      creates?: operation.type in [:insert, :upsert],
+      table: relation_table(contract.source),
+      relation: to_string(SelectoUpdato.WriteContract.relation_name(contract.source)),
+      source: contract.source,
+      tenant_field: root_tenant_field(contract),
+      tenant_fields:
+        [
+          get_in(contract.scope, [:tenant, :field]),
+          Core.map_value(contract.source, :tenant_field)
+        ]
+        |> Enum.filter(&field_name?/1)
+        |> Enum.map(&field_id/1),
+      primary_keys: root_primary_keys(contract)
+    }
+  end
+
+  defp root_tenant_field(contract) do
+    get_in(contract.scope, [:tenant, :field]) || Core.map_value(contract.source, :tenant_field)
+  end
+
+  defp root_primary_keys(contract) do
+    contract.source
+    |> Core.map_value(:primary_key)
+    |> Kernel.||(:id)
+    |> List.wrap()
+    |> Enum.filter(&field_name?/1)
+    |> Enum.map(&field_id/1)
   end
 
   # The row that a bound field takes its value from needs no guard. Where a condition
@@ -3349,6 +3364,244 @@ defmodule SelectoUpdato.PortableCommand do
         error -> error
       end
     end
+  end
+
+  # Where the `conditions` of associations take one key of the row to different tables,
+  # they say which row it names. Below a parent that is the parent: its row must meet
+  # those of an association that names its table. A write of a field that they read, but
+  # not of the key, must leave a row that one of the associations finds. The adapter
+  # checks the rows that it writes (Selecto.Write.ReferenceConditions).
+  defp put_reference_conditions(
+         %Command{operation: type} = command,
+         operation,
+         contract,
+         context,
+         opts
+       )
+       when type in [:insert, :update, :upsert] do
+    written = Enum.map(command.assignments, &field_id(&1.field))
+
+    contract
+    |> conditional_keys(operation)
+    |> Enum.filter(fn {_field, associations} ->
+      Enum.any?(associations, fn {_association, _reference, conditions} ->
+        Enum.any?(conditions, &(&1.left in written))
+      end)
+    end)
+    |> Enum.reduce_while({:ok, []}, fn {field, associations}, {:ok, checks} ->
+      case reference_condition(field, associations, operation, contract, context, opts) do
+        {:ok, nil} -> {:cont, {:ok, checks}}
+        {:ok, check} -> {:cont, {:ok, [check | checks]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, []} ->
+        {:ok, command}
+
+      {:ok, checks} ->
+        metadata = Map.put(command.metadata, :reference_conditions, Enum.reverse(checks))
+        {:ok, %{command | metadata: metadata}}
+
+      error ->
+        error
+    end
+  end
+
+  defp put_reference_conditions(command, _operation, _contract, _context, _opts),
+    do: {:ok, command}
+
+  # The keys that associations with `conditions` take to different tables, each with
+  # these associations, by the primary key of a to-one target alone: a lookup by any
+  # other key does not say which row the key names.
+  defp conditional_keys(contract, operation) do
+    associations = Core.map_value(contract.source, :associations)
+
+    with true <- is_map(associations),
+         conditional = Enum.filter(associations, &(join_conditions(elem(&1, 1)) != [])),
+         [_, _ | _] <- conditional do
+      schemas = domain_schemas(operation.domain)
+      root = reference_root(operation, contract)
+
+      conditional
+      |> Enum.sort_by(fn {name, _association} -> to_string(name) end)
+      |> Enum.flat_map(fn {_name, association} ->
+        case named_row(association, schemas, root) do
+          nil -> []
+          reference -> [{association, reference, join_conditions(association)}]
+        end
+      end)
+      |> Enum.group_by(fn {_association, reference, _conditions} -> reference.field end)
+      |> Enum.filter(fn {_field, named} ->
+        match?([_, _ | _], Enum.uniq_by(named, fn {_a, reference, _c} -> reference.relation end))
+      end)
+      |> Enum.sort()
+    else
+      _none -> []
+    end
+  end
+
+  defp join_conditions(association) when is_map(association),
+    do: association |> Core.map_value(:conditions) |> Selecto.Domain.JoinConditions.normalize()
+
+  defp join_conditions(_association), do: []
+
+  # The row that a direct to-one association names by its target's primary key.
+  defp named_row(association, schemas, root) when is_map(association) do
+    owner_key = Core.map_value(association, :owner_key)
+    related_key = Core.map_value(association, :related_key)
+    target = association_target(schemas, Core.map_value(association, :queryable))
+    table = target_relation(target, root) || association_table(association, root, schemas)
+
+    with true <- field_name?(owner_key) and field_name?(related_key),
+         false <- is_nil(table) or not is_nil(Core.map_value(association, :through)),
+         false <- values_backed?(association, target),
+         true <- references_primary_key?(association, target, table, root, schemas),
+         :one <- association_cardinality(association, target, related_key, true) do
+      %{
+        field: field_id(owner_key),
+        relation: to_string(table),
+        table: table,
+        target_field: field_id(related_key),
+        target: reference_target(target, table, root, schemas) || %{}
+      }
+    else
+      _other -> nil
+    end
+  end
+
+  defp named_row(_association, _schemas, _root), do: nil
+
+  defp reference_condition(field, associations, operation, contract, context, opts) do
+    ownership = opts[:record_state_ownership]
+
+    if is_map(ownership) and field_id(ownership.child_key) == field do
+      parent = {to_string(ownership.parent_command.relation), field_id(ownership.parent_key)}
+      parent_condition(field, associations, parent, operation, contract, context)
+    else
+      with {:ok, named} <- condition_targets(associations, operation, contract, context),
+           do: {:ok, reference_check(:stored, field, named, contract)}
+    end
+  end
+
+  # An association without `conditions` that names the parent is met by its key alone.
+  defp parent_condition(field, associations, parent, operation, contract, context) do
+    named = fn reference ->
+      reference.field == field and {reference.relation, reference.target_field} == parent
+    end
+
+    schemas = domain_schemas(operation.domain)
+    root = reference_root(operation, contract)
+
+    plain? =
+      contract.source
+      |> Core.map_value(:associations)
+      |> Enum.any?(fn {_name, association} ->
+        reference = named_row(association, schemas, root)
+        reference != nil and join_conditions(association) == [] and named.(reference)
+      end)
+
+    case Enum.filter(associations, fn {_a, reference, _c} -> named.(reference) end) do
+      [_ | _] = associations when not plain? ->
+        # The write has just held this row to its tenant. Limits that name none here
+        # are no reason to refuse it.
+        case condition_targets(associations, operation, contract, context) do
+          {:ok, named} ->
+            {:ok, reference_check(:parent, field, named, contract)}
+
+          {:error, _limits} ->
+            named = Enum.map(associations, &condition_target(&1, contract, nil))
+            {:ok, reference_check(:parent, field, named, contract)}
+        end
+
+      _other ->
+        {:ok, nil}
+    end
+  end
+
+  defp reference_check(mode, field, associations, contract) do
+    %{
+      mode: mode,
+      field: field,
+      own_key?: mode == :stored and field in root_primary_keys(contract),
+      associations: associations
+    }
+  end
+
+  defp condition_targets(associations, operation, contract, context) do
+    Enum.reduce_while(associations, {:ok, []}, fn {_a, reference, _c} = association,
+                                                  {:ok, named} ->
+      case condition_tenant(reference, operation, contract, context) do
+        {:ok, tenant} ->
+          {:cont, {:ok, named ++ [condition_target(association, contract, tenant)]}}
+
+        error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  # A row with a tenant column pairs it with the target's, as a read does. One without
+  # is written for the tenants that the write is limited to.
+  defp condition_tenant(
+         %{table: :undeclared, relation: relation},
+         _operation,
+         _contract,
+         _context
+       ),
+       do: undeclared_relation(relation)
+
+  defp condition_tenant(reference, operation, contract, context) do
+    tenant_field = Core.map_value(reference.target, :tenant_field)
+
+    if field_name?(tenant_field) and is_nil(root_tenant_field(contract)),
+      do: reference_tenant(operation, contract, reference.relation, tenant_field, context),
+      else: {:ok, nil}
+  end
+
+  defp condition_target({association, reference, conditions}, contract, tenant) do
+    pairs = condition_pairs(association, reference.target, contract)
+    {sources, targets} = Enum.unzip(pairs)
+
+    %{
+      relation: reference.relation,
+      target_field: reference.target_field,
+      conditions: conditions,
+      pairs: pairs,
+      key_per_tenant?:
+        not match?([_], List.wrap(Core.map_value(reference.target, :primary_key) || :id)) or
+          field_name?(Core.map_value(association, :source_scope_key)),
+      tenant: tenant,
+      relations: %{
+        source: declared_columns(contract.source, Enum.map(conditions, & &1.left) ++ sources),
+        target: declared_columns(reference.target, Enum.map(conditions, & &1.right) ++ targets)
+      }
+    }
+  end
+
+  defp condition_pairs(association, target, contract) do
+    [
+      {Core.map_value(association, :source_scope_key),
+       Core.map_value(association, :target_scope_key)},
+      {root_tenant_field(contract), Core.map_value(target, :tenant_field)}
+    ]
+    |> Enum.filter(fn {source, target} -> field_name?(source) and field_name?(target) end)
+    |> Enum.map(fn {source, target} -> {field_id(source), field_id(target)} end)
+    |> Enum.uniq()
+  end
+
+  defp declared_columns(relation, fields) do
+    columns = Core.map_value(relation, :columns) || %{}
+
+    %{
+      columns:
+        for(
+          {name, column} <- columns,
+          to_string(name) in fields,
+          into: %{},
+          do: {to_string(name), column}
+        )
+    }
   end
 
   # An owner key that names one relation under a condition and another one

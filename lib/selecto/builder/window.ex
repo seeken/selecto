@@ -31,6 +31,7 @@ defmodule Selecto.Builder.Window do
 
   @no_filter_clause [:mysql, :mariadb]
   @no_frame_extensions [:mysql, :mariadb]
+  @no_offset_default [:mariadb]
   @no_null_treatment [:sqlite, :mysql, :mariadb]
   @native_qualify [:duckdb, :snowflake, :databricks, :bigquery, :clickhouse, :teradata]
 
@@ -81,7 +82,26 @@ defmodule Selecto.Builder.Window do
   @doc false
   # A window function without its alias, as an operand of another expression.
   @spec expression(Selecto.Types.t(), Spec.t()) :: {iodata(), list(), list()}
-  def expression(selecto, %Spec{} = window_spec) do
+  def expression(selecto, %Spec{function: function, arguments: [field, offset, default]} = spec)
+      when function in [:lag, :lead] and is_integer(offset) do
+    if adapter_name(selecto) in @no_offset_default,
+      do: defaulted_offset(selecto, spec, Instant.like(selecto, field, default)),
+      else: windowed(selecto, spec)
+  end
+
+  def expression(selecto, %Spec{} = spec), do: windowed(selecto, spec)
+
+  # MariaDB's LAG and LEAD take no default. It stands for a row that is not there, never
+  # for a NULL that is stored in one, so a second window asks for the row itself.
+  defp defaulted_offset(selecto, %Spec{arguments: [field, offset, _default]} = spec, default) do
+    {row, _joins, row_params} = windowed(selecto, %{spec | arguments: [1, offset]})
+    {value, joins, params} = windowed(selecto, %{spec | arguments: [field, offset]})
+
+    {["CASE WHEN ", row, " IS NULL THEN ", {:param, default}, " ELSE ", value, " END"], joins,
+     row_params ++ [default] ++ params}
+  end
+
+  defp windowed(selecto, window_spec) do
     {function_iodata, function_joins, function_params} = build_function_call(selecto, window_spec)
     {over_iodata, over_joins, over_params} = build_over(selecto, window_spec)
 

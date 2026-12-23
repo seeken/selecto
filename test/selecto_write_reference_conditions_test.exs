@@ -1,0 +1,161 @@
+Code.require_file("support/parent_type_cases.exs", __DIR__)
+
+defmodule Selecto.WriteReferenceConditionsTest do
+  # A check of the written row that the adapter does not know is refused by the core. An
+  # adapter that ignored it would store the row unchecked.
+  use ExUnit.Case, async: true
+
+  alias Selecto.Write
+  alias Selecto.Write.{Batch, Capabilities, Command, Error, Graph, Preview, Result}
+  alias SelectoTest.ParentTypeCases, as: Cases
+  alias SelectoUpdato.PortableCommand
+
+  defmodule OtherAdapter do
+    @behaviour Selecto.DB.Adapter
+    @behaviour Selecto.DB.WriteAdapter
+
+    def name, do: :other
+    def connect(connection), do: {:ok, connection}
+    def execute(_connection, _query, _params, _opts), do: {:ok, %{rows: [], columns: []}}
+    def placeholder(index), do: ["$", Integer.to_string(index)]
+    def quote_identifier(identifier), do: ~s("#{identifier}")
+    def supports?(_feature), do: false
+
+    def write_capabilities({_pid, known}) do
+      Map.merge(
+        %{
+          protocol_version: 1,
+          insert: true,
+          update: true,
+          upsert: true,
+          delete: true,
+          write_graph: true,
+          returning: true,
+          generated_keys: :returning,
+          atomic_batch: true,
+          transactions: true,
+          prepared_candidate_state: true
+        },
+        known
+      )
+    end
+
+    def preview_write(_connection, _write, _opts), do: {:ok, %Preview{statements: []}}
+    def execute_write(connection, write, _opts), do: written(connection, write)
+    def execute_write_unsafe(connection, write, _opts), do: written(connection, write)
+
+    def execute_prepared_write_unsafe(connection, prepare, _opts) do
+      with {:ok, write, _context} <- prepare.(fn _request -> {:error, :unused} end),
+           do: written(connection, write)
+    end
+
+    defp written({pid, _known}, write) do
+      send(pid, {:written, write})
+      {:ok, %Result{operation: :update, affected_rows: 1}}
+    end
+  end
+
+  test "one command, a batch, a graph and a prepared write are refused before the adapter" do
+    command = command(update(%{"parent_type" => "vendor"}))
+    graph = graph(%{"create" => [%{"id" => 100, "parent_type" => "vendor"}]})
+
+    for write <- [command, %Batch{commands: [command]}, graph] do
+      assert :reference_conditions in Capabilities.requirements(write)
+
+      for run <- [&Write.execute_unsafe/2, &Write.preview/2, &prepared/2] do
+        assert {:error,
+                %Error{
+                  type: :write_capability_missing,
+                  details: %{missing: [:reference_conditions]}
+                }} = run.(engine(%{}), write)
+
+        refute_received {:written, _write}
+      end
+
+      assert {:ok, _result} = Write.execute_unsafe(engine(%{reference_conditions: true}), write)
+      assert_received {:written, ^write}
+      assert {:ok, _result} = prepared(engine(%{reference_conditions: true}), write)
+      assert_received {:written, ^write}
+    end
+  end
+
+  test "the governed entry point answers the same" do
+    engine = Selecto.configure!(Cases.notes("choice"), {self(), %{}}, adapter: OtherAdapter)
+
+    assert {:error, %{type: :write_capability_missing}} =
+             %{"parent_type" => "vendor"}
+             |> update()
+             |> SelectoUpdato.execute(Selecto.with_tenant(engine, 7))
+
+    refute_received {:written, _write}
+  end
+
+  test "an upsert needs the check for the row that it may update" do
+    upsert = fn values ->
+      Cases.notes("choice")
+      |> SelectoUpdato.new()
+      |> SelectoUpdato.upsert(Map.put(values, "tenant_id", 7))
+      |> SelectoUpdato.conflict_target([:tenant_id, :id])
+      |> command()
+    end
+
+    assert :reference_conditions in Capabilities.requirements(
+             upsert.(%{"id" => 10, "parent_type" => "vendor"})
+           )
+
+    refute :reference_conditions in Capabilities.requirements(
+             upsert.(%{"id" => 10, "body" => "x"})
+           )
+  end
+
+  test "a write with nothing to check needs no support" do
+    note = %{"id" => 100, "tenant_id" => 7, "parent_id" => 1, "parent_type" => "vendor"}
+
+    insert =
+      Cases.notes("choice_fk_customers") |> SelectoUpdato.new() |> SelectoUpdato.insert(note)
+
+    both = %{"parent_id" => 3, "parent_type" => "vendor"}
+
+    for write <- [
+          command(insert),
+          command(update(%{"body" => "x"})),
+          command(update(both, "choice_fk_customers")),
+          graph(%{"create" => [%{"id" => 100, "body" => "x"}]})
+        ] do
+      refute :reference_conditions in Capabilities.requirements(write)
+      assert {:ok, _result} = Write.execute_unsafe(engine(%{}), write)
+      assert_received {:written, ^write}
+    end
+  end
+
+  defp prepared(engine, write),
+    do: Write.execute_prepared_unsafe(engine, fn _loader -> {:ok, write, %{}} end)
+
+  defp engine(known), do: %Selecto{adapter: OtherAdapter, connection: {self(), known}}
+
+  defp update(values, domain \\ "choice") do
+    Cases.notes(domain)
+    |> SelectoUpdato.new()
+    |> SelectoUpdato.update(values)
+    |> SelectoUpdato.filter({"id", 10})
+  end
+
+  defp command(operation) do
+    assert {:ok, %Command{} = command, _context} =
+             PortableCommand.compile(operation, context: %{tenant_id: 7})
+
+    command
+  end
+
+  defp graph(notes) do
+    assert {:ok, %Graph{} = graph, _context} =
+             Cases.all()["domains"]["choice"]["customers"]
+             |> Cases.domain("graph", false)
+             |> SelectoUpdato.new()
+             |> SelectoUpdato.update(%{"name" => "x", "notes" => notes})
+             |> SelectoUpdato.filter({"id", 1})
+             |> PortableCommand.compile(context: %{tenant_id: 7})
+
+    graph
+  end
+end

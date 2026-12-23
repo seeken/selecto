@@ -13,7 +13,9 @@ defmodule Selecto.Config.Overlay do
 
   ## Merge Strategy
 
-  - **Column configurations**: Deep merge - overlay extends/overrides base column properties
+  - **Column configurations**: Deep merge - overlay extends/overrides base column
+    properties. The path of a joined field (`"buyer.email"`) goes to the domain's own
+    `columns`, where a `hidden`, `internal` or `redacted` mark withholds that path
   - **Filters**: Additive merge - both base and overlay filters are available
   - **Functions**: Deep merge - overlay can add or override named UDF specs
   - **Query members** (`query_members.ctes/values/subqueries`): Deep merge - overlay can
@@ -279,16 +281,19 @@ defmodule Selecto.Config.Overlay do
   defp merge_columns(base, overlay) do
     overlay_columns = get_in(overlay, [:columns]) || %{}
 
-    if map_size(overlay_columns) > 0 do
-      # Deep merge overlay columns into base.source.columns
-      update_in(base, [:source, :columns], fn base_columns ->
-        base_columns = base_columns || %{}
-        deep_merge(base_columns, overlay_columns)
-      end)
-    else
-      base
-    end
+    # The path of a joined field ("buyer.email") is no column of the source: it goes to
+    # the domain's own columns, which read it as a path.
+    {paths, fields} = Enum.split_with(overlay_columns, fn {name, _} -> joined_path?(name) end)
+
+    base
+    |> put_columns([:source, :columns], Map.new(fields))
+    |> put_columns([section_key(base, :columns)], Map.new(paths))
   end
+
+  defp put_columns(base, _path, columns) when columns == %{}, do: base
+
+  defp put_columns(base, path, columns),
+    do: update_in(base, path, &deep_merge(&1 || %{}, columns))
 
   # Merges JSON schema definitions from overlay into base columns.
   #
@@ -377,13 +382,14 @@ defmodule Selecto.Config.Overlay do
       |> Enum.split_with(&joined_path?/1)
 
     base = if fields == [], do: base, else: union(base, [:source, :redact_fields], fields)
-    if paths == [], do: base, else: union(base, [redact_key(base)], paths)
+    if paths == [], do: base, else: union(base, [section_key(base, :redact_fields)], paths)
   end
 
-  # A domain read from JSON may hold its own list under a string.
-  defp redact_key(%{redact_fields: _}), do: :redact_fields
-  defp redact_key(%{"redact_fields" => _}), do: "redact_fields"
-  defp redact_key(_base), do: :redact_fields
+  # A domain read from JSON may hold a section under a string.
+  defp section_key(base, key) do
+    text = Atom.to_string(key)
+    if is_map_key(base, text) and not is_map_key(base, key), do: text, else: key
+  end
 
   defp union(base, path, names),
     do: update_in(base, path, fn listed -> Enum.uniq(List.wrap(listed) ++ names) end)

@@ -62,14 +62,7 @@ defmodule Selecto.ReproducibilityLiveTest do
   end
 
   setup do
-    config = [
-      hostname: System.get_env("SELECTO_POSTGRES_HOST", "localhost"),
-      port: String.to_integer(System.get_env("SELECTO_POSTGRES_PORT", "5432")),
-      username: System.get_env("SELECTO_POSTGRES_USER", "postgres"),
-      password: System.get_env("SELECTO_POSTGRES_PASSWORD", "password"),
-      database: System.get_env("SELECTO_POSTGRES_DATABASE", "selecto_test"),
-      pool_size: 1
-    ]
+    config = Selecto.PostgresTestServer.options(pool_size: 1)
 
     schema = "selecto_t_#{System.unique_integer([:positive])}"
     {:ok, db} = Postgrex.start_link(config)

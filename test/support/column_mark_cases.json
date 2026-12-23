@@ -1,0 +1,5274 @@
+{
+ "about": "A hidden, internal or redacted mark in the domain's own columns. Each case loads base with the changes that domains gives for its name, and uses field in one place. expected: loads; a code with which the domain is refused; open; not_listed; refused, with the answer that the surface gives for a field in redact_fields; or unknown, refused with the answer (code, status and message) that the same request gets for a field that does not exist. For domain.document, not_listed means that the published domain does not name the field. view.columns asks for the columns of a saved view that lists the field. The surfaces repo.* use the runtime's ORM or Repo as host code: rows selects the field by name in a read-only query, cone selects it in an updatable one, where filters with a native expression, order orders by the name, default reads without a selection, preload reads a relationship without naming its fields, and update writes the field; refused is there the runtime's own code for a field that is not public. A runtime skips a surface it does not have, and names it.",
+ "base": {
+  "schema_version": 1,
+  "name": "Orders",
+  "source": {
+   "source_table": "cm_orders",
+   "primary_key": "id",
+   "fields": [
+    "id",
+    "title",
+    "note",
+    "buyer_id",
+    "seller_id",
+    "note_end"
+   ],
+   "columns": {
+    "id": {
+     "type": "integer",
+     "nullable": true,
+     "filterable": true
+    },
+    "title": {
+     "type": "string",
+     "nullable": true,
+     "filterable": true
+    },
+    "note": {
+     "type": "string",
+     "nullable": true,
+     "filterable": true
+    },
+    "buyer_id": {
+     "type": "integer",
+     "nullable": true,
+     "filterable": true
+    },
+    "seller_id": {
+     "type": "integer",
+     "nullable": true,
+     "filterable": true
+    },
+    "note_end": {
+     "type": "string",
+     "computed": {
+      "kind": "expression",
+      "expression": [
+       "concat",
+       [
+        "literal",
+        "*"
+       ],
+       [
+        "field",
+        "note"
+       ]
+      ]
+     }
+    }
+   },
+   "associations": {
+    "buyer": {
+     "queryable": "customers",
+     "field": "buyer",
+     "owner_key": "buyer_id",
+     "related_key": "id",
+     "cardinality": "one"
+    },
+    "seller": {
+     "queryable": "customers",
+     "field": "seller",
+     "owner_key": "seller_id",
+     "related_key": "id",
+     "cardinality": "one"
+    },
+    "items": {
+     "queryable": "items",
+     "field": "items",
+     "owner_key": "id",
+     "related_key": "order_id",
+     "cardinality": "many"
+    }
+   }
+  },
+  "schemas": {
+   "customers": {
+    "source_table": "cm_customers",
+    "primary_key": "id",
+    "fields": [
+     "id",
+     "email",
+     "partner_id"
+    ],
+    "columns": {
+     "id": {
+      "type": "integer",
+      "nullable": true,
+      "filterable": true
+     },
+     "email": {
+      "type": "string",
+      "nullable": true,
+      "filterable": true
+     },
+     "partner_id": {
+      "type": "integer",
+      "nullable": true,
+      "filterable": true
+     }
+    },
+    "associations": {
+     "partner": {
+      "queryable": "customers",
+      "field": "partner",
+      "owner_key": "partner_id",
+      "related_key": "id",
+      "cardinality": "one"
+     }
+    }
+   },
+   "items": {
+    "source_table": "cm_items",
+    "primary_key": "id",
+    "fields": [
+     "id",
+     "order_id",
+     "cost",
+     "sku"
+    ],
+    "columns": {
+     "id": {
+      "type": "integer",
+      "nullable": true,
+      "filterable": true
+     },
+     "order_id": {
+      "type": "integer",
+      "nullable": true,
+      "filterable": true
+     },
+     "cost": {
+      "type": "integer",
+      "nullable": true,
+      "filterable": true
+     },
+     "sku": {
+      "type": "string",
+      "nullable": true,
+      "filterable": true
+     }
+    },
+    "associations": {}
+   }
+  },
+  "joins": {
+   "buyer": {
+    "type": "left",
+    "joins": {
+     "partner": {
+      "type": "left"
+     }
+    }
+   },
+   "seller": {
+    "type": "left"
+   },
+   "items": {
+    "type": "left"
+   }
+  }
+ },
+ "rows": {
+  "cm_customers": [
+   [
+    1,
+    "bob@x",
+    2
+   ],
+   [
+    2,
+    "sue@x",
+    1
+   ]
+  ],
+  "cm_orders": [
+   [
+    1,
+    "T1",
+    "n1",
+    1,
+    2
+   ],
+   [
+    2,
+    "T2",
+    "n2",
+    2,
+    1
+   ]
+  ],
+  "cm_items": [
+   [
+    1,
+    1,
+    5,
+    "a"
+   ],
+   [
+    2,
+    1,
+    6,
+    "b"
+   ],
+   [
+    3,
+    2,
+    7,
+    "c"
+   ]
+  ]
+ },
+ "domains": {
+  "none": {},
+  "label": {
+   "columns": {
+    "buyer.email": {
+     "label": "E-mail"
+    }
+   }
+  },
+  "hidden": {
+   "columns": {
+    "buyer.email": {
+     "hidden": true
+    }
+   }
+  },
+  "internal": {
+   "columns": {
+    "buyer.email": {
+     "internal": true
+    }
+   }
+  },
+  "redacted": {
+   "columns": {
+    "buyer.email": {
+     "redacted": true
+    }
+   }
+  },
+  "deep": {
+   "columns": {
+    "buyer.partner.email": {
+     "hidden": true
+    }
+   }
+  },
+  "number": {
+   "columns": {
+    "buyer.partner_id": {
+     "hidden": true
+    }
+   }
+  },
+  "root": {
+   "columns": {
+    "note": {
+     "hidden": true
+    }
+   }
+  },
+  "items": {
+   "columns": {
+    "items.cost": {
+     "hidden": true
+    }
+   }
+  },
+  "list": {
+   "redact_fields": [
+    "buyer.email"
+   ]
+  },
+  "false": {
+   "columns": {
+    "buyer.email": {
+     "hidden": false,
+     "internal": false,
+     "redacted": false
+    }
+   }
+  },
+  "bad_schema_id": {
+   "columns": {
+    "customers.email": {
+     "hidden": true
+    }
+   }
+  },
+  "bad_short_path": {
+   "columns": {
+    "partner.email": {
+     "hidden": true
+    }
+   }
+  },
+  "bad_unknown_field": {
+   "columns": {
+    "buyer.missing": {
+     "hidden": true
+    }
+   }
+  },
+  "bad_unknown_root": {
+   "columns": {
+    "missing": {
+     "hidden": true
+    }
+   }
+  },
+  "bad_unknown_path": {
+   "columns": {
+    "nobody.email": {
+     "hidden": true
+    }
+   }
+  },
+  "unmarked_schema_id": {
+   "columns": {
+    "customers.email": {
+     "label": "E-mail"
+    }
+   }
+  },
+  "unmarked_short_path": {
+   "columns": {
+    "partner.email": {
+     "label": "E-mail"
+    }
+   }
+  },
+  "unmarked_false": {
+   "columns": {
+    "customers.email": {
+     "hidden": false
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "none/load",
+   "domain": "none",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "label/load",
+   "domain": "label",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "hidden/load",
+   "domain": "hidden",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "internal/load",
+   "domain": "internal",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "redacted/load",
+   "domain": "redacted",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "deep/load",
+   "domain": "deep",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "number/load",
+   "domain": "number",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "root/load",
+   "domain": "root",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "items/load",
+   "domain": "items",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "list/load",
+   "domain": "list",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "false/load",
+   "domain": "false",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "bad_schema_id/load",
+   "domain": "bad_schema_id",
+   "surface": "load",
+   "field": null,
+   "expected": "invalid_redact_field"
+  },
+  {
+   "id": "bad_short_path/load",
+   "domain": "bad_short_path",
+   "surface": "load",
+   "field": null,
+   "expected": "invalid_redact_field"
+  },
+  {
+   "id": "bad_unknown_field/load",
+   "domain": "bad_unknown_field",
+   "surface": "load",
+   "field": null,
+   "expected": "invalid_redact_field"
+  },
+  {
+   "id": "bad_unknown_root/load",
+   "domain": "bad_unknown_root",
+   "surface": "load",
+   "field": null,
+   "expected": "invalid_redact_field"
+  },
+  {
+   "id": "bad_unknown_path/load",
+   "domain": "bad_unknown_path",
+   "surface": "load",
+   "field": null,
+   "expected": "invalid_redact_field"
+  },
+  {
+   "id": "unmarked_schema_id/load",
+   "domain": "unmarked_schema_id",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "unmarked_short_path/load",
+   "domain": "unmarked_short_path",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "unmarked_false/load",
+   "domain": "unmarked_false",
+   "surface": "load",
+   "field": null,
+   "expected": "loads"
+  },
+  {
+   "id": "none/api.list/buyer.email",
+   "domain": "none",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.select/buyer.email",
+   "domain": "none",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.filter/buyer.email",
+   "domain": "none",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.sort/buyer.email",
+   "domain": "none",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.group/buyer.email",
+   "domain": "none",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.aggregate/buyer.email",
+   "domain": "none",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.list/buyer.email",
+   "domain": "none",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.select/buyer.email",
+   "domain": "none",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.filter/buyer.email",
+   "domain": "none",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.sort/buyer.email",
+   "domain": "none",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.group/buyer.email",
+   "domain": "none",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.aggregate/buyer.email",
+   "domain": "none",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/catalog.list/buyer.email",
+   "domain": "none",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/view.columns/buyer.email",
+   "domain": "none",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.list/buyer.email",
+   "domain": "none",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.select/buyer.email",
+   "domain": "none",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.filter/buyer.email",
+   "domain": "none",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.sort/buyer.email",
+   "domain": "none",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.group/buyer.email",
+   "domain": "none",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.select/buyer.email",
+   "domain": "none",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.filter/buyer.email",
+   "domain": "none",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.list/seller.email",
+   "domain": "none",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.select/seller.email",
+   "domain": "none",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.filter/seller.email",
+   "domain": "none",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.sort/seller.email",
+   "domain": "none",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.group/seller.email",
+   "domain": "none",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.aggregate/seller.email",
+   "domain": "none",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.list/seller.email",
+   "domain": "none",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.select/seller.email",
+   "domain": "none",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.filter/seller.email",
+   "domain": "none",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.sort/seller.email",
+   "domain": "none",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.group/seller.email",
+   "domain": "none",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.aggregate/seller.email",
+   "domain": "none",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/catalog.list/seller.email",
+   "domain": "none",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/view.columns/seller.email",
+   "domain": "none",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.list/seller.email",
+   "domain": "none",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.select/seller.email",
+   "domain": "none",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.filter/seller.email",
+   "domain": "none",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.sort/seller.email",
+   "domain": "none",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.group/seller.email",
+   "domain": "none",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.select/seller.email",
+   "domain": "none",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.filter/seller.email",
+   "domain": "none",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.select/buyer.partner.email",
+   "domain": "none",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.filter/buyer.partner.email",
+   "domain": "none",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.sort/buyer.partner.email",
+   "domain": "none",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.group/buyer.partner.email",
+   "domain": "none",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.aggregate/buyer.partner.email",
+   "domain": "none",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.select/buyer.partner.email",
+   "domain": "none",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.filter/buyer.partner.email",
+   "domain": "none",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.sort/buyer.partner.email",
+   "domain": "none",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.group/buyer.partner.email",
+   "domain": "none",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.aggregate/buyer.partner.email",
+   "domain": "none",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/view.columns/buyer.partner.email",
+   "domain": "none",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.list/buyer.partner.email",
+   "domain": "none",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.select/buyer.partner.email",
+   "domain": "none",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.filter/buyer.partner.email",
+   "domain": "none",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.sort/buyer.partner.email",
+   "domain": "none",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.group/buyer.partner.email",
+   "domain": "none",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.select/buyer.partner.email",
+   "domain": "none",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.filter/buyer.partner.email",
+   "domain": "none",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.list/buyer.email",
+   "domain": "label",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.select/buyer.email",
+   "domain": "label",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.filter/buyer.email",
+   "domain": "label",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.sort/buyer.email",
+   "domain": "label",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.group/buyer.email",
+   "domain": "label",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.aggregate/buyer.email",
+   "domain": "label",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.list/buyer.email",
+   "domain": "label",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.select/buyer.email",
+   "domain": "label",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.filter/buyer.email",
+   "domain": "label",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.sort/buyer.email",
+   "domain": "label",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.group/buyer.email",
+   "domain": "label",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.aggregate/buyer.email",
+   "domain": "label",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/catalog.list/buyer.email",
+   "domain": "label",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/view.columns/buyer.email",
+   "domain": "label",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.list/buyer.email",
+   "domain": "label",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.select/buyer.email",
+   "domain": "label",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.filter/buyer.email",
+   "domain": "label",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.sort/buyer.email",
+   "domain": "label",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.group/buyer.email",
+   "domain": "label",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp_integrated.select/buyer.email",
+   "domain": "label",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp_integrated.filter/buyer.email",
+   "domain": "label",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.list/seller.email",
+   "domain": "label",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.select/seller.email",
+   "domain": "label",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.filter/seller.email",
+   "domain": "label",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.sort/seller.email",
+   "domain": "label",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.group/seller.email",
+   "domain": "label",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.aggregate/seller.email",
+   "domain": "label",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.list/seller.email",
+   "domain": "label",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.select/seller.email",
+   "domain": "label",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.filter/seller.email",
+   "domain": "label",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.sort/seller.email",
+   "domain": "label",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.group/seller.email",
+   "domain": "label",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.aggregate/seller.email",
+   "domain": "label",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/catalog.list/seller.email",
+   "domain": "label",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/view.columns/seller.email",
+   "domain": "label",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.list/seller.email",
+   "domain": "label",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.select/seller.email",
+   "domain": "label",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.filter/seller.email",
+   "domain": "label",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.sort/seller.email",
+   "domain": "label",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.group/seller.email",
+   "domain": "label",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp_integrated.select/seller.email",
+   "domain": "label",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp_integrated.filter/seller.email",
+   "domain": "label",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.select/buyer.partner.email",
+   "domain": "label",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.filter/buyer.partner.email",
+   "domain": "label",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.sort/buyer.partner.email",
+   "domain": "label",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.group/buyer.partner.email",
+   "domain": "label",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/api.aggregate/buyer.partner.email",
+   "domain": "label",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.select/buyer.partner.email",
+   "domain": "label",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.filter/buyer.partner.email",
+   "domain": "label",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.sort/buyer.partner.email",
+   "domain": "label",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.group/buyer.partner.email",
+   "domain": "label",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/explorer.aggregate/buyer.partner.email",
+   "domain": "label",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/view.columns/buyer.partner.email",
+   "domain": "label",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.list/buyer.partner.email",
+   "domain": "label",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.select/buyer.partner.email",
+   "domain": "label",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.filter/buyer.partner.email",
+   "domain": "label",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.sort/buyer.partner.email",
+   "domain": "label",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp.group/buyer.partner.email",
+   "domain": "label",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp_integrated.select/buyer.partner.email",
+   "domain": "label",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "label/mcp_integrated.filter/buyer.partner.email",
+   "domain": "label",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.list/buyer.email",
+   "domain": "false",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.select/buyer.email",
+   "domain": "false",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.filter/buyer.email",
+   "domain": "false",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.sort/buyer.email",
+   "domain": "false",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.group/buyer.email",
+   "domain": "false",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.aggregate/buyer.email",
+   "domain": "false",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.list/buyer.email",
+   "domain": "false",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.select/buyer.email",
+   "domain": "false",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.filter/buyer.email",
+   "domain": "false",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.sort/buyer.email",
+   "domain": "false",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.group/buyer.email",
+   "domain": "false",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.aggregate/buyer.email",
+   "domain": "false",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/catalog.list/buyer.email",
+   "domain": "false",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/view.columns/buyer.email",
+   "domain": "false",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.list/buyer.email",
+   "domain": "false",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.select/buyer.email",
+   "domain": "false",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.filter/buyer.email",
+   "domain": "false",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.sort/buyer.email",
+   "domain": "false",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.group/buyer.email",
+   "domain": "false",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp_integrated.select/buyer.email",
+   "domain": "false",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp_integrated.filter/buyer.email",
+   "domain": "false",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.list/seller.email",
+   "domain": "false",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.select/seller.email",
+   "domain": "false",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.filter/seller.email",
+   "domain": "false",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.sort/seller.email",
+   "domain": "false",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.group/seller.email",
+   "domain": "false",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.aggregate/seller.email",
+   "domain": "false",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.list/seller.email",
+   "domain": "false",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.select/seller.email",
+   "domain": "false",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.filter/seller.email",
+   "domain": "false",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.sort/seller.email",
+   "domain": "false",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.group/seller.email",
+   "domain": "false",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.aggregate/seller.email",
+   "domain": "false",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/catalog.list/seller.email",
+   "domain": "false",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/view.columns/seller.email",
+   "domain": "false",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.list/seller.email",
+   "domain": "false",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.select/seller.email",
+   "domain": "false",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.filter/seller.email",
+   "domain": "false",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.sort/seller.email",
+   "domain": "false",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.group/seller.email",
+   "domain": "false",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp_integrated.select/seller.email",
+   "domain": "false",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp_integrated.filter/seller.email",
+   "domain": "false",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.select/buyer.partner.email",
+   "domain": "false",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.filter/buyer.partner.email",
+   "domain": "false",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.sort/buyer.partner.email",
+   "domain": "false",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.group/buyer.partner.email",
+   "domain": "false",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/api.aggregate/buyer.partner.email",
+   "domain": "false",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.select/buyer.partner.email",
+   "domain": "false",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.filter/buyer.partner.email",
+   "domain": "false",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.sort/buyer.partner.email",
+   "domain": "false",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.group/buyer.partner.email",
+   "domain": "false",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/explorer.aggregate/buyer.partner.email",
+   "domain": "false",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/view.columns/buyer.partner.email",
+   "domain": "false",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.list/buyer.partner.email",
+   "domain": "false",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.select/buyer.partner.email",
+   "domain": "false",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.filter/buyer.partner.email",
+   "domain": "false",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.sort/buyer.partner.email",
+   "domain": "false",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp.group/buyer.partner.email",
+   "domain": "false",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp_integrated.select/buyer.partner.email",
+   "domain": "false",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "false/mcp_integrated.filter/buyer.partner.email",
+   "domain": "false",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.list/buyer.email",
+   "domain": "hidden",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "hidden/api.select/buyer.email",
+   "domain": "hidden",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/api.filter/buyer.email",
+   "domain": "hidden",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/api.sort/buyer.email",
+   "domain": "hidden",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/api.group/buyer.email",
+   "domain": "hidden",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/api.aggregate/buyer.email",
+   "domain": "hidden",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/explorer.list/buyer.email",
+   "domain": "hidden",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "hidden/explorer.select/buyer.email",
+   "domain": "hidden",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/explorer.filter/buyer.email",
+   "domain": "hidden",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/explorer.sort/buyer.email",
+   "domain": "hidden",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/explorer.group/buyer.email",
+   "domain": "hidden",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/explorer.aggregate/buyer.email",
+   "domain": "hidden",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/catalog.list/buyer.email",
+   "domain": "hidden",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "hidden/view.columns/buyer.email",
+   "domain": "hidden",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "hidden/mcp.list/buyer.email",
+   "domain": "hidden",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "hidden/mcp.select/buyer.email",
+   "domain": "hidden",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "hidden/mcp.filter/buyer.email",
+   "domain": "hidden",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "hidden/mcp.sort/buyer.email",
+   "domain": "hidden",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "hidden/mcp.group/buyer.email",
+   "domain": "hidden",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "hidden/mcp_integrated.select/buyer.email",
+   "domain": "hidden",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "hidden/mcp_integrated.filter/buyer.email",
+   "domain": "hidden",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "hidden/api.list/seller.email",
+   "domain": "hidden",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.select/seller.email",
+   "domain": "hidden",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.filter/seller.email",
+   "domain": "hidden",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.sort/seller.email",
+   "domain": "hidden",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.group/seller.email",
+   "domain": "hidden",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.aggregate/seller.email",
+   "domain": "hidden",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.list/seller.email",
+   "domain": "hidden",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.select/seller.email",
+   "domain": "hidden",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.filter/seller.email",
+   "domain": "hidden",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.sort/seller.email",
+   "domain": "hidden",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.group/seller.email",
+   "domain": "hidden",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.aggregate/seller.email",
+   "domain": "hidden",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/catalog.list/seller.email",
+   "domain": "hidden",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/view.columns/seller.email",
+   "domain": "hidden",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.list/seller.email",
+   "domain": "hidden",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.select/seller.email",
+   "domain": "hidden",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.filter/seller.email",
+   "domain": "hidden",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.sort/seller.email",
+   "domain": "hidden",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.group/seller.email",
+   "domain": "hidden",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp_integrated.select/seller.email",
+   "domain": "hidden",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp_integrated.filter/seller.email",
+   "domain": "hidden",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.select/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.filter/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.sort/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.group/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/api.aggregate/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.select/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.filter/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.sort/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.group/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/explorer.aggregate/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/view.columns/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.list/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.select/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.filter/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.sort/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp.group/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp_integrated.select/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/mcp_integrated.filter/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.list/buyer.email",
+   "domain": "internal",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "internal/api.select/buyer.email",
+   "domain": "internal",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/api.filter/buyer.email",
+   "domain": "internal",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/api.sort/buyer.email",
+   "domain": "internal",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/api.group/buyer.email",
+   "domain": "internal",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/api.aggregate/buyer.email",
+   "domain": "internal",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/explorer.list/buyer.email",
+   "domain": "internal",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "internal/explorer.select/buyer.email",
+   "domain": "internal",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/explorer.filter/buyer.email",
+   "domain": "internal",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/explorer.sort/buyer.email",
+   "domain": "internal",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/explorer.group/buyer.email",
+   "domain": "internal",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/explorer.aggregate/buyer.email",
+   "domain": "internal",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/catalog.list/buyer.email",
+   "domain": "internal",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "internal/view.columns/buyer.email",
+   "domain": "internal",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "internal/mcp.list/buyer.email",
+   "domain": "internal",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "internal/mcp.select/buyer.email",
+   "domain": "internal",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "internal/mcp.filter/buyer.email",
+   "domain": "internal",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "internal/mcp.sort/buyer.email",
+   "domain": "internal",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "internal/mcp.group/buyer.email",
+   "domain": "internal",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "internal/mcp_integrated.select/buyer.email",
+   "domain": "internal",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "internal/mcp_integrated.filter/buyer.email",
+   "domain": "internal",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "internal/api.list/seller.email",
+   "domain": "internal",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.select/seller.email",
+   "domain": "internal",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.filter/seller.email",
+   "domain": "internal",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.sort/seller.email",
+   "domain": "internal",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.group/seller.email",
+   "domain": "internal",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.aggregate/seller.email",
+   "domain": "internal",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.list/seller.email",
+   "domain": "internal",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.select/seller.email",
+   "domain": "internal",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.filter/seller.email",
+   "domain": "internal",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.sort/seller.email",
+   "domain": "internal",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.group/seller.email",
+   "domain": "internal",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.aggregate/seller.email",
+   "domain": "internal",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/catalog.list/seller.email",
+   "domain": "internal",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/view.columns/seller.email",
+   "domain": "internal",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.list/seller.email",
+   "domain": "internal",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.select/seller.email",
+   "domain": "internal",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.filter/seller.email",
+   "domain": "internal",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.sort/seller.email",
+   "domain": "internal",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.group/seller.email",
+   "domain": "internal",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp_integrated.select/seller.email",
+   "domain": "internal",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp_integrated.filter/seller.email",
+   "domain": "internal",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.select/buyer.partner.email",
+   "domain": "internal",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.filter/buyer.partner.email",
+   "domain": "internal",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.sort/buyer.partner.email",
+   "domain": "internal",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.group/buyer.partner.email",
+   "domain": "internal",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/api.aggregate/buyer.partner.email",
+   "domain": "internal",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.select/buyer.partner.email",
+   "domain": "internal",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.filter/buyer.partner.email",
+   "domain": "internal",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.sort/buyer.partner.email",
+   "domain": "internal",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.group/buyer.partner.email",
+   "domain": "internal",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/explorer.aggregate/buyer.partner.email",
+   "domain": "internal",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/view.columns/buyer.partner.email",
+   "domain": "internal",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.list/buyer.partner.email",
+   "domain": "internal",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.select/buyer.partner.email",
+   "domain": "internal",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.filter/buyer.partner.email",
+   "domain": "internal",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.sort/buyer.partner.email",
+   "domain": "internal",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp.group/buyer.partner.email",
+   "domain": "internal",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp_integrated.select/buyer.partner.email",
+   "domain": "internal",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/mcp_integrated.filter/buyer.partner.email",
+   "domain": "internal",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.list/buyer.email",
+   "domain": "redacted",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "redacted/api.select/buyer.email",
+   "domain": "redacted",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/api.filter/buyer.email",
+   "domain": "redacted",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/api.sort/buyer.email",
+   "domain": "redacted",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/api.group/buyer.email",
+   "domain": "redacted",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/api.aggregate/buyer.email",
+   "domain": "redacted",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/explorer.list/buyer.email",
+   "domain": "redacted",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "redacted/explorer.select/buyer.email",
+   "domain": "redacted",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/explorer.filter/buyer.email",
+   "domain": "redacted",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/explorer.sort/buyer.email",
+   "domain": "redacted",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/explorer.group/buyer.email",
+   "domain": "redacted",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/explorer.aggregate/buyer.email",
+   "domain": "redacted",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/catalog.list/buyer.email",
+   "domain": "redacted",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "redacted/view.columns/buyer.email",
+   "domain": "redacted",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "redacted/mcp.list/buyer.email",
+   "domain": "redacted",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "redacted/mcp.select/buyer.email",
+   "domain": "redacted",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "redacted/mcp.filter/buyer.email",
+   "domain": "redacted",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "redacted/mcp.sort/buyer.email",
+   "domain": "redacted",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "redacted/mcp.group/buyer.email",
+   "domain": "redacted",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "redacted/mcp_integrated.select/buyer.email",
+   "domain": "redacted",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "redacted/mcp_integrated.filter/buyer.email",
+   "domain": "redacted",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "redacted/api.list/seller.email",
+   "domain": "redacted",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.select/seller.email",
+   "domain": "redacted",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.filter/seller.email",
+   "domain": "redacted",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.sort/seller.email",
+   "domain": "redacted",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.group/seller.email",
+   "domain": "redacted",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.aggregate/seller.email",
+   "domain": "redacted",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.list/seller.email",
+   "domain": "redacted",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.select/seller.email",
+   "domain": "redacted",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.filter/seller.email",
+   "domain": "redacted",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.sort/seller.email",
+   "domain": "redacted",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.group/seller.email",
+   "domain": "redacted",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.aggregate/seller.email",
+   "domain": "redacted",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/catalog.list/seller.email",
+   "domain": "redacted",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/view.columns/seller.email",
+   "domain": "redacted",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.list/seller.email",
+   "domain": "redacted",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.select/seller.email",
+   "domain": "redacted",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.filter/seller.email",
+   "domain": "redacted",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.sort/seller.email",
+   "domain": "redacted",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.group/seller.email",
+   "domain": "redacted",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp_integrated.select/seller.email",
+   "domain": "redacted",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp_integrated.filter/seller.email",
+   "domain": "redacted",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.select/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.filter/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.sort/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.group/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/api.aggregate/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.select/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.filter/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.sort/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.group/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/explorer.aggregate/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/view.columns/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.list/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.select/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.filter/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.sort/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp.group/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp_integrated.select/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/mcp_integrated.filter/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.list/buyer.email",
+   "domain": "list",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "list/api.select/buyer.email",
+   "domain": "list",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/api.filter/buyer.email",
+   "domain": "list",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/api.sort/buyer.email",
+   "domain": "list",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/api.group/buyer.email",
+   "domain": "list",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/api.aggregate/buyer.email",
+   "domain": "list",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/explorer.list/buyer.email",
+   "domain": "list",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "list/explorer.select/buyer.email",
+   "domain": "list",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/explorer.filter/buyer.email",
+   "domain": "list",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/explorer.sort/buyer.email",
+   "domain": "list",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/explorer.group/buyer.email",
+   "domain": "list",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/explorer.aggregate/buyer.email",
+   "domain": "list",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/catalog.list/buyer.email",
+   "domain": "list",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "list/view.columns/buyer.email",
+   "domain": "list",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "list/mcp.list/buyer.email",
+   "domain": "list",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "list/mcp.select/buyer.email",
+   "domain": "list",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "list/mcp.filter/buyer.email",
+   "domain": "list",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "list/mcp.sort/buyer.email",
+   "domain": "list",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "list/mcp.group/buyer.email",
+   "domain": "list",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "list/mcp_integrated.select/buyer.email",
+   "domain": "list",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "list/mcp_integrated.filter/buyer.email",
+   "domain": "list",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "list/api.list/seller.email",
+   "domain": "list",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.select/seller.email",
+   "domain": "list",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.filter/seller.email",
+   "domain": "list",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.sort/seller.email",
+   "domain": "list",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.group/seller.email",
+   "domain": "list",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.aggregate/seller.email",
+   "domain": "list",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.list/seller.email",
+   "domain": "list",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.select/seller.email",
+   "domain": "list",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.filter/seller.email",
+   "domain": "list",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.sort/seller.email",
+   "domain": "list",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.group/seller.email",
+   "domain": "list",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.aggregate/seller.email",
+   "domain": "list",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/catalog.list/seller.email",
+   "domain": "list",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/view.columns/seller.email",
+   "domain": "list",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.list/seller.email",
+   "domain": "list",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.select/seller.email",
+   "domain": "list",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.filter/seller.email",
+   "domain": "list",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.sort/seller.email",
+   "domain": "list",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.group/seller.email",
+   "domain": "list",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp_integrated.select/seller.email",
+   "domain": "list",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp_integrated.filter/seller.email",
+   "domain": "list",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.select/buyer.partner.email",
+   "domain": "list",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.filter/buyer.partner.email",
+   "domain": "list",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.sort/buyer.partner.email",
+   "domain": "list",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.group/buyer.partner.email",
+   "domain": "list",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/api.aggregate/buyer.partner.email",
+   "domain": "list",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.select/buyer.partner.email",
+   "domain": "list",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.filter/buyer.partner.email",
+   "domain": "list",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.sort/buyer.partner.email",
+   "domain": "list",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.group/buyer.partner.email",
+   "domain": "list",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/explorer.aggregate/buyer.partner.email",
+   "domain": "list",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/view.columns/buyer.partner.email",
+   "domain": "list",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.list/buyer.partner.email",
+   "domain": "list",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.select/buyer.partner.email",
+   "domain": "list",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.filter/buyer.partner.email",
+   "domain": "list",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.sort/buyer.partner.email",
+   "domain": "list",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp.group/buyer.partner.email",
+   "domain": "list",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp_integrated.select/buyer.partner.email",
+   "domain": "list",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/mcp_integrated.filter/buyer.partner.email",
+   "domain": "list",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.list/buyer.email",
+   "domain": "deep",
+   "surface": "api.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.select/buyer.email",
+   "domain": "deep",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.filter/buyer.email",
+   "domain": "deep",
+   "surface": "api.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.sort/buyer.email",
+   "domain": "deep",
+   "surface": "api.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.group/buyer.email",
+   "domain": "deep",
+   "surface": "api.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.aggregate/buyer.email",
+   "domain": "deep",
+   "surface": "api.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.list/buyer.email",
+   "domain": "deep",
+   "surface": "explorer.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.select/buyer.email",
+   "domain": "deep",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.filter/buyer.email",
+   "domain": "deep",
+   "surface": "explorer.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.sort/buyer.email",
+   "domain": "deep",
+   "surface": "explorer.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.group/buyer.email",
+   "domain": "deep",
+   "surface": "explorer.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.aggregate/buyer.email",
+   "domain": "deep",
+   "surface": "explorer.aggregate",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/catalog.list/buyer.email",
+   "domain": "deep",
+   "surface": "catalog.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/view.columns/buyer.email",
+   "domain": "deep",
+   "surface": "view.columns",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.list/buyer.email",
+   "domain": "deep",
+   "surface": "mcp.list",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.select/buyer.email",
+   "domain": "deep",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.filter/buyer.email",
+   "domain": "deep",
+   "surface": "mcp.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.sort/buyer.email",
+   "domain": "deep",
+   "surface": "mcp.sort",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.group/buyer.email",
+   "domain": "deep",
+   "surface": "mcp.group",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp_integrated.select/buyer.email",
+   "domain": "deep",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp_integrated.filter/buyer.email",
+   "domain": "deep",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.list/seller.email",
+   "domain": "deep",
+   "surface": "api.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.select/seller.email",
+   "domain": "deep",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.filter/seller.email",
+   "domain": "deep",
+   "surface": "api.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.sort/seller.email",
+   "domain": "deep",
+   "surface": "api.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.group/seller.email",
+   "domain": "deep",
+   "surface": "api.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.aggregate/seller.email",
+   "domain": "deep",
+   "surface": "api.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.list/seller.email",
+   "domain": "deep",
+   "surface": "explorer.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.select/seller.email",
+   "domain": "deep",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.filter/seller.email",
+   "domain": "deep",
+   "surface": "explorer.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.sort/seller.email",
+   "domain": "deep",
+   "surface": "explorer.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.group/seller.email",
+   "domain": "deep",
+   "surface": "explorer.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/explorer.aggregate/seller.email",
+   "domain": "deep",
+   "surface": "explorer.aggregate",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/catalog.list/seller.email",
+   "domain": "deep",
+   "surface": "catalog.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/view.columns/seller.email",
+   "domain": "deep",
+   "surface": "view.columns",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.list/seller.email",
+   "domain": "deep",
+   "surface": "mcp.list",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.select/seller.email",
+   "domain": "deep",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.filter/seller.email",
+   "domain": "deep",
+   "surface": "mcp.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.sort/seller.email",
+   "domain": "deep",
+   "surface": "mcp.sort",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp.group/seller.email",
+   "domain": "deep",
+   "surface": "mcp.group",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp_integrated.select/seller.email",
+   "domain": "deep",
+   "surface": "mcp_integrated.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/mcp_integrated.filter/seller.email",
+   "domain": "deep",
+   "surface": "mcp_integrated.filter",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/api.select/buyer.partner.email",
+   "domain": "deep",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/api.filter/buyer.partner.email",
+   "domain": "deep",
+   "surface": "api.filter",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/api.sort/buyer.partner.email",
+   "domain": "deep",
+   "surface": "api.sort",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/api.group/buyer.partner.email",
+   "domain": "deep",
+   "surface": "api.group",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/api.aggregate/buyer.partner.email",
+   "domain": "deep",
+   "surface": "api.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/explorer.select/buyer.partner.email",
+   "domain": "deep",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/explorer.filter/buyer.partner.email",
+   "domain": "deep",
+   "surface": "explorer.filter",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/explorer.sort/buyer.partner.email",
+   "domain": "deep",
+   "surface": "explorer.sort",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/explorer.group/buyer.partner.email",
+   "domain": "deep",
+   "surface": "explorer.group",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/explorer.aggregate/buyer.partner.email",
+   "domain": "deep",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/view.columns/buyer.partner.email",
+   "domain": "deep",
+   "surface": "view.columns",
+   "field": "buyer.partner.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "deep/mcp.list/buyer.partner.email",
+   "domain": "deep",
+   "surface": "mcp.list",
+   "field": "buyer.partner.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "deep/mcp.select/buyer.partner.email",
+   "domain": "deep",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "deep/mcp.filter/buyer.partner.email",
+   "domain": "deep",
+   "surface": "mcp.filter",
+   "field": "buyer.partner.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "deep/mcp.sort/buyer.partner.email",
+   "domain": "deep",
+   "surface": "mcp.sort",
+   "field": "buyer.partner.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "deep/mcp.group/buyer.partner.email",
+   "domain": "deep",
+   "surface": "mcp.group",
+   "field": "buyer.partner.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "deep/mcp_integrated.select/buyer.partner.email",
+   "domain": "deep",
+   "surface": "mcp_integrated.select",
+   "field": "buyer.partner.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "deep/mcp_integrated.filter/buyer.partner.email",
+   "domain": "deep",
+   "surface": "mcp_integrated.filter",
+   "field": "buyer.partner.email",
+   "expected": "unknown"
+  },
+  {
+   "id": "unmarked_schema_id/api.select/buyer.email",
+   "domain": "unmarked_schema_id",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/explorer.select/buyer.email",
+   "domain": "unmarked_schema_id",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/mcp.select/buyer.email",
+   "domain": "unmarked_schema_id",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/api.select/seller.email",
+   "domain": "unmarked_schema_id",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/explorer.select/seller.email",
+   "domain": "unmarked_schema_id",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/mcp.select/seller.email",
+   "domain": "unmarked_schema_id",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/api.select/buyer.partner.email",
+   "domain": "unmarked_schema_id",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/explorer.select/buyer.partner.email",
+   "domain": "unmarked_schema_id",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_schema_id/mcp.select/buyer.partner.email",
+   "domain": "unmarked_schema_id",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/api.select/buyer.email",
+   "domain": "unmarked_short_path",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/explorer.select/buyer.email",
+   "domain": "unmarked_short_path",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/mcp.select/buyer.email",
+   "domain": "unmarked_short_path",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/api.select/seller.email",
+   "domain": "unmarked_short_path",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/explorer.select/seller.email",
+   "domain": "unmarked_short_path",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/mcp.select/seller.email",
+   "domain": "unmarked_short_path",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/api.select/buyer.partner.email",
+   "domain": "unmarked_short_path",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/explorer.select/buyer.partner.email",
+   "domain": "unmarked_short_path",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_short_path/mcp.select/buyer.partner.email",
+   "domain": "unmarked_short_path",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/api.select/buyer.email",
+   "domain": "unmarked_false",
+   "surface": "api.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/explorer.select/buyer.email",
+   "domain": "unmarked_false",
+   "surface": "explorer.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/mcp.select/buyer.email",
+   "domain": "unmarked_false",
+   "surface": "mcp.select",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/api.select/seller.email",
+   "domain": "unmarked_false",
+   "surface": "api.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/explorer.select/seller.email",
+   "domain": "unmarked_false",
+   "surface": "explorer.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/mcp.select/seller.email",
+   "domain": "unmarked_false",
+   "surface": "mcp.select",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/api.select/buyer.partner.email",
+   "domain": "unmarked_false",
+   "surface": "api.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/explorer.select/buyer.partner.email",
+   "domain": "unmarked_false",
+   "surface": "explorer.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "unmarked_false/mcp.select/buyer.partner.email",
+   "domain": "unmarked_false",
+   "surface": "mcp.select",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/domain.document/buyer.email",
+   "domain": "hidden",
+   "surface": "domain.document",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "internal/domain.document/buyer.email",
+   "domain": "internal",
+   "surface": "domain.document",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "redacted/domain.document/buyer.email",
+   "domain": "redacted",
+   "surface": "domain.document",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "list/domain.document/buyer.email",
+   "domain": "list",
+   "surface": "domain.document",
+   "field": "buyer.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "deep/domain.document/buyer.partner.email",
+   "domain": "deep",
+   "surface": "domain.document",
+   "field": "buyer.partner.email",
+   "expected": "not_listed"
+  },
+  {
+   "id": "label/domain.document/buyer.email",
+   "domain": "label",
+   "surface": "domain.document",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "root/domain.document/note",
+   "domain": "root",
+   "surface": "domain.document",
+   "field": "note",
+   "expected": "not_listed"
+  },
+  {
+   "id": "root/domain.document/note_end",
+   "domain": "root",
+   "surface": "domain.document",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "none/domain.document/note",
+   "domain": "none",
+   "surface": "domain.document",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "items/domain.document/items.cost",
+   "domain": "items",
+   "surface": "domain.document",
+   "field": "items.cost",
+   "expected": "not_listed"
+  },
+  {
+   "id": "none/api.aggregate/buyer.partner_id",
+   "domain": "none",
+   "surface": "api.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.aggregate/buyer.partner_id",
+   "domain": "none",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.select/buyer.partner_id",
+   "domain": "none",
+   "surface": "mcp.select",
+   "field": "buyer.partner_id",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.aggregate/buyer.partner_id",
+   "domain": "none",
+   "surface": "mcp.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.aggregate/buyer.partner_id",
+   "domain": "none",
+   "surface": "mcp_integrated.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "open"
+  },
+  {
+   "id": "number/api.aggregate/buyer.partner_id",
+   "domain": "number",
+   "surface": "api.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "refused"
+  },
+  {
+   "id": "number/explorer.aggregate/buyer.partner_id",
+   "domain": "number",
+   "surface": "explorer.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "refused"
+  },
+  {
+   "id": "number/mcp.select/buyer.partner_id",
+   "domain": "number",
+   "surface": "mcp.select",
+   "field": "buyer.partner_id",
+   "expected": "unknown"
+  },
+  {
+   "id": "number/mcp.aggregate/buyer.partner_id",
+   "domain": "number",
+   "surface": "mcp.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "unknown"
+  },
+  {
+   "id": "number/mcp_integrated.aggregate/buyer.partner_id",
+   "domain": "number",
+   "surface": "mcp_integrated.aggregate",
+   "field": "buyer.partner_id",
+   "expected": "unknown"
+  },
+  {
+   "id": "none/repo.rows/buyer.email",
+   "domain": "none",
+   "surface": "repo.rows",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.where/buyer.email",
+   "domain": "none",
+   "surface": "repo.where",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.cone/buyer.email",
+   "domain": "none",
+   "surface": "repo.cone",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.rows/seller.email",
+   "domain": "none",
+   "surface": "repo.rows",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.where/seller.email",
+   "domain": "none",
+   "surface": "repo.where",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.cone/seller.email",
+   "domain": "none",
+   "surface": "repo.cone",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.rows/buyer.partner.email",
+   "domain": "none",
+   "surface": "repo.rows",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.where/buyer.partner.email",
+   "domain": "none",
+   "surface": "repo.where",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.cone/buyer.partner.email",
+   "domain": "none",
+   "surface": "repo.cone",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.rows/buyer.email",
+   "domain": "hidden",
+   "surface": "repo.rows",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.where/buyer.email",
+   "domain": "hidden",
+   "surface": "repo.where",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.cone/buyer.email",
+   "domain": "hidden",
+   "surface": "repo.cone",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "hidden/repo.rows/seller.email",
+   "domain": "hidden",
+   "surface": "repo.rows",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.where/seller.email",
+   "domain": "hidden",
+   "surface": "repo.where",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.cone/seller.email",
+   "domain": "hidden",
+   "surface": "repo.cone",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.rows/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "repo.rows",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.where/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "repo.where",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.cone/buyer.partner.email",
+   "domain": "hidden",
+   "surface": "repo.cone",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "hidden/repo.order/buyer.email",
+   "domain": "hidden",
+   "surface": "repo.order",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/repo.rows/buyer.email",
+   "domain": "internal",
+   "surface": "repo.rows",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.where/buyer.email",
+   "domain": "internal",
+   "surface": "repo.where",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.cone/buyer.email",
+   "domain": "internal",
+   "surface": "repo.cone",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "internal/repo.rows/seller.email",
+   "domain": "internal",
+   "surface": "repo.rows",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.where/seller.email",
+   "domain": "internal",
+   "surface": "repo.where",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.cone/seller.email",
+   "domain": "internal",
+   "surface": "repo.cone",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.rows/buyer.partner.email",
+   "domain": "internal",
+   "surface": "repo.rows",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.where/buyer.partner.email",
+   "domain": "internal",
+   "surface": "repo.where",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.cone/buyer.partner.email",
+   "domain": "internal",
+   "surface": "repo.cone",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "internal/repo.order/buyer.email",
+   "domain": "internal",
+   "surface": "repo.order",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/repo.rows/buyer.email",
+   "domain": "redacted",
+   "surface": "repo.rows",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.where/buyer.email",
+   "domain": "redacted",
+   "surface": "repo.where",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.cone/buyer.email",
+   "domain": "redacted",
+   "surface": "repo.cone",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "redacted/repo.rows/seller.email",
+   "domain": "redacted",
+   "surface": "repo.rows",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.where/seller.email",
+   "domain": "redacted",
+   "surface": "repo.where",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.cone/seller.email",
+   "domain": "redacted",
+   "surface": "repo.cone",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.rows/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "repo.rows",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.where/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "repo.where",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.cone/buyer.partner.email",
+   "domain": "redacted",
+   "surface": "repo.cone",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "redacted/repo.order/buyer.email",
+   "domain": "redacted",
+   "surface": "repo.order",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/repo.rows/buyer.email",
+   "domain": "list",
+   "surface": "repo.rows",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.where/buyer.email",
+   "domain": "list",
+   "surface": "repo.where",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.cone/buyer.email",
+   "domain": "list",
+   "surface": "repo.cone",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "list/repo.rows/seller.email",
+   "domain": "list",
+   "surface": "repo.rows",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.where/seller.email",
+   "domain": "list",
+   "surface": "repo.where",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.cone/seller.email",
+   "domain": "list",
+   "surface": "repo.cone",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.rows/buyer.partner.email",
+   "domain": "list",
+   "surface": "repo.rows",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.where/buyer.partner.email",
+   "domain": "list",
+   "surface": "repo.where",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.cone/buyer.partner.email",
+   "domain": "list",
+   "surface": "repo.cone",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "list/repo.order/buyer.email",
+   "domain": "list",
+   "surface": "repo.order",
+   "field": "buyer.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/repo.rows/buyer.email",
+   "domain": "deep",
+   "surface": "repo.rows",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.where/buyer.email",
+   "domain": "deep",
+   "surface": "repo.where",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.cone/buyer.email",
+   "domain": "deep",
+   "surface": "repo.cone",
+   "field": "buyer.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.rows/seller.email",
+   "domain": "deep",
+   "surface": "repo.rows",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.where/seller.email",
+   "domain": "deep",
+   "surface": "repo.where",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.cone/seller.email",
+   "domain": "deep",
+   "surface": "repo.cone",
+   "field": "seller.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.rows/buyer.partner.email",
+   "domain": "deep",
+   "surface": "repo.rows",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.where/buyer.partner.email",
+   "domain": "deep",
+   "surface": "repo.where",
+   "field": "buyer.partner.email",
+   "expected": "open"
+  },
+  {
+   "id": "deep/repo.cone/buyer.partner.email",
+   "domain": "deep",
+   "surface": "repo.cone",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "deep/repo.order/buyer.partner.email",
+   "domain": "deep",
+   "surface": "repo.order",
+   "field": "buyer.partner.email",
+   "expected": "refused"
+  },
+  {
+   "id": "none/repo.rows/note",
+   "domain": "none",
+   "surface": "repo.rows",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.where/note",
+   "domain": "none",
+   "surface": "repo.where",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.cone/note",
+   "domain": "none",
+   "surface": "repo.cone",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.order/note",
+   "domain": "none",
+   "surface": "repo.order",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.default/note",
+   "domain": "none",
+   "surface": "repo.default",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.update/note",
+   "domain": "none",
+   "surface": "repo.update",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "root/repo.rows/note",
+   "domain": "root",
+   "surface": "repo.rows",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "root/repo.where/note",
+   "domain": "root",
+   "surface": "repo.where",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "root/repo.cone/note",
+   "domain": "root",
+   "surface": "repo.cone",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/repo.order/note",
+   "domain": "root",
+   "surface": "repo.order",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/repo.default/note",
+   "domain": "root",
+   "surface": "repo.default",
+   "field": "note",
+   "expected": "not_listed"
+  },
+  {
+   "id": "root/repo.update/note",
+   "domain": "root",
+   "surface": "repo.update",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.rows/items.cost",
+   "domain": "none",
+   "surface": "repo.rows",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.cone/items.cost",
+   "domain": "none",
+   "surface": "repo.cone",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.preload/items.cost",
+   "domain": "none",
+   "surface": "repo.preload",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "none/repo.where/items.cost",
+   "domain": "none",
+   "surface": "repo.where",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "items/repo.rows/items.cost",
+   "domain": "items",
+   "surface": "repo.rows",
+   "field": "items.cost",
+   "expected": "refused"
+  },
+  {
+   "id": "items/repo.cone/items.cost",
+   "domain": "items",
+   "surface": "repo.cone",
+   "field": "items.cost",
+   "expected": "refused"
+  },
+  {
+   "id": "items/repo.preload/items.cost",
+   "domain": "items",
+   "surface": "repo.preload",
+   "field": "items.cost",
+   "expected": "not_listed"
+  },
+  {
+   "id": "items/repo.where/items.cost",
+   "domain": "items",
+   "surface": "repo.where",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "root/api.list/note",
+   "domain": "root",
+   "surface": "api.list",
+   "field": "note",
+   "expected": "not_listed"
+  },
+  {
+   "id": "root/api.select/note",
+   "domain": "root",
+   "surface": "api.select",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/api.filter/note",
+   "domain": "root",
+   "surface": "api.filter",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/api.sort/note",
+   "domain": "root",
+   "surface": "api.sort",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/api.group/note",
+   "domain": "root",
+   "surface": "api.group",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/api.aggregate/note",
+   "domain": "root",
+   "surface": "api.aggregate",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/explorer.list/note",
+   "domain": "root",
+   "surface": "explorer.list",
+   "field": "note",
+   "expected": "not_listed"
+  },
+  {
+   "id": "root/explorer.select/note",
+   "domain": "root",
+   "surface": "explorer.select",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/explorer.filter/note",
+   "domain": "root",
+   "surface": "explorer.filter",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/explorer.sort/note",
+   "domain": "root",
+   "surface": "explorer.sort",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/explorer.group/note",
+   "domain": "root",
+   "surface": "explorer.group",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/explorer.aggregate/note",
+   "domain": "root",
+   "surface": "explorer.aggregate",
+   "field": "note",
+   "expected": "refused"
+  },
+  {
+   "id": "root/catalog.list/note",
+   "domain": "root",
+   "surface": "catalog.list",
+   "field": "note",
+   "expected": "not_listed"
+  },
+  {
+   "id": "root/view.columns/note",
+   "domain": "root",
+   "surface": "view.columns",
+   "field": "note",
+   "expected": "not_listed"
+  },
+  {
+   "id": "root/mcp.list/note",
+   "domain": "root",
+   "surface": "mcp.list",
+   "field": "note",
+   "expected": "not_listed"
+  },
+  {
+   "id": "root/mcp.select/note",
+   "domain": "root",
+   "surface": "mcp.select",
+   "field": "note",
+   "expected": "unknown"
+  },
+  {
+   "id": "root/mcp.filter/note",
+   "domain": "root",
+   "surface": "mcp.filter",
+   "field": "note",
+   "expected": "unknown"
+  },
+  {
+   "id": "root/mcp.sort/note",
+   "domain": "root",
+   "surface": "mcp.sort",
+   "field": "note",
+   "expected": "unknown"
+  },
+  {
+   "id": "root/mcp.group/note",
+   "domain": "root",
+   "surface": "mcp.group",
+   "field": "note",
+   "expected": "unknown"
+  },
+  {
+   "id": "root/mcp_integrated.select/note",
+   "domain": "root",
+   "surface": "mcp_integrated.select",
+   "field": "note",
+   "expected": "unknown"
+  },
+  {
+   "id": "root/mcp_integrated.filter/note",
+   "domain": "root",
+   "surface": "mcp_integrated.filter",
+   "field": "note",
+   "expected": "unknown"
+  },
+  {
+   "id": "root/api.list/note_end",
+   "domain": "root",
+   "surface": "api.list",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/api.select/note_end",
+   "domain": "root",
+   "surface": "api.select",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/api.filter/note_end",
+   "domain": "root",
+   "surface": "api.filter",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/api.sort/note_end",
+   "domain": "root",
+   "surface": "api.sort",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/api.group/note_end",
+   "domain": "root",
+   "surface": "api.group",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/api.aggregate/note_end",
+   "domain": "root",
+   "surface": "api.aggregate",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/explorer.list/note_end",
+   "domain": "root",
+   "surface": "explorer.list",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/explorer.select/note_end",
+   "domain": "root",
+   "surface": "explorer.select",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/explorer.filter/note_end",
+   "domain": "root",
+   "surface": "explorer.filter",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/explorer.sort/note_end",
+   "domain": "root",
+   "surface": "explorer.sort",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/explorer.group/note_end",
+   "domain": "root",
+   "surface": "explorer.group",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/explorer.aggregate/note_end",
+   "domain": "root",
+   "surface": "explorer.aggregate",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/catalog.list/note_end",
+   "domain": "root",
+   "surface": "catalog.list",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/view.columns/note_end",
+   "domain": "root",
+   "surface": "view.columns",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/mcp.list/note_end",
+   "domain": "root",
+   "surface": "mcp.list",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/mcp.select/note_end",
+   "domain": "root",
+   "surface": "mcp.select",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/mcp.filter/note_end",
+   "domain": "root",
+   "surface": "mcp.filter",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/mcp.sort/note_end",
+   "domain": "root",
+   "surface": "mcp.sort",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/mcp.group/note_end",
+   "domain": "root",
+   "surface": "mcp.group",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/mcp_integrated.select/note_end",
+   "domain": "root",
+   "surface": "mcp_integrated.select",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "root/mcp_integrated.filter/note_end",
+   "domain": "root",
+   "surface": "mcp_integrated.filter",
+   "field": "note_end",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.list/note",
+   "domain": "none",
+   "surface": "api.list",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.select/note",
+   "domain": "none",
+   "surface": "api.select",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.filter/note",
+   "domain": "none",
+   "surface": "api.filter",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.sort/note",
+   "domain": "none",
+   "surface": "api.sort",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.group/note",
+   "domain": "none",
+   "surface": "api.group",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.aggregate/note",
+   "domain": "none",
+   "surface": "api.aggregate",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.list/note",
+   "domain": "none",
+   "surface": "explorer.list",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.select/note",
+   "domain": "none",
+   "surface": "explorer.select",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.filter/note",
+   "domain": "none",
+   "surface": "explorer.filter",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.sort/note",
+   "domain": "none",
+   "surface": "explorer.sort",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.group/note",
+   "domain": "none",
+   "surface": "explorer.group",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.aggregate/note",
+   "domain": "none",
+   "surface": "explorer.aggregate",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/catalog.list/note",
+   "domain": "none",
+   "surface": "catalog.list",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/view.columns/note",
+   "domain": "none",
+   "surface": "view.columns",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.list/note",
+   "domain": "none",
+   "surface": "mcp.list",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.select/note",
+   "domain": "none",
+   "surface": "mcp.select",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.filter/note",
+   "domain": "none",
+   "surface": "mcp.filter",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.sort/note",
+   "domain": "none",
+   "surface": "mcp.sort",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp.group/note",
+   "domain": "none",
+   "surface": "mcp.group",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.select/note",
+   "domain": "none",
+   "surface": "mcp_integrated.select",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "none/mcp_integrated.filter/note",
+   "domain": "none",
+   "surface": "mcp_integrated.filter",
+   "field": "note",
+   "expected": "open"
+  },
+  {
+   "id": "items/api.list/items.cost",
+   "domain": "items",
+   "surface": "api.list",
+   "field": "items.cost",
+   "expected": "not_listed"
+  },
+  {
+   "id": "items/explorer.list/items.cost",
+   "domain": "items",
+   "surface": "explorer.list",
+   "field": "items.cost",
+   "expected": "not_listed"
+  },
+  {
+   "id": "items/explorer.related/items.cost",
+   "domain": "items",
+   "surface": "explorer.related",
+   "field": "items.cost",
+   "expected": "refused"
+  },
+  {
+   "id": "items/catalog.list/items.cost",
+   "domain": "items",
+   "surface": "catalog.list",
+   "field": "items.cost",
+   "expected": "not_listed"
+  },
+  {
+   "id": "items/api.exists/items.cost",
+   "domain": "items",
+   "surface": "api.exists",
+   "field": "items.cost",
+   "expected": "refused"
+  },
+  {
+   "id": "items/api.list/items.sku",
+   "domain": "items",
+   "surface": "api.list",
+   "field": "items.sku",
+   "expected": "open"
+  },
+  {
+   "id": "items/explorer.list/items.sku",
+   "domain": "items",
+   "surface": "explorer.list",
+   "field": "items.sku",
+   "expected": "open"
+  },
+  {
+   "id": "items/explorer.related/items.sku",
+   "domain": "items",
+   "surface": "explorer.related",
+   "field": "items.sku",
+   "expected": "open"
+  },
+  {
+   "id": "items/catalog.list/items.sku",
+   "domain": "items",
+   "surface": "catalog.list",
+   "field": "items.sku",
+   "expected": "open"
+  },
+  {
+   "id": "items/api.exists/items.sku",
+   "domain": "items",
+   "surface": "api.exists",
+   "field": "items.sku",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.list/items.cost",
+   "domain": "none",
+   "surface": "api.list",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.list/items.cost",
+   "domain": "none",
+   "surface": "explorer.list",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "none/explorer.related/items.cost",
+   "domain": "none",
+   "surface": "explorer.related",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "none/catalog.list/items.cost",
+   "domain": "none",
+   "surface": "catalog.list",
+   "field": "items.cost",
+   "expected": "open"
+  },
+  {
+   "id": "none/api.exists/items.cost",
+   "domain": "none",
+   "surface": "api.exists",
+   "field": "items.cost",
+   "expected": "open"
+  }
+ ]
+}

@@ -131,13 +131,7 @@ defmodule Selecto.PropertyDbTest do
   @moduletag :requires_db
 
   setup_all do
-    connection = [
-      hostname: System.get_env("SELECTO_POSTGRES_HOST", "localhost"),
-      port: String.to_integer(System.fetch_env!("SELECTO_POSTGRES_PORT")),
-      username: System.get_env("SELECTO_POSTGRES_USER", "postgres"),
-      password: System.get_env("SELECTO_POSTGRES_PASSWORD", "password"),
-      database: System.get_env("SELECTO_POSTGRES_DATABASE", "selecto_test")
-    ]
+    connection = Selecto.PostgresTestServer.options()
 
     {:ok, connection} = Postgrex.start_link(connection)
     source_table = "selecto_property_users_#{System.unique_integer([:positive])}"
@@ -164,6 +158,8 @@ defmodule Selecto.PropertyDbTest do
     end)
 
     on_exit(fn ->
+      # The first connection ends with the process that ran the tests.
+      {:ok, connection} = Postgrex.start_link(Selecto.PostgresTestServer.options())
       Postgrex.query!(connection, "DROP TABLE IF EXISTS #{source_table}", [])
     end)
 

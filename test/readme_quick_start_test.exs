@@ -22,9 +22,22 @@ defmodule Selecto.ReadmeQuickStartTest do
       |> Enum.map_join("\n", &hd/1)
 
     {_result, bindings} = Code.eval_string(code)
-    assert [[2, total, "Acme"]] = bindings[:rows]
+
+    # The one order of tenant 7 above 100, with the three fields and no other.
+    assert [%{id: 2, total: total, customer: "Acme"} = order] = bindings[:orders]
+    assert map_size(order) == 3
     assert Decimal.equal?(total, Decimal.new("150.00"))
-    assert length(bindings[:columns]) == 3
-    assert length(bindings[:aliases]) == 3
+
+    assert bindings[:sql] =~ ~r/join customers/i
+    assert bindings[:sql] =~ "tenant_id = $1"
+    assert hd(bindings[:params]) == 7
+
+    # The redacted column is no field, and selecting it fails before SQL runs: the README
+    # has stopped its connection by now.
+    assert Keyword.fetch!(bindings, :redacted) == nil
+
+    assert_raise ArgumentError, ~r/internal_cost/, fn ->
+      Selecto.select(bindings[:engine], ["id", "internal_cost"])
+    end
   end
 end

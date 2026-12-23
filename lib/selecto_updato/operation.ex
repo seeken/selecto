@@ -25,6 +25,8 @@ defmodule SelectoUpdato.Operation do
     :opts,
     :extensions,
     limits: %Limits{},
+    # The rows of nested writes that a query limits (Selecto.Write.Members.limit/2).
+    members: [],
     reference_only: false
   ]
 
@@ -51,6 +53,7 @@ defmodule SelectoUpdato.Operation do
           opts: keyword() | nil,
           extensions: [{module(), keyword()}] | nil,
           limits: Limits.t(),
+          members: [map()],
           reference_only: boolean()
         }
 

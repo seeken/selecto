@@ -38,6 +38,11 @@ defmodule Selecto.DB.WriteAdapter do
       end
 
   `preview_write/3` compiles without executing and needs no authorization.
+
+  `write_capabilities/1` says what the adapter can preserve; a write that needs more is
+  refused before it is dispatched. An adapter reports `reference_conditions: true` only
+  when it holds every row that a command writes to the checks in its
+  `metadata.reference_conditions`, inside the write's transaction.
   """
 
   @type connection :: term()
