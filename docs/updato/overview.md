@@ -266,7 +266,9 @@ write.
 
 Domain `required_filters` also constrain every write without requiring
 `enforce_query/2`. Updates and deletes combine them with caller filters and
-trusted tenant scope in the atomic write predicate. Owned-set synchronization
+trusted tenant scope in the atomic write predicate. An updated row has to meet them
+afterwards too, except on fields in `writes.scope.may_leave`
+([details](../tenant_scope.md#an-update-that-would-leave-a-condition)). Owned-set synchronization
 also retains required child predicates in cleanup and collection snapshot scope,
 so omitted ineligible children remain untouched. Required or captured query
 predicates explicitly refuse upserts until both branches can be proved safe.

@@ -1,10 +1,9 @@
 defmodule SelectoUpdato.PostImageTest do
-  # TW-09 (user decision 2026-10-24, "bound tenant-like scope only"): a
-  # guarded INSERT/UPDATE command carries `metadata.post_image`, the scope the
-  # stored rows must still satisfy after the statement. It is recorded by
-  # provenance: the engine tenant, the trusted context's required filters and
-  # a host-scope query. Plain required filters and query enforcement bound
-  # only an UPDATE's pre-image; an INSERT is checked against its full guard.
+  # A guarded INSERT/UPDATE command carries `metadata.post_image`, the conditions
+  # that the stored rows must still satisfy after the statement. They are recorded by
+  # where the host gave them: the tenant, the trusted context's and the domain's
+  # required filters, and a host-scope query. A caller's filters bound only an
+  # UPDATE's pre-image; an INSERT is checked against its full guard.
   use ExUnit.Case, async: true
 
   alias Selecto.Write.Command
@@ -90,7 +89,7 @@ defmodule SelectoUpdato.PostImageTest do
     assert {:eq, {:field, "org_key"}, {:literal, "T1"}} in List.wrap(conjuncts(image.predicate))
   end
 
-  test "trusted and host scope are post-image; plain required filters and QE are not" do
+  test "trusted and host scope and required filters are post-image; a caller's query is not" do
     trusted =
       domain()
       |> SelectoUpdato.new()
@@ -113,31 +112,28 @@ defmodule SelectoUpdato.PostImageTest do
 
     assert host.predicate == {:eq, {:field, "site"}, {:literal, "S1"}}
 
-    # The domain's required filters ride in a host-scope capture too; they
-    # stay pre-image only.
+    # The domain's required filters bound it with and without a host-scope query.
     required = domain(required: [{"status", "open"}])
+    open = {:eq, {:field, "status"}, {:literal, "open"}}
+    operation = required |> SelectoUpdato.new() |> SelectoUpdato.filter({:id, 1})
+    query = host_query(required, [{"site", "S1"}])
+    scoped = SelectoUpdato.enforce_query(operation, query, host_scope: true)
 
-    mixed =
-      required
-      |> SelectoUpdato.new()
-      |> SelectoUpdato.filter({:id, 1})
-      |> SelectoUpdato.update(%{status: "closed"})
-      |> SelectoUpdato.enforce_query(host_query(required, [{"site", "S1"}]), host_scope: true)
-      |> compile()
-      |> post_image()
-
-    assert mixed.predicate == {:eq, {:field, "site"}, {:literal, "S1"}}
-
-    for operation <- [
-          required |> SelectoUpdato.new() |> SelectoUpdato.filter({:id, 1}),
-          domain()
-          |> SelectoUpdato.new()
-          |> SelectoUpdato.filter({:id, 1})
-          |> SelectoUpdato.enforce_query(host_query(domain(), [{"site", "S1"}]))
+    for {operation, expected} <- [
+          {operation, [open]},
+          {scoped, [{:eq, {:field, "site"}, {:literal, "S1"}}, open]}
         ] do
-      assert operation |> SelectoUpdato.update(%{status: "closed"}) |> compile() |> post_image() ==
-               nil
+      image = operation |> SelectoUpdato.update(%{status: "closed"}) |> compile() |> post_image()
+      assert conjuncts(image.predicate) == expected
     end
+
+    assert domain()
+           |> SelectoUpdato.new()
+           |> SelectoUpdato.filter({:id, 1})
+           |> SelectoUpdato.enforce_query(host_query(domain(), [{"site", "S1"}]))
+           |> SelectoUpdato.update(%{status: "closed"})
+           |> compile()
+           |> post_image() == nil
   end
 
   test "the limits of a guarding query's engine bound the post-image" do

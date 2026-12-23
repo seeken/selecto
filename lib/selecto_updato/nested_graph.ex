@@ -10,7 +10,7 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Builder.{ExactCompare, ScopeRefusal}
   alias Selecto.Builder.Sql.Where
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
-  alias Selecto.Domain.WriteContract
+  alias Selecto.Domain.{WriteContract, WriteScope}
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Rule.Evaluator
   alias Selecto.Rule.Legacy
@@ -980,15 +980,14 @@ defmodule SelectoUpdato.NestedGraph do
   defp limit_by_engine(true, domain, contract, opts, path) do
     own = List.wrap(value(domain, :required_filters))
 
-    engine =
-      opts
-      |> Keyword.get(:graph_engine_domain, {nil, []})
-      |> QueryEnforcement.on_relation(contract.source)
-
-    filters = Enum.uniq(Keyword.get(opts, :graph_engine_filters, []) ++ (engine -- own))
+    limits = Keyword.get(opts, :graph_engine_domain, {nil, [], []})
+    engine = QueryEnforcement.on_relation(limits, contract.source)
+    host = Keyword.get(opts, :graph_engine_filters, [])
+    kept = QueryEnforcement.kept_fields(limits, contract.source, host)
+    filters = Enum.uniq(host ++ (engine -- own))
 
     case filters |> PortableCommand.filter_columns() |> missing_fields(contract.source) do
-      [] -> limit_domain(domain, contract, filters)
+      [] -> limit_domain(domain, contract, filters, kept)
       unbound -> unbound_child(unbound, path)
     end
   end
@@ -1285,7 +1284,8 @@ defmodule SelectoUpdato.NestedGraph do
              {:ok, limits} <- carried_limits(contract, opts, path),
              {:ok, filters} <- carried_filters(contract, opts, path),
              {:ok, others} <- tenant_of_child(contract, limits, filters, opts, path) do
-          limit_domain(domain, contract, Enum.uniq(limits ++ filters ++ others))
+          filters = Enum.uniq(limits ++ filters ++ others)
+          limit_domain(domain, contract, filters, QueryEnforcement.filter_fields(filters, domain))
         end
 
       _other ->
@@ -1474,9 +1474,12 @@ defmodule SelectoUpdato.NestedGraph do
      )}
   end
 
-  defp limit_domain(domain, contract, []), do: {:ok, domain, contract}
+  # `kept` are fields that the child's own domain cannot let its rows leave.
+  defp limit_domain(domain, contract, [], []), do: {:ok, domain, contract}
 
-  defp limit_domain(domain, _contract, limits) do
+  defp limit_domain(domain, _contract, limits, kept) do
+    domain = WriteScope.keep(domain, kept)
+
     key =
       if Map.has_key?(domain, "required_filters"), do: "required_filters", else: :required_filters
 

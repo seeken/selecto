@@ -72,7 +72,7 @@ defmodule SelectoUpdato.WriteContract do
     :expected_cardinality,
     :conflict_targets
   ]
-  @known_scope_keys [:tenant]
+  @known_scope_keys [:tenant, :may_leave]
   @known_tenant_scope_keys [:required, :field, :tenant_field, :satisfied_by, :sources]
   @known_tenant_scope_sources [:trusted_context, :prefix, :filter, :payload]
   @default_tenant_scope_sources [:trusted_context, :prefix]
@@ -426,13 +426,21 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   defp normalize_scope_spec(scope) do
-    case config_value(scope, :tenant) do
-      tenant when is_map(tenant) ->
-        %{tenant: normalize_tenant_scope_spec(tenant)}
+    tenant =
+      case config_value(scope, :tenant) do
+        tenant when is_map(tenant) -> normalize_tenant_scope_spec(tenant)
+        _other -> nil
+      end
 
-      _other ->
-        %{}
-    end
+    may_leave =
+      case config_value(scope, :may_leave) do
+        fields when is_list(fields) -> Enum.map(fields, &normalize_scope_field/1)
+        _other -> nil
+      end
+
+    %{}
+    |> maybe_put_scope_value(:tenant, tenant)
+    |> maybe_put_scope_value(:may_leave, may_leave)
   end
 
   defp normalize_tenant_scope_spec(spec) do
@@ -880,6 +888,16 @@ defmodule SelectoUpdato.WriteContract do
         errors
         |> validate_unknown_keys([:writes, :scope], scope, @known_scope_keys)
         |> validate_tenant_scope_shape(scope, domain)
+        |> validate_may_leave(scope, domain)
+    end
+  end
+
+  defp validate_may_leave(errors, scope, domain) do
+    source = Map.get(domain, :source, Map.get(domain, "source"))
+
+    case Selecto.Domain.WriteScope.may_leave(scope, source) do
+      {:ok, _fields} -> errors
+      {:error, message} -> [{[:writes, :scope, :may_leave], message} | errors]
     end
   end
 

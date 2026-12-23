@@ -178,11 +178,16 @@ defmodule SelectoUpdato.Executor do
       end
   end
 
+  defp put_kept(opts, []), do: opts
+  defp put_kept(opts, fields), do: Keyword.put(opts, :kept_fields, fields)
+
   defp limit_by_engine(operation, limits) do
     # What the guarding queries already hold the write to. An equal filter of the
     # caller's is not among their host limits.
     evidence = Map.merge(%{filters: [], host_limits: []}, operation.query_enforcement || %{})
     applied = Enum.filter(evidence.host_limits, &(&1 in evidence.filters))
+    # Also where the write's own conditions are the same.
+    operation = %{operation | opts: put_kept(operation.opts || [], limits.kept_fields)}
 
     case limits.filters -- applied do
       [] ->
@@ -190,7 +195,7 @@ defmodule SelectoUpdato.Executor do
 
       missing ->
         opts =
-          (operation.opts || [])
+          operation.opts
           |> Keyword.put(:engine_filters, missing)
           |> Keyword.put(:engine_limits, limits)
           |> Keyword.update(:trusted_required_filters, missing, &Enum.uniq(&1 ++ missing))

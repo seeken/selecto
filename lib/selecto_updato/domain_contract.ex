@@ -440,10 +440,14 @@ defmodule SelectoUpdato.DomainContract do
 
   defp scope_entry(projection) do
     %{
-      tenant: tenant_scope_entry(WriteContract.tenant_scope(projection))
+      tenant: tenant_scope_entry(WriteContract.tenant_scope(projection)),
+      may_leave: may_leave_entry(WriteContract.scope_specs(projection)[:may_leave])
     }
     |> compact()
   end
+
+  defp may_leave_entry(nil), do: nil
+  defp may_leave_entry(fields), do: Enum.map(fields, &id/1)
 
   defp tenant_scope_entry(scope) when is_map(scope) do
     %{

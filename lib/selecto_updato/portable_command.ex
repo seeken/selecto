@@ -327,21 +327,16 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  # TW-09 post-image (user decision 2026-10-24, "bound tenant-like scope
-  # only"): the stored row an INSERT or UPDATE leaves must still lie inside
-  # the engine tenant and the trusted and host scope, whatever triggers,
-  # generated columns or the update's own assignments did. The adapter
-  # re-reads the written rows by their key after the statement, inside the
-  # write's transaction, under `post_image.predicate`, and rolls back unless
+  # The stored row that an INSERT or UPDATE leaves must meet the host's required
+  # conditions, whatever triggers, generated columns or the update's own
+  # assignments did. The adapter checks the written rows under
+  # `post_image.predicate` inside the write's transaction, and rolls back unless
   # every row matches.
   #
-  # The scope is recorded by provenance, never recovered from the compiled
-  # predicate: the engine tenant (bound to each tenant column the contract
-  # declares), the trusted context's required filters, and a query enforced
-  # as host scope. Plain required filters and query enforcement bound only
-  # the pre-image of an UPDATE (it may leave status = 'open'); an INSERT has
-  # no pre-image, so its re-read checks the full guard: the bound scope plus
-  # the required and enforced-query predicate.
+  # The conditions are taken from where the host gave them, never recovered from
+  # the compiled predicate, as that also holds the caller's. An UPDATE may leave
+  # those that `writes.scope.may_leave` of its domain frees, and what the caller
+  # filters by. An INSERT is checked against its whole guard.
   defp put_post_image(
          %Command{} = command,
          %Operation{reference_only: true},
@@ -361,12 +356,13 @@ defmodule SelectoUpdato.PortableCommand do
          opts
        )
        when operation in [:insert, :update, :upsert] do
-    with {:ok, scope} <- bound_scope_predicates(op, contract, context) do
+    with {:ok, scope} <- bound_scope_predicates(op, contract, context),
+         {:ok, required} <- required_predicates(command, op, contract, opts) do
       # An upsert may take either branch; its stored row is checked like an
       # insert's (no pre-image).
       predicates =
         case {operation, query_predicate} do
-          {:update, _predicate} -> scope
+          {:update, _predicate} -> scope ++ required
           {_insert_or_upsert, nil} -> scope
           {_insert_or_upsert, predicate} -> scope ++ [predicate]
         end
@@ -549,26 +545,52 @@ defmodule SelectoUpdato.PortableCommand do
           |> Enum.map(&{:eq, {:field, &1}, {:literal, tenant_id}})
       end
 
-    host = captured(operation, :scope_filters)
     trusted = Keyword.get(operation.opts || [], :trusted_required_filters, [])
+    scope = captured(operation, :scope_filters)
 
-    # Tenant-pin rule: a domain required filter that reads the declared tenant field
-    # (source.tenant_field / writes.scope.tenant.field) is tenant-like and
-    # bounds the post-image whole. Detection is fail-closed: a
-    # filter counts when ANY column it names, at any depth and under any
-    # operator (ranges, OR arms, NOT, a nested AND given as one filter), is a
-    # tenant field. Every other required filter bounds the pre-image only (an
-    # open -> closed update must apply).
-    tenant_pins =
-      operation.domain
-      |> map_value(:required_filters)
-      |> List.wrap()
-      |> Enum.filter(&reads_tenant_field?(&1, tenant_columns(contract)))
+    with {:ok, trusted} <- kept_predicates(operation, contract, trusted),
+         {:ok, scope} <- QueryEnforcement.compile_scope_filters(scope, operation.domain),
+         do: {:ok, tenant ++ trusted ++ conjuncts(scope)}
+  end
 
-    with {:ok, trusted} <- QueryEnforcement.compile_scope_filters(trusted, operation.domain),
-         {:ok, host} <- QueryEnforcement.compile_scope_filters(host, operation.domain),
-         {:ok, pins} <- QueryEnforcement.compile_scope_filters(tenant_pins, operation.domain) do
-      {:ok, tenant ++ Enum.reject([trusted, host, pins], &is_nil/1)}
+  # The required conditions of the domain and of the queries and the engine that
+  # guard the write, which an updated row must still meet.
+  defp required_predicates(%Command{operation: :update} = command, operation, contract, opts) do
+    {captured, _caller} = captured_filters(operation.query_enforcement)
+    required = List.wrap(map_value(operation.domain, :required_filters))
+
+    with {:ok, kept} <- kept_predicates(operation, contract, required ++ captured),
+         do: {:ok, Enum.filter(kept, &checked_after?(&1, command, operation, contract, opts))}
+  end
+
+  defp required_predicates(_command, _operation, _contract, _opts), do: {:ok, []}
+
+  # MySQL and MariaDB return no rows, so a check locks and reads them again. It is
+  # left out for a condition that reads neither a tenant nor an assigned column.
+  defp checked_after?(predicate, command, operation, contract, opts) do
+    assigned =
+      Enum.map(command.assignments, & &1.field) ++
+        Map.keys(Selecto.HostBindings.fields(operation.domain))
+
+    Keyword.get(opts, :storage_backend) not in [:mysql, :mariadb] or
+      Enum.any?(
+        QueryEnforcement.predicate_fields(predicate),
+        &(&1 in (tenant_columns(contract) ++ Enum.map(assigned, fn field -> field_id(field) end)))
+      )
+  end
+
+  # What an updated row has to meet of the host's filters: each conjunct that reads
+  # a field outside `writes.scope.may_leave`, or one that the engine's domain keeps.
+  defp kept_predicates(%Operation{type: type, domain: domain} = operation, contract, filters) do
+    engine = Keyword.get(operation.opts || [], :kept_fields, [])
+    kept = engine ++ captured(operation, :kept_fields)
+    free = Map.get(contract.scope, :may_leave, []) -- kept
+
+    with {:ok, predicate} <- QueryEnforcement.compile_scope_filters(Enum.uniq(filters), domain) do
+      {:ok,
+       predicate
+       |> conjuncts()
+       |> Enum.reject(&(type == :update and QueryEnforcement.predicate_fields(&1) -- free == []))}
     end
   end
 

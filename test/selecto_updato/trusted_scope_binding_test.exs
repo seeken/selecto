@@ -336,19 +336,17 @@ defmodule SelectoUpdato.TrustedScopeBindingTest do
 
     assert org in conjuncts(image && image.predicate)
 
-    # A plain required filter stays pre-image only.
-    assert flat(required: [{"status", "open"}], tenant_field: true)
-           |> SelectoUpdato.new()
-           |> update.()
-           |> compile_flat()
-           |> post_image() == nil
+    # A required filter on another column bounds it too.
+    for {column, value} = filter <- [{"status", "open"}, {"site", "S1"}] do
+      image =
+        flat(required: [filter], tenant_field: true)
+        |> SelectoUpdato.new()
+        |> update.()
+        |> compile_flat()
+        |> post_image()
 
-    # Pinning a column that is not the tenant column does not count.
-    assert flat(required: [{"site", "S1"}], tenant_field: true)
-           |> SelectoUpdato.new()
-           |> update.()
-           |> compile_flat()
-           |> post_image() == nil
+      assert image.predicate == {:eq, {:field, column}, {:literal, value}}
+    end
   end
 
   test "any required filter reading the tenant column, in any shape, bounds the post-image" do
@@ -390,20 +388,6 @@ defmodule SelectoUpdato.TrustedScopeBindingTest do
       |> post_image()
 
     assert length(conjuncts(image.predicate)) == 2
-
-    # Filters that never read the tenant column stay pre-image only.
-    for pin <- [
-          {"status", "open"},
-          {:or, [{"status", "open"}, {"site", "S1"}]},
-          {:not, {"site", "S9"}}
-        ] do
-      assert flat(required: [pin], tenant_field: true)
-             |> SelectoUpdato.new()
-             |> update.()
-             |> compile_flat()
-             |> post_image() == nil,
-             inspect(pin)
-    end
   end
 
   test "a delete under a bound scope is marked for the adapter's trigger check" do

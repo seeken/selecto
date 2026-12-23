@@ -17,6 +17,7 @@ defmodule Selecto.Domain.WriteContract do
   alias Selecto.Domain
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.WriteContract.Cache
+  alias Selecto.Domain.WriteScope
   alias Selecto.Rule.Contract
   alias Selecto.Write.Error
 
@@ -414,7 +415,24 @@ defmodule Selecto.Domain.WriteContract do
 
   defp compile_scope(writes, normalized) do
     scope = map_section(writes, :scopes, map_section(writes, :scope))
+    source = Map.get(normalized, :source, %{})
 
+    with {:ok, compiled} <- compile_tenant_scope(scope, normalized) do
+      case WriteScope.may_leave(scope, source) do
+        {:ok, []} ->
+          {:ok, compiled}
+
+        {:ok, fields} ->
+          {:ok, Map.put(compiled, :may_leave, fields)}
+
+        {:error, message} ->
+          {:error,
+           Error.new(:invalid_domain, message, details: %{path: [:writes, :scope, :may_leave]})}
+      end
+    end
+  end
+
+  defp compile_tenant_scope(scope, normalized) do
     case map_section(scope, :tenant, nil) do
       nil ->
         {:ok, %{}}

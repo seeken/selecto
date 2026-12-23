@@ -2,12 +2,14 @@ defmodule SelectoUpdato.QueryEnforcement do
   @moduledoc false
 
   alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Domain.WriteContract
+  alias Selecto.Domain.{WriteContract, WriteScope}
   alias SelectoUpdato.ColumnCatalog
   alias SelectoUpdato.{Error, FilterTimes, Operation}
   alias SelectoUpdato.QueryEnforcement.{RowSources, Scalar}
 
   @comparison_operators [:eq, :neq, :gt, :gte, :lt, :lte]
+  @typep domain_limits :: {String.t() | nil, [Selecto.Types.filter()], [String.t()]}
+
   @deferrable [:not_evaluable_in_process, :untyped_candidate_value, :untyped_predicate_value]
 
   @doc false
@@ -40,14 +42,16 @@ defmodule SelectoUpdato.QueryEnforcement do
       filters: resolve.(filters),
       row_sources: row_sources(selecto, opts),
       host_scope_filters: if(host_scope?, do: resolve.(filters), else: []),
-      # Without the caller's filters.
+      # What binds an updated row whatever the domain lets it leave.
       scope_filters:
         if(host_scope?,
           do: selecto |> scope_filters(opts) |> resolve.(),
-          else: Enum.filter(filters, &(&1 in (required ++ limits ++ tenant)))
+          else: Enum.filter(filters, &(&1 in tenant))
         ),
       tenant_filters: Enum.uniq(required ++ tenant_filters(selecto)),
       host_limits: Enum.uniq(tenant ++ required ++ limits),
+      # The write may be built from another domain with the same name.
+      kept_fields: selecto |> domain_limits() |> kept_fields(source, required ++ limits),
       caller_filters: if(host_scope?, do: [], else: selecto |> caller_filters() |> resolve.()),
       db_context: Selecto.DBContext.required(selecto),
       storage_backend: Selecto.AdapterSupport.adapter_name(selecto.adapter),
@@ -68,7 +72,8 @@ defmodule SelectoUpdato.QueryEnforcement do
   def combine(nil, evidence), do: evidence
 
   def combine(first, second) do
-    ~w(filters tenant_filters host_limits host_scope_filters scope_filters caller_filters)a
+    ~w(filters tenant_filters host_limits host_scope_filters scope_filters caller_filters
+       kept_fields)a
     |> Enum.reduce(second, fn key, both ->
       Map.update!(both, key, &Enum.uniq(Map.fetch!(first, key) ++ &1))
     end)
@@ -138,12 +143,10 @@ defmodule SelectoUpdato.QueryEnforcement do
     end
   end
 
-  # The captured filters a host may install as its scope, by provenance: the
-  # engine tenant (unless excluded), the query's own required filters
-  # (Selecto.Tenant.require_tenant_filter/2 and friends) and its filters.
-  # The domain's required_filters are left out: they are plain required
-  # filters, which bound only the pre-image of an UPDATE (TW-09 decision).
-  # They still guard the write through `filters`.
+  # What a host-scope query adds to its engine's conditions: the scope of this one
+  # write, which the updated row has to stay in whatever the domain's
+  # `writes.scope.may_leave` says, as in the engine's tenant. The conditions of the
+  # domain and of the host on the engine are in `filters`, and follow it.
   defp scope_filters(selecto, opts) do
     set = Map.get(selecto, :set) || %{}
 
@@ -152,10 +155,8 @@ defmodule SelectoUpdato.QueryEnforcement do
         do: Selecto.Tenant.engine_filters(selecto),
         else: []
 
-    (engine ++
-       host_required_filters(selecto) ++
-       List.wrap(Map.get(set, :filtered)) ++ List.wrap(Map.get(set, :post_retarget_filters)))
-    |> Enum.uniq()
+    own = List.wrap(Map.get(set, :filtered)) ++ List.wrap(Map.get(set, :post_retarget_filters))
+    Enum.uniq(engine ++ (own -- List.wrap(Map.get(set, :host_filtered))))
   end
 
   # The query's ordinary filters, without the host's. They compare under the
@@ -180,8 +181,10 @@ defmodule SelectoUpdato.QueryEnforcement do
     source = map_value(domain, :source)
     limits = (selecto |> domain_limits() |> on_relation(source)) -- own
     limits = Enum.uniq(limits ++ host_limits(selecto))
+    host = required_by_tenant(selecto) ++ host_limits(selecto)
 
     %{
+      kept_fields: selecto |> domain_limits() |> kept_fields(source, host),
       filters:
         (required_by_tenant(selecto) ++ limits) |> Enum.uniq() |> without_bound_tenant(selecto),
       tenant_filters: tenant_filters(selecto),
@@ -190,20 +193,31 @@ defmodule SelectoUpdato.QueryEnforcement do
   end
 
   @doc false
-  # The filters that an engine's domain requires, with the relation they limit.
-  @spec domain_limits(Selecto.t()) :: {String.t() | nil, [Selecto.Types.filter()]}
+  # The filters that an engine's domain requires, with the relation they limit and
+  # the fields that an update may take out of them.
+  @spec domain_limits(Selecto.t()) :: domain_limits()
   def domain_limits(%Selecto{domain: domain}) do
-    {relation_key(map_value(domain, :source)), List.wrap(map_value(domain, :required_filters))}
+    {relation_key(map_value(domain, :source)), List.wrap(map_value(domain, :required_filters)),
+     WriteScope.may_leave(domain)}
+  end
+
+  @doc false
+  # The fields that the engine's conditions bind after an update of the same
+  # relation, also when the domain that is written lets a row leave them.
+  @spec kept_fields(domain_limits(), map() | nil, [Selecto.Types.filter()]) :: [String.t()]
+  def kept_fields({relation, filters, may_leave}, source, host) do
+    if same_relation?(relation, relation_key(source)),
+      do: filter_fields(filters ++ host, nil) -- may_leave,
+      else: []
   end
 
   @doc false
   # Those filters for a write to `source`. A name without a schema may be any
   # schema's, so it is taken as the same relation.
-  @spec on_relation({String.t() | nil, [Selecto.Types.filter()]}, map() | nil) ::
-          [Selecto.Types.filter()]
-  def on_relation({_relation, []}, _source), do: []
+  @spec on_relation(domain_limits(), map() | nil) :: [Selecto.Types.filter()]
+  def on_relation({_relation, [], _may_leave}, _source), do: []
 
-  def on_relation({relation, filters}, source),
+  def on_relation({relation, filters, _may_leave}, source),
     do: if(same_relation?(relation, relation_key(source)), do: filters, else: [])
 
   defp same_relation?(nil, _other), do: false
@@ -349,7 +363,9 @@ defmodule SelectoUpdato.QueryEnforcement do
         do: {field, definition}
   end
 
-  defp filter_fields(filters, domain) do
+  @doc false
+  # The fields that filters read. Those that do not compile refuse the write itself.
+  def filter_fields(filters, domain) do
     for [_ | _] <- [filters],
         {:ok, predicate} <- [compile_filter_group(filters, field_types(domain))],
         field <- predicate_fields(predicate),
@@ -911,17 +927,20 @@ defmodule SelectoUpdato.QueryEnforcement do
     end
   end
 
-  defp predicate_fields({operator, predicates}) when operator in [:and, :or],
+  @doc false
+  def predicate_fields(predicate)
+
+  def predicate_fields({operator, predicates}) when operator in [:and, :or],
     do: Enum.flat_map(predicates, &predicate_fields/1)
 
-  defp predicate_fields({:not, predicate}), do: predicate_fields(predicate)
-  defp predicate_fields({:in, {:field, field}, _values}), do: [Core.field_id(field)]
+  def predicate_fields({:not, predicate}), do: predicate_fields(predicate)
+  def predicate_fields({:in, {:field, field}, _values}), do: [Core.field_id(field)]
 
-  defp predicate_fields({operator, {:field, field}, _value})
-       when operator in @comparison_operators,
-       do: [Core.field_id(field)]
+  def predicate_fields({operator, {:field, field}, _value})
+      when operator in @comparison_operators,
+      do: [Core.field_id(field)]
 
-  defp predicate_fields({operator, {:field, field}}) when operator in [:is_null, :not_null],
+  def predicate_fields({operator, {:field, field}}) when operator in [:is_null, :not_null],
     do: [Core.field_id(field)]
 
   defp column_types(domain) do

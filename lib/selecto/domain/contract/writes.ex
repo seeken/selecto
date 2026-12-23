@@ -2,6 +2,7 @@ defmodule Selecto.Domain.Contract.Writes do
   @moduledoc false
 
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.WriteScope
 
   # `relations` holds the domain's `source` and `schemas`, which resolve the
   # relation a foreign key references.
@@ -19,6 +20,7 @@ defmodule Selecto.Domain.Contract.Writes do
       Core.map_value(writes, :scopes) || Core.map_value(writes, :scope),
       field_index
     )
+    |> validate_may_leave(writes, Core.map_value(relations, :source))
     |> validate_relationships(Core.map_value(writes, :relationships))
     |> validate_constraints(Core.map_value(writes, :constraints), field_index, relations)
     |> validate_transitions(Core.map_value(writes, :transitions), field_index)
@@ -381,6 +383,19 @@ defmodule Selecto.Domain.Contract.Writes do
       )
       | errors
     ]
+  end
+
+  # Without the source, the write contract checks the list when it compiles.
+  defp validate_may_leave(errors, writes, source) do
+    scope = Core.map_value(writes, :scopes) || Core.map_value(writes, :scope)
+
+    case is_map(source) && WriteScope.may_leave(scope, source) do
+      {:error, message} ->
+        [Core.error(:invalid_domain, [:writes, :scope, :may_leave], message) | errors]
+
+      _valid ->
+        errors
+    end
   end
 
   defp validate_tenant_required(errors, tenant) do

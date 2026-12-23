@@ -1244,7 +1244,7 @@ The canonical sections are:
 | --- | --- | --- |
 | `operations` | map | Named `insert`, `update`, `delete`, or `upsert` operation policies. |
 | `fields` | map | Explicit field-level insert/update grants and restrictions. |
-| `scope` | map | Server-owned scope requirements, currently including `tenant`. |
+| `scope` | map | Server-owned scope requirements: `tenant` and `may_leave`. |
 | `relationships` | map | Nested-write relationship ownership and mutation policy. |
 | `validations` | list | Portable or host-interpreted validation rules. |
 | `constraints` | list or map | Write constraints, including optimistic locking and foreign keys. |
@@ -1322,6 +1322,13 @@ boolean `required` flag and a `field` that MUST resolve to a known domain field.
 Consumer-facing metadata may declare `satisfied_by` sources such as trusted
 context or a database prefix. A required tenant scope is server-owned policy:
 clients MUST NOT be permitted to replace the trusted tenant value.
+
+`writes.scope.may_leave` is a non-empty list of distinct fields of the source. An
+updated row MUST still meet every required condition, except a conjunct that reads
+only listed fields. The list MUST NOT name `source.tenant_field` or
+`writes.scope.tenant.field`, and any other value is `invalid_domain`. It does not need
+`tenant` beside it, has no effect on inserts, and only the domain can set it. See
+[an update that would leave a condition](tenant_scope.md#an-update-that-would-leave-a-condition).
 
 ### Relationships
 

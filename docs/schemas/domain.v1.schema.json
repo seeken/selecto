@@ -1185,6 +1185,13 @@
             "field": {"description": "Known domain field.", "$ref": "#/$defs/fieldPath"},
             "satisfied_by": {"description": "Consumer-facing sources such as trusted context or a database prefix."}
           }
+        },
+        "may_leave": {
+          "description": "Source fields whose new values may take an updated row out of the required conditions that read no other field. Never a tenant field.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/fieldPath"}
         }
       }
     },

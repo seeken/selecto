@@ -360,6 +360,64 @@ another domain of the same table, as a step of `Multi`, a direct write or a nest
 row. A table named without its schema counts as the same one. If the write's domain
 does not have a column of such a filter, the write is refused.
 
+### An update that would leave a condition
+
+A row that an update changes has to meet every required condition of the host
+afterwards as well: the `required_filters` of the domain, of `with_tenant/2` and of a
+write's options, `require_tenant_filter/2` and `host_filter/2`, also those of the
+engine of a guarding query. NULL does not meet a condition. Otherwise the write is
+rolled back with `:query_rule_violation`. What a caller filters by, in the operation or
+in the guarding query, chooses rows only.
+
+A domain names the fields that an update may take out of a condition:
+
+```elixir
+required_filters: [{"tenant_id", 7}, {"status", "open"}],
+writes: %{scope: %{may_leave: [:status]}}
+```
+
+An open ticket can now be closed, and is then out of reach for the next write. Each
+condition of an `:and` counts alone. One that reads any other field too, such as
+`{:or, [{"status", "open"}, {"owner_id", 5}]}`, still binds. The list has no effect on
+inserts, and none on a query given with `host_scope: true`, whose own filters are the
+scope of that one write.
+
+Only fields of the source can be listed, and no tenant field (`:invalid_domain`).
+Declare the tenant's column as `tenant_field`: the library cannot tell that an
+undeclared one is a tenant's. The list that counts is that of the domain that is
+written. Where the engine has another domain of the same table, a field that its
+conditions read has to be in its list too.
+
+MySQL and MariaDB return no rows from an update, so the check locks the rows and reads
+them again. They check a condition that a domain requires on another column than the
+tenant's only when the update assigns a field that it reads, or the domain binds one in
+`host_bound_fields`. A trigger or a generated column that changes such a field is not
+noticed there.
+
+The check needs the primary key of the relation, and an update under a condition
+cannot assign it. DuckDB also needs the key declared on the table, as `PRIMARY KEY` or
+as `UNIQUE` over `NOT NULL` columns. Otherwise the update is refused with
+`:query_rule_not_evaluable`.
+
+**Migration.** An update could leave a condition of the domain's `required_filters`
+before, so a domain for open tickets could close one:
+
+```elixir
+domain # required_filters: [{"status", "open"}]
+|> SelectoUpdato.new()
+|> SelectoUpdato.filter({"id", 1})
+|> SelectoUpdato.update(%{"status" => "closed"})
+|> SelectoUpdato.execute(engine)
+# Before: {:ok, _}. Now: {:error, %{details: %{code: :query_rule_violation}}}
+```
+
+If that is meant, add `may_leave: [:status]`. To find the places, take the fields that
+`required_filters` and the host's filters read, and look for updates, actions and
+nested writes that assign one of them: a status, an owner, a `deleted_at` of a soft
+delete.
+
+### Guarding queries and children
+
 A query that guards a write with `enforce_query/3` is held to
 [the rule for the whole statement](#the-whole-statement), as a read is.
 
