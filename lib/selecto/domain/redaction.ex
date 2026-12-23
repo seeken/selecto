@@ -9,6 +9,10 @@ defmodule Selecto.Domain.Redaction do
   # The domain's own `redact_fields` names fields of the root source, or
   # `"association.field"` for a field of a joined schema. It is merged into the
   # relation it names, which is where every reader looks.
+  #
+  # `hidden_fields` belongs to the source or a schema. The interfaces built on
+  # the domain leave its fields out there; a host's own query still reads them.
+  # Nothing reads a list beside the source, so a domain that has one is refused.
 
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.ContractExport
@@ -27,7 +31,7 @@ defmodule Selecto.Domain.Redaction do
 
     {schemas, schema_errors} = normalize_schemas(Core.map_value(domain, :schemas), additions)
 
-    case errors ++ source_errors ++ schema_errors do
+    case errors ++ misplaced_hidden_fields(domain) ++ source_errors ++ schema_errors do
       [] -> {:ok, domain |> replace(:source, source) |> replace(:schemas, schemas)}
       errors -> {:error, errors}
     end
@@ -75,6 +79,12 @@ defmodule Selecto.Domain.Redaction do
   end
 
   def root_fields(_domain), do: MapSet.new()
+
+  defp misplaced_hidden_fields(domain) do
+    if is_map_key(domain, :hidden_fields) or is_map_key(domain, "hidden_fields"),
+      do: [{:hidden_fields_misplaced, :domain}],
+      else: []
+  end
 
   # The domain's own entries by the relation they name.
   defp domain_additions(domain) do

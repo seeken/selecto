@@ -1644,6 +1644,11 @@ defmodule Selecto.DomainValidator do
     "redact_fields of #{inspect(relation)} names #{inspect(name)}, which it does not declare"
   end
 
+  defp format_error({:hidden_fields_misplaced, :domain}) do
+    "hidden_fields belongs in the source or in a schema and hides nothing beside them; " <>
+      "redact_fields withholds a field from every query"
+  end
+
   defp format_error({:source_missing_keys, keys}) do
     "Source missing required keys: #{Enum.join(keys, ", ")}"
   end
