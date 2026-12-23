@@ -896,8 +896,13 @@ defmodule SelectoUpdato.WriteContract do
 
   defp validate_shared(errors, domain) do
     case Selecto.Domain.WriteScope.shared(domain) do
-      {:ok, _shared?} -> errors
-      {:error, message} -> [{[:writes, :scope, :shared], message} | errors]
+      {:ok, _shared?} ->
+        for conflict <- Selecto.Domain.SharedTables.conflicts(domain),
+            reduce: errors,
+            do: (errors -> [{conflict.path, conflict.message} | errors])
+
+      {:error, message} ->
+        [{[:writes, :scope, :shared], message} | errors]
     end
   end
 

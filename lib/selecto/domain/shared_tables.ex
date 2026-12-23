@@ -1,0 +1,248 @@
+defmodule Selecto.Domain.SharedTables do
+  @moduledoc false
+  # A table that one part of a domain marks as shared by all tenants
+  # (`writes.scope.shared`) has no tenant column in another part: where the marked part
+  # writes it, no tenant limits the write. Tables are compared by name, each with the
+  # schema that its relation declares, or else the root relation above it.
+
+  alias Selecto.Domain.Contract.Shared.Core
+  alias SelectoUpdato.WriteContract
+
+  @type conflict :: %{
+          code: :invalid_domain,
+          message: String.t(),
+          relation: String.t(),
+          path: [term()],
+          tenant_path: [term()]
+        }
+
+  @doc false
+  # Every tenant column that the domain, or a domain nested in it, declares for a table
+  # that a part of it marks. A domain without a mark costs one look at its nested ones.
+  @spec conflicts(term()) :: [conflict()]
+  def conflicts(domain) do
+    domains = nested(domain, [])
+
+    marks =
+      for {domain, path} <- domains,
+          {section, scope} <- scopes(domain),
+          Core.map_value(scope, :shared) == true,
+          source = Core.map_value(domain, :source),
+          is_map(source),
+          table = name(WriteContract.relation_name(source)),
+          not is_nil(table),
+          reduce: %{} do
+        marks -> Map.put_new(marks, table, path ++ [:writes, section, :shared])
+      end
+
+    if marks == %{} do
+      []
+    else
+      for {domain, path} <- domains,
+          {table, field, place} <- tenant_columns(domain),
+          not is_nil(name(field)),
+          mark = marks[table],
+          not is_nil(mark),
+          do: conflict(table, mark, path ++ place)
+    end
+  end
+
+  defp conflict(table, mark, column) do
+    %{
+      code: :invalid_domain,
+      message:
+        "#{place(mark)} says that all tenants share the table #{table}, and " <>
+          "#{place(column)} declares its tenant column: remove one of them",
+      relation: table,
+      path: mark,
+      tenant_path: column
+    }
+  end
+
+  defp place(path), do: Enum.map_join(path, ".", &to_string/1)
+
+  # The domain and those of the rows below it, each with its path.
+  defp nested(domain, path) when is_map(domain) and not is_struct(domain) do
+    domain = SelectoUpdato.DomainInput.canonical_domain(domain)
+
+    declared =
+      for {name, spec} <- entries(domain |> Core.map_value(:writes), :relationships),
+          do: {spec, [:writes, :relationships, name, :domain]}
+
+    colocated =
+      for {name, association} <- entries(Core.map_value(domain, :source), :associations),
+          do:
+            {Core.map_value(association, :write), [:source, :associations, name, :write, :domain]}
+
+    [
+      {domain, path}
+      | Enum.flat_map(declared ++ colocated, fn {spec, place} ->
+          spec |> Core.map_value(:domain) |> nested(path ++ place)
+        end)
+    ]
+  end
+
+  defp nested(_domain, _path), do: []
+
+  # `{table, field, place}` for each tenant column that the domain itself declares.
+  defp tenant_columns(domain) do
+    source = map(Core.map_value(domain, :source))
+    schemas = entries(domain, :schemas)
+
+    relations =
+      [{nil, source, [:source]}] ++
+        for {id, schema} <- schemas, is_map(schema), do: {id, schema, [:schemas, id]}
+
+    scoped =
+      for {section, scope} <- scopes(domain),
+          tenant = map(Core.map_value(scope, :tenant)),
+          do:
+            {Core.map_value(tenant, :field) || Core.map_value(tenant, :tenant_field),
+             [:writes, section, :tenant]}
+
+    write_scope =
+      for {field, place} <- scoped, do: {table(source, source), field, place}
+
+    own =
+      for {_id, relation, place} <- relations,
+          do:
+            {table(relation, source), Core.map_value(relation, :tenant_field),
+             place ++ [:tenant_field]}
+
+    keys =
+      for {field, spec} <- foreign_keys(domain),
+          references = map(Core.map_value(spec, :references)),
+          tenant = Core.map_value(references, :tenant_field),
+          table <- named(Core.map_value(references, :relation), relations, source),
+          do:
+            {table, tenant,
+             [:writes, :constraints, :foreign_keys, field, :references, :tenant_field]}
+
+    pairs =
+      for {id, relation, place} <- relations,
+          {name, association} <- entries(relation, :associations),
+          is_map(association),
+          fields =
+            [Core.map_value(relation, :tenant_field)] ++
+              if(is_nil(id), do: Enum.map(scoped, &elem(&1, 0)), else: []),
+          child = if(is_nil(id), do: child_source(domain, name), else: %{}),
+          pair <-
+            scope_keys(
+              association,
+              {relation, fields, child},
+              place ++ [:associations, name],
+              relations
+            ),
+          do: pair
+
+    write_scope ++ own ++ keys ++ pairs
+  end
+
+  # Scope keys pair any two columns. They are tenant columns where the relation on
+  # either side declares its key as one.
+  defp scope_keys(association, {relation, tenant_fields, child}, place, relations) do
+    source = elem(hd(relations), 1)
+    through = map(Core.map_value(association, :through))
+
+    [owner, bridge, target] =
+      for key <- [:source_scope_key, :through_scope_key, :target_scope_key] do
+        case Core.map_value(association, key) do
+          nil -> {Core.map_value(through, key), place ++ [:through, key]}
+          field -> {field, place ++ [key]}
+        end
+      end
+
+    {related, above} =
+      case related(Core.map_value(association, :queryable), relations) do
+        nil -> {map(child), map(child)}
+        schema -> {schema, source}
+      end
+
+    if tenant_key?(owner, tenant_fields) or
+         tenant_key?(target, [Core.map_value(related, :tenant_field)]) do
+      bridge_table = Core.map_value(association, :join_through) || Core.map_value(through, :table)
+
+      [with_table(table(relation, source), owner), with_table(table(related, above), target)] ++
+        for(table <- named(bridge_table, relations, source), do: with_table(table, bridge))
+    else
+      []
+    end
+  end
+
+  defp tenant_key?({field, _place}, tenant_fields),
+    do: not is_nil(name(field)) and name(field) in Enum.map(tenant_fields, &name/1)
+
+  defp with_table(table, {field, place}), do: {table, field, place}
+
+  defp related(queryable, relations) do
+    Enum.find_value(relations, fn {id, relation, _place} ->
+      if not is_nil(id) and name(id) == name(queryable), do: relation
+    end)
+  end
+
+  # An association that only a nested write uses may name no schema.
+  defp child_source(domain, association) do
+    domain
+    |> Core.map_value(:writes)
+    |> entries(:relationships)
+    |> Enum.find_value(%{}, fn {name, spec} ->
+      if name(name) == name(association),
+        do: spec |> Core.map_value(:domain) |> Core.map_value(:source)
+    end)
+  end
+
+  # The tables that a bare name stands for: those of the domain's relations that have
+  # it, else the name as it is written, in the root's schema if that has one.
+  defp named(relation, relations, source) do
+    case name(relation) do
+      nil ->
+        []
+
+      name ->
+        known =
+          for {_id, declared, _place} <- relations,
+              table = table(declared, source),
+              not is_nil(table),
+              name in [table, name(bare(declared))],
+              uniq: true,
+              do: table
+
+        if known == [], do: [table(%{source_table: name}, source)], else: known
+    end
+  end
+
+  defp bare(relation), do: Core.map_value(relation, :source_table) || relation[:table]
+
+  defp table(relation, source), do: name(WriteContract.relation_under(relation, source))
+
+  defp foreign_keys(domain),
+    do:
+      domain |> Core.map_value(:writes) |> Core.map_value(:constraints) |> entries(:foreign_keys)
+
+  defp scopes(domain) do
+    writes = Core.map_value(domain, :writes)
+
+    for section <- [:scopes, :scope],
+        scope = Core.map_value(writes, section),
+        is_map(scope),
+        do: {section, scope}
+  end
+
+  defp entries(section, key) do
+    case Core.map_value(section, key) do
+      %{} = registry when not is_struct(registry) -> Map.to_list(registry)
+      _registry -> []
+    end
+  end
+
+  defp map(%{} = value), do: value
+  defp map(_value), do: %{}
+
+  # `false` as a tenant field says that there is none.
+  defp name(name) when is_binary(name) and name != "", do: name
+
+  defp name(name) when is_atom(name) and name not in [nil, true, false],
+    do: Atom.to_string(name)
+
+  defp name(_name), do: nil
+end

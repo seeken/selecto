@@ -1,12 +1,14 @@
 defmodule Selecto.WriteContractCacheTest do
-  # Not async: the cache is one application-wide table that empties itself
-  # when full, and other test modules fill it concurrently, so a contract
-  # cached here could be evicted between two assertions.
+  # Not async, and each test starts with an empty table: the cache is one
+  # application-wide table that empties itself when full, so a contract cached
+  # here could be evicted between two assertions once other modules have filled it.
   use ExUnit.Case, async: false
 
   alias Selecto.Domain.WriteContract
   alias Selecto.Domain.WriteContract.Cache
   alias Selecto.Write.Error
+
+  setup do: Cache.clear()
 
   test "a cached contract is the one an uncached compilation produces" do
     for domain <- [write_domain(), delete_only_domain(), scoped_domain()] do

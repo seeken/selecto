@@ -534,13 +534,15 @@ defmodule SelectoTest.WriteSafetyCases do
     |> tap(fn _codes -> statements(db.recorder) end)
   end
 
-  def domain_codes(db, %{"check" => "change_loaded"} = shape),
-    do: update_with(db, changed(domain(shape["domain"]), shape["change"]))
+  def domain_codes(db, %{"check" => "change_loaded"} = shape) do
+    loaded = domain(shape["domain"])
+    update_with(db, loaded, changed(loaded, shape["change"]))
+  end
 
   def domain_codes(db, %{"check" => "round_trip"} = shape) do
     {:ok, exported} = Selecto.Domain.contract_json(domain(shape["domain"]))
     {:ok, domain} = exported |> Jason.encode!() |> Selecto.Domain.load_json()
-    update_with(db, domain)
+    update_with(db, domain, domain)
   end
 
   def domain_codes(_db, %{"check" => check} = shape) do
@@ -563,15 +565,16 @@ defmodule SelectoTest.WriteSafetyCases do
     end
   end
 
-  # The update of shared/engine_tenant/update with this domain. A refusal sends no
-  # statement that changes data.
-  defp update_with(db, domain) do
+  # The update of shared/engine_tenant/update with this domain, in the place of the one
+  # that was loaded. A refusal sends no statement that changes data.
+  defp update_with(db, loaded, domain) do
     fill_tables(db)
     statements(db.recorder)
 
     result =
-      domain
+      loaded
       |> Selecto.configure!(db.connection, adapter: db.adapter, validate: false)
+      |> Map.put(:domain, domain)
       |> Selecto.with_tenant(%{tenant_id: 10})
       |> Selecto.write()
       |> SelectoUpdato.filters([{"id", 2}])

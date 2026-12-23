@@ -176,6 +176,14 @@ defmodule Selecto.Schema.Column do
     storage = Map.get(config, :storage, Map.get(source_col, :storage))
     base_col = if is_nil(storage), do: base_col, else: Map.put(base_col, :storage, storage)
 
+    # The types of what a JSON column holds, for its paths.
+    json_schema = Map.get(config, :schema, Map.get(source_col, :schema))
+
+    base_col =
+      if is_map(json_schema) and base_col.type in [:json, :jsonb],
+        do: Map.put(base_col, :schema, json_schema),
+        else: base_col
+
     base_col =
       case Map.get(source_col, :computed) do
         computed when is_map(computed) ->

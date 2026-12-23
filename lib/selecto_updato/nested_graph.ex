@@ -168,7 +168,7 @@ defmodule SelectoUpdato.NestedGraph do
              %{
                scoped
                | assignments: assignments,
-                 metadata: strip_upsert(command.metadata),
+                 metadata: command.metadata |> strip_upsert() |> updated_guards(fields),
                  required_capabilities: [:update]
              }}
         end
@@ -182,6 +182,19 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp resolve_root_upsert(command, _key, _contract, _opts), do: {:ok, command}
+
+  # The row that an upsert finds keeps its key and the references that it does not
+  # assign, so only the guards of the updated fields are left.
+  defp updated_guards(metadata, fields) do
+    guards =
+      metadata
+      |> Map.get(:foreign_key_guards, [])
+      |> Enum.filter(&(&1[:generated] != true and to_string(&1.field) in fields))
+
+    if guards == [],
+      do: Map.delete(metadata, :foreign_key_guards),
+      else: Map.put(metadata, :foreign_key_guards, guards)
+  end
 
   defp strip_upsert(metadata),
     do:
@@ -624,7 +637,7 @@ defmodule SelectoUpdato.NestedGraph do
           | operation: :update,
             assignments: assignments,
             predicate: {:and, predicate},
-            metadata: metadata,
+            metadata: updated_guards(metadata, fields),
             required_capabilities: [:update]
         }
     end

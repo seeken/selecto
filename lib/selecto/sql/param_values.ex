@@ -19,8 +19,11 @@ defmodule Selecto.SQL.ParamValues do
   #   years: true       - Date, NaiveDateTime and DateTime years in 0..9999
   #   float_atoms: true - :nan, :inf and :"-inf" (PostgreSQL's float specials)
   #   uuid_text: true   - writes only: a :uuid field's text must read as a UUID
+  #   scalars: true     - writes only: a value must be one of its field's type
+  #                       (Selecto.SQL.ScalarTypes)
 
   alias Selecto.Builder.ScopeRefusal
+  alias Selecto.SQL.ScalarTypes
 
   @float_atoms [:nan, :inf, :"-inf"]
 
@@ -68,13 +71,19 @@ defmodule Selecto.SQL.ParamValues do
   def write_refusal(write, rules, adapter, opts \\ []) do
     found =
       find(write, rules) ||
-        if(Keyword.get(rules, :uuid_text, false),
-          do: uuid_refusal(write, Keyword.get(opts, :context) || %{})
+        if(rules[:uuid_text] || rules[:scalars],
+          do: field_refusal(write, Keyword.get(opts, :context) || %{}, rules)
         )
 
     case found do
       nil ->
         :ok
+
+      {:scalar, field, type} ->
+        {:error,
+         Selecto.Write.Error.new(:invalid_value, "the value is not one of the column's type",
+           details: %{field: to_string(field), type: type}
+         )}
 
       {message, feature} ->
         {:error,
@@ -88,22 +97,27 @@ defmodule Selecto.SQL.ParamValues do
     end
   end
 
-  # A :uuid field (by the command's metadata field_types, or its graph node's)
-  # written as text, literal or from the write's context, must read as a
-  # UUID, as a read filter's text must; 16 bytes are a raw UUID (BINARY(16)
-  # or BLOB storage) and bind as given.
-  defp uuid_refusal(%Selecto.Write.Batch{commands: commands}, context),
-    do: Enum.find_value(commands, &uuid_refusal(&1, context))
+  # The first value that its field does not take. A :uuid field (by the
+  # command's metadata field_types, or its graph node's) written as text,
+  # literal or from the write's context, must read as a UUID, as a read
+  # filter's text must; 16 bytes are a raw UUID (BINARY(16) or BLOB storage)
+  # and bind as given.
+  defp field_refusal(%Selecto.Write.Batch{commands: commands}, context, rules),
+    do: Enum.find_value(commands, &field_refusal(&1, context, rules))
 
-  defp uuid_refusal(%Selecto.Write.Graph{nodes: nodes}, context) do
+  defp field_refusal(%Selecto.Write.Graph{nodes: nodes}, context, rules) do
     Enum.find_value(nodes, fn
       %Selecto.Write.Graph.Node{rows: rows, field_types: types} when is_list(rows) ->
-        Enum.find_value(rows, fn
-          %Selecto.Write.Graph.Row{command: %Selecto.Write.Command{} = command} ->
-            command_uuid_refusal(command, types, context)
+        commands =
+          for %Selecto.Write.Graph.Row{command: %Selecto.Write.Command{} = command} <- rows,
+              do: command
 
-          _row ->
-            nil
+        # The rows of a node mostly have the same types, which are named once for all.
+        commands
+        |> Enum.chunk_by(&field_types/1)
+        |> Enum.find_value(fn [command | _] = alike ->
+          named = named_types(types, field_types(command))
+          Enum.find_value(alike, &command_refusal(&1, named, context, rules))
         end)
 
       _node ->
@@ -111,48 +125,39 @@ defmodule Selecto.SQL.ParamValues do
     end)
   end
 
-  defp uuid_refusal(%Selecto.Write.Command{} = command, context),
-    do: command_uuid_refusal(command, %{}, context)
+  defp field_refusal(%Selecto.Write.Command{} = command, context, rules),
+    do: command_refusal(command, named_types(%{}, field_types(command)), context, rules)
 
-  defp uuid_refusal(_write, _context), do: nil
+  defp field_refusal(_write, _context, _rules), do: nil
 
-  defp command_uuid_refusal(
-         %Selecto.Write.Command{assignments: assignments, metadata: metadata},
-         extra,
-         context
-       ) do
-    types = Map.merge(extra || %{}, Map.get(metadata || %{}, :field_types) || %{})
+  defp field_types(%Selecto.Write.Command{metadata: metadata}),
+    do: Map.get(metadata || %{}, :field_types) || %{}
 
+  defp named_types(node_types, types) do
+    (node_types || %{})
+    |> Map.merge(types)
+    |> Map.new(fn {field, type} -> {to_string(field), type} end)
+  end
+
+  defp command_refusal(%Selecto.Write.Command{assignments: assignments}, types, context, rules) do
     Enum.find_value(assignments, fn
       %{field: field, value: value} ->
-        assigned_uuid_refusal(value, context, types, field)
+        assigned_refusal(value, context, types, field, rules)
 
       _assignment ->
         nil
     end)
   end
 
-  defp assigned_text({:literal, value}, _context) when is_binary(value), do: {:ok, value}
+  defp assigned({:literal, value}, _context), do: {:ok, value}
 
-  defp assigned_text({:context, key}, context) when is_map(context) and not is_struct(context) do
-    found =
-      Enum.find_value(context, fn {context_key, value} ->
-        if to_string(context_key) == to_string(key), do: {:found, value}
-      end)
-
-    case found do
-      {:found, value} when is_binary(value) -> {:ok, value}
-      _other -> :none
-    end
+  defp assigned({:context, key}, context) when is_map(context) and not is_struct(context) do
+    Enum.find_value(context, :none, fn {context_key, value} ->
+      if to_string(context_key) == to_string(key), do: {:ok, value}
+    end)
   end
 
-  defp assigned_text(_value, _context), do: :none
-
-  defp uuid_field?(types, field),
-    do:
-      Enum.any?(types, fn {key, type} ->
-        to_string(key) == to_string(field) and type in [:uuid, "uuid"]
-      end)
+  defp assigned(_value, _context), do: :none
 
   defp uuid_text?(value) when byte_size(value) == 16, do: true
 
@@ -272,14 +277,21 @@ defmodule Selecto.SQL.ParamValues do
 
   defp strip(coefficient, exponent), do: {coefficient, exponent}
 
-  defp assigned_uuid_refusal(value, context, types, field) do
-    case assigned_text(value, context) do
-      {:ok, text} ->
-        if uuid_field?(types, field) and not uuid_text?(text),
-          do: {"cannot write text that is no UUID to a :uuid field", :uuid_text}
+  defp assigned_refusal(value, context, types, field, rules) do
+    with {:ok, value} <- assigned(value, context),
+         type when not is_nil(type) <- Map.get(types, to_string(field)) do
+      cond do
+        rules[:uuid_text] && type in [:uuid, "uuid"] && is_binary(value) && not uuid_text?(value) ->
+          {"cannot write text that is no UUID to a :uuid field", :uuid_text}
 
-      :none ->
-        nil
+        rules[:scalars] && not ScalarTypes.valid?(type, value) ->
+          {:scalar, field, type}
+
+        true ->
+          nil
+      end
+    else
+      _undeclared -> nil
     end
   end
 end

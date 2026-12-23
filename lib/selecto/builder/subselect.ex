@@ -295,23 +295,25 @@ defmodule Selecto.Builder.Subselect do
   end
 
   defp nested_json_field_value(selecto, subselect_config, target_alias, field) do
-    field_sql = [target_alias, ".", adapter_quote_identifier(selecto, to_string(field))]
-    schema = get_target_schema_config(selecto, subselect_config.target_schema)
-    columns = Map.get(schema, :columns) || %{}
+    if field in Map.get(subselect_config, :text_fields, []) do
+      field_sql = [target_alias, ".", adapter_quote_identifier(selecto, to_string(field))]
+      ["CAST(", field_sql, " AS TEXT)"]
+    else
+      json_item(selecto, subselect_config, target_alias, field)
+    end
+  end
 
-    column = column_config(columns, field)
+  # A field in a JSON list, alone or in the object of its row.
+  defp json_item(selecto, subselect_config, target_alias, field) do
+    schema = get_target_schema_config(selecto, subselect_config.target_schema)
+    column = column_config(Map.get(schema, :columns) || %{}, field)
     type = if is_map(column), do: Map.get(column, :type) || Map.get(column, "type")
 
-    cond do
-      field in Map.get(subselect_config, :text_fields, []) ->
-        ["CAST(", field_sql, " AS TEXT)"]
-
-      sqlite?(selecto) ->
-        json_element(selecto, subselect_config, target_alias, field)
-
-      true ->
-        exact_json_field_value(selecto, type, field_sql)
-    end
+    exact_json_field_value(
+      selecto,
+      type,
+      json_element(selecto, subselect_config, target_alias, field)
+    )
   end
 
   # A field as an element of a JSON array or object. SQLite holds a JSON value as
@@ -442,7 +444,7 @@ defmodule Selecto.Builder.Subselect do
 
         render_json_aggregate!(
           selecto,
-          json_element(selecto, subselect_config, target_alias, field),
+          json_item(selecto, subselect_config, target_alias, field),
           subselect_config,
           target_alias
         )
@@ -1714,7 +1716,7 @@ defmodule Selecto.Builder.Subselect do
 
           render_json_aggregate!(
             selecto,
-            json_element(selecto, subselect_config, target_alias, field),
+            json_item(selecto, subselect_config, target_alias, field),
             subselect_config,
             target_alias
           )

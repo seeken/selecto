@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+- Security, breaking: a domain that marks a table with `writes.scope.shared` and declares
+  a tenant column for the same table in another part, such as a schema or a nested
+  domain, is refused with `:invalid_domain`. `Selecto.configure!/3` refuses it too, also
+  under `validate: false`, as it now does a mark beside the source's own tenant. Before,
+  the domain loaded, and an engine of tenant 7 could change the rows of tenant 8. Remove
+  the mark or the tenant column; the message names both. See
+  [a table that all tenants share](docs/tenant_scope.md#a-table-that-all-tenants-share).
+- Fixed: a relationship of `writes.relationships` may state `unique_by` beside its other
+  keys, as `unique_by: [[:sku]]`, and no longer only inside `write`. Before, the domain
+  was refused with "relationship unique_by is not enforced", which it is: after a nested
+  write no two rows of the parent may agree in a group, stored rows that the write does
+  not name included. Groups that are empty or name no field of the child are refused.
+- Fixed: `unique_by` finds a stored value again that a write gives in another form: a
+  timestamp, date, time, integer, float or UUID given or stored as text. Before, SQLite
+  accepted a second row with the same timestamp. Text that is no value of such a column
+  is refused with `:required_data_rule_pending`. In a full set with `delete_missing`, a
+  new row may take the values of the row that it replaces.
+- Fixed: `Selecto.array_select/3` works when nothing else is selected, and adds the join of
+  the column that it names. Before, the statement had an empty `FROM`. Several operations of
+  `json_select` or `array_select`, and a window function, work alone too.
+- Results change: a path into a JSON column has the type that the `schema:` of the
+  column declares for it. `{"metadata.n", {:gt, 5}}` compares numbers, and `sum` and
+  `order_by` take them as numbers; booleans, dates and times likewise. Before, the
+  declaration was dropped: 10 was less than 5, and the value was selected as text. A
+  filter value that is not of the type is refused. On PostgreSQL a read fails when a
+  row holds something else there, such as `"n/a"` for an integer.
+- Fixed: `nil`, `:not_null`, `{:not_in, list}` and the text operators take a path into a
+  JSON column. Before, they raised `BadMapError`.
+- Results change on PostgreSQL: a related list with one decimal field and no other
+  (`format: :json_agg, fields: [:price]`) holds strings, as in a list with more fields.
+  Before, it held JSON numbers, which decoders read as floats and so lost digits.
+- Security, breaking: a nested write checks the references of the field that a child
+  takes from its parent. Before, a line that took its `order_id` from its order was not
+  held to another table which that number also refers to. A row that is missing there or
+  belongs to another tenant is now refused with `:cardinality_mismatch`, and a reference
+  whose tenant is not declared with `:invalid_domain`, as when the field is assigned.
+- Security, breaking: a primary key that the database makes is checked against the
+  tables that share it. Before, a new profile could get the `id` of another tenant's
+  user. It is refused with `:cardinality_mismatch`. Such a command has a guard with
+  `generated: true` in `metadata.foreign_key_guards`; an adapter that does not know it
+  refuses the write. Needs the matching database adapters.
+- Fixed: a nested upsert that updates a stored row no longer fails with
+  `:invalid_foreign_key_guard` when a reference is assigned that the update leaves alone.
 - Breaking: an array column refuses, with `:invalid_value` and before anything is sent,
   an element that is none of its type, such as `"x"` for an integer array, and a value
   that is no array. Before, PostgreSQL failed with `:execution_failed`, and SQLite

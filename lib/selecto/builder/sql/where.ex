@@ -891,7 +891,7 @@ defmodule Selecto.Builder.Sql.Where do
     else
       case Json.parse_field_reference(field, selecto.config) do
         {:json_path, column, path} ->
-          build_json_equality(selecto, column, path, value)
+          build_json_comparison(selecto, column, path, :=, value)
 
         {:regular, _} ->
           build_regular_equality(selecto, field, value)
@@ -953,23 +953,23 @@ defmodule Selecto.Builder.Sql.Where do
   defp build_expression_list(selecto, expression, list, negate?) do
     conf = field_conf(selecto, expression)
     {sel, join, params} = Select.prep_selector(selecto, expression)
+    {List.wrap(join), expression_list_clause(selecto, conf, sel, list, negate?), params}
+  end
 
+  defp expression_list_clause(selecto, conf, sel, list, negate?) do
     typed_values = Enum.map(list, &to_field_value(selecto, conf, &1))
 
-    clause =
-      cond do
-        times = times(selecto, conf, sel, if(negate?, do: "NOT IN", else: "IN"), typed_values) ->
-          times
+    cond do
+      times = times(selecto, conf, sel, if(negate?, do: "NOT IN", else: "IN"), typed_values) ->
+        times
 
-        AdapterSQL.array_any_comparison?(selecto) ->
-          TypedOperator.any_array(sel, {:param, typed_values}, negate?)
+      AdapterSQL.array_any_comparison?(selecto) ->
+        TypedOperator.any_array(sel, {:param, typed_values}, negate?)
 
-        true ->
-          operands = Enum.map(list, &operand(selecto, conf, &1))
-          TypedOperator.in_list(selecto, sel, operands, negate?)
-      end
-
-    {List.wrap(join), clause, params}
+      true ->
+        operands = Enum.map(list, &operand(selecto, conf, &1))
+        TypedOperator.in_list(selecto, sel, operands, negate?)
+    end
   end
 
   defp build_list_clause(_selecto, selector, typed_values, negate?, mode)
@@ -998,41 +998,8 @@ defmodule Selecto.Builder.Sql.Where do
   # Structured JSON helper functions.
   # ---------------------------------------------------------------------------
 
-  defp build_json_equality(selecto, column, path, value) do
-    domain = selecto.config
-    path_schema = Json.get_path_schema(domain, column, path)
-    field_type = if path_schema, do: Map.get(path_schema, :type), else: nil
-    cast = Json.cast_for_type(field_type)
-
-    extraction =
-      Json.build_extraction(column, path,
-        as_text: true,
-        table_alias: get_root_alias(selecto),
-        cast: cast,
-        adapter: Map.fetch!(selecto, :adapter)
-      )
-
-    # For nil values, check if the key exists and is null vs key doesn't exist
-    if is_nil(value) do
-      {[], [" (", extraction, " IS NULL) "], []}
-    else
-      {[], [" ", extraction, " = ", {:param, to_string(value)}, " "], []}
-    end
-  end
-
   defp build_json_comparison(selecto, column, path, comp, value) do
-    domain = selecto.config
-    path_schema = Json.get_path_schema(domain, column, path)
-    field_type = if path_schema, do: Map.get(path_schema, :type), else: nil
-    cast = Json.cast_for_type(field_type)
-
-    extraction =
-      Json.build_extraction(column, path,
-        as_text: true,
-        table_alias: get_root_alias(selecto),
-        cast: cast,
-        adapter: Map.fetch!(selecto, :adapter)
-      )
+    {extraction, conf} = json_path(selecto, column, path)
 
     sql_op =
       case comp do
@@ -1045,56 +1012,54 @@ defmodule Selecto.Builder.Sql.Where do
         other -> to_string(other)
       end
 
-    # Cast value appropriately for comparison
-    param_value =
-      case field_type do
-        t when t in [:integer, :decimal, :float] -> value
-        _ -> to_string(value)
+    clause =
+      if conf do
+        typed = to_field_value(selecto, conf, value)
+
+        times(selecto, conf, extraction, sql_op, [typed]) ||
+          TypedOperator.compare(selecto, extraction, sql_op, operand(selecto, conf, value))
+      else
+        [" ", extraction, " ", sql_op, " ", {:param, to_string(value)}, " "]
       end
 
-    {[], [" ", extraction, " ", sql_op, " ", {:param, param_value}, " "], []}
+    {[], clause, []}
   end
 
   defp build_json_in(selecto, column, path, list) do
-    domain = selecto.config
-    path_schema = Json.get_path_schema(domain, column, path)
-    field_type = if path_schema, do: Map.get(path_schema, :type), else: nil
-    cast = Json.cast_for_type(field_type)
+    {extraction, conf} = json_path(selecto, column, path)
 
-    extraction =
-      Json.build_extraction(column, path,
-        as_text: true,
-        table_alias: get_root_alias(selecto),
-        cast: cast,
-        adapter: Map.fetch!(selecto, :adapter)
-      )
-
-    # Convert list values to appropriate types
-    typed_list =
-      case field_type do
-        t when t in [:integer, :decimal, :float] -> list
-        _ -> Enum.map(list, &to_string/1)
-      end
-
-    placeholders = typed_list |> Enum.map(&{:param, &1}) |> Enum.intersperse(", ")
-    {[], [" ", extraction, " IN (", placeholders, ") "], []}
+    if conf do
+      {[], expression_list_clause(selecto, conf, extraction, list, false), []}
+    else
+      placeholders = list |> Enum.map(&{:param, to_string(&1)}) |> Enum.intersperse(", ")
+      {[], [" ", extraction, " IN (", placeholders, ") "], []}
+    end
   end
 
   defp build_json_between(selecto, column, path, min, max) do
-    domain = selecto.config
-    path_schema = Json.get_path_schema(domain, column, path)
-    field_type = if path_schema, do: Map.get(path_schema, :type), else: nil
-    cast = Json.cast_for_type(field_type)
+    case json_path(selecto, column, path) do
+      {extraction, nil} ->
+        {[], [" ", extraction, " BETWEEN ", {:param, min}, " AND ", {:param, max}, " "], []}
+
+      {extraction, conf} ->
+        between_clause(selecto, conf, extraction, min, max)
+    end
+  end
+
+  # What a path finds, and the column configuration of a value whose type the
+  # column's `schema:` declares. Any other is compared as text.
+  defp json_path(selecto, column, path) do
+    type = Json.path_type(selecto.config, column, path)
 
     extraction =
       Json.build_extraction(column, path,
         as_text: true,
         table_alias: get_root_alias(selecto),
-        cast: cast,
+        cast: Json.cast_for_type(type),
         adapter: Map.fetch!(selecto, :adapter)
       )
 
-    {[], [" ", extraction, " BETWEEN ", {:param, min}, " AND ", {:param, max}, " "], []}
+    {extraction, type && json_conf(type)}
   end
 
   defp build_regular_equality(selecto, field, value) do
@@ -2096,10 +2061,22 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp field_conf(selecto, field) do
     case fast_config_column(selecto, field) do
-      nil -> Selecto.field(selecto, field)
+      nil -> Selecto.field(selecto, field) || json_path_conf(selecto, field)
       conf -> Instant.declare_storage(selecto, conf)
     end
   end
+
+  defp json_path_conf(selecto, field) do
+    case Json.parse_field_reference(field, selecto.config) do
+      {:json_path, column, path} ->
+        json_conf(Json.path_type(selecto.config, column, path) || :string)
+
+      {:regular, _field} ->
+        nil
+    end
+  end
+
+  defp json_conf(type), do: %{type: type, expression: true, requires_join: []}
 
   defp fast_config_column(selecto, field) do
     columns = Map.get(selecto.config, :columns, %{})

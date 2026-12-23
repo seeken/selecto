@@ -2,7 +2,7 @@ defmodule Selecto.Domain.Contract.Writes do
   @moduledoc false
 
   alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Domain.WriteScope
+  alias Selecto.Domain.{SharedTables, WriteScope}
 
   # `relations` holds the domain's `source` and `schemas`, which resolve the
   # relation a foreign key references.
@@ -405,9 +405,18 @@ defmodule Selecto.Domain.Contract.Writes do
         [Core.error(:invalid_domain, [:writes, :scope, :shared], message) | errors]
 
       {:ok, _shared?} ->
-        errors
+        # A nested domain's own conflicts are found where it is validated.
+        conflicts =
+          for conflict <- SharedTables.conflicts(domain), not nested?(conflict), do: conflict
+
+        Enum.reverse(conflicts, errors)
     end
   end
+
+  defp nested?(%{path: [:writes, :relationships, name, :domain | _]} = conflict),
+    do: match?([:writes, :relationships, ^name, :domain | _], conflict.tenant_path)
+
+  defp nested?(_conflict), do: false
 
   defp validate_tenant_required(errors, tenant) do
     case Core.map_value(tenant, :required) do

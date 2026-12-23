@@ -46,7 +46,8 @@ defmodule SelectoUpdato.SharedTableTest do
       assert compiled(domain) == {:error, :invalid_domain}
 
       # A loaded domain that is changed later is refused when it is written.
-      assert {:error, %{type: :invalid_domain}} = domain |> engine() |> write()
+      changed = %{engine(shared()) | domain: domain}
+      assert {:error, %{type: :invalid_domain}} = write(changed)
     end
 
     for change <- [

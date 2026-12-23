@@ -246,6 +246,72 @@ defmodule Selecto.ParamValuesTest do
     assert :ok = ParamValues.write_refusal(from_context, rules, :mysql)
   end
 
+  test "a value must be one of its field's type" do
+    refusal = fn type, value, rules, opts ->
+      {:ok, command} =
+        Command.new(%{
+          operation: :insert,
+          relation: "p",
+          assignments: [%{field: :f, value: value}],
+          metadata: %{field_types: %{f: type}}
+        })
+
+      ParamValues.write_refusal(command, rules, :mysql, opts)
+    end
+
+    rules = [scalars: true]
+    noon = ~U[2026-01-12 12:00:00Z]
+
+    refused = [
+      integer: ["x", "", "1.5", 1.5, Decimal.new("1.5"), 1.0e300, true, :one, ~D[2026-01-12], %{}],
+      bigint: [Decimal.new("1e40"), 18_446_744_073_709_551_616, "x"],
+      float: ["x", "", true, :one, ~D[2026-01-12], [1]],
+      decimal: ["x", "", true, ~D[2026-01-12], %{"a" => 1}],
+      boolean: ["x", "", "true", 2, 1.5, Decimal.new(3), :yes],
+      uuid: [1, true, %{}],
+      string: [1, 1.5, true, :one, %{"a" => 1}, ["x"], <<255>>],
+      date: ["2026-02-30", "x", "", 1, noon, ~T[10:00:00]],
+      time: ["25:00:00", "x", 1, noon],
+      utc_datetime: ["2026-02-30", "x", "", 1, true, ~T[10:00:00]],
+      naive_datetime_usec: ["x", 1]
+    ]
+
+    for {type, values} <- refused, value <- values do
+      assert {type, value,
+              {:error, %Selecto.Write.Error{type: :invalid_value, details: %{field: "f"} = d}}} =
+               {type, value, refusal.(type, {:literal, value}, rules, [])}
+
+      assert d == %{field: "f", type: type}
+
+      assert {:error, _} =
+               refusal.(to_string(type), {:context, :v}, rules, context: %{"v" => value})
+
+      assert :ok = refusal.(type, {:literal, value}, [], [])
+    end
+
+    taken = [
+      integer: [nil, 1, 1.0, "12", "-3", Decimal.new("3.0")],
+      bigint: [18_446_744_073_709_551_615],
+      float: [1, 1.5, "1.5", Decimal.new("2.5")],
+      decimal: [1, 1.5, "1.5", Decimal.new("2.5")],
+      boolean: [true, false, 0, 1, "0", "1", Decimal.new(1)],
+      uuid: ["6f1c1c1e-1111-4111-8111-111111111111", "0123456789abcdef"],
+      string: ["x", "", ~D[2026-01-12], Decimal.new("1.5")],
+      date: ["2026-01-12", ~D[2026-01-12]],
+      time: ["10:00:00", ~T[10:00:00]],
+      utc_datetime: ["2026-01-12", "2026-01-12T10:00:00Z", noon, ~N[2026-01-12 10:00:00]],
+      json: ["x", %{"a" => 1}, [1], true],
+      status: [1, "x"]
+    ]
+
+    for {type, values} <- taken, value <- values do
+      assert {type, value, :ok} == {type, value, refusal.(type, {:literal, value}, rules, [])}
+    end
+
+    assert :ok = refusal.({:array, :integer}, {:literal, ["x"]}, rules, [])
+    assert :ok = refusal.(:integer, {:generated, "row", :id}, rules, [])
+  end
+
   test "a write's first unbindable value refuses as a write error" do
     {:ok, command} =
       Command.new(%{

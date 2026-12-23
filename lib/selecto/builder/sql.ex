@@ -511,7 +511,8 @@ defmodule Selecto.Builder.Sql do
     if Map.get(set, :active_joins) in [nil, []] and
          Map.get(set, :json_selects) in [nil, []] and
          Map.get(set, :json_filters) in [nil, []] and
-         Map.get(set, :json_order_by) in [nil, []] do
+         Map.get(set, :json_order_by) in [nil, []] and
+         Map.get(set, :array_operations) in [nil, []] do
       case scan_root_only_joins(
              [
                sel_joins,
@@ -751,11 +752,31 @@ defmodule Selecto.Builder.Sql do
             json_column_join(selecto, Map.get(spec, :value_field))
       end)
 
+    array_joins =
+      selecto.set
+      |> Map.get(:array_operations, [])
+      |> List.wrap()
+      |> Enum.flat_map(&array_operation_joins(selecto, &1))
+
     inferred_join_groups
     |> List.flatten()
     |> Kernel.++(explicit_joins)
     |> Kernel.++(json_joins)
+    |> Kernel.++(array_joins)
     |> Enum.uniq()
+  end
+
+  # An array operation always reads the root, also when it is all that is selected.
+  defp array_operation_joins(selecto, spec) do
+    ordered =
+      spec.order_by
+      |> List.wrap()
+      |> Enum.map(fn
+        {column, _direction} -> column
+        column -> column
+      end)
+
+    [:selecto_root | Enum.flat_map([spec.column | ordered], &json_column_join(selecto, &1))]
   end
 
   defp json_column_join(selecto, column) when is_binary(column) do
@@ -2252,7 +2273,7 @@ defmodule Selecto.Builder.Sql do
     if select_iodata != [] do
       [select_iodata, ", "] ++ Enum.intersperse(extra_clauses, ", ")
     else
-      extra_clauses
+      Enum.intersperse(extra_clauses, ", ")
     end
   end
 
@@ -2483,8 +2504,9 @@ defmodule Selecto.Builder.Sql do
   end
 
   defp select_with_window_iodata(window_iodata, select_iodata) do
-    case window_iodata do
-      [] -> select_iodata
+    case {window_iodata, select_iodata} do
+      {[], _} -> select_iodata
+      {_, []} -> window_iodata
       _ -> [select_iodata, ", ", window_iodata]
     end
   end

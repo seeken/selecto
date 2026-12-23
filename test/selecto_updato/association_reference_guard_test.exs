@@ -129,6 +129,59 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
     end
   end
 
+  describe "a field that a graph binds" do
+    test "is guarded by its references to other rows than the one it comes from" do
+      other = %{@customer_guard | field: "order_id"}
+      declared = &%{order_id: %{source: :input, references: %{relation: &1, field: :id}}}
+
+      assert [other] == bound_guards(&put_in(&1, [:source, :associations, :same], to_customer()))
+      assert [other] == bound_guards(&put_foreign_keys(&1, declared.("customers")))
+      assert [] == bound_guards(&put_foreign_keys(&1, declared.("orders")))
+    end
+
+    test "that is an order's or a customer's by a condition is the order's" do
+      assert [] ==
+               bound_guards(fn notes ->
+                 update_in(notes, [:source, :associations], fn associations ->
+                   associations
+                   |> put_in([:order, :where], %{id: 1})
+                   |> Map.put(:same, Map.put(to_customer(), :where, %{id: 2}))
+                 end)
+               end)
+    end
+
+    test "to a relation without a declared tenant is refused as when it is assigned" do
+      notes =
+        &(&1
+          |> put_in([:source, :associations, :same], to_customer())
+          |> update_in([:schemas, :customer], fn customer ->
+            Map.delete(customer, :tenant_field)
+          end))
+
+      assert {:error, %Error{details: %{code: :foreign_key_tenant_scope_undeclared}}} =
+               PortableCommand.compile(note_graph(notes))
+    end
+
+    defp to_customer,
+      do: %{queryable: :customer, field: :same, owner_key: :order_id, related_key: :id}
+
+    defp put_foreign_keys(domain, keys),
+      do: put_in(domain, [:writes, :constraints], %{foreign_keys: keys})
+
+    defp bound_guards(change) do
+      assert {:ok, %Graph{} = graph, _context} = PortableCommand.compile(note_graph(change))
+      [note] = Enum.find(graph.nodes, &(&1.id == "notes")).rows
+      Map.get(note.command.metadata, :foreign_key_guards, [])
+    end
+
+    defp note_graph(change) do
+      orders_domain()
+      |> update_in([:writes, :relationships, :notes, :domain], change)
+      |> SelectoUpdato.new(tenant: %{tenant_id: 10})
+      |> SelectoUpdato.insert(%{id: 3, code: "G", notes: [%{id: 1, body: "n"}]})
+    end
+  end
+
   describe "tenancy the domain does not record" do
     test "an undeclared target fails closed on a tenant-scoped write" do
       domain = orders_domain(customer: :undeclared)
@@ -236,6 +289,21 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
       expected = @customer_guard |> Map.put(:field, "id") |> Map.put(:presence, :optional)
       assert [expected] == guards(insert(sharing_key(), %{id: 2}))
       assert [expected] == guards(upsert(sharing_key(), %{id: 2, code: "B"}))
+    end
+
+    test "is held to it when the row is written, where the database makes the key" do
+      expected =
+        @customer_guard
+        |> Map.put(:field, "id")
+        |> Map.merge(%{presence: :optional, generated: true})
+
+      row = %{id: nil}
+      assert [expected] == guards(insert(sharing_key(), row))
+      assert [expected] == guards(upsert(sharing_key(), %{code: "B"}))
+      assert [] == guards(update(sharing_key(), 1, %{title: "renamed"}))
+
+      pair = %{source_scope_key: :site_id, target_scope_key: :site_id}
+      assert [] == guards(insert(sharing_key(pair), row))
     end
 
     test "is not guarded where the tenants have their own rows of the key" do

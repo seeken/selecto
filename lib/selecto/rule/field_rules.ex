@@ -154,6 +154,33 @@ defmodule Selecto.Rule.FieldRules do
   defp append(map, [key | rest], entry),
     do: put(map, key, append(get(map, key, %{}), rest, entry))
 
+  # `[[:sku], [:kind, :position]]`: each group is unique within its parent.
+  defp child_groups?(spec) do
+    source = spec |> get(:domain, %{}) |> child_source()
+
+    fields =
+      MapSet.new(
+        List.wrap(get(source, :fields, [])) ++ Map.keys(object(get(source, :columns, %{}))),
+        &to_string/1
+      )
+
+    case get(spec, :unique_by) do
+      [_ | _] = groups ->
+        Enum.all?(groups, fn group ->
+          is_list(group) and group != [] and
+            Enum.all?(group, fn field ->
+              (is_atom(field) or is_binary(field)) and to_string(field) in fields
+            end)
+        end)
+
+      _other ->
+        false
+    end
+  end
+
+  defp child_source(domain) when is_map(domain), do: domain |> get(:source, %{}) |> object()
+  defp child_source(_module), do: %{}
+
   defp locations(specs, kind, action, operation, rules, origins) when is_map(specs) do
     _ = if kind == :inputs, do: registry(specs, true)
 
@@ -179,10 +206,10 @@ defmodule Selecto.Rule.FieldRules do
             if has?(spec, :constraints),
               do: fail("field constraints is not enforced; use field rules")
 
-            if kind == :relationships and has?(spec, :unique_by),
+            if kind == :relationships and has?(spec, :unique_by) and not child_groups?(spec),
               do:
                 fail(
-                  "relationship unique_by is not enforced; use relationship rules with unique_by"
+                  "relationship unique_by requires groups of declared child fields; use relationship rules with unique_by"
                 )
 
             if kind == :relationships and has?(spec, :normalize),

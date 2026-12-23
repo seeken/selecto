@@ -374,6 +374,22 @@ it to governed graph series after aggregate execution. Browser state, chart
 type, axis placement, color, transform parameters, and transformed values MUST
 NOT be authored as column `unit` or `behavior` declarations.
 
+### JSON Column Schema
+
+A `json` or `jsonb` column MAY declare what it holds in `schema`: a map from key to
+`%{type: type}`, with `%{type: :object, schema: %{...}}` for a nested object and
+`%{type: :array, items: ...}` for a list. The overlay's `json_schemas` set the same key.
+
+```elixir
+metadata: %{type: :jsonb, schema: %{n: %{type: :integer}, note: %{type: :string}}}
+```
+
+In Elixir a path such as `"metadata.n"` is then selected, filtered, sorted and
+aggregated as an `integer`, `decimal`, `float`, `boolean`, `date`, `naive_datetime`,
+`utc_datetime` or `datetime`, which is a `utc_datetime`. A path with another type or
+none is text. The declaration is trusted: PostgreSQL fails a read where a row holds a
+value that is not of the type.
+
 ### Instant Storage
 
 A `utc_datetime` source or schema column MAY declare `storage: :naive_utc`
@@ -1448,6 +1464,13 @@ an `omission` policy of `unchanged`, `delete_missing`, `reject_missing`, or
 `max_mutations`. When both item bounds are present, `max_items` MUST be greater
 than or equal to `min_items`.
 
+`unique_by`, in the relationship or in its `write` map, is a list of groups of
+child fields, such as `[[:sku], [:kind, :position]]`. After a write of the parent
+no two of its rows may agree in a group; two empty values agree. Stored rows that
+the write does not name count too, so a write that cannot read them is refused.
+Only writes through the parent are checked: a table that is also written by its
+own domain needs a unique index.
+
 The mutation representations have distinct meanings:
 
 - `append_only` adds children and never updates or removes existing children;
@@ -1543,6 +1566,21 @@ user: %{
   target_scope_key: :tenant_id
 }
 ```
+
+A key that the database makes is checked after the insert, in the same transaction,
+which is undone if the key is another tenant's. On PostgreSQL a write of such a shared
+key also takes an advisory lock on it until its transaction ends, so that two writes of
+one key in the two tables see each other. Both have to go through Selecto, the domain of
+each has to declare its association, and a transaction that the host opened has to be
+`READ COMMITTED`: a stricter one still reads its first snapshot. DuckDB, MySQL and
+MariaDB take no such lock. On MySQL and MariaDB only an `AUTO_INCREMENT` key can be
+checked; an insert that leaves the key to another default is refused
+(`query_rule_not_evaluable`).
+
+In a nested write, the field that a child takes from the row above is not checked
+against that row, which the same write has just written, but its references to other
+tables are. Where conditions make it a reference to that row or to another one, as for a
+note on an order or on a customer, it is that row's.
 
 A tenant's write to a field whose associations lead to several relations, at
 least one of them under conditions, fails with `foreign_key_relation_ambiguous`

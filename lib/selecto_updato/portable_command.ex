@@ -203,7 +203,7 @@ defmodule SelectoUpdato.PortableCommand do
          :ok <- validate_upsert_required_mask(operation, contract, assignments),
          :ok <- validate_upsert_field_mask(operation, contract, assignments),
          {:ok, foreign_key_guards} <-
-           foreign_key_guards(operation, contract, assignments, context),
+           foreign_key_guards(operation, contract, assignments, context, opts),
          {:ok, predicate} <- predicate(operation, contract, context, query_predicate),
          {:ok, predicate} <- bind_filter_times(predicate, operation, opts),
          {:ok, predicate} <-
@@ -281,7 +281,8 @@ defmodule SelectoUpdato.PortableCommand do
              %{command_attrs | predicate: predicate},
              query_predicate,
              insert_admission,
-             context
+             context,
+             opts
            ),
          {:ok, command} <- bind_assigned_times(command, operation, opts),
          {:ok, command} <-
@@ -823,7 +824,8 @@ defmodule SelectoUpdato.PortableCommand do
          %{predicate: final_predicate},
          _query_predicate,
          _insert_admission,
-         _context
+         _context,
+         _opts
        )
        when assignments === final_assignments and predicate === final_predicate,
        do: {:ok, provisional}
@@ -836,10 +838,11 @@ defmodule SelectoUpdato.PortableCommand do
          attrs,
          query_predicate,
          insert_admission,
-         context
+         context,
+         opts
        ) do
     with {:ok, foreign_key_guards} <-
-           foreign_key_guards(operation, contract, assignments, context) do
+           foreign_key_guards(operation, contract, assignments, context, opts) do
       write_command(
         operation,
         contract,
@@ -3014,10 +3017,15 @@ defmodule SelectoUpdato.PortableCommand do
   # or probe the existence of, another tenant's parent. References come from
   # `writes.constraints.foreign_keys` and from the owner keys of direct to-one
   # associations; a declared foreign key takes precedence on its field.
-  defp foreign_key_guards(%Operation{} = operation, contract, assignments, context) do
+  #
+  # A field that a graph binds has the value of a row that the same write has just
+  # held to its tenant (`{:bound, {relation, key}}`): what is left to guard are its
+  # references to other rows.
+  defp foreign_key_guards(%Operation{} = operation, contract, assignments, context, opts) do
     declared = WriteContract.foreign_keys(contract)
     # A NULL reference points at no row, so it needs no parent (as in Perl).
-    assignments = Enum.reject(assignments, &null_assignment?/1)
+    assignments =
+      bound_assignments(operation, opts) ++ Enum.reject(assignments, &null_assignment?/1)
 
     with {:ok, declared_guards} <-
            declared_foreign_key_guards(declared, operation, contract, assignments, context),
@@ -3027,25 +3035,41 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
+  defp bound_assignments(%Operation{type: type}, opts) when type in [:insert, :upsert] do
+    case opts[:record_state_ownership] do
+      %{parent_command: %{relation: relation}, parent_key: key, child_key: field} ->
+        [%{field: field, value: {:bound, {to_string(relation), field_id(key)}}}]
+
+      _none ->
+        []
+    end
+  end
+
+  defp bound_assignments(_operation, _opts), do: []
+
+  # Whether a guard can compare the value: the row of a graph has it by then.
+  defp guardable?({kind, _value}), do: kind in [:literal, :bound]
+  defp guardable?(_value), do: false
+
   defp declared_foreign_key_guards(declared, operation, contract, assignments, context) do
     declared
     |> Enum.sort_by(fn {field, _spec} -> field end)
     |> Enum.reduce_while({:ok, []}, fn {field, spec}, {:ok, guards} ->
       case {assignment_for(assignments, field), spec_value(spec, :references)} do
         {%{value: value, field: assignment_field}, references}
-        when is_map(references) and elem(value, 0) != :literal ->
-          {:halt, unguarded_foreign_key(assignment_field)}
-
-        {%{field: assignment_field}, references} when is_map(references) ->
-          declared_reference_guard(
-            references,
-            operation,
-            contract,
-            assignment_field,
-            context,
-            guards,
-            spec
-          )
+        when is_map(references) ->
+          if guardable?(value),
+            do:
+              declared_reference_guard(
+                references,
+                operation,
+                contract,
+                {assignment_field, value},
+                context,
+                guards,
+                spec
+              ),
+            else: {:halt, unguarded_foreign_key(assignment_field)}
 
         _ ->
           {:cont, {:ok, guards}}
@@ -3236,8 +3260,8 @@ defmodule SelectoUpdato.PortableCommand do
   # The owner key of a direct to-one association references the target row.
   # Not guarded: a to-many, `through` or values-backed association, a filtered
   # lookup by a key that is not the target's primary key, a field a declared
-  # foreign key already covers, and a null reference, which names no parent. A
-  # nested child's parent key is bound later and is never an assignment here.
+  # foreign key already covers, a null reference, which names no parent, and the row
+  # that a graph takes the key from.
   #
   # The row's own primary key may be the target's as well. Which of the two rows
   # comes first is not known (the target may be a has-one that is written later),
@@ -3245,6 +3269,8 @@ defmodule SelectoUpdato.PortableCommand do
   # may refer to (`presence: :optional`). An association that pairs the two tenant
   # columns says that the key is each tenant's own, and has no guard. By any other
   # key of the target, the row is the one that is referred to, and has no guard.
+  # A key that the database makes is checked when the row is written
+  # (`generated: true`, Selecto.Write.ReferenceGuards).
   defp association_reference_guards(declared, operation, contract, assignments, context) do
     schemas =
       case Core.map_value(operation.domain, :schemas) do
@@ -3253,6 +3279,7 @@ defmodule SelectoUpdato.PortableCommand do
       end
 
     root = %{
+      creates?: operation.type in [:insert, :upsert],
       untenanted_keys: untenanted_keys(declared, operation.domain, contract),
       table: relation_table(contract.source),
       relation: to_string(SelectoUpdato.WriteContract.relation_name(contract.source)),
@@ -3284,11 +3311,23 @@ defmodule SelectoUpdato.PortableCommand do
           association_reference(association, schemas, declared, root, assignments)
         end)
         |> Enum.reject(&is_nil/1)
+        |> reject_binding_sources()
         |> association_guards(operation, contract, context)
 
       _associations ->
         {:ok, []}
     end
+  end
+
+  # The row that a bound field takes its value from needs no guard. Where a condition
+  # says that the key names this row (a note on an order or on a customer), those that
+  # name another one under other conditions do not hold.
+  defp reject_binding_sources(references) do
+    {sources, others} =
+      Enum.split_with(references, &(&1.value == {:bound, {&1.relation, &1.target_field}}))
+
+    alternatives = for source <- sources, source.conditional?, do: source.field
+    Enum.reject(others, &(&1.conditional? and &1.field in alternatives))
   end
 
   defp association_guards(references, operation, contract, context) do
@@ -3300,7 +3339,7 @@ defmodule SelectoUpdato.PortableCommand do
           guarded = association_guard_step(reference, operation, contract, context, guards)
 
           # A computed value has no guard. The row's own key needs none without a tenant.
-          if elem(value, 0) == :literal or
+          if guardable?(value) or value == :generated or
                (reference[:presence] == :optional and guarded == {:cont, {:ok, guards}}),
              do: guarded,
              else: {:halt, unguarded_foreign_key(reference.field)}
@@ -3353,7 +3392,9 @@ defmodule SelectoUpdato.PortableCommand do
     with true <- field_name?(owner_key) and field_name?(related_key),
          field = field_id(owner_key),
          false <- declared?(declared, root, field, association),
-         %{value: value} when value != {:literal, nil} <- assignment_for(assignments, field),
+         own_key? = field in root.primary_keys,
+         value when value not in [nil, {:literal, nil}] <-
+           reference_value(assignments, field, own_key? and root.creates?),
          false <- is_nil(table) or not is_nil(Core.map_value(association, :through)),
          false <- values_backed?(association, target),
          key? = references_primary_key?(association, target, table, root, schemas),
@@ -3364,7 +3405,6 @@ defmodule SelectoUpdato.PortableCommand do
              do: :undeclared_relation,
              else: association_tenancy(association, target, table, root)
            ),
-         own_key? = field in root.primary_keys,
          true <-
            not own_key? or
              (shared_key?(related_key, target, table, tenancy, root, schemas) and
@@ -3380,13 +3420,25 @@ defmodule SelectoUpdato.PortableCommand do
         pair: scope_pair(association, assignments)
       }
 
-      if own_key?, do: Map.put(reference, :presence, :optional), else: reference
+      cond do
+        value == :generated -> Map.merge(reference, %{presence: :optional, generated: true})
+        own_key? -> Map.put(reference, :presence, :optional)
+        true -> reference
+      end
     else
       _not_a_reference -> nil
     end
   end
 
   defp association_reference(_association, _schemas, _declared, _root, _assignments), do: nil
+
+  # The value of the owner key. The database makes the key of a new row that has none.
+  defp reference_value(assignments, field, created_key?) do
+    case assignment_for(assignments, field) do
+      %{value: value} -> value
+      nil -> if created_key?, do: :generated
+    end
+  end
 
   # Whether a row's primary key is alone the primary key of a target with tenants.
   # Beside the tenant's column, it names another row for each tenant.
@@ -4203,13 +4255,15 @@ defmodule SelectoUpdato.PortableCommand do
          references,
          operation,
          contract,
-         assignment_field,
+         {assignment_field, value},
          context,
          guards,
          spec
        ) do
     with {:ok, relation} <-
            declared_relation(operation.domain, contract, spec_value(references, :relation)),
+         false <-
+           value == {:bound, {to_string(relation), field_id(spec_value(references, :field))}},
          guard = %{
            field: field_id(assignment_field),
            relation: relation,
@@ -4219,6 +4273,7 @@ defmodule SelectoUpdato.PortableCommand do
            foreign_key_guard_scope(operation, contract, spec, references, context) do
       {:cont, {:ok, [Map.merge(guard, scope || %{}) | guards]}}
     else
+      true -> {:cont, {:ok, guards}}
       {:error, error} -> {:halt, {:error, error}}
     end
   end

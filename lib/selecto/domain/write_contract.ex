@@ -436,8 +436,21 @@ defmodule Selecto.Domain.WriteContract do
   end
 
   defp compile_shared(normalized) do
-    with {:error, message} <- WriteScope.shared(Map.get(normalized, :domain, normalized)) do
-      {:error, Error.new(:invalid_domain, message, details: %{path: [:writes, :scope, :shared]})}
+    domain = Map.get(normalized, :domain, normalized)
+
+    with {:ok, shared?} <- WriteScope.shared(domain),
+         [] <- Selecto.Domain.SharedTables.conflicts(domain) do
+      {:ok, shared?}
+    else
+      {:error, message} ->
+        {:error,
+         Error.new(:invalid_domain, message, details: %{path: [:writes, :scope, :shared]})}
+
+      [conflict | _others] ->
+        {:error,
+         Error.new(:invalid_domain, conflict.message,
+           details: Map.take(conflict, [:path, :tenant_path, :relation])
+         )}
     end
   end
 

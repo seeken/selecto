@@ -5,6 +5,8 @@ defmodule SelectoUpdato.DeclaredFlags do
   alias Selecto.Write.{CandidateRequest, CandidateState, RecordRequest, RecordState}
   alias SelectoUpdato.Error
 
+  @moments ~w(datetime naive_datetime utc_datetime timestamp timestamptz)
+
   def collection?(spec) do
     Core.map_value(spec, :required) == true or
       Enum.any?([:min_items, :max_items, :unique_by], &(not is_nil(option(spec, &1))))
@@ -305,7 +307,9 @@ defmodule SelectoUpdato.DeclaredFlags do
         if Enum.all?(fields, &Map.has_key?(attrs, to_string(&1))) do
           Enum.all?(fields, &(Map.get(row, to_string(&1)) == Map.get(attrs, to_string(&1))))
         else
-          Enum.all?(attrs, fn {k, v} -> Map.fetch(row, k) == {:ok, v} end)
+          # A new row has no identity yet; a stored one of the same values goes.
+          not Enum.all?(identity, &(Map.get(row, to_string(&1)) != nil)) and
+            Enum.all?(attrs, fn {k, v} -> Map.fetch(row, k) == {:ok, v} end)
         end
       end)
     end)
@@ -425,9 +429,16 @@ defmodule SelectoUpdato.DeclaredFlags do
     end)
   end
 
+  # A stored value and a given one that the column holds as the same value are one
+  # value here. Text of a number or a time that cannot be read as one is unknown.
   defp typed_unique_value({:ok, value}, type)
-       when type in [:decimal, :numeric, "decimal", "numeric"] and not is_nil(value) do
-    with {:ok, decimal} <- decimal(value), do: unique_value({:ok, decimal})
+       when type in [:decimal, :numeric, :integer, :bigint, :float] or
+              type in ["decimal", "numeric", "integer", "bigint", "float"] do
+    if is_nil(value) do
+      {:ok, nil}
+    else
+      with {:ok, decimal} <- decimal(value), do: unique_value({:ok, decimal})
+    end
   rescue
     _ -> :error
   end
@@ -441,7 +452,41 @@ defmodule SelectoUpdato.DeclaredFlags do
     end
   end
 
+  defp typed_unique_value({:ok, value}, type)
+       when is_binary(value) and type not in [:string, :text, "string", "text"] and
+              (is_atom(type) or is_binary(type)) do
+    case type |> to_string() |> String.replace_suffix("_usec", "") do
+      "date" -> with {:ok, date} <- Date.from_iso8601(value), do: unique_value({:ok, date})
+      "time" -> with {:ok, time} <- Time.from_iso8601(value), do: unique_value({:ok, time})
+      type when type in @moments -> moment(value)
+      "uuid" -> uuid(value)
+      _other -> {:ok, value}
+    end
+    |> case do
+      {:error, _reason} -> :error
+      known -> known
+    end
+  end
+
   defp typed_unique_value(value, _type), do: unique_value(value)
+
+  # Text without an offset is UTC, as it is stored without one.
+  defp moment(text) do
+    with {:error, _} <- DateTime.from_iso8601(text),
+         {:error, _} <- NaiveDateTime.from_iso8601(text),
+         {:ok, date} <- Date.from_iso8601(text) do
+      unique_value({:ok, NaiveDateTime.new!(date, ~T[00:00:00])})
+    else
+      {:ok, at, _offset} -> unique_value({:ok, at})
+      {:ok, naive} -> unique_value({:ok, naive})
+      error -> error
+    end
+  end
+
+  defp uuid(<<raw::binary-size(16)>>), do: {:ok, Base.encode16(raw, case: :lower)}
+
+  defp uuid(text),
+    do: {:ok, text |> String.replace(["-", "{", "}"], "") |> String.downcase()}
 
   defp decimal(value) when is_binary(value),
     do: DecimalText.parse(value, DecimalText.limits())
@@ -451,7 +496,14 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   defp unique_value({:ok, %Decimal{} = v}), do: DecimalText.key(v)
   defp unique_value({:ok, %Date{} = v}), do: {:ok, Date.to_iso8601(v)}
-  defp unique_value({:ok, %NaiveDateTime{} = v}), do: {:ok, NaiveDateTime.to_iso8601(v)}
+
+  defp unique_value({:ok, %Time{} = v}),
+    do: {:ok, elem(Time.to_seconds_after_midnight(v), 0) * 1_000_000 + elem(v.microsecond, 0)}
+
+  # The same count as of a DateTime below.
+  defp unique_value({:ok, %NaiveDateTime{} = v}),
+    do: {:ok, NaiveDateTime.diff(v, ~N[1970-01-01 00:00:00], :microsecond)}
+
   defp unique_value({:ok, %DateTime{} = v}), do: {:ok, DateTime.to_unix(v, :microsecond)}
   defp unique_value(value), do: value
 

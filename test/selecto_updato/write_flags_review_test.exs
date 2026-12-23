@@ -285,6 +285,32 @@ defmodule SelectoUpdato.WriteFlagsReviewTest do
     assert hd(hd(graph.nodes).rows).command.operation == :update
   end
 
+  test "unique_by may stand beside the other keys of a relationship" do
+    op = fn unique, second ->
+      family(%{unique_by: unique})
+      |> SelectoUpdato.new()
+      |> SelectoUpdato.insert(%{
+        id: 3,
+        name: "new",
+        children: [%{id: 31, sku: "A"}, %{id: 32, sku: second}]
+      })
+      |> PortableCommand.compile()
+    end
+
+    for unique <- [[[:sku]], [["sku"]], [[:qty], [:sku]]] do
+      assert {:ok, normalized, _} = Selecto.Domain.normalize(family(%{unique_by: unique}))
+      assert normalized
+    end
+
+    assert code(op.([[:sku]], "A")) == :invalid_graph
+    assert {:ok, _, _} = op.([[:sku]], "B")
+
+    for unique <- [[], nil, :sku, [:sku], ["sku"], [[]], [[:sku], []], [[:nope]], [[nil]], [[1]]] do
+      assert {unique, {:error, %{errors: [%{code: :invalid_field_rules}]}}} =
+               {unique, Selecto.Domain.normalize(family(%{unique_by: unique}))}
+    end
+  end
+
   test "E-8 native temporal and decimal values form stable uniqueness tuples" do
     for {type, first, same, other} <- [
           {:date, ~D[2026-01-01], ~D[2026-01-01], ~D[2026-01-02]},

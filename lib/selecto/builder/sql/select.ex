@@ -1380,9 +1380,7 @@ defmodule Selecto.Builder.Sql.Select do
     domain = selecto.config
 
     # Get schema info for type casting
-    path_schema = Json.get_path_schema(domain, column, path)
-    field_type = if path_schema, do: Map.get(path_schema, :type), else: nil
-    cast = Json.cast_for_type(field_type)
+    cast = domain |> Json.path_type(column, path) |> Json.cast_for_type()
 
     # Get the table alias
     conf = Selecto.field(selecto, column)

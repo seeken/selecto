@@ -521,6 +521,23 @@ The value is `true` and nothing else. Beside `source.tenant_field`,
 context, an option or a request. Reads do not change: one of such a root under a
 tenant's engine is refused as before.
 
+No other part of the domain may declare a tenant column for the same table. Such a
+domain is refused with `:invalid_domain` when it is configured, also under
+`validate: false`, and when it is validated; the message names the table and both
+places, and one of them has to go. These declare one, in the domain and in each domain
+nested in `writes.relationships`:
+
+- the `tenant_field` of the source or of a schema;
+- `writes.scope.tenant`;
+- `references.tenant_field` of a declared foreign key;
+- the scope keys of an association, where the relation on one side declares its key as
+  its tenant.
+
+Two schemas over one table are one table. A table is known by its name and its
+`source_schema`; a schema without one has that of the source, as in a query. Which
+schema the connection gives to a name without any isn't known here, so `rates` and
+`rates` with `source_schema: "app"` count as two tables.
+
 In a nested write each child follows its own domain. Below a shared root, a child
 with a tenant field is limited to the engine's tenant. A child without one is refused
 with `:missing_tenant_scope` unless its own domain has the mark too. Below a parent that is limited

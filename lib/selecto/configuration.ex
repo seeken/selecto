@@ -113,7 +113,11 @@ defmodule Selecto.Configuration do
     pool_options = opts |> Keyword.get(:pool_options, []) |> Keyword.put_new(:adapter, adapter)
 
     extension_specs = Selecto.Extensions.from_domain(domain)
-    domain = Selecto.Extensions.merge_domain_extensions(domain, extension_specs)
+
+    domain =
+      domain
+      |> Selecto.Extensions.merge_domain_extensions(extension_specs)
+      |> then(&if(extension_specs == [], do: &1, else: validate_shared_tables!(&1)))
 
     if domain_ref do
       # Registry validation already runs both Selecto.Domain.validate and
@@ -213,6 +217,7 @@ defmodule Selecto.Configuration do
     domain
     |> runtime_form!()
     |> validate_tenant_requirement!()
+    |> validate_shared_tables!()
     |> expand_computed_shorthand!()
   end
 
@@ -231,6 +236,20 @@ defmodule Selecto.Configuration do
   end
 
   defp validate_tenant_requirement!(domain), do: domain
+
+  # Whatever :validate says: the mark lets a write through without its tenant, so a
+  # table that has a tenant column may not carry it.
+  defp validate_shared_tables!(domain) do
+    case Selecto.Domain.SharedTables.conflicts(domain) do
+      [] ->
+        domain
+
+      errors ->
+        raise Selecto.DomainValidator.ValidationError,
+          message: Enum.map_join(errors, "; ", & &1.message),
+          errors: errors
+    end
+  end
 
   # temporal_delta and bucket computed columns run as the expression columns
   # they stand for; a declaration that does not expand refuses the domain,

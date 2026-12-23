@@ -51,6 +51,27 @@ defmodule Selecto.Json do
     end
   end
 
+  @leaf_types ~w(integer decimal float boolean date datetime naive_datetime utc_datetime)a
+  @leaf_names Map.new(@leaf_types, &{Atom.to_string(&1), &1})
+
+  @doc false
+  # The declared type of the scalar at a path, when it is compared as that type
+  # and not as text. A `:datetime` may have an offset, as a `:utc_datetime` does.
+  @spec path_type(map(), term(), [term()]) :: atom() | nil
+  def path_type(domain, column, path) do
+    type =
+      case get_path_schema(domain, column, path) do
+        schema when is_map(schema) -> key(schema, :type)
+        _unknown -> nil
+      end
+
+    case Map.get(@leaf_names, type, type) do
+      :datetime -> :utc_datetime
+      type when type in @leaf_types -> type
+      _other -> nil
+    end
+  end
+
   @doc "Renders a JSON path extraction through the configured adapter dialect."
   def build_extraction(column, path, opts \\ []) do
     fragment = %Extraction{
@@ -171,15 +192,20 @@ defmodule Selecto.Json do
   defp traverse_schema(schema, []) when is_map(schema), do: schema
 
   defp traverse_schema(schema, [key | rest]) when is_map(schema) do
-    case Map.get(schema, key) || Map.get(schema, safe_existing_atom(key)) do
-      %{type: :object, schema: nested_schema} ->
-        traverse_schema(nested_schema, rest)
+    field = Map.get(schema, key) || Map.get(schema, safe_existing_atom(key))
 
-      %{type: :array, items: %{type: :object, schema: nested_schema}} when rest != [] ->
-        traverse_schema(nested_schema, rest)
+    case {key(field, :type), rest} do
+      {type, _rest} when type in [:object, "object"] ->
+        traverse_schema(key(field, :schema), rest)
 
-      field_def when rest == [] ->
-        field_def
+      {type, [_ | _]} when type in [:array, "array"] ->
+        items = key(field, :items)
+
+        if key(items, :type) in [:object, "object"],
+          do: traverse_schema(key(items, :schema), rest)
+
+      {_type, []} ->
+        field
 
       _ ->
         nil
@@ -187,6 +213,10 @@ defmodule Selecto.Json do
   end
 
   defp traverse_schema(_schema, _path), do: nil
+
+  # A domain written in Elixir names these by atom, one read from JSON by text.
+  defp key(map, name) when is_map(map), do: Map.get(map, name) || Map.get(map, to_string(name))
+  defp key(_other, _name), do: nil
 
   defp normalize_path_segments(path) when is_binary(path) do
     path

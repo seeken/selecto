@@ -958,11 +958,20 @@ defmodule Selecto.Tenant do
     record_host_filters(selecto, List.wrap(Map.get(set, :filtered, [])))
   end
 
-  @doc false
-  # Apply `filters` as host scope: filtered like `Selecto.filter/2` (same
-  # place in the query) and recorded as host-installed, so an exact-compare
-  # adapter compares their fields exactly. For a host-supplied scope such as
-  # a co-domain lookup's `:scope`.
+  @doc """
+  Limit `selecto` by filters of the host, not of the caller.
+
+  They filter as `Selecto.filter/2` does, and are recorded as the host's. A read
+  compares their fields exactly also on MySQL and MariaDB, whose collations may
+  ignore case, and a query that limits a write holds the written rows to them:
+
+      engine
+      |> Selecto.Tenant.host_filter({"region_id", {:in, user.region_ids}})
+      |> Selecto.filter(request_filters)
+
+  Use it for what the person may reach. See `docs/tenant_scope.md` for where such a
+  limit counts in reads and writes.
+  """
   @spec host_filter(Selecto.Types.t(), Selecto.Types.filter() | [Selecto.Types.filter()]) ::
           Selecto.Types.t()
   def host_filter(selecto, filters) do
