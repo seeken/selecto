@@ -318,7 +318,7 @@ defmodule Selecto.ReadClock do
              with {:error, error} <- read_clocked(scoped, opts, read, clock),
                   do: Selecto.Transaction.rollback(scoped, Selecto.Error.from_reason(error))
            end,
-           checkout_opts(opts)
+           opts |> checkout_opts() |> Keyword.put(:selecto_read_transaction, true)
          ) do
       {:ok, result} -> result
       {:error, error} -> Process.get(failure) || {:error, error}

@@ -380,6 +380,7 @@ defmodule Selecto.Telemetry do
 
   defp error_category(:connection_error), do: :connection
   defp error_category(:timeout_error), do: :connection
+  defp error_category(:transaction_outcome_unknown), do: :connection
   defp error_category(:query_error), do: :query
   defp error_category(:transformation_error), do: :transformation
   defp error_category(:configuration_error), do: :configuration

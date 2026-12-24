@@ -40,6 +40,7 @@ defmodule Selecto.Transaction do
     adapter = Context.adapter(selecto)
     connection = Context.connection(selecto)
     ref = make_ref()
+    commits? = commits?(selecto, opts)
 
     result =
       if transaction_adapter?(adapter) do
@@ -52,7 +53,7 @@ defmodule Selecto.Transaction do
             end,
             opts
           )
-          |> finish(ref)
+          |> finish(ref, commits?)
         catch
           kind, reason ->
             case Process.get({@callback_failure, ref}) do
@@ -60,7 +61,7 @@ defmodule Selecto.Transaction do
                 :erlang.raise(host_kind, host_reason, host_stack)
 
               nil ->
-                adapter_failure(kind, reason, __STACKTRACE__, ref)
+                adapter_failure(kind, reason, __STACKTRACE__, ref, commits?)
             end
         after
           Process.delete({@callback_failure, ref})
@@ -83,17 +84,55 @@ defmodule Selecto.Transaction do
   # Pool checkout can raise before the callback starts; a lost connection can
   # also raise after it returns. Recorded callback failures take precedence in
   # the catch above, even when the host raised this same driver exception.
-  defp adapter_failure(:error, %DBConnection.ConnectionError{} = reason, _stack, ref),
-    do: finish_result({:error, reason}, ref)
+  defp adapter_failure(:error, %DBConnection.ConnectionError{} = reason, _stack, ref, commits?),
+    do: finish_result({:error, reason}, ref, commits?)
 
-  defp adapter_failure(:exit, reason, stack, ref) do
+  defp adapter_failure(:exit, reason, stack, ref, commits?) do
     if Process.get({@callback_value, ref}) == :returned,
-      do: finish_result({:error, {:exit, reason}}, ref),
+      do: finish_result({:error, {:exit, reason}}, ref, commits?),
       else: :erlang.raise(:exit, reason, stack)
   end
 
-  defp adapter_failure(kind, reason, stack, _ref),
+  defp adapter_failure(kind, reason, stack, _ref, _commits?),
     do: :erlang.raise(kind, reason, stack)
+
+  # Whether the end of this scope is a COMMIT that can save something. A scope inside
+  # another one ends with a savepoint at most, and a read clock's has nothing to save.
+  defp commits?(%Selecto{runtime: %Context{metadata: metadata}}, opts),
+    do:
+      not Map.has_key?(metadata, :transaction_scope) and
+        opts[:selecto_read_transaction] != true
+
+  # SQLSTATEs that do not say what became of a COMMIT: the connection (08), 40003
+  # (statement_completion_unknown), a log that could not be written (53100, 58030), and
+  # a server that ends the session.
+  @unanswered_sqlstates ~w(40003 53100 58030 57P01 57P02 57P03 57P04 57P05 25P03 25P04)
+
+  @doc false
+  # The error of a COMMIT that failed: the server's refusal as it is, or that the
+  # outcome is unknown.
+  @spec commit_error(term()) :: term()
+  def commit_error(reason) do
+    if reason |> Error.normalize() |> commit_refused?(),
+      do: reason,
+      else: Error.transaction_outcome_unknown()
+  end
+
+  @doc false
+  # Whether the error of a COMMIT is an answer: the server refused it, and nothing was
+  # saved. Anything else leaves the outcome unknown.
+  @spec commit_refused?(Error.t()) :: boolean()
+  def commit_refused?(%Error{code: code})
+      when code in [:connection_error, :timeout_error, :transaction_outcome_unknown],
+      do: false
+
+  def commit_refused?(%Error{details: %{sqlstate: "08" <> _rest}}), do: false
+
+  def commit_refused?(%Error{details: %{sqlstate: sqlstate}})
+      when sqlstate in @unanswered_sqlstates,
+      do: false
+
+  def commit_refused?(%Error{}), do: true
 
   @spec validate_scope(Selecto.t()) :: :ok | {:error, Error.t()}
   def validate_scope(%Selecto{runtime: %Context{metadata: metadata}}) do
@@ -485,37 +524,34 @@ defmodule Selecto.Transaction do
     adapter.rollback(connection, reason)
   end
 
-  defp finish(result, ref) do
+  defp finish(result, ref, commits?) do
     case Process.get({@callback_failure, ref}) do
       {kind, reason, stack} -> :erlang.raise(kind, reason, stack)
-      nil -> finish_result(result, ref)
+      nil -> finish_result(result, ref, commits?)
     end
   end
 
-  defp finish_result({:ok, {@callback_value, ref, value}}, ref), do: {:ok, value}
+  defp finish_result({:ok, {@callback_value, ref, value}}, ref, _commits?), do: {:ok, value}
 
-  defp finish_result({:error, {@callback_failure, ref, kind, reason, stack}}, ref),
+  defp finish_result({:error, {@callback_failure, ref, kind, reason, stack}}, ref, _commits?),
     do: :erlang.raise(kind, reason, stack)
 
-  defp finish_result({:error, {@rollback, ref, %Error{} = reason}}, ref), do: {:error, reason}
+  defp finish_result({:error, {@rollback, ref, %Error{} = reason}}, ref, _commits?),
+    do: {:error, reason}
 
-  defp finish_result({:error, :rollback}, _ref),
+  defp finish_result({:error, :rollback}, _ref, _commits?),
     do: {:error, Error.new(:transaction_rollback, "Transaction rolled back")}
 
-  defp finish_result({:error, reason}, ref) do
+  # The callback had returned, so the failure is the COMMIT's.
+  defp finish_result({:error, reason}, ref, commits?) do
     error = Error.normalize(reason)
 
-    if Process.get({@callback_value, ref}) == :returned and
-         error.code in [:connection_error, :timeout_error] do
-      # The callback completed and the adapter lost the commit response. Keep
-      # existing wire fields; native callers must not assume rollback or retry.
-      {:error, %{error | code: :commit_outcome_unknown}}
-    else
-      {:error, error}
-    end
+    if commits? and Process.get({@callback_value, ref}) == :returned,
+      do: {:error, commit_error(error)},
+      else: {:error, error}
   end
 
-  defp finish_result(_result, _ref),
+  defp finish_result(_result, _ref, _commits?),
     do:
       {:error,
        Error.configuration_error("Adapter returned an invalid transaction result")

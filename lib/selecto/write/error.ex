@@ -12,6 +12,22 @@ defmodule Selecto.Write.Error do
   end
 
   @doc """
+  The error of a write whose `COMMIT` was sent and got no definite answer.
+
+  The write may have been saved, so nothing may repeat it blindly. An adapter returns
+  this for a connection that was lost, or a time limit that passed, at `COMMIT`. A
+  `COMMIT` that the server refused has the error of that refusal instead.
+  """
+  @spec transaction_outcome_unknown() :: t()
+  def transaction_outcome_unknown do
+    new(
+      :transaction_outcome_unknown,
+      "The connection was lost while the write was being saved. It may have been saved.",
+      details: %{transaction_state: :unknown}
+    )
+  end
+
+  @doc """
   Builds an adapter-neutral failure without retaining a driver exception,
   connection handle, SQL statement, or bound values in portable details.
   """

@@ -69,8 +69,10 @@ from configuration do not mark the transaction. Host raises,
 throws and exits propagate unchanged after rollback. Commit is attempted once;
 a timeout or connection loss does not cause a write to be replayed. If the
 callback completed but the connection or timeout prevented a commit response,
-the native code is `:commit_outcome_unknown`; the established wire type/details
-remain unchanged. An explicit adapter unknown code is retained.
+code and type are `:transaction_outcome_unknown` and the details are
+`%{transaction_state: :unknown}`: the write may have been saved. A `COMMIT` that the
+database refuses, for example for a deferred foreign key, has the error of that refusal,
+and nothing was saved. An explicit adapter unknown code is retained.
 
 `Selecto.rollback(tx)` uses the default reason `:rollback`. A typed
 `Selecto.Error` reason returns unchanged; other host terms return in

@@ -324,7 +324,7 @@ defmodule Selecto.TransactionReviewRegressionTest do
         runtime: %{context.engine.runtime | adapter: ExitAdapter}
     }
 
-    assert {:error, %Error{code: :commit_outcome_unknown} = error} =
+    assert {:error, %Error{code: :transaction_outcome_unknown} = error} =
              Selecto.transaction(engine, fn _tx ->
                send(self(), :callback_ran)
                :done
@@ -332,7 +332,7 @@ defmodule Selecto.TransactionReviewRegressionTest do
 
     assert_receive :callback_ran
     refute_receive :callback_ran
-    assert error.details == %{exit_reason: :timeout}
+    assert error.details == %{transaction_state: :unknown}
     refute inspect(Error.to_map(error)) =~ "private"
   end
 

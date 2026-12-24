@@ -79,6 +79,24 @@ reason categories. Driver exception structs, connection handles, SQL text, and
 bound values are not retained in `Selecto.Write.Error.details`; adapters should
 add portable constraint codes deliberately rather than forwarding driver data.
 
+### A failed COMMIT
+
+An adapter that owns the transaction of a write separates two failures of `COMMIT`:
+
+- The database refused it, for example for a deferred foreign key or a serialization
+  failure. Roll back, and return the error that the same refusal has at a statement.
+  `COMMIT` answered with `ROLLBACK` is a failure too.
+- There is no definite answer: the connection was lost, a time limit passed, or the error
+  does not say what became of the transaction. Return
+  `Selecto.Write.Error.transaction_outcome_unknown/0`, do not use the connection again
+  and never repeat the write. When in doubt, this is the answer.
+
+A connection that is lost before `COMMIT` was sent is an ordinary failure. In a transaction
+of the host the adapter sends no `COMMIT`, and a lost `RELEASE SAVEPOINT` is an ordinary
+connection error. `transaction/3` may return the driver's error of a `COMMIT`:
+`Selecto.transaction/3` gives a connection error or time limit after the callback the same
+code.
+
 ### Prepared candidate-state writes
 
 An adapter that reports `prepared_candidate_state: true` implements the

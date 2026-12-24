@@ -215,6 +215,9 @@ tuple. Explicit `Selecto.rollback/2` aborts on host failures. Failed public
 operations on the scoped engine also mark the transaction failed, even when
 their errors are ignored. On success the example returns `{:ok, fulfillment}`
 only after commit; transaction failures return `{:error, %Selecto.Error{}}`.
+The code `:transaction_outcome_unknown` means that the connection was lost while
+the transaction was being saved: the changes may be there. Look before you
+repeat them.
 
 A database rollback cannot retract a shipping API call, an emitted event, or a
 job already enqueued elsewhere. Persist delivery intents with the business

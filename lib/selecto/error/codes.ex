@@ -77,7 +77,6 @@ defmodule Selecto.Error.Codes do
     collection_operation_not_allowed_for_target
     collection_patch_target_not_writable
     column_unresolved
-    commit_outcome_unknown
     committed_effect_failed
     computed_owner_key_read_only
     computed_predicate_cycle

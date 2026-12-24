@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Breaking: a write or `Selecto.transaction/3` whose `COMMIT` got no answer fails with the
+  code and type `:transaction_outcome_unknown` and the details
+  `%{transaction_state: :unknown}`: the connection was lost, a time limit passed, or the
+  server's error does not say what it did. The write may have been saved, so do not repeat
+  it blindly. Before, `Selecto.transaction/3` gave the code `:commit_outcome_unknown`
+  with the type `:connection_error` or `:timeout_error` and the details of that error, and
+  a write gave what its adapter made of it. `:commit_outcome_unknown` is gone. A `COMMIT`
+  that the database refuses has the error of that refusal, as before, and a lost
+  transaction of a read is a `:connection_error`. Adapters build the error with
+  `Selecto.Write.Error.transaction_outcome_unknown/0`. See
+  [the write adapter protocol](docs/write_adapter_protocol.md).
 - Security, breaking: a public read of a root that all tenants share is refused with
   `:missing_tenant_scope` when the host's query nests queries that are filtered to
   different tenants. Before, each of them was accepted for its own filter. The two

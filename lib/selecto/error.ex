@@ -15,8 +15,9 @@ defmodule Selecto.Error do
         result -> result
       end
 
-  The host decides whether an operation is safe to retry; never replay an
-  uncertain commit. The native
+  The host decides whether an operation is safe to retry. Never replay a write
+  that failed with `:transaction_outcome_unknown`: its `COMMIT` got no answer, so it may
+  have been saved. The native
   `:missing_tenant_scope` code also recognizes the legacy required-read spelling
   `tenant_scope_missing`; its wire detail spelling remains unchanged.
 
@@ -290,6 +291,16 @@ defmodule Selecto.Error do
   def timeout_error(message, details \\ %{}) do
     new(:timeout_error, message, details: details)
   end
+
+  @doc """
+  Creates the error of a write whose `COMMIT` got no definite answer.
+
+  Its code and type are `:transaction_outcome_unknown` and its details are
+  `%{transaction_state: :unknown}`. See `Selecto.Write.Error.transaction_outcome_unknown/0`.
+  """
+  @spec transaction_outcome_unknown() :: t()
+  def transaction_outcome_unknown,
+    do: normalize(Selecto.Write.Error.transaction_outcome_unknown())
 
   @doc """
   Creates a query generation error.

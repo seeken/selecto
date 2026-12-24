@@ -285,7 +285,7 @@ defmodule Selecto.TransactionRedesignTest do
 
   test "a lost connection after callback completion reports unknown outcome without replay",
        context do
-    assert {:error, %Error{code: :commit_outcome_unknown} = failure} =
+    assert {:error, %Error{code: :transaction_outcome_unknown} = failure} =
              context.store
              |> engine(CommitResponseLostAdapter)
              |> Selecto.transaction(fn tx ->
@@ -293,8 +293,11 @@ defmodule Selecto.TransactionRedesignTest do
                :done
              end)
 
-    assert failure.type == :connection_error
-    assert failure.details == %{adapter: :fixture, category: :connection_error}
+    assert failure.type == :transaction_outcome_unknown
+    assert failure.details == %{transaction_state: :unknown}
+
+    assert Exception.message(failure) =~
+             "The connection was lost while the write was being saved. It may have been saved."
 
     assert Agent.get(context.store, & &1) ==
              %{rows: [%{id: 1}], events: [:begin, :commit]}
@@ -319,7 +322,7 @@ defmodule Selecto.TransactionRedesignTest do
   test "a raised lost commit response is unknown and is never replayed", context do
     failure = %DBConnection.ConnectionError{message: "private lost commit response"}
 
-    assert {:error, %Error{code: :commit_outcome_unknown, type: :connection_error} = error} =
+    assert {:error, %Error{code: :transaction_outcome_unknown} = error} =
              context.store
              |> engine(RaisedConnectionAdapter)
              |> Selecto.transaction(
