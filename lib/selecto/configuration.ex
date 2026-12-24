@@ -256,7 +256,7 @@ defmodule Selecto.Configuration do
   # temporal_delta and bucket computed columns run as the expression columns
   # they stand for; a declaration that does not expand refuses the domain,
   # whatever :validate says.
-  defp expand_computed_shorthand!(domain) when is_map(domain) do
+  defp expand_computed_shorthand!(domain) do
     case Computed.expand(domain) do
       {domain, []} ->
         domain
@@ -268,8 +268,6 @@ defmodule Selecto.Configuration do
               Enum.map_join(errors, "\n", fn %{message: message} -> "  - #{message}" end)
     end
   end
-
-  defp expand_computed_shorthand!(domain), do: domain
 
   defp runtime_form!(domain) do
     if SchemaV2.document?(domain) do
