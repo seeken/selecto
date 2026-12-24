@@ -249,6 +249,34 @@ defmodule Selecto.OuterJoinsTest do
       assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(base)
     end
 
+    test "a join called as the root is in SQL needs an alias" do
+      renamed = fn id, join ->
+        base = domain(join)
+
+        base
+        |> put_in([:source, :associations], %{id => base.source.associations.customer})
+        |> Map.put(:joins, %{id => join})
+      end
+
+      for id <- [:selecto_root, :Selecto_Root] do
+        domain = renamed.(id, %{type: :left})
+        assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+        assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_join_alias))
+
+        assert_raise ArgumentError, ~r/^invalid_domain: join #{id}: .*give it an alias$/, fn ->
+          Selecto.configure!(domain, :mock_connection, adapter: OuterAdapter, validate: false)
+        end
+      end
+
+      {sql, _params} =
+        renamed.(:selecto_root, %{type: :left, alias: "buyer"})
+        |> Selecto.configure!(:mock_connection, adapter: OuterAdapter, validate: false)
+        |> Selecto.select(["id", "selecto_root.name"])
+        |> Selecto.to_sql()
+
+      assert sql =~ "select selecto_root.id, buyer.name"
+    end
+
     test "the canonical JSON form validates and refuses the same way" do
       json = %{
         "name" => "Orders",

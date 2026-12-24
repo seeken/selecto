@@ -44,6 +44,30 @@ defmodule SelectoUpdato.NestedGraphTest do
              allocation.bindings
   end
 
+  test "a relationship may be called root" do
+    renamed =
+      update_in(order_domain(), [:writes, :relationships], fn relationships ->
+        relationships |> Map.delete(:items) |> Map.put(:root, relationships.items)
+      end)
+
+    operation =
+      renamed
+      |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+      |> SelectoUpdato.insert(%{
+        reference: "SO-100",
+        root: [%{sku: "WIDGET", quantity: 2, allocations: [%{bin: "A-1", quantity: 2}]}]
+      })
+
+    assert {:ok, %Graph{} = graph, _context} = SelectoUpdato.PortableCommand.compile(operation)
+    assert graph.root == {"root", "root"}
+    assert [root, items, allocations] = graph.nodes
+    assert {root.id, root.path} == {"root", []}
+    assert [%Row{path: [:root, 0], bindings: [%Binding{from_node: "root"}]}] = items.rows
+    assert items.id != "root"
+    assert [%Row{bindings: [%Binding{from_node: from}]}] = allocations.rows
+    assert from == items.id
+  end
+
   test "explicit child deletion does not validate omitted descendant collection bounds" do
     child =
       item_domain()

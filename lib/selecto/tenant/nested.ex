@@ -113,7 +113,7 @@ defmodule Selecto.Tenant.Nested do
   @spec compile(Selecto.t(), boolean(), (-> result)) :: result when result: term()
   def compile(query, declared?, builder) do
     case Process.get(@frame) do
-      nil -> statement(fn -> compile_in(nil, query, declared?, builder) end)
+      nil -> statement(limits_of(query), fn -> compile_in(nil, query, declared?, builder) end)
       frame -> compile_in(frame, query, declared?, builder)
     end
   end
@@ -125,13 +125,18 @@ defmodule Selecto.Tenant.Nested do
     end)
   end
 
+  # A public read without a tenant accepts a query on a tenant's table for any filter
+  # on its tenant column (`ensure_shared_root!/1`), so there each of them is a limit
+  # that the others are held to.
+  defp limits_of(query), do: if(Tenant.shared_only?(query), do: :all, else: :host)
+
   # A builder may run a statement of its own while this one is compiled.
-  defp statement(compile) do
+  defp statement(kind, compile) do
     around = Process.delete(@parts)
 
     try do
       result = compile.()
-      check_statement!(Process.get(@parts, []))
+      check_statement!(Process.get(@parts, []), kind)
       result
     after
       if around, do: Process.put(@parts, around), else: Process.delete(@parts)
@@ -191,39 +196,39 @@ defmodule Selecto.Tenant.Nested do
 
   # Most statements nest nothing, and most of the others are not limited in what
   # they nest.
-  defp check_statement!(parts) do
+  defp check_statement!(parts, kind) do
     nested =
       for {{:query, query, scope}, root, true} <- parts, do: {query, scope, root}
 
     limits =
       for {query, _scope, root} <- nested,
-          limit = Scope.of(query, :host),
+          limit = Scope.of(query, kind),
           Scope.limited?(limit),
           uniq: true,
           do: {limit, root}
 
-    if limits != [], do: parts |> Enum.reverse() |> Enum.each(&check_part!(&1, limits))
+    if limits != [], do: parts |> Enum.reverse() |> Enum.each(&check_part!(&1, limits, kind))
     :ok
   end
 
-  defp check_part!({{:query, query, scope}, _root, true}, limits) do
-    own = Scope.of(query, :host)
+  defp check_part!({{:query, query, scope}, _root, true}, limits, kind) do
+    own = Scope.of(query, kind)
     hold!(scope || Scope.of(query, :all), for({limit, _root} <- limits, limit != own, do: limit))
   end
 
   # The table of a set operand is held to what the others nest. An ordinary filter
   # of it says nothing, as beside a limited operand.
-  defp check_part!({{:query, query, _scope}, root, false}, limits),
+  defp check_part!({{:query, query, _scope}, root, false}, limits, _kind),
     do: hold!(Scope.of(query, :host), for({limit, of} <- limits, of != root, do: limit))
 
   # A reader that is limited on its own table passes that on to the relations it
   # reaches by the same column.
-  defp check_part!({{:relation, query, reader, target, target_alias}, _root, _nested?}, limits) do
+  defp check_part!({{:relation, query, reader, target, target_alias}, _root, _}, limits, kind) do
     field = Scope.tenant_field(target)
 
     if field && not Selecto.Retarget.bound_target?(query, target_alias) do
       scope = Scope.of(reader, :all)
-      own = Scope.of(reader, :host)
+      own = Scope.of(reader, kind)
 
       if not Scope.carries?(scope, field) and
            Enum.any?(limits, fn {limit, _root} ->
@@ -703,7 +708,9 @@ defmodule Selecto.Tenant.Nested do
         tenant_field: with([{column, _role} | _] <- scope.columns, do: column, else: (_ -> nil))
       })
 
-    if match?({:shared_only, _field}, reason), do: Tenant.record_refusal(error)
+    if around == :statement or match?({:shared_only, _field}, reason),
+      do: Tenant.record_refusal(error)
+
     ScopeRefusal.unsupported!(error, code)
   end
 

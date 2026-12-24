@@ -244,7 +244,7 @@ defmodule Selecto.Domain.JoinRules do
       Enum.reduce(entries, {[], %{}}, fn {path, config}, {problems, seen} ->
         case Map.fetch(config_map(config), :alias) do
           :error ->
-            {problems, seen}
+            {unaliased_root(path) ++ problems, seen}
 
           {:ok, raw} ->
             check_alias(path, raw, names, problems, seen)
@@ -255,6 +255,18 @@ defmodule Selecto.Domain.JoinRules do
   end
 
   def alias_problems(_joins), do: []
+
+  # A join without an alias is called by its id in SQL, where `selecto_root` is
+  # the root.
+  defp unaliased_root(path) do
+    id = to_string(List.last(path))
+
+    if String.downcase(id) == "selecto_root",
+      do: [
+        {path, :invalid_join_alias, "join #{id} has the SQL name of the root: give it an alias"}
+      ],
+      else: []
+  end
 
   defp check_alias(path, raw, names, problems, seen) do
     alias_name = if is_atom(raw) and not is_nil(raw), do: Atom.to_string(raw), else: raw

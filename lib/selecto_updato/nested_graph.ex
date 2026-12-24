@@ -2568,6 +2568,9 @@ defmodule SelectoUpdato.NestedGraph do
     end)
   end
 
+  # The node of a relationship called `root` is not the root of the graph.
+  defp path_id([name]) when name in [:root, "root"], do: "/root"
+
   defp path_id(path) do
     Enum.map_join(path, "/", fn
       index when is_integer(index) -> Integer.to_string(index)

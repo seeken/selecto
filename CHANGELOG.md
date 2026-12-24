@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Security, breaking: a public read of a root that all tenants share is refused with
+  `:missing_tenant_scope` when the host's query nests queries that are filtered to
+  different tenants. Before, each of them was accepted for its own filter. The two
+  queries of a recursive source, one on tenant 7 and the other on tenant 8, then gave
+  rows of both; so did a union and two CTEs. Give every nested query the same tenant.
+- Breaking: a join called `selecto_root`, at any depth, is refused on load with
+  `:invalid_join_alias` unless it has an `alias`. That is the name of the root in SQL, so
+  the database refused every query through the join.
+- Fixed: a nested write may use a relationship called `root`. Before, it was refused
+  with `invalid_graph`.
 - Added: an association at any depth may say `ownership: :owned` (or `:composition`):
   each row of the child belongs to the row above it. A domain is refused when it loads,
   with `:invalid_domain` and the path, for any other value, an association that does not
