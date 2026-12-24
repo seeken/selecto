@@ -25,7 +25,9 @@ filter_input_aliases() {
         # Cross-dialect type names that a scalar column can be declared with.
         lib/selecto_updato/assignment_shape.ex:'              serial bigserial decimal numeric float double real boolean bool date time timetz' | \
         lib/selecto_updato/assignment_shape.ex:'              naive_datetime utc_datetime datetime timestamp timestamptz uuid binary_id' | \
-        lib/selecto_updato/assignment_shape.ex:'              binary bytea blob)') continue ;;
+        lib/selecto_updato/assignment_shape.ex:'              binary bytea blob)' | \
+        lib/selecto_updato/assignment_shape.ex:'  @numbers ~w(integer int bigint smallint tinyint serial bigserial decimal numeric float' | \
+        lib/selecto_updato/declared_flags.ex:'  @moments ~w(datetime naive_datetime utc_datetime timestamp timestamptz)') continue ;;
         # The databases whose session has a time zone, by name as elsewhere in the writer.
         lib/selecto_updato/filter_times.ex:'  @zoned_backends [:postgresql, :duckdb]') continue ;;
       esac

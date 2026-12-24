@@ -56,7 +56,15 @@ filter_input_aliases() {
         # Cross-dialect type names that a scalar column can be declared with.
         lib/selecto_updato/assignment_shape.ex:'              serial bigserial decimal numeric float double real boolean bool date time timetz' | \
         lib/selecto_updato/assignment_shape.ex:'              naive_datetime utc_datetime datetime timestamp timestamptz uuid binary_id' | \
-        lib/selecto_updato/assignment_shape.ex:'              binary bytea blob)') continue ;;
+        lib/selecto_updato/assignment_shape.ex:'              binary bytea blob)' | \
+        lib/selecto_updato/assignment_shape.ex:'  @numbers ~w(integer int bigint smallint tinyint serial bigserial decimal numeric float' | \
+        lib/selecto_updato/declared_flags.ex:'  @moments ~w(datetime naive_datetime utc_datetime timestamp timestamptz)' | \
+        lib/selecto/sql/scalar_types.ex:'  @datetimes ~w(datetime naive_datetime utc_datetime timestamp timestamptz)') continue ;;
+        # A column that is declared to hold JSON.
+        lib/selecto/json.ex:'  @json_types [:json, :jsonb]' | \
+        lib/selecto/json.ex:'  Parses a dot path into a `:json` or `:jsonb` column, or returns a regular field' | \
+        lib/selecto/schema/column.ex:'      if is_map(json_schema) and base_col.type in [:json, :jsonb],' | \
+        lib/selecto/builder/sql/select.ex:'          %{type: type} when type in [:json, :jsonb] -> false') continue ;;
         # Cross-dialect type names of a column that holds JSON, and of one that holds an instant.
         lib/selecto/builder/json_operations.ex:'  def json_type?(type), do: type in [:json, :jsonb, :array, "json", "jsonb", "array"]') continue ;;
         lib/selecto/builder/time_text.ex:'  @instants ~w(utc_datetime utc_datetime_usec timestamptz)') continue ;;
