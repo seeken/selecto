@@ -59,6 +59,7 @@ defmodule Selecto.Tenant.Nested do
     :limits,
     :root,
     nested?: false,
+    shared_only?: false,
     enclosing: [],
     outside: []
   ]
@@ -137,7 +138,11 @@ defmodule Selecto.Tenant.Nested do
     end
   end
 
-  defp enter(nil, query, _declared?), do: %__MODULE__{query: query, reader: query, root: 0}
+  defp enter(nil, query, _declared?) do
+    shared_only? = Tenant.shared_only?(query)
+    if shared_only?, do: ensure_shared_root!(query)
+    %__MODULE__{query: query, reader: query, root: 0, shared_only?: shared_only?}
+  end
 
   defp enter(around, query, declared?) do
     :ok = Connections.ensure_part!(around.query, query)
@@ -147,6 +152,7 @@ defmodule Selecto.Tenant.Nested do
       %{around | query: query, around: around, limits: nil}
     else
       ensure_valid!(query)
+      if around.shared_only?, do: ensure_shared_root!(query)
       enclosing = limits()
       operand? = not is_nil(SetOperations.latest(around.query))
 
@@ -162,6 +168,7 @@ defmodule Selecto.Tenant.Nested do
           around: Process.get(@frame),
           reader: query,
           scope: scope,
+          shared_only?: around.shared_only?,
           enclosing: enclosing,
           outside: if(operand?, do: around.outside, else: enclosing)
       }
@@ -403,7 +410,10 @@ defmodule Selecto.Tenant.Nested do
   def ensure_reach!(_query, _source, {nil, _target_alias}, _carried?), do: :ok
 
   def ensure_reach!(query, {source, source_alias}, {target, target_alias}, carried?) do
-    frame = Process.get(@frame) || %__MODULE__{reader: query}
+    frame =
+      Process.get(@frame) || %__MODULE__{reader: query, shared_only?: Tenant.shared_only?(query)}
+
+    if frame.shared_only?, do: ensure_shared!(frame.reader, target, target_alias)
     record(frame, {:relation, query, frame.reader, target, target_alias})
 
     own? =
@@ -421,6 +431,25 @@ defmodule Selecto.Tenant.Nested do
         hop = %{source: source, target: target, root?: root?(query, source_alias)}
         reach!(frame, hop, own?)
     end
+  end
+
+  # A public read without a tenant. A required filter on the tenant column of one
+  # joined relation limits every other one too, by value.
+  defp ensure_shared!(reader, target, target_alias) do
+    field = Scope.tenant_field(target)
+
+    if not is_nil(field) and is_nil(Tenant.attached_tenant_id(reader)) and
+         Scope.passed_on(reader, target_alias, field) == :none,
+       do: refuse!(Scope.of(reader, :all), {:shared_only, field})
+  end
+
+  # The table that a query inside such a read, or the read itself after a retarget,
+  # starts from.
+  defp ensure_shared_root!(query) do
+    field = Tenant.domain_tenant_field(query)
+
+    if not is_nil(field) and match?({:error, _error}, Tenant.tenant_boundary(query)),
+      do: refuse!(Scope.of(query, :all), {:shared_only, field})
   end
 
   # A reader that has a tenant reads the relation inside another query as it does
@@ -667,14 +696,15 @@ defmodule Selecto.Tenant.Nested do
   defp refuse!(scope, reason, around \\ :enclosing) do
     {code, message} = explain(scope, reason, around)
 
-    ScopeRefusal.unsupported!(
+    error =
       Selecto.Error.validation_error(message, %{
         code: code,
         domain: scope.name,
         tenant_field: with([{column, _role} | _] <- scope.columns, do: column, else: (_ -> nil))
-      }),
-      code
-    )
+      })
+
+    if match?({:shared_only, _field}, reason), do: Tenant.record_refusal(error)
+    ScopeRefusal.unsupported!(error, code)
   end
 
   # The scope is one of a nested query or a set operand: what is around it.
@@ -769,6 +799,14 @@ defmodule Selecto.Tenant.Nested do
          "#{query} has no tenant, but it reads a relation that belongs to one " <>
            "(#{inspect(tenant_field)}) and #{around} is limited to one; " <>
            shared_root_advice(tenant_field)}
+
+      {:shared_only, _tenant_field} when scope.marks != [] ->
+        explain(scope, {:undeclared, scope, "a relation that belongs to a tenant"}, place)
+
+      {:shared_only, tenant_field} ->
+        {:missing_tenant_scope,
+         "#{query} has no tenant, but it reads a relation that belongs to one " <>
+           "(#{inspect(tenant_field)}); #{shared_root_advice(tenant_field)}"}
 
       :unbindable ->
         [{column, _role} | _] = scope.columns

@@ -98,7 +98,8 @@ defmodule Selecto.CoDomain do
   Executes the governed lookup through the host-supplied target adapter.
 
   Returns `{:error, %Selecto.Error{details: %{code: :missing_tenant_scope}}}`
-  when the target lacks the tenant boundary `plan/5` requires, and an error with
+  when the target lacks the tenant boundary `plan/5` requires, or when a target that all
+  tenants share has no tenant and the lookup reads a relation that has one, and an error with
   the code `:invalid_co_domain` when the definition returns or searches a field
   that the target withholds or does not have.
   """
@@ -107,10 +108,10 @@ defmodule Selecto.CoDomain do
            Selecto.Tenant.require_read_boundary(target, scope: Keyword.get(opts, :scope)) do
       plan = plan(source, target, id, text, opts)
 
-      if plan.empty? do
-        {:ok, %{results: [], query: plan.query}}
-      else
-        execute_lookup(plan)
+      with :ok <- Selecto.Tenant.rehearse_read(plan.query) do
+        if plan.empty?,
+          do: {:ok, %{results: [], query: plan.query}},
+          else: execute_lookup(plan)
       end
     end
   rescue

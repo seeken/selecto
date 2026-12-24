@@ -199,6 +199,32 @@ defmodule Selecto.CannedPageTest do
     end
   end
 
+  test "a page over a shared table does not show a relation that belongs to a tenant" do
+    domain = base().domain
+    orders = Map.put(domain.source, :tenant_field, :id)
+
+    link = %{queryable: :orders, field: :best, owner_key: :id, related_key: :id}
+
+    domain =
+      domain
+      |> put_in([:source, :associations], %{best: Map.put(link, :cardinality, :one)})
+      |> Map.merge(%{
+        schemas: %{orders: %{orders | source_table: "orders"}},
+        joins: %{best: %{type: :left, name: "best"}}
+      })
+
+    query = Selecto.configure!(domain, :mock_connection)
+
+    page =
+      CannedPage.new!(query,
+        id: "products",
+        views: [%{id: "detail", kind: :detail, query: Selecto.select(query, ["id", "best.name"])}],
+        controls: [%{id: "supplier", kind: :facet, field: "supplier"}]
+      )
+
+    assert {:error, %{details: %{code: :missing_tenant_scope}}} = CannedPage.run(page, query, %{})
+  end
+
   test "tenant authorization survives every derived query" do
     base = base()
     domain = base.domain

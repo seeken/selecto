@@ -1415,7 +1415,9 @@ the compatibility spelling `writes.scopes`). It is a map with an optional
 boolean `required` flag and a `field` that MUST resolve to a known domain field.
 Consumer-facing metadata may declare `satisfied_by` sources such as trusted
 context or a database prefix. A required tenant scope is server-owned policy:
-clients MUST NOT be permitted to replace the trusted tenant value.
+clients MUST NOT be permitted to replace the trusted tenant value. Where the source
+declares no `tenant_field`, this `field`, if the source has it, is the tenant column of
+its reads too. It says nothing about joined relations.
 
 `writes.scope.may_leave` is a non-empty list of distinct fields of the source. An
 updated row MUST still meet every required condition, except a conjunct that reads

@@ -436,7 +436,8 @@ defmodule Selecto.Tenant do
   end
 
   @doc """
-  Return the tenant field a domain declares at `source.tenant_field`, or `nil`.
+  Return the tenant field of a domain's root, or `nil`: `source.tenant_field`, or else
+  the field of `writes.scope.tenant` where the root has that column.
 
   Accepts a Selecto query or a domain map. The field is returned as a string.
   """
@@ -444,13 +445,22 @@ defmodule Selecto.Tenant do
   def domain_tenant_field(%Selecto{domain: domain}), do: domain_tenant_field(domain)
 
   def domain_tenant_field(domain) when is_map(domain) do
-    case domain |> lenient_get(:source) |> lenient_get(:tenant_field) do
-      nil -> nil
+    case source_tenant_field(domain) do
+      nil -> write_scope_field(domain, lenient_get(domain, :source))
       field -> normalize_field(field)
     end
   end
 
   def domain_tenant_field(_domain), do: nil
+
+  defp source_tenant_field(domain),
+    do: domain |> lenient_get(:source) |> lenient_get(:tenant_field)
+
+  # A tenant column that only the write scope names is the root's all the same.
+  defp write_scope_field(domain, source) do
+    field = domain_write_tenant_field(domain)
+    if not is_nil(field) and declares?(source, field), do: field
+  end
 
   @doc false
   # The query's tenant conditions re-expressed on `target_field` of a relation
@@ -696,6 +706,11 @@ defmodule Selecto.Tenant do
     selecto
     |> Selecto.domain()
     |> lenient_get(:source)
+    |> declares?(field)
+  end
+
+  defp declares?(source, field) do
+    source
     |> lenient_get(:fields)
     |> List.wrap()
     |> Enum.any?(&(normalize_field(&1) == field))
@@ -729,16 +744,6 @@ defmodule Selecto.Tenant do
   end
 
   def domain_tenant_columns(_domain), do: []
-
-  @doc false
-  # The tenant column of a root that declares only `writes.scope.tenant`. An
-  # attached tenant does not limit its reads, but a query nested in, or combined
-  # with, a limited one needs a limit on it (Selecto.Tenant.Scope).
-  @spec write_only_tenant_field(Selecto.Types.t()) :: String.t() | nil
-  def write_only_tenant_field(%{domain: domain} = selecto) do
-    field = if is_nil(domain_tenant_field(domain)), do: domain_write_tenant_field(domain)
-    if not is_nil(field) and root_declares?(selecto, field), do: field
-  end
 
   @doc false
   # The tenant column of a two-column domain, where the query is limited on it and
@@ -839,8 +844,8 @@ defmodule Selecto.Tenant do
     do: conjunct?(filter, normalize_field(tenant_field))
 
   @doc """
-  Check the tenant boundary a public surface requires on a domain that declares
-  `source.tenant_field` (certification specification 2.19.0).
+  Check the tenant boundary a public surface requires on a domain whose root has a
+  tenant column (`domain_tenant_field/1`; certification specification 2.19.0).
 
   Public surfaces are the API query and write handlers, canned pages and
   co-domain lookups. Direct `Selecto.execute/2` reads are not public surfaces
@@ -869,7 +874,10 @@ defmodule Selecto.Tenant do
   (a shared root with no such field) is refused with `:missing_tenant_scope`
   rather than read unbounded or failed later as an unknown field.
 
-  Returns `{:ok, :not_required}` when the domain declares no tenant field, except for
+  Returns `{:ok, :not_required}` for a write where only `writes.scope.tenant` names the
+  column and neither holds: the write itself then asks for its tenant.
+
+  Returns `{:ok, :not_required}` when the root has no tenant column, except for
   a write to a table that all tenants share (`writes.scope.shared`) by an engine with a
   tenant: the tenant then bounds the children and references of the write. Returns
   `{:ok, {:tenant, tenant_id}}` when the trusted tenant bounds the surface,
@@ -911,6 +919,9 @@ defmodule Selecto.Tenant do
           tenant_conjunct?(trusted_host_scope(selecto, opts), field) ->
             {:ok, :host_scope}
 
+          write_contract_decides?(selecto, opts) ->
+            {:ok, :not_required}
+
           true ->
             {:error,
              Selecto.Error.validation_error("Trusted tenant scope is required", %{
@@ -921,20 +932,118 @@ defmodule Selecto.Tenant do
     end
   end
 
+  # Where only the write scope names the tenant column, the write contract says
+  # whether a write needs a tenant.
+  defp write_contract_decides?(selecto, opts),
+    do: opts[:access] == :write and is_nil(source_tenant_field(selecto.domain))
+
   @doc """
   Require the read tenant boundary of `tenant_boundary/2` and AND a trusted
   tenant into the query's required filters when the tenant is the boundary.
 
   Returns the query to execute or the `:missing_tenant_scope` error. Accepts the
   same `:scope` option.
+
+  A root that all tenants share is accepted without a tenant. The query then reads
+  shared relations only: where it reaches one with a `tenant_field`, it is refused with
+  `:missing_tenant_scope` when it is compiled, or before its first statement
+  (`rehearse_read/3`). The domain's `required_filters` can name the tenant of a joined
+  relation instead, such as `{"orders.tenant_id", 7}`. A query that did not pass here,
+  the host's own, reads everything as before.
   """
   @spec require_read_boundary(Selecto.Types.t(), keyword()) ::
           {:ok, Selecto.Types.t()} | {:error, Selecto.Error.t()}
   def require_read_boundary(selecto, opts \\ []) do
     case tenant_boundary(selecto, Keyword.put(opts, :access, :read)) do
       {:ok, {:tenant, _tenant_id}} -> {:ok, selecto |> mark_host_scope() |> apply_tenant_scope()}
+      {:ok, :not_required} -> {:ok, selecto |> shared_only() |> mark_host_scope()}
       {:ok, _boundary} -> {:ok, mark_host_scope(selecto)}
       {:error, _error} = error -> error
+    end
+  end
+
+  # The root is shared and no tenant is known, so the read may reach shared
+  # relations only. Which ones it reaches is known when it is compiled
+  # (Selecto.Tenant.Nested.ensure_reach!/4).
+  defp shared_only(%{shared_only: false} = selecto),
+    do: %{selecto | shared_only: is_nil(attached_tenant_id(selecto))}
+
+  defp shared_only(selecto), do: selecto
+
+  @rehearsal {__MODULE__, :rehearsal}
+
+  @doc """
+  Runs a public read once without a database, to refuse it before its first statement.
+
+  `require_read_boundary/2` accepts a shared root without a tenant, and the read is then
+  refused where it reaches a relation that belongs to a tenant. A route that samples a
+  clock first, or that sends several statements, calls this before them:
+
+      with {:ok, query} <- Selecto.Tenant.require_read_boundary(engine),
+           :ok <- Selecto.Tenant.rehearse_read(query, opts, read) do
+        Selecto.ReadClock.with_read(query, opts, read)
+      end
+
+  `read` gets a query whose statements are compiled, not sent, and answered with no rows.
+  What it returns or raises is dropped, except for the `:missing_tenant_scope` refusal.
+  Without `read` the query itself is compiled. Any query other than such a shared root
+  is not rehearsed: the answer is `:ok` at once.
+  """
+  @spec rehearse_read(Selecto.Types.t(), keyword(), (Selecto.Types.t() -> term())) ::
+          :ok | {:error, Selecto.Error.t()}
+  def rehearse_read(selecto, opts \\ [], read \\ &Selecto.to_sql/1) when is_function(read, 1) do
+    if shared_only?(selecto) and not rehearsal?(selecto) do
+      around = Process.put(@rehearsal, :ok)
+
+      try do
+        with {:ok, preview} <- Selecto.ReadClock.preview_stream(selecto, opts),
+             do: read.(%{preview | shared_only: :rehearsal})
+
+        Process.get(@rehearsal)
+      rescue
+        _error -> Process.get(@rehearsal)
+      catch
+        _kind, _reason -> Process.get(@rehearsal)
+      after
+        if around, do: Process.put(@rehearsal, around), else: Process.delete(@rehearsal)
+      end
+    else
+      :ok
+    end
+  end
+
+  @doc false
+  # Keeps the first refusal of a rehearsal: the read may turn it into its own answer.
+  def record_refusal(error) do
+    if Process.get(@rehearsal) == :ok, do: Process.put(@rehearsal, {:error, error})
+    :ok
+  end
+
+  @doc false
+  def rehearsed(selecto, answer) do
+    _ = Selecto.to_sql(selecto)
+    answer
+  end
+
+  @doc false
+  def rehearsal?(%{shared_only: :rehearsal}), do: true
+
+  def rehearsal?(selecto) do
+    case retarget_origin(selecto) do
+      nil -> false
+      origin -> rehearsal?(origin)
+    end
+  end
+
+  @doc false
+  # Whether the query, or the one it was retargeted from, may read shared relations only.
+  @spec shared_only?(Selecto.Types.t()) :: boolean()
+  def shared_only?(%{shared_only: mark}) when mark in [true, :rehearsal], do: true
+
+  def shared_only?(selecto) do
+    case retarget_origin(selecto) do
+      nil -> false
+      origin -> shared_only?(origin)
     end
   end
 
@@ -997,7 +1106,7 @@ defmodule Selecto.Tenant do
   # A root that declares no tenant field cannot say what the host's filters
   # bind, so they are recorded for tenant_limits/1.
   defp record_limits(selecto, filters) do
-    if is_nil(domain_tenant_field(selecto)) and is_nil(write_only_tenant_field(selecto)),
+    if is_nil(domain_tenant_field(selecto)),
       do: %{selecto | tenant_limits: uniq_filters(selecto.tenant_limits ++ filters)},
       else: selecto
   end
@@ -1323,7 +1432,7 @@ defmodule Selecto.Tenant do
       required_values == [] ->
         :valid
 
-      length(Enum.uniq(required_values)) > 1 ->
+      length(Enum.uniq(required_values)) > 1 and not write_contract_decides?(selecto, opts) ->
         {:invalid, "ambiguous", %{code: :tenant_scope_ambiguous, filter_values: required_values}}
 
       true ->

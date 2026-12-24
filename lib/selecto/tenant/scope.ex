@@ -5,8 +5,7 @@ defmodule Selecto.Tenant.Scope do
   #
   # A domain has a tenant column per role: `:tenant` (source.tenant_field) and,
   # where it differs, `:scope` (writes.scope.tenant). One that declares only the
-  # latter has it as its `:tenant` column here; its own reads are not limited by
-  # an attached tenant.
+  # latter has it as its `:tenant` column.
   #
   # A limit is in normal form: one entry per column, whose `values` are the ids
   # that every equality and list of ids on the column admits. A single one settles
@@ -102,7 +101,7 @@ defmodule Selecto.Tenant.Scope do
         own: own,
         limits:
           own ++
-            attached_limits(scope, context) ++
+            attached_limits(scope, query, context) ++
             joined_limits(scope, query) ++ if(scope.origin, do: scope.origin.limits, else: [])
     }
 
@@ -395,7 +394,7 @@ defmodule Selecto.Tenant.Scope do
       |> Enum.map(&{&1, role(family, &1)})
       |> Enum.sort_by(fn {_column, role} -> role == :scope end)
     else
-      for column <- List.wrap(Tenant.write_only_tenant_field(query)), do: {column, :tenant}
+      []
     end
   end
 
@@ -404,13 +403,13 @@ defmodule Selecto.Tenant.Scope do
 
   # A tenant attached for another column than the root declares cannot be bound,
   # but limits the query all the same.
-  defp attached_limits(%{explicit?: false} = scope, {column, _id}) do
-    if column == tenant_field(scope.source),
+  defp attached_limits(%{explicit?: false} = scope, query, {column, _id}) do
+    if column == Tenant.domain_tenant_field(query),
       do: [],
       else: [%{limit(column, :tenant, scope, :undecidable) | table: nil, columns: []}]
   end
 
-  defp attached_limits(_scope, _context), do: []
+  defp attached_limits(_scope, _query, _context), do: []
 
   # A host filter on the tenant column of a joined relation limits the query
   # like one on its own. The column may belong to several relations, so one id

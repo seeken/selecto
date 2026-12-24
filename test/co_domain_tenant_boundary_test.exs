@@ -126,4 +126,38 @@ defmodule Selecto.CoDomainTenantBoundaryTest do
     assert sql =~ "tenant_id"
     assert 7 in List.flatten(params)
   end
+
+  test "a target that all tenants share may not reach a relation with a tenant" do
+    shared = fn required ->
+      domain = target_domain(required)
+      invoices = %{domain.source | source_table: "invoices"}
+      link = %{queryable: :invoices, field: :invoices, owner_key: :id, related_key: :id}
+
+      source =
+        domain.source |> Map.delete(:tenant_field) |> Map.put(:associations, %{invoices: link})
+
+      Selecto.configure!(
+        %{
+          domain
+          | source: source,
+            schemas: %{invoices: invoices},
+            joins: %{invoices: %{type: :left, name: "invoices"}}
+        },
+        {self(), [[1, "Ada"]]},
+        adapter: LookupAdapter,
+        validate: false
+      )
+    end
+
+    assert {:ok, %{results: [_]}} = lookup(shared.([]))
+    assert_received {:executed, _, _}
+    reaching = shared.([{:related_exists, "invoices"}])
+
+    for text <- ["Ad", "---"] do
+      assert {:error, %Selecto.Error{details: %{code: :missing_tenant_scope}}} =
+               Selecto.CoDomain.lookup(source_domain(), reaching, :clients, text)
+    end
+
+    refute_received {:executed, _, _}
+  end
 end

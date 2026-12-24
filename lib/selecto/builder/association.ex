@@ -101,10 +101,11 @@ defmodule Selecto.Builder.Association do
     unless is_binary(table) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, table),
       do: raise(ArgumentError, "association through table must be a declared relation name")
 
-    bridge_relation = ExactCompare.relation_for_table(selecto, table)
+    bridge_relations = ExactCompare.bridge_relations(selecto.domain, table)
+    bridge_relation = List.first(bridge_relations)
     source = {relations[:source], Map.get(relations, :source_alias, source_alias)}
 
-    for relation <- ExactCompare.relations_for_table(selecto.domain, table),
+    for relation <- bridge_relations,
         do: :ok = Nested.ensure_reach!(selecto, source, {relation, bridge_alias})
 
     keys = value(association, :aggregate_owner_keys) || [value(through, :owner_key)]
@@ -161,7 +162,7 @@ defmodule Selecto.Builder.Association do
           source_alias,
           Map.put(relations, :bridge, bridge_relation)
         ) ++
-        bridge_tenant(selecto, through, bridge_alias, relations[:source]) ++
+        bridge_tenant(selecto, through, bridge_relations, bridge_alias, relations[:source]) ++
         policies(
           selecto,
           bridge_alias,
@@ -183,12 +184,13 @@ defmodule Selecto.Builder.Association do
   # A bridge table the domain declares as a tenant relation carries the query's
   # tenant like any other, unless authored scope keys already pair its tenant
   # field with the source's.
-  defp bridge_tenant(selecto, through, bridge_alias, source) do
+  defp bridge_tenant(selecto, through, bridge_relations, bridge_alias, source) do
     source_paired? =
       same_name?(value(through, :source_scope_key), value(source || %{}, :tenant_field))
 
-    selecto
-    |> ExactCompare.table_tenant_fields(value(through, :table))
+    bridge_relations
+    |> Enum.flat_map(&List.wrap(value(&1, :tenant_field)))
+    |> Enum.uniq_by(&to_string/1)
     |> Enum.reject(&(source_paired? and same_name?(value(through, :through_scope_key), &1)))
     |> Enum.flat_map(&carried(selecto, &1, bridge_alias))
   end

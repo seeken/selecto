@@ -15,7 +15,11 @@ defmodule Selecto do
     :policy,
     # Required filters the host put on a root that declares no tenant field
     # (Selecto.Tenant.tenant_limits/1).
-    tenant_limits: []
+    tenant_limits: [],
+    # A public read without a tenant (Selecto.Tenant.require_read_boundary/2):
+    # it is refused where it reaches a relation that has one. `:rehearsal` in
+    # Selecto.Tenant.rehearse_read/3, where no statement is sent.
+    shared_only: false
   ]
 
   @doc "Bind a validated ISO date, timestamp or symbolic date token to all relative reads in this query."
@@ -1345,7 +1349,10 @@ defmodule Selecto do
     result =
       with :ok <- Selecto.Transaction.validate_scope(selecto),
            :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
-        Selecto.Executor.execute(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
+        if Selecto.Tenant.rehearsal?(selecto),
+          do: Selecto.Tenant.rehearsed(selecto, {:ok, {[], [], []}}),
+          else:
+            Selecto.Executor.execute(selecto, Selecto.Tenant.merge_execution_opts(selecto, opts))
       end
 
     Selecto.Error.public_result(selecto, result)
@@ -1388,10 +1395,13 @@ defmodule Selecto do
     result =
       with :ok <- Selecto.Transaction.validate_scope(selecto),
            :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
-        Selecto.Executor.execute_with_metadata(
-          selecto,
-          Selecto.Tenant.merge_execution_opts(selecto, opts)
-        )
+        if Selecto.Tenant.rehearsal?(selecto),
+          do: Selecto.Tenant.rehearsed(selecto, {:ok, {[], [], []}, %{}}),
+          else:
+            Selecto.Executor.execute_with_metadata(
+              selecto,
+              Selecto.Tenant.merge_execution_opts(selecto, opts)
+            )
       end
 
     Selecto.Error.public_result(selecto, result)
@@ -1411,10 +1421,13 @@ defmodule Selecto do
     result =
       with :ok <- Selecto.Transaction.validate_scope(selecto),
            :ok <- Selecto.Tenant.Prefix.execution(selecto, opts) do
-        Selecto.Executor.execute_count_with_metadata(
-          selecto,
-          Selecto.Tenant.merge_execution_opts(selecto, opts)
-        )
+        if Selecto.Tenant.rehearsal?(selecto),
+          do: Selecto.Tenant.rehearsed(selecto, {:ok, 0, %{}}),
+          else:
+            Selecto.Executor.execute_count_with_metadata(
+              selecto,
+              Selecto.Tenant.merge_execution_opts(selecto, opts)
+            )
       end
 
     Selecto.Error.public_result(selecto, result)

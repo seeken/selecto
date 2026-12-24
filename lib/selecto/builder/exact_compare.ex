@@ -1296,6 +1296,17 @@ defmodule Selecto.Builder.ExactCompare do
   def relations_for_table(_domain, _table), do: []
 
   @doc false
+  # The relations that declare the bridge table of a `through`. It names the table
+  # without a schema, which a relation may give.
+  def bridge_relations(domain, table) do
+    {same, others} =
+      domain |> relations() |> Enum.split_with(&(to_string(get(&1, :source_table)) == table))
+
+    same ++
+      Enum.filter(others, &String.ends_with?(to_string(get(&1, :source_table)), "." <> table))
+  end
+
+  @doc false
   # The tenant fields the domain's relations stored in `table` declare.
   def table_tenant_fields(%{domain: domain}, table) do
     for relation <- relations(domain),

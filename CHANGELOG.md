@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Security, breaking: a public read on a root that all tenants share needs a tenant when
+  it reaches a relation with a `tenant_field`. `Selecto.Tenant.require_read_boundary/2`
+  still accepts such a root without one, and the query is then refused with
+  `:missing_tenant_scope` where it reads a tenant's relation: in a selection, a filter,
+  an order, a group, `related_exists`, a collection, a computed column, a nested query,
+  a set operand, a bridge table or a retarget. Before, `products` joined to `orders`
+  gave the orders of all tenants. Reads of shared relations only, reads with a tenant,
+  and engines that did not pass `require_read_boundary/2` are as before. Co-domain
+  lookups and canned pages follow it. See [public reads](docs/tenant_scope.md#public-reads-of-a-shared-table).
+- Security, breaking: a root that names its tenant column only in `writes.scope.tenant`
+  reads as one with `source.tenant_field`: the tenant of the query limits its reads, also
+  nested, combined, retargeted and counted ones, and `with_tenant(query, 7)` accepts it.
+  A public read without a tenant is refused with `:missing_tenant_scope`. Before, such a
+  tenant limited the writes only: a read gave the rows of all tenants or was refused.
+  A query that the host opens without a tenant still reads everything.
+- Security: the join table of a `through` association is limited to the tenant also where
+  its schema names the table with a database schema (`source_table: "public.orders"`, and
+  `through: %{table: "orders"}`). Before, such a read gave related rows of all tenants.
+- Added: `Selecto.Tenant.rehearse_read/3` runs such a read without a database, so that a
+  route can refuse it before its first statement.
 - Fixed: subqueries joined with `join_subquery` are checked for their tenants in the
   order they were added, so a refused query gives the same code in every run. Before,
   the order was that of the join names' atoms, and one query could be refused with

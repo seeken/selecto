@@ -208,13 +208,11 @@ Filter the relation yourself where that matters, or nest a query on the relation
 whose domain declares both, which is held to both. A relation whose `tenant_field`
 is the write scope column of the nested query's domain is refused.
 
-A domain with `writes.scope.tenant` and no `tenant_field` reads without a tenant
-of its own: an attached tenant limits its writes, not its reads. Nested in or
-combined with a limited query its column counts all the same. Bind it with
-`Selecto.Tenant.require_tenant_filter(query, "tenant_id", tenant_id)`;
-`with_tenant/2` cannot. **At the top level such a query still reads the
-rows of every tenant in the relations it joins**, also when its own column is
-filtered. Declare the `tenant_field` too where the host limits reads to a tenant.
+A tenant column that only `writes.scope.tenant` names, without a `tenant_field`, is
+the root's tenant column all the same, for reads too: `with_tenant/2` limits every
+read of that root, and a public route refuses one without a tenant. The write scope
+belongs to the root. A relation is limited by its own `tenant_field`, whatever the
+domain's write scope says.
 
 A retargeted query is judged by its target and by the root it came from. A limit
 before the retarget holds for the rows reached from that root. A limit on the
@@ -246,8 +244,8 @@ Selecto.configure!(regions_domain, connection)
 Declare `source.tenant_field` on every domain whose root holds a tenant column.
 The query then binds each tenant relation it reaches by itself.
 
-Without it, and without `writes.scope.tenant`, Selecto cannot tell which column is
-the tenant. A query on such a root that the host limits therefore reads shared
+Without it, and without a `writes.scope.tenant` on a column of the root, Selecto
+cannot tell which column is the tenant. A query on such a root that the host limits therefore reads shared
 relations only. The host limits it with `Selecto.Tenant.require_tenant_filter/2,3`,
 with the `required_filters` of `with_tenant/2`, with `host_filter/2`, or with any
 filter the query holds when `require_read_boundary/2` or `mark_host_scope/1`
@@ -277,7 +275,41 @@ tenant's relation is refused with `:missing_tenant_scope`. Set
 operands whose domain filters name `tenant_id` must still name the same value.
 
 A bridge table that the domain declares with a `tenant_field` is bound like any
-other tenant relation.
+other tenant relation. A `through` names the table without a database schema, and the
+relation may name one. Declare every bridge table that has a tenant column: without a
+relation for it Selecto cannot limit it.
+
+### Public reads of a shared table
+
+A route for callers accepts the host's query with
+`Selecto.Tenant.require_read_boundary/2`. A root without a tenant column, such as
+`products`, passes without a tenant, but may then read shared relations only:
+
+```elixir
+engine = Selecto.configure!(products_domain, connection)
+{:ok, query} = Selecto.Tenant.require_read_boundary(engine)
+
+query |> Selecto.select(["id", "brand.name"]) |> Selecto.execute()
+# {:ok, _}: brands are shared too
+
+query |> Selecto.select(["id", "orders.total"]) |> Selecto.execute()
+# {:error, %{code: :missing_tenant_scope}}: orders declares a tenant_field
+```
+
+It does not matter where the query reaches the relation. The domain's
+`required_filters` and the host's filters count as well as what the caller asks for.
+
+To give callers rows of such a relation, root the domain on it (`orders`, with
+`product.name` joined) and attach the tenant. Or name the tenant in the domain's
+`required_filters`, `{"orders.tenant_id", 7}`: it then holds for each relation with a
+tenant that the query reaches.
+
+The refusal comes when the statement is compiled. A route that samples the clock first,
+or that sends more than one statement, calls `Selecto.Tenant.rehearse_read/3` before
+them, so that a refused request sends nothing.
+
+A query that the host builds for itself and does not pass through
+`require_read_boundary/2` reads what it names, of every tenant.
 
 ### Two tenant columns in a query of its own
 

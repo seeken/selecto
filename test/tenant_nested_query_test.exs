@@ -326,6 +326,77 @@ defmodule Selecto.TenantNestedQueryTest do
     end
   end
 
+  describe "a public read of a shared table without a tenant" do
+    defp public(query) do
+      {:ok, query} = Selecto.Tenant.require_read_boundary(query)
+      query
+    end
+
+    defp refused?(query) do
+      error = assert_raise ScopeRefusal, ~r/reads a relation/, fn -> Selecto.to_sql(query) end
+      assert error.error.details.code == :missing_tenant_scope
+
+      assert {:error, %Selecto.Error{code: :missing_tenant_scope}} =
+               Selecto.Tenant.rehearse_read(query)
+    end
+
+    for reach <- ~w(joined_column joined_filter joined_order joined_group joined_beyond
+                    deeper_join bridge tenant_bridge tenant_bridge_exists hierarchy related_exists negated_exists deeper_exists
+                    subselect related_rows association_aggregate retarget)a do
+      test "is refused through #{reach}, also below a nested query" do
+        reach = reaches()[unquote(reach)]
+        refused?(reach.(public(regions())))
+
+        for {_kind, nest} <- kinds(), do: refused?(nest.(public(regions()), reach.(regions())))
+      end
+    end
+
+    test "is refused through a nested query or a set operand on a tenant table" do
+      for {_kind, nest} <- kinds(), do: refused?(nest.(public(regions()), invoices()))
+
+      for operation <- [:union, :intersect, :except],
+          operands <- [[public(regions()), invoices()], [public(regions()), joined()]],
+          do: refused?(apply(Selecto, operation, operands))
+    end
+
+    test "is refused when a retarget starts from the tenant table" do
+      refused?(regions() |> public() |> Selecto.retarget("invoices") |> Selecto.select(["id"]))
+    end
+
+    test "may read shared relations, with the same SQL" do
+      read = &Selecto.select(&1, ["sites.id"])
+      assert Selecto.to_sql(read.(public(regions()))) == Selecto.to_sql(read.(regions()))
+      assert :ok = Selecto.Tenant.rehearse_read(read.(public(regions())))
+    end
+
+    test "leaves the host's own query and a read with a tenant alone" do
+      for {_reach, reach} <- reaches(), do: assert({_, _} = Selecto.to_sql(reach.(regions())))
+
+      bound = public(Selecto.with_tenant(invoices(), 1))
+      refute Selecto.Tenant.shared_only?(bound)
+      assert :ok = Selecto.Tenant.rehearse_read(bound, [], fn _ -> flunk("not rehearsed") end)
+    end
+
+    test "is rehearsed statement by statement, and keeps a refusal that the read turns" do
+      read = fn query ->
+        {:ok, {[], [], []}} = query |> Selecto.select(["sites.id"]) |> Selecto.execute()
+        {:ok, {[], [], []}, _} = Selecto.execute_with_metadata(query)
+        {:ok, 0, _} = Selecto.execute_count_with_metadata(query)
+        send(self(), :shared_statements)
+        {:error, _} = query |> Selecto.select(["invoices.id"]) |> Selecto.execute()
+        :own_answer
+      end
+
+      assert {:error, %Selecto.Error{code: :missing_tenant_scope}} =
+               Selecto.Tenant.rehearse_read(public(regions()), [], read)
+
+      assert_received :shared_statements
+      assert :ok = Selecto.Tenant.rehearse_read(public(regions()), [], fn _ -> raise "other" end)
+    end
+
+    defp joined, do: Selecto.filter(regions(), {"invoices.id", 1})
+  end
+
   describe "an outer query whose root declares no tenant field" do
     defp attached,
       do:

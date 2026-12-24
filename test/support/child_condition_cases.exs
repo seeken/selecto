@@ -77,7 +77,7 @@ defmodule SelectoTest.ChildConditionCases do
               write = ChildCases.write([%{"op" => op, "id" => id, "set" => %{"body" => "x"}}])
               ChildCases.fill(db, %{})
               assert {:error, error} = ChildCases.run(db, write, way, @counts)
-              error |> inspect() |> String.replace(to_string(id), "id")
+              error |> inspect() |> String.replace(~r/\b#{id}\b/, "id")
             end
 
           assert [_one] = Enum.uniq(answers), inspect({way, op, answers})

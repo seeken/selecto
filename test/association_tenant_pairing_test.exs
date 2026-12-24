@@ -422,6 +422,51 @@ defmodule Selecto.AssociationTenantPairingTest do
       assert rows(collection) == [[1, 1]]
     end
 
+    test "a join table with a tenant is limited in every clause", %{db: db} do
+      for statement <- [
+            "CREATE TABLE shops (id INTEGER, tenant_id INTEGER, product_id INTEGER, name TEXT)",
+            "INSERT INTO shops VALUES (1, 7, 1, 's7'), (2, 8, 1, 's8')",
+            "CREATE TABLE buyers (id INTEGER, name TEXT, age INTEGER)",
+            "INSERT INTO buyers VALUES (1, 'mine', 10), (2, 'theirs', 99)",
+            "CREATE TABLE sales (id INTEGER, tenant_id INTEGER, product_id INTEGER, buyer_id INTEGER)",
+            "INSERT INTO sales VALUES (1, 7, 1, 1), (2, 8, 1, 2)"
+          ],
+          do: :ok = Exqlite.Sqlite3.execute(db, statement)
+
+      theirs = {:related_exists, "buyers", {"name", "theirs"}}
+
+      # A `through` names its table without a schema, also where the relation has one.
+      for table <- ["sales", "main.sales"] do
+        engine =
+          shops(table) |> Selecto.configure!(db, adapter: Adapter) |> Selecto.with_tenant(7)
+
+        read = &rows(Selecto.select(&1, &2))
+
+        assert read.(engine, ["id", "buyers.name"]) == [[1, "mine"]]
+        assert read.(engine, ["id", "product.buyers.name"]) == [[1, "mine"]]
+        assert read.(engine, [{:max, "buyers.age"}]) == [[10]]
+        assert read.(Selecto.filter(engine, {"buyers.name", "theirs"}), ["id"]) == []
+        assert read.(Selecto.filter(engine, theirs), ["id"]) == []
+        assert read.(Selecto.filter(engine, {:not, theirs}), ["id"]) == [[1]]
+        assert read.(Selecto.order_by(engine, "buyers.name"), ["id"]) == [[1]]
+        assert read.(Selecto.group_by(engine, ["buyers.name"]), ["buyers.name"]) == [["mine"]]
+        assert read.(Selecto.subselect(engine, ["buyers.name"]), ["id"]) == [[1, ~s(["mine"])]]
+        assert read.(Selecto.retarget(engine, "buyers"), ["name"]) == [["mine"]]
+
+        assert read.(Selecto.retarget(engine, "product"), ["id", "buyers.name"]) == [[1, "mine"]]
+
+        inner = engine |> Selecto.filter({"buyers.name", "theirs"}) |> Selecto.select(["id"])
+        assert read.(Selecto.filter(engine, Selecto.Expr.subquery_in("id", inner)), ["id"]) == []
+
+        shared = Selecto.configure!(shared_products(table), db, adapter: Adapter)
+        assert length(read.(shared, ["buyers.name"])) == 2
+        {:ok, public} = Selecto.Tenant.require_read_boundary(shared)
+
+        assert {:error, %{details: %{code: :missing_tenant_scope}}} =
+                 Selecto.Tenant.rehearse_read(Selecto.select(public, ["buyers.name"]))
+      end
+    end
+
     test "an engine tenant intersects required and host tenant conjuncts", %{db: db} do
       base = regional_domain() |> Selecto.configure!(db, adapter: Adapter) |> with_tenant()
 
@@ -710,5 +755,64 @@ defmodule Selecto.AssociationTenantPairingTest do
     }
 
     if tenant_field, do: Map.put(relation, :tenant_field, tenant_field), else: relation
+  end
+
+  defp shops(sales) do
+    buyers = buyers_through_sales(:product_id)
+    product = %{queryable: :product, owner_key: :product_id, related_key: :id, cardinality: :one}
+    product = Map.put(product, :field, :product)
+
+    source =
+      "shops"
+      |> bridge_relation([:id, :tenant_id, :product_id], %{buyers: buyers, product: product})
+      |> Map.put(:tenant_field, :tenant_id)
+
+    joins = %{
+      buyers: %{type: :left, name: "buyers"},
+      product: %{
+        type: :left,
+        name: "product",
+        joins: %{buyers: %{type: :left, name: "product buyers"}}
+      }
+    }
+
+    sales = bridge_relation(sales, [:id, :tenant_id, :product_id, :buyer_id])
+
+    schemas = %{
+      sales: Map.put(sales, :tenant_field, :tenant_id),
+      buyers: bridge_relation("buyers", [:id, :age]),
+      product: bridge_relation("products", [:id], %{buyers: buyers_through_sales(:id)})
+    }
+
+    %{name: "Shops", source: source, schemas: schemas, joins: joins}
+  end
+
+  defp shared_products(sales) do
+    shops = shops(sales)
+    joins = %{buyers: %{type: :left, name: "buyers"}}
+    %{shops | name: "Products", source: shops.schemas.product, joins: joins}
+  end
+
+  defp buyers_through_sales(owner_key) do
+    %{
+      queryable: :buyers,
+      field: :buyers,
+      owner_key: owner_key,
+      related_key: :id,
+      cardinality: :many,
+      through: %{table: "sales", owner_key: :product_id, related_key: :buyer_id}
+    }
+  end
+
+  defp bridge_relation(table, fields, associations \\ %{}) do
+    columns = fields |> Map.new(&{&1, %{type: :integer}}) |> Map.put(:name, %{type: :string})
+
+    %{
+      source_table: table,
+      primary_key: :id,
+      fields: fields ++ [:name],
+      columns: columns,
+      associations: associations
+    }
   end
 end
