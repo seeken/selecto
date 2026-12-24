@@ -31,7 +31,8 @@ defmodule Selecto.DomainCheckDiagnosticInventoryTest do
 
     codes =
       files
-      |> Enum.reject(&String.ends_with?(&1, "/check.ex"))
+      # The registry finds a stored domain; what it refuses is no finding about a document.
+      |> Enum.reject(&String.ends_with?(&1, ["/check.ex", "/domain/registry.ex"]))
       |> Enum.flat_map(fn p ->
         {_, found} =
           Macro.prewalk(Code.string_to_quoted!(File.read!(p)), [], fn node, acc ->

@@ -783,6 +783,38 @@ defmodule Selecto.Error.Codes do
     row_revision_mismatch
     transaction_adapter_mismatch
     transaction_not_active
+    action_capability_denied
+    ad_hoc_join_forbidden
+    ad_hoc_source_forbidden
+    ambiguous_foreign_key_tenant_field
+    cardinality_mismatch
+    duplicate_assignment_identifier
+    duplicate_filter_identifier
+    duplicate_returning_identifier
+    function_forbidden
+    import_domain_changed
+    internal_selector_forbidden
+    invalid_domain_id
+    invalid_field_policy
+    invalid_option
+    invalid_registry
+    invalid_registry_context
+    invalid_registry_result
+    invalid_retarget
+    invalid_runtime_domain
+    join_override_forbidden
+    mixed_query_policies
+    not_found
+    query_member_override_forbidden
+    raw_sql_forbidden
+    registry_failed
+    retarget_not_allowed
+    unbound_reference_tenant
+    unbound_tenant_option
+    undeclared_query_member
+    unknown_association
+    validation_required
+    invalid_function_request
   )a
   @codes_by_string Map.new(@known_codes, &{Atom.to_string(&1), &1})
 

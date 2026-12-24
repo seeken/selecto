@@ -90,7 +90,7 @@ defmodule Selecto.PolicyTest do
         Selecto.configure!(domain(), :mock_connection, mode: :strict, validate: false)
       end
 
-    assert %{code: "validation_required", type: :validation_error} = error
+    assert %{code: :validation_required, type: :validation_error} = error
   end
 
   test "strict mode rejects query-authored SQL eagerly and at the compiler boundary" do

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: `Selecto.Error.known_codes/0` lists all runtime error codes, so
+  `Selecto.Error.normalize/1` keeps them as atoms instead of turning them into strings.
 - Fixed: a new parent whose key the database gives can have children under a `unique_by`
   that names the parent key. The write was refused with `:required_data_rule_pending`.
 - Fixed: a `temporal_delta` with `otherwise: "now"`, or between a stored time and the
