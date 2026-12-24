@@ -34,10 +34,11 @@ defmodule Selecto.MixProject do
           "Selecto.Builder.ScopeRefusal",
           "Selecto.Tenant.host_filter/2"
         ],
-        # Their specs name the hidden type `Selecto.Tenant.Scope.t()`.
+        # Their specs name a hidden type: `Selecto.Tenant.Scope.t()`, `SelectoUpdato.Limits.t()`.
         skip_undefined_reference_warnings_on: [
           "Selecto.Policy.ensure_set_operation_compatible!/2",
-          "Selecto.SetOperations.Spec"
+          "Selecto.SetOperations.Spec",
+          "SelectoUpdato.Operation"
         ],
         extras: [
           "README.md",
