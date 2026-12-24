@@ -37,6 +37,19 @@ defmodule SelectoUpdato.ProtectedUpsertTest do
     refute Map.has_key?(second.command.metadata, :protected_upsert_receipt)
   end
 
+  test "the last projection sees the command that is executed" do
+    domain = domain(:secret, %{op: "value.eq", value: "private"})
+
+    assert {:ok, command, _} =
+             compile(operation(domain, %{id: 1, name: "new"}), loader(prior()))
+
+    assert_receive {:project, %UpsertCandidateRequest{prior: nil}}
+    assert_receive {:project, %UpsertCandidateRequest{} = last}
+
+    receipt = [:protected_upsert_receipt, :protected_upsert_subject]
+    assert last.command == %{command | metadata: Map.drop(command.metadata, receipt)}
+  end
+
   test "a failing stored field refuses before final projection" do
     operation =
       operation(

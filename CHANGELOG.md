@@ -4,6 +4,15 @@
 
 - Fixed: `Selecto.Error.known_codes/0` lists all runtime error codes, so
   `Selecto.Error.normalize/1` keeps them as atoms instead of turning them into strings.
+- Fixed: equal queries with a related-row filter (`Selecto.Expr.related_exists/2`) have
+  equal SQL, so a cache of prepared statements finds them again. Before, every build had
+  new names for the related relations.
+- Fixed: a join whose `owner_key` is a field of another join, such as `"customer.id"` for a
+  CTE, is refused as unsupported (`unsupported_feature: :joined_owner_key`). Before, it
+  raised a `RuntimeError` about an invalid name, also from `Selecto.execute/2`.
+- Fixed: a single upsert that meets its candidate and transaction rules is stored on SQLite.
+  Every such upsert was refused with `:required_data_rule_pending`, because the adapter
+  had approved the command before the last parts were added to it.
 - Fixed: a new parent whose key the database gives can have children under a `unique_by`
   that names the parent key. The write was refused with `:required_data_rule_pending`.
 - Fixed: a `temporal_delta` with `otherwise: "now"`, or between a stored time and the
@@ -18,8 +27,8 @@
   is refused before anything is written where the stored row that a candidate, transaction
   or evidence rule needs cannot be proved, as it was for a rule that names `upsert`: with
   `:upsert_rule_strategy_unsupported` where the adapter has no strategy for it
-  (PostgreSQL, MySQL, MariaDB, DuckDB), and with `:required_data_rule_pending` on SQLite.
-  Use an insert or an update there.
+  (PostgreSQL, MySQL, MariaDB, DuckDB), and with `:required_data_rule_pending` on SQLite
+  where the row cannot be read. Use an insert or an update there.
   `Selecto.Rule.Evaluator` answers by the same rule for `operation: :upsert`. See
   [the domain schema](docs/domain_schema_v1.md#rules-for-an-upsert).
 - Security, breaking: a nested upsert is refused with `:required_data_rule_pending` if an

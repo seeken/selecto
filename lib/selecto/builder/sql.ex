@@ -54,13 +54,13 @@ defmodule Selecto.Builder.Sql do
   alias Selecto.Domain.JoinConditions
   alias Selecto.Domain.JoinRules
   alias Selecto.QueryMembers.Data, as: QueryMemberData
+  alias Selecto.RelatedRowFilter
   alias Selecto.SQL.Params
 
   @spec build(Selecto.Types.t(), Selecto.Types.sql_generation_options()) ::
           {String.t(), list(), [any()]}
   def build(selecto, opts) do
-    {iodata, aliases} = build_iodata(selecto, opts)
-    {sql, params} = Params.finalize(iodata, adapter: selecto.adapter)
+    {sql, aliases, params, _joins} = build_with_joins(selecto, opts)
     {sql, aliases, params}
   end
 
@@ -110,7 +110,7 @@ defmodule Selecto.Builder.Sql do
     {iodata, aliases, joins} = build_iodata_with_joins(selecto, opts)
 
     {sql, params} = Params.finalize(iodata, adapter: selecto.adapter)
-    {sql, aliases, params, joins}
+    {RelatedRowFilter.number_aliases(sql), aliases, params, joins}
   end
 
   @doc """
@@ -1616,7 +1616,7 @@ defmodule Selecto.Builder.Sql do
                   config.owner_key,
                   relation
                 ),
-              else: build_selector_string(selecto, config.requires_join, config.owner_key)
+              else: owner_key_sql(selecto, join, config)
 
           owner_sql =
             if Map.has_key?(config, :values_relation),
@@ -1653,6 +1653,21 @@ defmodule Selecto.Builder.Sql do
       end
 
     append_association_scope_to_on_clause(selecto, join, base_on, config)
+  end
+
+  # A join takes its owner key from one relation, so a path is no key.
+  defp owner_key_sql(selecto, join, config) do
+    if String.contains?(to_string(config.owner_key), ".") do
+      ScopeRefusal.unsupported!(
+        Selecto.Error.validation_error(
+          "Join #{join} takes its owner_key from another join (#{config.owner_key}); " <>
+            "name a column of the relation that it joins to",
+          %{unsupported_feature: :joined_owner_key, join: to_string(join)}
+        )
+      )
+    else
+      build_selector_string(selecto, config.requires_join, config.owner_key)
+    end
   end
 
   # The association's `conditions`, right after its key equality.

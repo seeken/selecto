@@ -290,8 +290,8 @@ defmodule SelectoUpdato.PortableCommand do
              opts
            ),
          {:ok, command} <- bind_assigned_times(command, operation, opts),
-         {:ok, command} <-
-           finalize_storage_assignments(
+         :ok <-
+           reject_pending_obligations(
              operation,
              contract,
              command,
@@ -312,7 +312,9 @@ defmodule SelectoUpdato.PortableCommand do
          command = put_association(command, opts[:association]),
          {:ok, command} <- put_caller_predicates(command, operation, contract, context, opts),
          {:ok, command} <- SelectoUpdato.DocumentAction.compile(operation, command, context),
-         {:ok, command} <- Selecto.HostBindings.augment(command, operation, contract) do
+         {:ok, command} <- Selecto.HostBindings.augment(command, operation, contract),
+         {:ok, command} <-
+           finalize_upsert_candidate(contract, command, upsert_proof, record_state_opts) do
       {:ok, command, context}
     else
       {:error, %Error{} = error} ->
@@ -884,20 +886,23 @@ defmodule SelectoUpdato.PortableCommand do
          do: {:ok, assignments, nil}
   end
 
-  defp finalize_storage_assignments(%Operation{type: :upsert}, contract, command, proof, opts)
-       when not is_nil(proof),
-       do: RuleValidation.finalize_upsert_candidate(contract, command, proof, opts)
+  # An upsert with a proof is checked against it in `finalize_upsert_candidate/4`.
+  defp reject_pending_obligations(operation, contract, command, nil, opts),
+    do:
+      RuleValidation.reject_pending_obligations(
+        operation.type,
+        contract,
+        command.assignments,
+        opts
+      )
 
-  defp finalize_storage_assignments(operation, contract, command, nil, opts) do
-    with :ok <-
-           RuleValidation.reject_pending_obligations(
-             operation.type,
-             contract,
-             command.assignments,
-             opts
-           ),
-         do: {:ok, command}
-  end
+  defp reject_pending_obligations(_operation, _contract, _command, _proof, _opts), do: :ok
+
+  # The adapter's receipt covers the whole command, so this is the last step.
+  defp finalize_upsert_candidate(_contract, command, nil, _opts), do: {:ok, command}
+
+  defp finalize_upsert_candidate(contract, command, proof, opts),
+    do: RuleValidation.finalize_upsert_candidate(contract, command, proof, opts)
 
   defp normalize_input_operation(%Operation{type: type} = operation, contract)
        when type in [:insert, :upsert, :update] do

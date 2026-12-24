@@ -114,6 +114,37 @@ defmodule Selecto.RelatedRowFilterTest do
     rows
   end
 
+  test "a CTE join on a joined field is refused as unsupported", %{conn: c} do
+    base = query(c)
+
+    result =
+      base
+      |> Selecto.with_cte("big", fn -> Selecto.select(base, ["id"]) end,
+        columns: ["order_id"],
+        join: [owner_key: "orders.id", related_key: "order_id"]
+      )
+      |> Selecto.select(["id", "big.order_id"])
+      |> Selecto.execute()
+
+    assert {:error, %Selecto.Error{details: %{unsupported_feature: :joined_owner_key}}} = result
+  end
+
+  test "equal queries have equal SQL, and nested relations names of their own", %{conn: c} do
+    nested = ["exists", "orders", ["exists", "person.orders", ["gt", "total", 50]]]
+
+    sql = fn ->
+      query(c)
+      |> Selecto.select(["id"])
+      |> Selecto.filter(["and", [nested, ["not", ["exists", "orders"]]]])
+      |> Selecto.to_sql()
+      |> elem(0)
+    end
+
+    assert sql.() == sql.()
+    names = Regex.scan(~r/(?:from|join) \S+ (selecto_rr_\d+)/i, sql.()) |> Enum.map(&List.last/1)
+    assert Enum.sort(names) == for(n <- 1..4, do: "selecto_rr_#{n}")
+  end
+
   test "portable, native, nested, dotted and negated predicates preserve grain", %{conn: c} do
     assert rows(Selecto.filter(query(c), ["exists", "orders", ["gt", "total", 5]])) == [[1], [2]]
     assert rows(Selecto.filter(query(c), E.related_exists("orders"))) == [[1], [2]]

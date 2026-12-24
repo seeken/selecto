@@ -279,7 +279,7 @@ defmodule Selecto.RelatedRowFilter do
       )
 
     {sql, _aliases} = Sql.build_iodata(inner, declared: true)
-    alias_name = "selecto_rr_" <> Integer.to_string(System.unique_integer([:positive]))
+    alias_name = "selecto_rr_u" <> Integer.to_string(System.unique_integer([:positive]))
 
     sql =
       sql
@@ -288,6 +288,28 @@ defmodule Selecto.RelatedRowFilter do
       |> restore_tenant_scope(scope_alias)
 
     {[], [" EXISTS (", sql, ") "], []}
+  end
+
+  @doc false
+  # Counts the relations of a complete statement from 1. Until then each has a
+  # number of its own after a "u", so that a nested statement, which is counted
+  # already, never has the name of a relation around it. Equal queries get equal
+  # SQL, so a cache of prepared statements finds it again.
+  def number_aliases(sql) do
+    if String.contains?(sql, "selecto_rr_") do
+      pattern = ~r/(?<![A-Za-z0-9_])selecto_rr_u?[0-9]+(?![A-Za-z0-9_])/
+
+      names =
+        pattern
+        |> Regex.scan(sql)
+        |> Enum.uniq()
+        |> Enum.with_index(1)
+        |> Map.new(fn {[name], index} -> {name, "selecto_rr_#{index}"} end)
+
+      Regex.replace(pattern, sql, &Map.fetch!(names, &1))
+    else
+      sql
+    end
   end
 
   @doc false
