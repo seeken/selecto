@@ -335,6 +335,22 @@ defmodule Selecto.TenantStatementTest do
         assert {kind, code(fn -> nest.(labels(), [alone, bound(20)]) end)} == {kind, @refused}
       end
 
+      # A map orders atoms by when they were made, so the names are made here.
+      for _round <- 1..3 do
+        names =
+          for part <- ["a", "b"], do: :"#{part}_#{System.unique_integer([:positive])}"
+
+        for [first, second] <- [names, Enum.reverse(names)] do
+          joined = fn query, name, body ->
+            Selecto.join_subquery(query, name, body, on: [%{left: "id", right: "id"}])
+          end
+
+          nested = fn one, two -> labels() |> joined.(first, one) |> joined.(second, two) end
+          assert code(fn -> nested.(alone, bound(20)) end) == @refused
+          assert code(fn -> nested.(bound(20), alone) end) == @mismatch
+        end
+      end
+
       assert code(fn -> Selecto.union(alone, free()) end) == :mixed_tenant_scopes
       assert code(fn -> Selecto.union(free(), alone) end) == :mixed_tenant_scopes
     end

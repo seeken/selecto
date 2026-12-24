@@ -578,11 +578,17 @@ defmodule Selecto.Tenant.Nested do
 
   # A subquery join is rendered when it is added, so it is compiled once more
   # here, where it is part of the statement. A combined query still holds the
-  # joins of its left operand, which checks them itself.
+  # joins of its left operand, which checks them itself. They are compiled in the order
+  # they were added: the map's own order differs from one run of the VM to the next, and
+  # the first part that is refused decides the code.
   defp check_subquery_joins!(%{set: %{set_operations: [_ | _]}}), do: :ok
 
-  defp check_subquery_joins!(%{set: %{dynamic_joins: joins}}) when map_size(joins) > 0 do
-    for {_id, %{subquery_query: %Selecto{} = subquery}} <- joins,
+  defp check_subquery_joins!(%{set: %{dynamic_joins: joins} = set}) when map_size(joins) > 0 do
+    added = List.wrap(set[:active_joins])
+    rest = joins |> Map.drop(added) |> Map.keys() |> Enum.sort_by(&to_string/1)
+
+    for id <- added ++ rest,
+        %{subquery_query: %Selecto{} = subquery} <- [joins[id]],
         do: Selecto.gen_sql(subquery, [])
 
     :ok

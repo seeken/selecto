@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: subqueries joined with `join_subquery` are checked for their tenants in the
+  order they were added, so a refused query gives the same code in every run. Before,
+  the order was that of the join names' atoms, and one query could be refused with
+  `:missing_tenant_scope` in one run and `:tenant_scope_mismatch` in another.
 - Security: on MySQL, a left join keeps all its conditions. MySQL can drop the
   conditions of a subquery in the `ON` of a left join (MySQL bug 113718, open in 8.0,
   8.4 and 9). A query limited to a list of tenants and then retargeted could so read
