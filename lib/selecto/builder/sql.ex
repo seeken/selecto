@@ -1279,14 +1279,28 @@ defmodule Selecto.Builder.Sql do
   defp basic_join_iodata(selecto, join, config) do
     case JoinRules.outer_type(config) do
       nil ->
-        [
-          sql_join_keyword(config),
-          relation_identifier(selecto, config.source),
-          " ",
-          build_join_string(selecto, join),
-          " on ",
-          build_join_on_clause(selecto, join, config)
-        ]
+        if lateral_bridge?(selecto, config) do
+          [
+            " left join lateral (select * from ",
+            relation_identifier(selecto, config.source),
+            " ",
+            build_join_string(selecto, join),
+            " where ",
+            build_join_on_clause(selecto, join, config),
+            ") ",
+            build_join_string(selecto, join),
+            " on true"
+          ]
+        else
+          [
+            sql_join_keyword(config),
+            relation_identifier(selecto, config.source),
+            " ",
+            build_join_string(selecto, join),
+            " on ",
+            build_join_on_clause(selecto, join, config)
+          ]
+        end
 
       type ->
         require_outer_join!(selecto, join, type)
@@ -1318,6 +1332,15 @@ defmodule Selecto.Builder.Sql do
           build_join_on_clause(selecto, join, on_config)
         ]
     end
+  end
+
+  # On MySQL a left join through a bridge table filters the target in a lateral
+  # derived table. The bridge's EXISTS in ON could lose its conditions there (see
+  # Association.mark_outer_join/1), and without a semijoin it would run once for
+  # every pair of rows.
+  defp lateral_bridge?(selecto, config) do
+    Association.unsafe_outer_subquery?(selecto) and sql_join_keyword(config) == " left join " and
+      is_map(ContractCore.map_value(Map.get(config, :portable_association) || %{}, :through))
   end
 
   # The join config whose ON clause keeps only the pairing conditions, and the
@@ -1539,6 +1562,11 @@ defmodule Selecto.Builder.Sql do
   def association_on(selecto, join, config), do: build_join_on_clause(selecto, join, config)
 
   defp build_join_on_clause(selecto, join, config) do
+    selecto =
+      if sql_join_keyword(config) == " inner join ",
+        do: selecto,
+        else: Association.mark_outer_join(selecto)
+
     base_on =
       case Map.get(config, :portable_association) do
         association when is_map(association) ->

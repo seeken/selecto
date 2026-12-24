@@ -59,6 +59,31 @@ defmodule Selecto.Builder.Association do
     Enum.intersperse(conditions, " AND ")
   end
 
+  @doc false
+  # MySQL turns an IN or EXISTS subquery in the ON of an outer join into a
+  # semijoin, and may then drop the subquery's own conditions (MySQL bug 113718,
+  # seen on 8.0, 8.4 and 9.7): rows of other tenants match. The list of tenants
+  # that a query marked here compares with (carried_tenant/3) takes a hint against
+  # it. A bridge's EXISTS has no use for the hint, as it would run for every pair of
+  # rows: see lateral_bridge?/2 in Selecto.Builder.Sql. No other database gets the
+  # mark, so its SQL is as before.
+  def mark_outer_join(selecto) do
+    if unsafe_outer_subquery?(selecto),
+      do: %{selecto | set: Map.put(selecto.set, :outer_join, true)},
+      else: selecto
+  end
+
+  @doc false
+  def unsafe_outer_subquery?(selecto),
+    do: Selecto.AdapterSupport.adapter_name(Map.get(selecto, :adapter)) == :mysql
+
+  # A parenthesized subquery, kept out of a semijoin where that could go wrong.
+  defp kept(selecto, subquery) do
+    if selecto.set[:outer_join],
+      do: ["(SELECT /*+ NO_SEMIJOIN() */ * FROM ", subquery, " AS `selecto_kept`)"],
+      else: subquery
+  end
+
   defp bridge(selecto, association, through, target_alias, source_alias, relations) do
     bridge_alias = target_alias <> "_bridge"
     target_key = column(selecto, target_alias, value(association, :related_key))
@@ -254,6 +279,8 @@ defmodule Selecto.Builder.Association do
       scope = selecto.set[:related_row_tenant_scope] ->
         {origin, alias_name} = scope
 
+        origin = if selecto.set[:outer_join], do: mark_outer_join(origin), else: origin
+
         origin
         |> carried_tenant("selecto_rr_carried_target", field)
         |> OwnerKey.rename("selecto_root", alias_name)
@@ -295,8 +322,8 @@ defmodule Selecto.Builder.Association do
 
         ExactCompare.in_subquery(
           column(selecto, target_alias, field),
-          ["(", Where.subquery_iodata(query), ")"],
-          if(mode, do: Where.exact_subquery_iodata(query, mode)),
+          kept(selecto, ["(", Where.subquery_iodata(query), ")"]),
+          if(mode, do: kept(selecto, Where.exact_subquery_iodata(query, mode))),
           mode
         )
 

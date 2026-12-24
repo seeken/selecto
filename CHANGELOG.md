@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Security: on MySQL, a left join keeps all its conditions. MySQL can drop the
+  conditions of a subquery in the `ON` of a left join (MySQL bug 113718, open in 8.0,
+  8.4 and 9). A query limited to a list of tenants and then retargeted could so read
+  joined rows of other tenants, and a join through a bridge table could ignore the
+  bridge's `where` or, after a retarget, its tenant, also with one tenant. The list of
+  tenants now has the hint `NO_SEMIJOIN`, and a left join through a bridge table is a
+  `LEFT JOIN LATERAL`, which needs MySQL 8.0.14. The SQL for other databases is
+  unchanged.
 - Added for `selecto_repo`: an adapter may get the predicate `{:member, {:field, field},
   members}` in an update or delete of a graph, which limits its rows to those that a
   query returns. The PostgreSQL and SQLite adapters write it. Another one refuses it.
