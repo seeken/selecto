@@ -18,6 +18,9 @@ defmodule Selecto.Write.ReferenceConditions do
   # what the check reads of its own table: while it runs, a check sees either the old
   # rows or some of the new ones.
   #
+  # A third mode, `:child`, checks that the association through which a graph writes the
+  # row takes it to its parent (`Selecto.Write.AssociationRows`).
+  #
   # A value that is not known before the write (an expression, or a field that an
   # insert leaves to the database) is not compared, and neither is a row whose key and
   # condition fields the write does not touch.
@@ -26,7 +29,7 @@ defmodule Selecto.Write.ReferenceConditions do
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.Domain.JoinConditions
   alias Selecto.SqlName
-  alias Selecto.Write.{Command, ReferenceGuards}
+  alias Selecto.Write.{AssociationRows, Command, ReferenceGuards}
 
   @truth "selecto_reference_truth"
   @read "selecto_reference_"
@@ -85,8 +88,9 @@ defmodule Selecto.Write.ReferenceConditions do
   defp reads_written?(%Command{operation: :update} = command) do
     assigned = Enum.map(command.assignments, &to_string(&1.field))
 
-    command
-    |> checks(:written)
+    {children, references} = command |> checks(:written) |> Enum.split_with(&child?/1)
+
+    references
     |> Enum.flat_map(& &1.associations)
     |> Enum.any?(fn association ->
       tenant = if association.tenant, do: [association.tenant.tenant_field], else: []
@@ -97,7 +101,11 @@ defmodule Selecto.Write.ReferenceConditions do
           Enum.map(association.conditions, & &1.right)
 
       own_table?(association, command) and Enum.any?(read, &(to_string(&1) in assigned))
-    end)
+    end) or
+      Enum.any?(children, fn %{association: association} ->
+        AssociationRows.own_table?(association) and
+          Enum.any?(AssociationRows.parent_columns(association), &(&1 in assigned))
+      end)
   end
 
   defp reads_written?(_command), do: false
@@ -194,7 +202,10 @@ defmodule Selecto.Write.ReferenceConditions do
 
     length(Enum.uniq(checks)) <= 1 and
       not Enum.any?(Enum.zip(commands, checks), fn {command, checks} ->
-        Enum.any?(checks, &Enum.any?(&1.associations, fn one -> own_table?(one, command) end))
+        Enum.any?(checks, fn
+          %{mode: :child, association: association} -> AssociationRows.own_table?(association)
+          check -> Enum.any?(check.associations, &own_table?(&1, command))
+        end)
       end)
   end
 
@@ -220,8 +231,12 @@ defmodule Selecto.Write.ReferenceConditions do
   def columns(command) do
     command
     |> checks(:written)
-    |> Enum.flat_map(fn check ->
-      [check.field | Enum.flat_map(check.associations, &association_columns/1)]
+    |> Enum.flat_map(fn
+      %{mode: :child, association: association} ->
+        AssociationRows.columns(association)
+
+      check ->
+        [check.field | Enum.flat_map(check.associations, &association_columns/1)]
     end)
     |> Enum.map(&to_string/1)
     |> Enum.uniq()
@@ -297,7 +312,12 @@ defmodule Selecto.Write.ReferenceConditions do
     |> Enum.flat_map(&List.wrap(compared(&1, command, written)))
   end
 
-  defp place(%{mode: :parent}, _command), do: :written
+  defp child?(check), do: check.mode == :child
+
+  defp place(%{mode: mode}, %Command{operation: operation})
+       when mode in [:parent, :child] and operation != :delete,
+       do: :written
+
   defp place(%{mode: :stored}, %Command{operation: :update}), do: :written
   defp place(%{mode: :stored}, %Command{operation: :upsert}), do: :conflict
   defp place(_check, _command), do: nil
@@ -317,6 +337,8 @@ defmodule Selecto.Write.ReferenceConditions do
   end
 
   # The check with the conditions that can be compared, or nil when it says nothing.
+  defp compared(%{mode: :child} = check, _command, _written), do: check
+
   defp compared(check, command, written) do
     stored? = check.mode == :stored or command.operation == :update
 
@@ -349,6 +371,11 @@ defmodule Selecto.Write.ReferenceConditions do
         do: "excluded",
         else: table
     end
+  end
+
+  defp check(%{mode: :child, association: association}, query, {params, offset}) do
+    {text, added} = AssociationRows.text(association, query.selecto.adapter, query.row, offset)
+    {"(" <> text <> ")", {params ++ added, offset + length(added)}}
   end
 
   defp check(check, query, acc) do

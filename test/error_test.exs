@@ -21,6 +21,11 @@ defmodule Selecto.ErrorTest do
     assert %Error{type: :transformation_error} = Error.transformation_error("format")
   end
 
+  test "the code of operands of different tenants is known" do
+    for code <- [:mixed_tenant_scopes, "mixed_tenant_scopes"],
+        do: assert(%Error{code: :mixed_tenant_scopes} = Error.new(:query, "", code: code))
+  end
+
   test "from_reason converts common reasons" do
     assert %Error{type: :connection_error} = Error.from_reason({:exit, :killed})
     assert %Error{type: :no_results} = Error.from_reason(:no_results)

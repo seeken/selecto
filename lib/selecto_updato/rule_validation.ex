@@ -924,6 +924,7 @@ defmodule SelectoUpdato.RuleValidation do
           fields: fields |> Enum.map(&to_string/1) |> Enum.sort(),
           field_types: Keyword.get(opts, :collection_field_types, %{}),
           scope_predicate: Keyword.get(opts, :collection_scope_predicate),
+          association: Keyword.get(opts, :collection_association),
           max_rows: CandidateState.max_rows()
         }
 

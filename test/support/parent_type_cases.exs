@@ -206,7 +206,7 @@ defmodule SelectoTest.ParentTypeCases do
   def domain(document, way, counts? \\ true),
     do: document |> spelled() |> put_way(way, counts?)
 
-  defp put_way(domain, way, counts?) do
+  def put_way(domain, way, counts? \\ true) do
     writes =
       domain.writes
       |> put_in([:scope, :tenant, :required], true)
@@ -326,9 +326,9 @@ defmodule SelectoTest.ParentTypeCases do
 
   defp expression(value), do: value
 
-  defp literal(nil), do: "NULL"
-  defp literal(value) when is_binary(value), do: "'#{value}'"
-  defp literal(value), do: to_string(value)
+  def literal(nil), do: "NULL"
+  def literal(value) when is_binary(value), do: "'#{value}'"
+  def literal(value), do: to_string(value)
 
   def sql(db, statement) do
     {:ok, result} = db.adapter.execute(db.connection, statement, [], [])

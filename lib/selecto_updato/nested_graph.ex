@@ -14,7 +14,7 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Rule.Evaluator
   alias Selecto.Rule.Legacy
-  alias Selecto.Write.{Command, Graph, RecordRequest, RecordState}
+  alias Selecto.Write.{AssociationRows, Command, Graph, RecordRequest, RecordState}
   alias Selecto.Write.Graph.{Binding, Node, Row}
   alias SelectoUpdato.{DomainInput, Error, Limits, Operation, PortableCommand, QueryEnforcement}
 
@@ -121,6 +121,7 @@ defmodule SelectoUpdato.NestedGraph do
              graph_opts,
              1
            ),
+         child_nodes = Enum.map(child_nodes, &after_parents/1),
          child_nodes = propagate_bound_scope(root_node, child_nodes, operation, graph_opts),
          {:ok, graph} <-
            Graph.new([root_node | child_nodes], {"root", "root"},
@@ -230,6 +231,7 @@ defmodule SelectoUpdato.NestedGraph do
     with :ok <- validate_nesting_depth(depth, parent_path),
          :ok <-
            validate_omitted_collections(
+             domain,
              contract,
              nested_payload,
              parent_operation,
@@ -262,6 +264,7 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp validate_omitted_collections(
+         parent_domain,
          contract,
          payload,
          operation,
@@ -289,7 +292,15 @@ defmodule SelectoUpdato.NestedGraph do
                {:ok, trusted} <- trusted_scope(false, child, opts, path),
                {:ok, scope} <-
                  collection_scope_predicate(child_contract, child, opts, trusted.filters),
-               {:ok, required} <- QueryEnforcement.compile(child, child_contract) do
+               {:ok, required} <- QueryEnforcement.compile(child, child_contract),
+               {:ok, association} <-
+                 association(
+                   {parent_domain, contract},
+                   name,
+                   {child_contract, relation, key},
+                   parent_key,
+                   opts
+                 ) do
             scope = combine_scope_predicates(scope, required)
 
             collection_opts =
@@ -297,6 +308,7 @@ defmodule SelectoUpdato.NestedGraph do
               |> Keyword.put(:collection_field_types, field_types(child_contract))
               |> Keyword.put(:collection_path, path ++ [normalize_path_segment(name)])
               |> Keyword.put(:collection_scope_predicate, scope)
+              |> Keyword.put(:collection_association, association)
               |> Keyword.put(
                 :collection_scope_columns,
                 QueryEnforcement.candidate_columns(child, opts)
@@ -345,7 +357,7 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp compile_relationship(
-         _parent_domain,
+         parent_domain,
          parent_contract,
          relationship,
          spec,
@@ -390,6 +402,14 @@ defmodule SelectoUpdato.NestedGraph do
          {:ok, collection_scope} <-
            collection_scope_predicate(child_contract, child, opts, scope.filters),
          collection_scope = combine_scope_predicates(collection_scope, child_required),
+         {:ok, association} <-
+           association(
+             {parent_domain, parent_contract},
+             relationship,
+             {child_contract, child_relation, child_key},
+             parent_key,
+             opts
+           ),
          collection_opts =
            opts
            |> Keyword.put(:collection_field_types, field_types(child_contract))
@@ -400,6 +420,7 @@ defmodule SelectoUpdato.NestedGraph do
                value(value(spec, :write, %{}), :omission) in [:delete_missing, "delete_missing"]
            )
            |> Keyword.put(:collection_scope_predicate, collection_scope)
+           |> Keyword.put(:collection_association, association)
            |> Keyword.put(
              :collection_scope_columns,
              QueryEnforcement.candidate_columns(child, opts)
@@ -444,7 +465,7 @@ defmodule SelectoUpdato.NestedGraph do
              cardinality,
              identity_fields,
              predicate_fields,
-             opts
+             Keyword.put(opts, :association, association)
            ),
          {rows, nested_by_row} = Enum.unzip(rows_and_nested),
          :ok <-
@@ -486,7 +507,7 @@ defmodule SelectoUpdato.NestedGraph do
              strategy,
              child_key,
              parent_ref(parent_node, parent_row, parent_key),
-             deleted_scope
+             AssociationRows.narrow(deleted_scope, association)
            ),
          {:ok, relation} <- relation(rows, child_contract, path),
          node = %Node{
@@ -639,7 +660,7 @@ defmodule SelectoUpdato.NestedGraph do
   # Split only the execution command after upsert governance has approved both
   # branches. Existing owned rows receive an identity-and-parent guarded update;
   # absent rows use plain INSERT so a foreign conflict can never be updated.
-  defp scope_child_upsert(%Command{operation: :upsert} = command, entry, identity) do
+  defp scope_child_upsert(%Command{operation: :upsert} = command, entry, identity, association) do
     metadata =
       Map.drop(command.metadata, [
         :conflict_target,
@@ -667,14 +688,40 @@ defmodule SelectoUpdato.NestedGraph do
           command
           | operation: :update,
             assignments: assignments,
-            predicate: {:and, predicate},
+            predicate: AssociationRows.narrow({:and, predicate}, association),
             metadata: updated_guards(metadata, fields),
             required_capabilities: [:update]
         }
     end
   end
 
-  defp scope_child_upsert(command, _entry, _identity), do: command
+  defp scope_child_upsert(command, _entry, _identity, _association), do: command
+
+  # The children that the association of this name takes to the parent, or nil for all.
+  defp association({domain, contract}, name, {child_contract, child, child_key}, key, opts) do
+    parent = Keyword.fetch!(opts, :candidate_parent_command)
+    edge = %{parent: parent.relation, parent_key: key, child: child, child_key: child_key}
+
+    with {:ok, association} <-
+           AssociationRows.new(
+             contract.source,
+             value(domain, :schemas, %{}),
+             name,
+             child_contract.source,
+             edge
+           ),
+         do: {:ok, AssociationRows.before(association, parent)}
+  end
+
+  # Each row is written after its parent.
+  defp after_parents(%Node{} = node) do
+    rows =
+      Enum.map(node.rows, fn row ->
+        %{row | command: Map.update!(row.command, :predicate, &AssociationRows.written/1)}
+      end)
+
+    %{node | rows: rows, sync_predicate: AssociationRows.written(node.sync_predicate)}
+  end
 
   defp final_collection_candidate(
          operation,
@@ -780,7 +827,7 @@ defmodule SelectoUpdato.NestedGraph do
                child_opts,
                {child_domain, child_contract}
              ) do
-        command = scope_child_upsert(command, entry, identity_fields)
+        command = scope_child_upsert(command, entry, identity_fields, opts[:association])
         command = ensure_returning(command, identity_fields)
         command = ensure_returning_for_nested(command, child_domain, nested_payload)
 

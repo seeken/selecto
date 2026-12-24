@@ -24,6 +24,36 @@ defmodule SelectoUpdato.ScopedCandidateRowsTest do
              load(@scope, {:eq, {:field, "tenant_id"}, {:literal, "beta"}}, %{})
   end
 
+  test "a loader that does not name the association is refused" do
+    association = %{where: %{status: "open"}}
+    pending = {:error, :required_data_rule_pending}
+
+    for {named, answer} <- [
+          {%{}, pending},
+          {nil, pending},
+          {%{association: %{where: %{}}}, pending},
+          {%{association: association}, {:ok, @rows}}
+        ] do
+      state = %CandidateState{
+        rows: @rows,
+        complete?: true,
+        protection: :locked,
+        revision: named
+      }
+
+      loader = DeclaredFlags.scoped_loader(fn _ -> {:ok, state} end, [])
+      request = %{scope_predicate: nil, association: association, max_rows: 1000}
+
+      result =
+        case loader.(request) do
+          {:ok, state} -> {:ok, state.rows}
+          {:error, error} -> {:error, error.details.code}
+        end
+
+      assert {named, result} == {named, answer}
+    end
+  end
+
   test "a loader's error is its own" do
     loader = DeclaredFlags.scoped_loader(fn _request -> {:error, :down} end, [])
     assert loader.(%{scope_predicate: @scope, max_rows: 1000}) == {:error, :down}

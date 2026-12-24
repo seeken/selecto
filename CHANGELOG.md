@@ -14,6 +14,17 @@
   tenants now has the hint `NO_SEMIJOIN`, and a left join through a bridge table is a
   `LEFT JOIN LATERAL`, which needs MySQL 8.0.14. The SQL for other databases is
   unchanged.
+- Security, breaking: a child written through its parent belongs to the association.
+  With `orders.open_lines` limited by `where: %{status: "open"}`, a nested write, write
+  graph or owned sync through `open_lines` refuses to insert a closed line, to close
+  one, and to update or delete a closed one, with `:cardinality_mismatch`. The same
+  goes for `conditions`, which are compared with the parent's row. Before, all of these
+  were done, and a full set with `delete_missing` deleted the closed lines that it did
+  not list; now it leaves them alone and its rules do not count them. Write such a line
+  through an association that takes it, or alone. Associations without `where` or
+  `conditions` are as before. An adapter without `reference_conditions: true` in its
+  write capabilities refuses these writes with `:write_capability_missing`. See
+  [foreign keys](docs/domain_schema_v1.md#constraints).
 - Added for `selecto_repo`: an adapter may get the predicate `{:member, {:field, field},
   members}` in an update or delete of a graph, which limits its rows to those that a
   query returns. The PostgreSQL and SQLite adapters write it. Another one refuses it.
@@ -21,10 +32,15 @@
   parent is a row of the same table, is checked against the rows as the update leaves
   them. Before, PostgreSQL compared the old rows, and SQLite rows of which some were
   changed already, so the answer could depend on their order.
+- Fixed: `mixed_tenant_scopes` is a known error code, so a `Selecto.Error` made with it
+  has the atom. Before, `error.code` was the text `"mixed_tenant_scopes"`.
 - Fixed: the JSON Schema of a published domain
   (`docs/schemas/published-domain-json.v1.schema.json`) has the root keys
   `database_schema` and `path_aliases` and the column key `aggregatable`, which the
   loader takes. Before, a valid domain with one of them failed the schema.
+- Fixed: that JSON Schema takes a computed field of the kind `expression`, and a `where`
+  of an association with `["ne", ["field", other]]`, as the loader does. Before, a valid
+  domain with one of them failed the schema.
 - Security, breaking: `hidden`, `internal` or `redacted: true` on a name in the domain's
   own `columns` withholds that field, as the same name in the domain's `redact_fields`
   does. With `columns: %{"buyer.email" => %{hidden: true}}`, `buyer.email` is an unknown

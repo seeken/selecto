@@ -1607,9 +1607,38 @@ The database compares the row that it has written, as a read does, and a refusal
 `cardinality_mismatch` that undoes the whole write, also one of many rows. A write that
 touches neither the key nor a condition field is not checked. A value that is an
 expression, and a field that an insert leaves out, are not compared. A `where` is not
-checked, nor are the conditions of a single association. A write that needs this check
-is refused with `write_capability_missing` by an adapter that does not report
-`reference_conditions`.
+checked, nor are the conditions of a single association: an order may still name a
+customer that is not active. A write that needs this check is refused with
+`write_capability_missing` by an adapter that does not report `reference_conditions`.
+
+A write through a parent is held to its association in the other direction. With
+
+```elixir
+open_lines: %{queryable: :lines, owner_key: :id, related_key: :order_id,
+              where: %{status: "open"}}
+```
+
+and a relationship `open_lines` in the order's `writes.relationships`, a nested write,
+a write graph or an owned sync takes only the lines that a read of `open_lines` finds:
+
+- A line that it inserts, and one as it leaves it, has to meet the `where` and the
+  `conditions`. The database compares the row that it has stored, so a field that the
+  write leaves out counts with its default. Nothing is filled in from the `where`.
+  `status: "closed"` below `open_lines` is refused; an association without the `where`
+  takes it, and so does a write of the line alone.
+- A line that it updates or deletes has to meet them as it is stored. One that does not
+  is refused with the answer for a line of another order.
+- A full set with `delete_missing` leaves the other lines alone, and neither
+  `min_items`, `max_items`, `unique_by` nor any other rule of the collection counts them.
+- `conditions` are compared with the parent as the write leaves it. A change of the
+  parent does not look at the children that the write does not name.
+
+The refusal is a `cardinality_mismatch` that undoes the whole write. A `where` that is
+not one value for each field, or `{:ne, {:field, other}}`, refuses the write with
+`invalid_association_where`. A collection rule that has to compare a parent's field which
+the same write computes is refused with `required_data_rule_pending`. Where an
+association goes through a table in between and its relationship writes that table, its
+`where` and `conditions` are not checked.
 
 A tenant's write to a field whose associations lead to several relations, at
 least one of them under conditions, fails with `foreign_key_relation_ambiguous`

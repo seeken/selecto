@@ -226,6 +226,7 @@ defmodule Selecto.Error.Codes do
     invalid_action_transition_state
     invalid_association_join_strategy
     invalid_association_mutation_mode
+    invalid_association_where
     invalid_candidate_state
     invalid_capability_decision
     invalid_capability_id
@@ -577,6 +578,7 @@ defmodule Selecto.Error.Codes do
     missing_trusted_document_tenant
     missing_unique_field
     missing_write_relationship_policy
+    mixed_tenant_scopes
     multiple_results
     native_rule_candidates_unsupported
     negated_rule_matched

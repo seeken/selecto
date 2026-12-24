@@ -169,6 +169,7 @@ defmodule SelectoUpdato.DeclaredFlags do
           fields: Enum.map(fields, &to_string/1),
           field_types: Keyword.get(opts, :collection_field_types, %{}),
           scope_predicate: Keyword.get(opts, :collection_scope_predicate),
+          association: Keyword.get(opts, :collection_association),
           max_rows: 1000
         }
 
@@ -189,7 +190,7 @@ defmodule SelectoUpdato.DeclaredFlags do
                 predicate_value(parent.predicate, parent_key)
 
             with {:ok, owner} <- resolve_owner(owner, parent, parent_key, loader, opts),
-                 {:ok, rows} <- scoped_rows(rows, request.scope_predicate, revision, opts) do
+                 {:ok, rows} <- scoped_rows(rows, request, revision, opts) do
               {:ok, %{state | rows: rows}, owner}
             end
 
@@ -329,7 +330,7 @@ defmodule SelectoUpdato.DeclaredFlags do
       # Too many rows, or none that can be read, is for the caller to refuse.
       with {:ok, %CandidateState{complete?: true, rows: rows} = state}
            when is_list(rows) and length(rows) <= request.max_rows <- loader.(request),
-           {:ok, rows} <- scoped_rows(rows, request.scope_predicate, state.revision, opts) do
+           {:ok, rows} <- scoped_rows(rows, request, state.revision, opts) do
         {:ok, %{state | rows: rows}}
       end
     end
@@ -337,12 +338,22 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   def scoped_loader(loader, _opts), do: loader
 
-  defp scoped_rows(rows, nil, _revision, _opts), do: {:ok, rows}
+  # Only the database can tell which rows an association takes.
+  defp scoped_rows(rows, request, revision, opts) do
+    association = Map.get(request, :association)
+
+    if is_nil(association) or
+         (is_map(revision) and Map.get(revision, :association) == association),
+       do: in_scope(rows, request.scope_predicate, revision, opts),
+       else: pending()
+  end
+
+  defp in_scope(rows, nil, _revision, _opts), do: {:ok, rows}
 
   # The loader read only the rows inside this scope, compared as they are stored.
-  defp scoped_rows(rows, scope, %{scope_predicate: scope}, _opts), do: {:ok, rows}
+  defp in_scope(rows, scope, %{scope_predicate: scope}, _opts), do: {:ok, rows}
 
-  defp scoped_rows(rows, scope, _revision, opts) do
+  defp in_scope(rows, scope, _revision, opts) do
     columns = Keyword.get(opts, :collection_scope_columns, %{})
 
     Enum.reduce_while(rows, {:ok, []}, fn row, {:ok, kept} ->

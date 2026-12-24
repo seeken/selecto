@@ -333,8 +333,8 @@ defmodule Selecto.CrossDBBaselineTest do
 
   defp mysql_opts do
     [
-      hostname: env("SELECTO_MYSQL_HOST", "localhost"),
-      port: env_int("SELECTO_MYSQL_PORT", 3306),
+      hostname: System.fetch_env!("SELECTO_MYSQL_HOST"),
+      port: String.to_integer(System.fetch_env!("SELECTO_MYSQL_PORT")),
       username: env("SELECTO_MYSQL_USER", "root"),
       password: env("SELECTO_MYSQL_PASSWORD", "root"),
       database: env("SELECTO_MYSQL_DATABASE", "selecto_test")
@@ -343,8 +343,8 @@ defmodule Selecto.CrossDBBaselineTest do
 
   defp mariadb_opts do
     [
-      hostname: env("SELECTO_MARIADB_HOST", "localhost"),
-      port: env_int("SELECTO_MARIADB_PORT", 3306),
+      hostname: System.fetch_env!("SELECTO_MARIADB_HOST"),
+      port: String.to_integer(System.fetch_env!("SELECTO_MARIADB_PORT")),
       username: env("SELECTO_MARIADB_USER", "root"),
       password: env("SELECTO_MARIADB_PASSWORD", "root"),
       database: env("SELECTO_MARIADB_DATABASE", "selecto_test")

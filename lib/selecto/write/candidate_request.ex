@@ -5,6 +5,11 @@ defmodule Selecto.Write.CandidateRequest do
   A database adapter receives this value inside its prepared-write transaction.
   The parent command identifies and scopes the owning row; the remaining fields
   describe the bounded child collection that must be loaded and protected.
+
+  `association` is set where the association takes only some of the parent's children, by
+  a `where` or by `conditions`: the collection is these. A loader reads them by the
+  predicate `{:associated, association}` and returns the association in the `revision` of
+  its state. Without that the write is refused.
   """
 
   alias Selecto.Write.Command
@@ -37,6 +42,7 @@ defmodule Selecto.Write.CandidateRequest do
             fields: [],
             field_types: %{},
             scope_predicate: nil,
+            association: nil,
             max_rows: 1_000
 
   @type t :: %__MODULE__{
@@ -55,6 +61,7 @@ defmodule Selecto.Write.CandidateRequest do
           fields: [String.t()],
           field_types: map(),
           scope_predicate: term(),
+          association: map() | nil,
           max_rows: pos_integer()
         }
 end

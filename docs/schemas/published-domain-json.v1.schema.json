@@ -305,13 +305,13 @@
           "type": "boolean"
         },
         "computed": {
-          "description": "Query-computed value: a boolean from a predicate.",
+          "description": "Query-computed value: a boolean from a predicate, or a value from fields and constants of the relation.",
           "$ref": "#/$defs/computed"
         }
       }
     },
     "computed": {
-      "description": "A predicate-computed boolean field: SQL-backed row eligibility expressed with the portable filter AST. The expression may read a withheld field, whether redacted, `hidden` or `internal`. Its author decides what the result tells about that field.",
+      "description": "A computed field. `predicate` is a boolean: SQL-backed row eligibility expressed with the portable filter AST. `expression` is a value taken from the fields of the row and from constants. The expression may read a withheld field, whether redacted, `hidden` or `internal`. Its author decides what the result tells about that field.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -320,14 +320,121 @@
       ],
       "properties": {
         "kind": {
-          "description": "Computed kind. This schema describes \"predicate\" only.",
-          "const": "predicate"
+          "description": "Computed kind.",
+          "enum": [
+            "predicate",
+            "expression"
+          ]
         },
         "expression": {
-          "description": "Predicate AST evaluated per row.",
-          "$ref": "#/$defs/predicate"
+          "description": "A predicate AST or a value AST, as `kind` says, evaluated per row.",
+          "type": "array"
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "predicate"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "expression": {
+            "$ref": "#/$defs/predicate"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "expression": {
+            "$ref": "#/$defs/computedValue"
+          }
         }
       }
+    },
+    "computedValue": {
+      "description": "Value AST: `[\"field\", name]` with a field of this relation, `[\"literal\", scalar]`, or `[\"case\", [predicate, value], ..., [\"else\", value]]`. A case has one or more conditions and then exactly one `else`, which is last; its conditions name fields of this relation only.",
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            {
+              "const": "field"
+            },
+            {
+              "$ref": "#/$defs/identifier"
+            }
+          ]
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            {
+              "const": "literal"
+            },
+            {
+              "$ref": "#/$defs/scalar"
+            }
+          ]
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "case"
+            }
+          ],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/computedCondition"
+              },
+              {
+                "$ref": "#/$defs/computedElse"
+              }
+            ]
+          },
+          "contains": {
+            "$ref": "#/$defs/computedElse"
+          },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      ]
+    },
+    "computedCondition": {
+      "description": "A condition of a case and the value where it holds.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/predicate"
+        },
+        {
+          "$ref": "#/$defs/computedValue"
+        }
+      ]
+    },
+    "computedElse": {
+      "description": "The value of a case where no condition holds.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {
+          "const": "else"
+        },
+        {
+          "$ref": "#/$defs/computedValue"
+        }
+      ]
     },
     "predicateOperator": {
       "description": "Closed set of predicate operators the loader translates into atoms.",
@@ -470,14 +577,21 @@
           ]
         },
         "where": {
-          "description": "Association policy: a non-empty equality map of target field identifier to a bound scalar, ANDed into the join.",
+          "description": "Association policy: a non-empty map of target field identifier to a bound scalar, which the field must equal, or to `[\"ne\", [\"field\", other]]`, a target field that it must differ from. ANDed into the join.",
           "type": "object",
           "minProperties": 1,
           "propertyNames": {
             "$ref": "#/$defs/identifier"
           },
           "additionalProperties": {
-            "$ref": "#/$defs/scalar"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/scalar"
+              },
+              {
+                "$ref": "#/$defs/fieldInequality"
+              }
+            ]
           }
         },
         "source_scope_key": {
@@ -494,6 +608,30 @@
         "field",
         "owner_key",
         "related_key"
+      ]
+    },
+    "fieldInequality": {
+      "description": "`[\"ne\", [\"field\", other]]`: differs from a field of the same row. Both are stored columns of the target relation, not computed ones.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {
+          "const": "ne"
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            {
+              "const": "field"
+            },
+            {
+              "$ref": "#/$defs/identifier"
+            }
+          ]
+        }
       ]
     },
     "joinRegistry": {

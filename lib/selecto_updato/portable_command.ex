@@ -9,7 +9,7 @@ defmodule SelectoUpdato.PortableCommand do
   alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.Domain.WriteContract
   alias Selecto.Tenant.Scope
-  alias Selecto.Write.{Command, RecordRequest, SharedContract}
+  alias Selecto.Write.{AssociationRows, Command, RecordRequest, SharedContract}
 
   alias SelectoUpdato.{
     ActionAuthorization,
@@ -71,6 +71,8 @@ defmodule SelectoUpdato.PortableCommand do
       :collection_parent_field_types,
       :collection_scope_predicate,
       :collection_scope_columns,
+      :collection_association,
+      :association,
       :collection_path,
       :collection_delete_missing,
       :graph_root_tenant,
@@ -206,6 +208,7 @@ defmodule SelectoUpdato.PortableCommand do
            foreign_key_guards(operation, contract, assignments, context, opts),
          {:ok, predicate} <- predicate(operation, contract, context, query_predicate),
          {:ok, predicate} <- bind_filter_times(predicate, operation, opts),
+         predicate = associated(predicate, operation, opts),
          {:ok, predicate} <-
            Selecto.RowRevision.check(
              operation,
@@ -304,6 +307,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, command} <-
            put_post_image(command, operation, contract, context, query_predicate, opts),
          {:ok, command} <- put_reference_conditions(command, operation, contract, context, opts),
+         command = put_association(command, opts[:association]),
          {:ok, command} <- put_caller_predicates(command, operation, contract, context, opts),
          {:ok, command} <- SelectoUpdato.DocumentAction.compile(operation, command, context),
          {:ok, command} <- Selecto.HostBindings.augment(command, operation, contract) do
@@ -3410,6 +3414,22 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp put_reference_conditions(command, _operation, _contract, _context, _opts),
     do: {:ok, command}
+
+  # A child that a graph writes through an association is one that the association takes,
+  # before the write and after it.
+  defp associated(predicate, %Operation{type: type}, opts) when type in [:update, :delete],
+    do: AssociationRows.narrow(predicate, opts[:association])
+
+  defp associated(predicate, _operation, _opts), do: predicate
+
+  defp put_association(%Command{operation: type} = command, association)
+       when is_map(association) and type != :delete do
+    check = %{mode: :child, association: %{association | given: nil}}
+    metadata = Map.update(command.metadata, :reference_conditions, [check], &(&1 ++ [check]))
+    %{command | metadata: metadata}
+  end
+
+  defp put_association(command, _association), do: command
 
   # The keys that associations with `conditions` take to different tables, each with
   # these associations, by the primary key of a to-one target alone: a lookup by any
