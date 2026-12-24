@@ -490,6 +490,7 @@ defmodule Selecto.Verification.WriteAuthorityNonEscalation do
       source: %{
         source_table: "accounts",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :status, :tenant_id],
         redact_fields: [],
         columns: %{

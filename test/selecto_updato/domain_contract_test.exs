@@ -390,6 +390,7 @@ defmodule SelectoUpdato.DomainContractTest do
           satisfied_by: [:trusted_context, :prefix]
         }
       })
+      |> put_in([:source, :tenant_field], :tenant_id)
       |> put_in([:source, :fields], [:id, :tenant_id, :title, :state])
       |> put_in([:source, :columns, :tenant_id], %{type: :integer})
 

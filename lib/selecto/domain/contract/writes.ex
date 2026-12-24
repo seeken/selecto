@@ -2,7 +2,7 @@ defmodule Selecto.Domain.Contract.Writes do
   @moduledoc false
 
   alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Domain.{SharedTables, WriteScope}
+  alias Selecto.Domain.{DeclaredTenants, WriteScope}
 
   # `relations` holds the domain's `source` and `schemas`, which resolve the
   # relation a foreign key references.
@@ -407,7 +407,9 @@ defmodule Selecto.Domain.Contract.Writes do
       {:ok, _shared?} ->
         # A nested domain's own conflicts are found where it is validated.
         conflicts =
-          for conflict <- SharedTables.conflicts(domain), not nested?(conflict), do: conflict
+          for conflict <- DeclaredTenants.errors(domain),
+              not nested?(conflict),
+              do: conflict
 
         Enum.reverse(conflicts, errors)
     end

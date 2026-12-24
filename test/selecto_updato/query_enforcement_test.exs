@@ -247,7 +247,9 @@ defmodule SelectoUpdato.QueryEnforcementTest do
 
   test "query predicates do not replace the trusted tenant write scope" do
     tenant_domain =
-      put_in(@domain, [:writes, :scope], %{tenant: %{required: true, field: :tenant_id}})
+      @domain
+      |> put_in([:source, :tenant_field], :tenant_id)
+      |> put_in([:writes, :scope], %{tenant: %{required: true, field: :tenant_id}})
 
     operation =
       tenant_domain

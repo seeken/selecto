@@ -208,11 +208,27 @@ Filter the relation yourself where that matters, or nest a query on the relation
 whose domain declares both, which is held to both. A relation whose `tenant_field`
 is the write scope column of the nested query's domain is refused.
 
-A tenant column that only `writes.scope.tenant` names, without a `tenant_field`, is
-the root's tenant column all the same, for reads too: `with_tenant/2` limits every
-read of that root, and a public route refuses one without a tenant. The write scope
-belongs to the root. A relation is limited by its own `tenant_field`, whatever the
-domain's write scope says.
+Reads go by `tenant_field` alone. A write setting that names a tenant column therefore
+has to agree with the definition of the table: `source.tenant_field` for the root, and
+the `tenant_field` of its schema for a related table. These name one, at any depth and
+also in `write` on an association:
+
+- `writes.scope.tenant`;
+- `tenant_field` of a relationship in `writes.relationships`;
+- `source.tenant_field` and `writes.scope.tenant` of the child's own `domain` there.
+
+Every definition of that table, in the domain and in those nested in it, has to
+declare the same column and list it. A table counts as one whether its name has the
+database schema or not. A source, of the root or of a child's own `domain`, may name a
+second column in its own `writes.scope.tenant` beside its `tenant_field`, if it lists that
+column; the other definitions of the table declare the `tenant_field`. Otherwise the domain is refused when it is loaded, also under `validate: false`, with
+`invalid_tenant_field` and a message that says what to add, such as `add
+"tenant_field": "tenant_id" to schema "line"`. So is a relationship that names a tenant
+column for a table that nothing describes: no association of its name, and no `domain`.
+
+Without a tenant, host code reads the rows of all tenants, and each row has the related
+rows of its own tenant: a declared tenant column of a relation or of a join table is
+compared with that of the row that leads to it.
 
 A retargeted query is judged by its target and by the root it came from. A limit
 before the retarget holds for the rows reached from that root. A limit on the
@@ -244,9 +260,8 @@ Selecto.configure!(regions_domain, connection)
 Declare `source.tenant_field` on every domain whose root holds a tenant column.
 The query then binds each tenant relation it reaches by itself.
 
-Without it, and without a `writes.scope.tenant` on a column of the root, Selecto
-cannot tell which column is the tenant. A query on such a root that the host limits therefore reads shared
-relations only. The host limits it with `Selecto.Tenant.require_tenant_filter/2,3`,
+Without it, Selecto cannot tell which column is the tenant. A query on such a root that
+the host limits therefore reads shared relations only. The host limits it with `Selecto.Tenant.require_tenant_filter/2,3`,
 with the `required_filters` of `with_tenant/2`, with `host_filter/2`, or with any
 filter the query holds when `require_read_boundary/2` or `mark_host_scope/1`
 accepts it, as an API engine does before it applies a request. The query is refused with `:missing_tenant_scope` when it
@@ -321,8 +336,9 @@ that matters. The same holds for each operand of a set operation, as long as the
 operands are limited alike. A relation that has the `tenant_field` column of the
 query's domain, but declares the second one as its own `tenant_field`, is
 refused under a tenant, for nothing would hold it to that. Declare the same
-column in both. A query member that the domain declares as data is held to both
-instead.
+column in both. A query member that the domain declares as data on a schema with the
+second one is held to both instead; a schema of the root's own table declares the
+`tenant_field` and is held to that.
 
 ### The tenants a user may see
 

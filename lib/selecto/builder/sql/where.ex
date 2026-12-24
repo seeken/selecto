@@ -1213,9 +1213,10 @@ defmodule Selecto.Builder.Sql.Where do
   defp build_regular_between(selecto, field, min, max) do
     conf = field_conf(selecto, field)
 
-    if computed?(conf),
-      do: build_computed_between(selecto, conf, field, min, max),
-      else: build_column_between(selecto, conf, field, min, max)
+    if computed?(conf) or
+         match?({:selecto_internal, _tag, {:association_aggregate, _, _}}, conf[:select]),
+       do: build_computed_between(selecto, conf, field, min, max),
+       else: build_column_between(selecto, conf, field, min, max)
   end
 
   defp build_computed_between(selecto, conf, field, min, max) do

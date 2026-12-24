@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Added: an association at any depth may say `ownership: :owned` (or `:composition`):
+  each row of the child belongs to the row above it. A domain is refused when it loads,
+  with `:invalid_domain` and the path, for any other value, an association that does not
+  match the whole primary key of the parent, a join table (`through`), or a relationship
+  of the same name that is a shared or join association. The word changes no query and grants no write. Before,
+  `Selecto.configure/3` ignored the key, whatever its value, and
+  `Selecto.Domain.validate_json/1` refused it as unknown. See
+  [the domain schema](docs/domain_schema_v1.md).
+- Security, breaking: a domain that names a tenant column in its write settings, but not as
+  the `tenant_field` of the table itself, is refused on load with `invalid_tenant_field`.
+  That goes for `writes.scope.tenant`, for `tenant_field` of a relationship and for the
+  child's own domain there, at any depth, and for every definition of the table. Before,
+  a read of such a related table also gave the rows of other tenants. A root read by the
+  column of `writes.scope.tenant`; now it has to declare `source.tenant_field`. The
+  message says which line to add. A relationship that names a tenant column for a table
+  that nothing in the domain describes is refused as well.
+- Security: a table counts as one whether its name has its database schema or not
+  (`orders`, `public.orders`), wherever a domain or a write looks up its tenant column or
+  the mark that all tenants share it. Before, such a domain could load with the tenant
+  column on one of the two names only. See [tenant scope](docs/tenant_scope.md).
+- Security: host code that reads without a tenant gets, through a join table, the related
+  rows of each row's own tenant, as it does through a direct association. Before, a row
+  of the join table that belongs to another tenant than the row it links was followed.
+  Reads with a tenant are as before.
+- Fixed: `between` on a column computed from an association, such as a count, compares
+  the count. Before, the database refused the query.
+- Fixed: the first engines of a VM can be configured at the same time. Before, two
+  processes could each make the secret that marks Selecto's own selectors, and an engine
+  with the lost one refused every query that reads a computed association column, with
+  "invalid internal selector provenance", until it was configured again.
 - Security, breaking: a public read on a root that all tenants share needs a tenant when
   it reaches a relation with a `tenant_field`. `Selecto.Tenant.require_read_boundary/2`
   still accepts such a root without one, and the query is then refused with
@@ -11,12 +41,6 @@
   gave the orders of all tenants. Reads of shared relations only, reads with a tenant,
   and engines that did not pass `require_read_boundary/2` are as before. Co-domain
   lookups and canned pages follow it. See [public reads](docs/tenant_scope.md#public-reads-of-a-shared-table).
-- Security, breaking: a root that names its tenant column only in `writes.scope.tenant`
-  reads as one with `source.tenant_field`: the tenant of the query limits its reads, also
-  nested, combined, retargeted and counted ones, and `with_tenant(query, 7)` accepts it.
-  A public read without a tenant is refused with `:missing_tenant_scope`. Before, such a
-  tenant limited the writes only: a read gave the rows of all tenants or was refused.
-  A query that the host opens without a tenant still reads everything.
 - Security: the join table of a `through` association is limited to the tenant also where
   its schema names the table with a database schema (`source_table: "public.orders"`, and
   `through: %{table: "orders"}`). Before, such a read gave related rows of all tenants.

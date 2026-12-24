@@ -98,6 +98,7 @@ domain = %{
   source: %{
     source_table: "work_items",
     primary_key: :id,
+    tenant_field: :tenant_id,
     fields: [:id, :tenant_id, :title, :state],
     columns: %{
       id: %{type: :integer},

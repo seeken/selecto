@@ -65,6 +65,7 @@ aliases.
   source: %{
     source_table: "orders",
     primary_key: :id,
+    tenant_field: :tenant_id,
     columns: order_columns
   },
   writes: %{

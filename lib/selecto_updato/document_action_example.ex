@@ -86,6 +86,7 @@ defmodule SelectoUpdato.DocumentActionExample do
       source: %{
         source_table: "work_orders",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :tenant_id, :version, :parts],
         columns: %{
           id: %{type: :string},

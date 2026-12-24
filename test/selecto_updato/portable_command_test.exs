@@ -985,6 +985,7 @@ defmodule SelectoUpdato.PortableCommandTest do
       source: %{
         source_table: "items",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :tenant_id, :name],
         columns: %{id: %{type: :integer}, tenant_id: %{type: :integer}, name: %{type: :string}},
         associations: %{}

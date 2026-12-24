@@ -3,9 +3,11 @@ defmodule Selecto.Domain.SharedTables do
   # A table that one part of a domain marks as shared by all tenants
   # (`writes.scope.shared`) has no tenant column in another part: where the marked part
   # writes it, no tenant limits the write. Tables are compared by name, each with the
-  # schema that its relation declares, or else the root relation above it.
+  # database schema that its relation declares, or else the root relation above it. A name
+  # without one is that of the table in any schema.
 
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.SqlName
   alias SelectoUpdato.WriteContract
 
   @type conflict :: %{
@@ -40,11 +42,18 @@ defmodule Selecto.Domain.SharedTables do
     else
       for {domain, path} <- domains,
           {table, field, place} <- tenant_columns(domain),
-          not is_nil(name(field)),
-          mark = marks[table],
+          not is_nil(name(field)) and not is_nil(table),
+          mark = mark(marks, table),
           not is_nil(mark),
           do: conflict(table, mark, path ++ place)
     end
+  end
+
+  defp mark(marks, table) do
+    marks[table] ||
+      Enum.find_value(marks, fn {marked, mark} ->
+        if SqlName.same_table?(marked, table), do: mark
+      end)
   end
 
   defp conflict(table, mark, column) do

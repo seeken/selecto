@@ -816,15 +816,15 @@ defmodule Selecto.TenantNestedQueryTest do
       ]
     end
 
-    test "is paired with a bound root without scope keys, also when another schema shares it" do
+    test "is paired with its root without scope keys, also when another schema shares it" do
       for bridges <- [[links: :org_id], [a_links: nil, links: :org_id]], read <- label_reads() do
         query = %{} |> labelled(bridges) |> read.()
 
-        {sql, _params} = query |> Selecto.with_tenant(1) |> Selecto.to_sql()
-        assert sql =~ ~r/_bridge"?\."?org_id"? = \S+\."?tenant_id/
-
-        {sql, _params} = Selecto.to_sql(query)
-        refute sql =~ "org_id"
+        # Without a tenant as well: a link belongs to the tenant of the row it links.
+        for query <- [Selecto.with_tenant(query, 1), query] do
+          {sql, _params} = Selecto.to_sql(query)
+          assert sql =~ ~r/_bridge"?\."?org_id"? = \S+\."?tenant_id/
+        end
       end
     end
 

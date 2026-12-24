@@ -195,7 +195,9 @@ defmodule SelectoUpdato.WriteContractReuseTest do
 
     test "governs each member as it is governed alone, across operations, tables and tenants" do
       scoped =
-        put_in(domain(), [:writes, :scope], %{tenant: %{required: true, field: :tenant_id}})
+        domain()
+        |> put_in([:source, :tenant_field], :tenant_id)
+        |> put_in([:writes, :scope], %{tenant: %{required: true, field: :tenant_id}})
 
       other = put_in(domain(), [:source, :source_table], "others")
       opts = [context: %{tenant_id: 3}]

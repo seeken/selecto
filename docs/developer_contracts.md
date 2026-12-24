@@ -266,6 +266,9 @@ writes: %{
 }
 ```
 
+The source declares the tenant column of `scope` as its `tenant_field`; otherwise the domain
+does not load.
+
 Keep write metadata declarative. Runtime code should live in Updato adapters or
 host application modules.
 

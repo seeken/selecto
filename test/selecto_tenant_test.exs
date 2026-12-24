@@ -539,28 +539,21 @@ defmodule Selecto.TenantTest do
                attached |> Selecto.apply_tenant_scope() |> Selecto.validate_tenant_scope()
     end
 
-    test "a tenant column that only the write scope names limits reads" do
-      domain =
-        domain()
-        |> update_in([:source], &Map.delete(&1, :tenant_field))
-        |> Map.put(:writes, %{scope: %{tenant: %{required: true, field: :tenant_id}}})
+    test "a tenant column that only the write scope names is refused" do
+      scoped = &Map.put(&1, :writes, %{scope: %{tenant: %{required: true, field: :tenant_id}}})
+      domain = domain() |> update_in([:source], &Map.delete(&1, :tenant_field)) |> scoped.()
+      assert Selecto.Tenant.domain_tenant_field(domain) == nil
 
-      query = Selecto.select(selecto(domain), ["id"])
-      assert Selecto.Tenant.domain_tenant_field(domain) == "tenant_id"
+      assert_raise Selecto.Error, ~r/add "tenant_field": "tenant_id" to source/, fn ->
+        selecto(domain)
+      end
+
+      query = Selecto.select(selecto(scoped.(domain())), ["id"])
 
       for query <- [query, Selecto.filter(query, {:or, [{"tenant_id", "acme"}, {"id", 4}]})] do
         assert {:error, %Selecto.Error{details: %{code: :missing_tenant_scope}}} =
                  Selecto.Tenant.require_read_boundary(query)
       end
-
-      assert {:ok, :not_required} = Selecto.Tenant.tenant_boundary(query, access: :write)
-      {sql, _params} = Selecto.to_sql(query)
-      refute sql =~ "tenant_id"
-
-      # A write takes its tenant from the operation, so a guard needs none.
-      conditions = [{"tenant_id", {:!=, "other"}}, {"tenant_id", {:!=, "third"}}]
-      guard = selecto(Map.put(domain, :required_filters, conditions))
-      assert conditions -- Selecto.query_filters(guard, access: :write) == []
 
       for limited <- [
             Selecto.with_tenant(query, "acme"),
@@ -572,11 +565,6 @@ defmodule Selecto.TenantTest do
         assert "acme" in params
         assert {:ok, _query} = Selecto.Tenant.require_read_boundary(limited)
       end
-
-      missing = put_in(domain, [:writes, :scope, :tenant, :field], :elsewhere)
-      assert Selecto.Tenant.domain_tenant_field(missing) == nil
-      both = put_in(domain, [:source, :tenant_field], :id)
-      assert Selecto.Tenant.domain_tenant_field(both) == "id"
     end
 
     test "a tenant conjunct in the trusted host scope bounds reads and writes" do

@@ -436,8 +436,7 @@ defmodule Selecto.Tenant do
   end
 
   @doc """
-  Return the tenant field of a domain's root, or `nil`: `source.tenant_field`, or else
-  the field of `writes.scope.tenant` where the root has that column.
+  Return the tenant field that a domain's root declares as `source.tenant_field`, or `nil`.
 
   Accepts a Selecto query or a domain map. The field is returned as a string.
   """
@@ -445,22 +444,11 @@ defmodule Selecto.Tenant do
   def domain_tenant_field(%Selecto{domain: domain}), do: domain_tenant_field(domain)
 
   def domain_tenant_field(domain) when is_map(domain) do
-    case source_tenant_field(domain) do
-      nil -> write_scope_field(domain, lenient_get(domain, :source))
-      field -> normalize_field(field)
-    end
+    field = domain |> lenient_get(:source) |> lenient_get(:tenant_field)
+    if field, do: normalize_field(field)
   end
 
   def domain_tenant_field(_domain), do: nil
-
-  defp source_tenant_field(domain),
-    do: domain |> lenient_get(:source) |> lenient_get(:tenant_field)
-
-  # A tenant column that only the write scope names is the root's all the same.
-  defp write_scope_field(domain, source) do
-    field = domain_write_tenant_field(domain)
-    if not is_nil(field) and declares?(source, field), do: field
-  end
 
   @doc false
   # The query's tenant conditions re-expressed on `target_field` of a relation
@@ -919,9 +907,6 @@ defmodule Selecto.Tenant do
           tenant_conjunct?(trusted_host_scope(selecto, opts), field) ->
             {:ok, :host_scope}
 
-          write_contract_decides?(selecto, opts) ->
-            {:ok, :not_required}
-
           true ->
             {:error,
              Selecto.Error.validation_error("Trusted tenant scope is required", %{
@@ -931,11 +916,6 @@ defmodule Selecto.Tenant do
         end
     end
   end
-
-  # Where only the write scope names the tenant column, the write contract says
-  # whether a write needs a tenant.
-  defp write_contract_decides?(selecto, opts),
-    do: opts[:access] == :write and is_nil(source_tenant_field(selecto.domain))
 
   @doc """
   Require the read tenant boundary of `tenant_boundary/2` and AND a trusted
@@ -1432,7 +1412,7 @@ defmodule Selecto.Tenant do
       required_values == [] ->
         :valid
 
-      length(Enum.uniq(required_values)) > 1 and not write_contract_decides?(selecto, opts) ->
+      length(Enum.uniq(required_values)) > 1 ->
         {:invalid, "ambiguous", %{code: :tenant_scope_ambiguous, filter_values: required_values}}
 
       true ->

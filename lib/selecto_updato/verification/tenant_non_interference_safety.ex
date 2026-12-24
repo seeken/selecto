@@ -459,6 +459,7 @@ defmodule SelectoUpdato.Verification.TenantNonInterferenceSafety do
       source: %{
         source_table: relation,
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: fields,
         columns: Map.new(fields, &{&1, %{type: :string}}),
         associations: %{}

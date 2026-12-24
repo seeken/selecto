@@ -116,6 +116,15 @@ defmodule Selecto.SqlName do
       else: "\"" <> String.replace(name, "\"", "\"\"") <> "\""
   end
 
+  @doc false
+  # Whether two table names may be those of one table. A name without its database schema
+  # may stand for the table in any schema.
+  @spec same_table?(String.t(), String.t()) :: boolean()
+  def same_table?(one, other) when is_binary(one) and is_binary(other) do
+    one == other or String.ends_with?(one, "." <> other) or
+      String.ends_with?(other, "." <> one)
+  end
+
   defp tail?(<<char, rest::binary>>)
        when char in ?a..?z or char in ?0..?9 or char == ?_,
        do: tail?(rest)

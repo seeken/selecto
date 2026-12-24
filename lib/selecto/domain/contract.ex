@@ -90,6 +90,7 @@ defmodule Selecto.Domain.Contract do
     |> Kernel.++(Selecto.ComputedOwnerKeys.errors(normalized_domain.domain))
     |> Kernel.++(Selecto.RelatedRowFilter.domain_errors(normalized_domain.domain))
     |> Kernel.++(SharedContract.errors(normalized_domain.domain))
+    |> Kernel.++(Selecto.Domain.Ownership.errors(normalized_domain.domain))
     |> Kernel.++(Selecto.Domain.Synonyms.errors(authored_domain))
     |> Kernel.++(Selecto.PathAliases.errors(authored_domain))
     |> Relations.validate(source, schemas)

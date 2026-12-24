@@ -49,6 +49,9 @@ writes: %{
 }
 ```
 
+The source declares the tenant column of `scope` as its `tenant_field`; otherwise the domain
+does not load.
+
 Validate it before exposing endpoints:
 
 ```elixir

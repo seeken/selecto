@@ -56,6 +56,7 @@ defmodule Selecto.E0RepoPrerequisitesTest do
       source: %{
         source_table: table,
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :tenant_id, :title],
         redact_fields: [],
         columns: %{
@@ -79,6 +80,7 @@ defmodule Selecto.E0RepoPrerequisitesTest do
       source: %{
         source_table: "order_items",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :tenant_id, :order_id, :sku, :quantity],
         redact_fields: [],
         columns: %{
@@ -149,6 +151,7 @@ defmodule Selecto.E0RepoPrerequisitesTest do
         source_table: "orders",
         primary_key: :id,
         readonly: read_only?,
+        tenant_field: :tenant_id,
         fields: [:id, :tenant_id, :status, :version],
         redact_fields: [],
         columns: %{

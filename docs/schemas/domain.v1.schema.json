@@ -526,7 +526,7 @@
         },
         "source_kind": {"description": "'Optional source_kind is :table, :view, or :materialized_view'; describes the source but does not grant or revoke write authority.", "enum": ["table", "view", "materialized_view"]},
         "readonly": {"description": "'Optional readonly is boolean.' Only the explicit writes contract grants write authority; a root source.readonly true refuses every write and action, and on a related schema the flag is descriptive only.", "type": "boolean"},
-        "tenant_field": {"description": "Tenant field of the relation. Used for tenant-aware joins and to derive foreign-key tenant guards (see writes.constraints.foreign_keys).", "$ref": "#/$defs/identifier"},
+        "tenant_field": {"description": "Tenant field of the relation. It limits reads and writes; required where a write setting names a tenant column for the same table. Used for tenant-aware joins and to derive foreign-key tenant guards (see writes.constraints.foreign_keys).", "$ref": "#/$defs/identifier"},
         "redact_fields": {"description": "Fields of this relation redacted from results; overlays union into it.", "type": "array", "items": {"$ref": "#/$defs/identifier"}}
       }
     },
@@ -633,6 +633,7 @@
         "owner_key": {"description": "Key on the owning relation.", "$ref": "#/$defs/identifier"},
         "related_key": {"description": "Key on the target relation.", "$ref": "#/$defs/identifier"},
         "cardinality": {"description": "Runtime query cardinality; also becomes the shorthand relationship cardinality.", "enum": ["one", "many"]},
+        "ownership": {"description": "`owned` or `composition`, which mean the same: each row of the child belongs to the row above it. The association must match the whole primary key of the owning relation: owner_key is a column of it, and any other column is matched by source_scope_key and target_scope_key, or by the tenant_field that both relations declare. An association with a join table (`through`) cannot say it. It grants no write; a relationship of the same name in writes.relationships must not say shared_association or join_association.", "enum": ["owned", "composition"]},
         "where": {
           "description": "Association policy: a non-empty equality map of target field id to a bound scalar, ANDed into the join (runtime association policy accepted by the selecto_mcp loader).",
           "type": "object",
@@ -649,6 +650,8 @@
         "source_scope_key": ["target_scope_key"],
         "target_scope_key": ["source_scope_key"]
       },
+      "if": {"required": ["ownership"]},
+      "then": {"required": ["owner_key"], "not": {"required": ["through"]}},
       "anyOf": [
         {"required": ["queryable"]},
         {
@@ -1188,7 +1191,7 @@
           "required": ["field"],
           "properties": {
             "required": {"description": "Whether tenant scope is required.", "type": "boolean"},
-            "field": {"description": "Known domain field.", "$ref": "#/$defs/fieldPath"},
+            "field": {"description": "Tenant column of the source: the same as `source.tenant_field`, or a second column beside it that limits writes further. Without `source.tenant_field` the domain does not load.", "$ref": "#/$defs/fieldPath"},
             "satisfied_by": {"description": "Consumer-facing sources such as trusted context or a database prefix."}
           }
         },

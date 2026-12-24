@@ -234,6 +234,7 @@ defmodule SelectoUpdato.Verification.PortableCommandSafety do
       source: %{
         source_table: "items",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :tenant_id, :account_id, :name, :quantity],
         columns: %{
           id: %{type: :integer},

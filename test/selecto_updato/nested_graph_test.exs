@@ -499,9 +499,7 @@ defmodule SelectoUpdato.NestedGraphTest do
     assert literal_assignment(row.command, "site_id") == 70
   end
 
-  test "children of a root tenanted only by writes.scope.tenant are bound too" do
-    # order_domain() declares no source.tenant_field;
-    # its tenancy is writes.scope.tenant on tenant_id.
+  test "children without a write scope are bound by the tenant of their root" do
     child = fn fields, write_fields ->
       domain(
         "order_items",
@@ -821,6 +819,7 @@ defmodule SelectoUpdato.NestedGraphTest do
       source: %{
         source_table: relation,
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: fields,
         columns: columns,
         associations: %{}

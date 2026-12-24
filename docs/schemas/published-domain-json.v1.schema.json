@@ -576,6 +576,13 @@
             "many"
           ]
         },
+        "ownership": {
+          "description": "`owned` or `composition`, which mean the same: each row of the child belongs to the row above it. The association must match the whole primary key of the owning relation: owner_key is a column of it, and any other column is matched by source_scope_key and target_scope_key, or by the tenant_field that both relations declare. An association with a join table (`through`) cannot say it. It grants no write; a relationship of the same name in writes.relationships must not say shared_association or join_association.",
+          "enum": [
+            "owned",
+            "composition"
+          ]
+        },
         "where": {
           "description": "Association policy: a non-empty map of target field identifier to a bound scalar, which the field must equal, or to `[\"ne\", [\"field\", other]]`, a target field that it must differ from. ANDed into the join.",
           "type": "object",

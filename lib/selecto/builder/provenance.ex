@@ -225,13 +225,18 @@ defmodule Selecto.Builder.Provenance do
 
   defp secret do
     case :persistent_term.get(@secret, nil) do
-      nil ->
-        value = :crypto.strong_rand_bytes(16)
-        :persistent_term.put(@secret, value)
-        value
+      nil -> :global.trans({@secret, self()}, &first_secret/0, [node()])
+      value -> value
+    end
+  end
 
-      value ->
-        value
+  # Two processes may need the first secret at once, and both have to get the same one:
+  # the filters and selectors of an engine keep it.
+  defp first_secret do
+    with nil <- :persistent_term.get(@secret, nil) do
+      value = :crypto.strong_rand_bytes(16)
+      :persistent_term.put(@secret, value)
+      value
     end
   end
 

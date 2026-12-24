@@ -122,15 +122,30 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
       end
 
       assert {:error, diagnostics} = Selecto.Domain.validate(domain)
-      assert {name, [:invalid_domain]} == {name, Enum.map(diagnostics.errors, & &1.code)}
+
+      # A nested domain is validated by itself too, where its own source declares none.
+      own = if name == "the write scope of a nested domain", do: [:invalid_tenant_field], else: []
+      assert {name, [:invalid_domain | own]} == {name, Enum.map(diagnostics.errors, & &1.code)}
       assert {:error, %{type: :invalid_domain}} = Selecto.Domain.WriteContract.compile(domain)
     end
   end
 
-  test "without the mark each of them loads" do
+  # The write settings of these name a column that a definition of the table lacks.
+  @half_declared [
+    "the write scope",
+    "a nested domain",
+    "the write scope of a nested domain",
+    "two nested domains",
+    "two levels down"
+  ]
+
+  test "without the mark each of them loads once every definition declares the column" do
     for {name, domain, _mark, _column} <- refused() do
       domain = unmark(domain)
       assert {name, []} == {name, SharedTables.conflicts(domain)}
+      errors = Selecto.Domain.DeclaredTenants.errors(domain)
+      assert {name, errors != []} == {name, name in @half_declared}
+      domain = if errors == [], do: domain, else: declare(domain)
       assert %Selecto{} = Selecto.configure!(domain, nil, validate: false)
       assert {:ok, _domain, _diagnostics} = Selecto.Domain.validate(domain)
     end
@@ -165,7 +180,8 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
           # A schema without one has the source's.
           {in_app, nil, true},
           {in_app, "other", false},
-          {marked, "app", false}
+          # A name without one is that of the table in any schema.
+          {marked, "app", true}
         ] do
       domain = put_in(domain, [:schemas], %{rates: tenant.(schema)})
       assert {schema, conflict?} == {schema, SharedTables.conflicts(domain) != []}
@@ -251,6 +267,12 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
     assert {:ok, command, _context} = SelectoUpdato.PortableCommand.compile(bound, options)
     refute inspect(command.predicate) =~ "tenant_id"
   end
+
+  defp declare(%{source_table: "rates"} = relation),
+    do: Map.put(relation, :tenant_field, :tenant_id)
+
+  defp declare(%{} = map), do: Map.new(map, fn {key, value} -> {key, declare(value)} end)
+  defp declare(value), do: value
 
   defp unmark(%{} = map),
     do: for({key, value} <- map, key != :shared, into: %{}, do: {key, unmark(value)})

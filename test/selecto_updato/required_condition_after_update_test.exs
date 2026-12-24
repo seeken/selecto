@@ -117,6 +117,7 @@ defmodule SelectoUpdato.RequiredConditionAfterUpdateTest do
     assert domain |> update() |> trusted.() |> bound() == ["site"]
 
     tenant = put_in(domain.writes.scope[:tenant], %{field: :org, required: true})
+    tenant = put_in(tenant.source[:tenant_field], :org)
     operation = SelectoUpdato.with_tenant(update(tenant), %{tenant_id: "T1"})
     assert bound(operation) == ["org"]
   end

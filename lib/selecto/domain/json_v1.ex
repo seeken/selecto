@@ -18,8 +18,8 @@ defmodule Selecto.Domain.JsonV1 do
   @relation ~w(associations columns fields primary_key readonly redact_fields source_kind
                source_table tenant_field values)
   @source Enum.sort(["fts5_index" | @relation])
-  @association ~w(cardinality conditions field join_strategy owner_key queryable related_key
-                  source_scope_key synonyms target_scope_key through where)
+  @association ~w(cardinality conditions field join_strategy owner_key ownership queryable
+                  related_key source_scope_key synonyms target_scope_key through where)
   @join ~w(alias dimension_key display_fallback display_field fields joins name on source type)
   @through ~w(owner_key related_key source_scope_key table target_key_cast target_scope_key
               through_scope_key where)

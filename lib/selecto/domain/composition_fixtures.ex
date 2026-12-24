@@ -203,6 +203,7 @@ defmodule Selecto.Domain.CompositionFixtures do
       source: %{
         source_table: table,
         primary_key: "id",
+        tenant_field: "tenant_id",
         fields: Map.keys(columns),
         columns: columns
       },
@@ -226,6 +227,7 @@ defmodule Selecto.Domain.CompositionFixtures do
       source: %{
         source_table: table,
         primary_key: "id",
+        tenant_field: "tenant_id",
         fields: Map.keys(columns),
         columns: columns
       },

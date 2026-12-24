@@ -103,6 +103,7 @@ defmodule Selecto.Domain.WriteContract do
   def compile_uncached(input) do
     with {:ok, normalized} <- normalized_domain(input),
          {:ok, writes} <- explicit_writes(normalized),
+         :ok <- validate_ownership(normalized),
          {:ok, operations} <- compile_operations(writes),
          {:ok, fields} <- compile_fields(writes, normalized),
          :ok <- validate_field_masks(fields),
@@ -435,11 +436,21 @@ defmodule Selecto.Domain.WriteContract do
     end
   end
 
+  defp validate_ownership(normalized) do
+    case Selecto.Domain.Ownership.errors(normalized) do
+      [] ->
+        :ok
+
+      [error | _others] ->
+        {:error, Error.new(:invalid_domain, error.message, details: %{path: error.path})}
+    end
+  end
+
   defp compile_shared(normalized) do
     domain = Map.get(normalized, :domain, normalized)
 
     with {:ok, shared?} <- WriteScope.shared(domain),
-         [] <- Selecto.Domain.SharedTables.conflicts(domain) do
+         [] <- Selecto.Domain.DeclaredTenants.errors(domain) do
       {:ok, shared?}
     else
       {:error, message} ->
@@ -449,7 +460,7 @@ defmodule Selecto.Domain.WriteContract do
       [conflict | _others] ->
         {:error,
          Error.new(:invalid_domain, conflict.message,
-           details: Map.take(conflict, [:path, :tenant_path, :relation])
+           details: Map.take(conflict, [:path, :tenant_path, :relation, :code])
          )}
     end
   end

@@ -484,7 +484,7 @@ defmodule Selecto.Domain do
 
       {:error, errors, _document, _warnings} ->
         {:error,
-         Selecto.Error.new(:configuration_error, "Invalid domain document",
+         Selecto.Error.new(:configuration_error, json_load_message(errors),
            code: json_load_error_code(errors),
            details: %{errors: Enum.map(errors, &Map.take(&1, [:code, :path]))}
          )}
@@ -501,6 +501,12 @@ defmodule Selecto.Domain do
   end
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
+
+  # Which line to add for a tenant column that only the write settings name.
+  defp json_load_message(errors) do
+    lines = for %{code: :invalid_tenant_field, message: message} <- errors, do: message
+    Enum.join(["Invalid domain document" | Enum.uniq(lines)], ": ")
+  end
 
   defp json_load_error_code(errors) do
     if Enum.any?(errors, &(Map.get(&1, :reason) == :invalid_json)),

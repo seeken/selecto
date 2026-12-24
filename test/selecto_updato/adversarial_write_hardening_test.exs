@@ -301,6 +301,29 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
       assert guard.tenant_field == "tenant_id" and guard.tenant_value == 7
     end
 
+    test "a reference takes the tenant of its table with and without a database schema" do
+      reference = [:writes, :constraints, :foreign_keys, :project_id, :references, :relation]
+
+      for {name, schema} <- [
+            {"main.projects", %{}},
+            {"main.projects", %{source_schema: "main"}},
+            {"projects", %{source_schema: "main"}}
+          ] do
+        operation =
+          tasks_domain()
+          |> put_in(reference, name)
+          |> update_in([:schemas, :projects], &Map.merge(&1, schema))
+          |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+          |> SelectoUpdato.insert(%{id: 3, project_id: 80, title: "t"})
+
+        assert {:ok, %Command{metadata: %{foreign_key_guards: guards}}, _} =
+                 PortableCommand.compile(operation)
+
+        assert [%{tenant_field: "tenant_id", tenant_value: 7}] =
+                 Enum.filter(guards, &(&1.field == "project_id"))
+      end
+    end
+
     test "self-references use the root tenant and shared references stay unscoped" do
       operation =
         tasks_domain()
@@ -562,6 +585,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
       source: %{
         source_table: "items",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :tenant_id, :name, :code, :owner],
         columns: %{
           id: %{type: :integer},
@@ -625,6 +649,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
       source: %{
         source_table: relation,
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: fields,
         columns: Map.new(fields, &{&1, %{type: :string}}),
         associations: %{}

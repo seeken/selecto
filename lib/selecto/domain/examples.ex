@@ -207,6 +207,7 @@ defmodule Selecto.Domain.Examples do
       source: %{
         source_table: "camp_registrations",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [
           :id,
           :camper_first_name,

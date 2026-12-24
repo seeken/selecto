@@ -857,6 +857,7 @@ defmodule Selecto.WriteProtocolTest do
     accounts = %{
       source_table: "accounts",
       primary_key: :id,
+      tenant_field: :tenant_id,
       fields: [:id, :name, :tenant_id],
       columns: %{id: %{type: :integer}, name: %{type: :string}, tenant_id: %{type: :integer}},
       associations: %{}
@@ -925,6 +926,7 @@ defmodule Selecto.WriteProtocolTest do
       source: %{
         source_table: "items",
         primary_key: :id,
+        tenant_field: :tenant_id,
         fields: [:id, :name, :tenant_id],
         columns: %{id: %{type: :integer}, name: %{type: :string}, tenant_id: %{type: :integer}},
         associations: %{}

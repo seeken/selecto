@@ -12,8 +12,8 @@ defmodule Selecto.TenantRuleTest do
   alias Selecto.Tenant
 
   # Table kinds. `two` has a write-scope column besides its tenant field, and
-  # `swapped` declares the same two the other way around. `written` declares its
-  # tenant for writes only, and `undeclared` has one that its domain does not
+  # `swapped` declares the same two the other way around. `written` names its
+  # tenant for writes as well, and `undeclared` has one that its domain does not
   # declare. The domain of `plain` declares no tenant anywhere, and `sited` and
   # `parent` take the other column of `two` for their tenant field. `named` has a
   # field called like that column, and does not declare it. A row of `org` is a
@@ -44,6 +44,7 @@ defmodule Selecto.TenantRuleTest do
     one: :tenant_id,
     renamed: :org_id,
     two: :tenant_id,
+    written: :tenant_id,
     swapped: :parent_id,
     sited: :parent_id,
     parent: :parent_id,
@@ -279,8 +280,8 @@ defmodule Selecto.TenantRuleTest do
     {:one, 1, :undeclared, {:filter, {"tenant_id", 1}}, :ok, :mixed},
     {:one, 1, :undeclared, [{"tenant_id", 2}], @other, :mixed},
     {:undeclared, [{"tenant_id", 1}], :undeclared, [{"tenant_id", 1}], :ok, :ok},
-    # A tenant declared for writes only does not limit a read of its own, but it
-    # is the tenant of a query inside or beside a limited one.
+    # A tenant that the write scope names too is the tenant of a query inside or
+    # beside a limited one.
     {:one, 1, :written, nil, @missing, :mixed},
     {:one, 1, :written, [{"tenant_id", 1}], :ok, :ok},
     {:one, 1, :written, [{"tenant_id", 2}], @other, :mixed},
@@ -850,8 +851,7 @@ defmodule Selecto.TenantRuleTest do
     assert message.(one, table(:renamed)) =~ ~s("org_id", but)
     assert message.(one, table(:renamed)) =~ "call Selecto.with_tenant/2 on it"
 
-    assert message.(one, table(:written)) =~
-             "call Selecto.Tenant.require_tenant_filter(query, \"tenant_id\", value) on it"
+    assert message.(one, table(:written)) =~ "call Selecto.with_tenant/2 on it"
 
     # A limit would be on a column that holds something else there.
     swapped = message.(limit(table(:two), 1), limit(table(:swapped), 1))

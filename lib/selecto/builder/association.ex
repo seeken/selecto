@@ -162,7 +162,13 @@ defmodule Selecto.Builder.Association do
           source_alias,
           Map.put(relations, :bridge, bridge_relation)
         ) ++
-        bridge_tenant(selecto, through, bridge_relations, bridge_alias, relations[:source]) ++
+        bridge_tenant(
+          selecto,
+          through,
+          bridge_relations,
+          bridge_alias,
+          {source_alias, relations[:source]}
+        ) ++
         policies(
           selecto,
           bridge_alias,
@@ -183,16 +189,51 @@ defmodule Selecto.Builder.Association do
 
   # A bridge table the domain declares as a tenant relation carries the query's
   # tenant like any other, unless authored scope keys already pair its tenant
-  # field with the source's.
-  defp bridge_tenant(selecto, through, bridge_relations, bridge_alias, source) do
-    source_paired? =
-      same_name?(value(through, :source_scope_key), value(source || %{}, :tenant_field))
+  # field with the source's. Without a tenant to carry, its tenant is that of the
+  # row it links, as in a direct association.
+  defp bridge_tenant(selecto, through, bridge_relations, bridge_alias, {_alias, source} = owner) do
+    source_tenant = value(source || %{}, :tenant_field)
+    source_paired? = same_name?(value(through, :source_scope_key), source_tenant)
 
     bridge_relations
-    |> Enum.flat_map(&List.wrap(value(&1, :tenant_field)))
-    |> Enum.uniq_by(&to_string/1)
-    |> Enum.reject(&(source_paired? and same_name?(value(through, :through_scope_key), &1)))
-    |> Enum.flat_map(&carried(selecto, &1, bridge_alias))
+    |> Enum.filter(&value(&1, :tenant_field))
+    |> Enum.uniq_by(&to_string(value(&1, :tenant_field)))
+    |> Enum.reject(
+      &(source_paired? and
+          same_name?(value(through, :through_scope_key), value(&1, :tenant_field)))
+    )
+    |> Enum.flat_map(fn bridge ->
+      field = value(bridge, :tenant_field)
+
+      case carried(selecto, field, bridge_alias) do
+        [] when not is_nil(source_tenant) ->
+          pair_bridge(selecto, {bridge_alias, bridge, field}, owner, source_tenant)
+
+        carried ->
+          carried
+      end
+    end)
+  end
+
+  # In a two-column domain tenants are paired by name, never by position.
+  defp pair_bridge(selecto, {_, _, field} = bridge, {source_alias, source}, source_tenant) do
+    columns = Selecto.Tenant.domain_tenant_columns(selecto)
+
+    cond do
+      length(columns) < 2 or same_name?(field, source_tenant) ->
+        [scope_equality(selecto, bridge, {source_alias, source, source_tenant})]
+
+      to_string(field) in columns and
+          Enum.any?(value(source, :fields) || [], &same_name?(&1, field)) ->
+        [scope_equality(selecto, bridge, {source_alias, source, to_string(field)})]
+
+      true ->
+        raise Selecto.PolicyViolation,
+          type: :missing_tenant_scope,
+          message:
+            "the join table's tenant field #{inspect(to_string(field))} cannot be paired by name " <>
+              "with the tenant columns #{inspect(columns)}"
+    end
   end
 
   defp same_name?(left, right),

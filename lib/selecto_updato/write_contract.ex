@@ -97,6 +97,7 @@ defmodule SelectoUpdato.WriteContract do
         |> validate_operation_shapes(domain)
         |> validate_field_shapes(domain)
         |> validate_relationship_shapes(domain)
+        |> validate_ownership(domain)
         |> validate_validations_shapes(domain)
         |> validate_constraints_shapes(domain)
         |> validate_transitions_shapes(domain)
@@ -730,6 +731,12 @@ defmodule SelectoUpdato.WriteContract do
     end
   end
 
+  defp validate_ownership(errors, domain) do
+    for error <- Selecto.Domain.Ownership.errors(domain),
+        reduce: errors,
+        do: (errors -> [{error.path, error.message} | errors])
+  end
+
   defp validate_relationship_shapes(errors, domain) do
     relationships = domain |> Map.get(:writes, %{}) |> Map.get(:relationships, %{})
     known_relationships = known_relationship_names(domain)
@@ -897,7 +904,7 @@ defmodule SelectoUpdato.WriteContract do
   defp validate_shared(errors, domain) do
     case Selecto.Domain.WriteScope.shared(domain) do
       {:ok, _shared?} ->
-        for conflict <- Selecto.Domain.SharedTables.conflicts(domain),
+        for conflict <- Selecto.Domain.DeclaredTenants.errors(domain),
             reduce: errors,
             do: (errors -> [{conflict.path, conflict.message} | errors])
 

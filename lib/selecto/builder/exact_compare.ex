@@ -51,6 +51,7 @@ defmodule Selecto.Builder.ExactCompare do
   alias Selecto.Builder.SetOperations
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Domain.Contract.ComputedValues
+  alias Selecto.SqlName
 
   @feature :exact_tenant_compare
 
@@ -1290,7 +1291,7 @@ defmodule Selecto.Builder.ExactCompare do
   # Each of them: several may declare the same table, with other tenant fields.
   def relations_for_table(domain, table) when is_map(domain) and not is_nil(table) do
     table = to_string(table)
-    domain |> relations() |> Enum.filter(&(to_string(get(&1, :source_table) || "") == table))
+    domain |> relations() |> Enum.filter(&SqlName.same_table?(table_name(&1), table))
   end
 
   def relations_for_table(_domain, _table), do: []
@@ -1300,21 +1301,22 @@ defmodule Selecto.Builder.ExactCompare do
   # without a schema, which a relation may give.
   def bridge_relations(domain, table) do
     {same, others} =
-      domain |> relations() |> Enum.split_with(&(to_string(get(&1, :source_table)) == table))
+      domain |> relations() |> Enum.split_with(&(table_name(&1) == table))
 
-    same ++
-      Enum.filter(others, &String.ends_with?(to_string(get(&1, :source_table)), "." <> table))
+    same ++ Enum.filter(others, &SqlName.same_table?(table_name(&1), table))
   end
 
   @doc false
   # The tenant fields the domain's relations stored in `table` declare.
   def table_tenant_fields(%{domain: domain}, table) do
     for relation <- relations(domain),
-        to_string(get(relation, :source_table) || "") == to_string(table),
+        SqlName.same_table?(table_name(relation), to_string(table)),
         field = get(relation, :tenant_field),
         uniq: true,
         do: to_string(field)
   end
+
+  defp table_name(relation), do: to_string(get(relation, :source_table) || "")
 
   defp relations(domain) do
     schemas = get(domain, :schemas)

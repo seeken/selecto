@@ -8,6 +8,7 @@ defmodule SelectoUpdato.PortableCommand do
   alias Selecto.Domain.Redaction
   alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.Domain.WriteContract
+  alias Selecto.SqlName
   alias Selecto.Tenant.Scope
   alias Selecto.Write.{AssociationRows, Command, RecordRequest, SharedContract}
 
@@ -3137,7 +3138,7 @@ defmodule SelectoUpdato.PortableCommand do
   # relation that declares `tenant_field`.
   defp referenced_tenant_field(domain, contract, references) do
     relation = to_string(spec_value(references, :relation))
-    candidates = referenced_relations(domain, contract, relation)
+    candidates = referenced_relations(domain, contract, relation, &SqlName.same_table?/2)
 
     case Core.fetch_key(references, :tenant_field) do
       {:ok, value} when value in [false, nil] ->
@@ -3171,9 +3172,10 @@ defmodule SelectoUpdato.PortableCommand do
        else: {:error, :unknown_foreign_key_tenant_field}
   end
 
-  defp referenced_relations(domain, contract, relation) do
+  # The tenant of a table is looked for under its name with and without a schema.
+  defp referenced_relations(domain, contract, relation, same? \\ &==/2) do
     root =
-      if relation_name?(contract.source, nil, relation) do
+      if relation_name?(contract.source, nil, relation, same?) do
         root_tenant =
           get_in(contract.scope, [:tenant, :field]) ||
             Core.map_value(contract.source, :tenant_field)
@@ -3188,7 +3190,7 @@ defmodule SelectoUpdato.PortableCommand do
         schemas when is_map(schemas) ->
           schemas
           |> Enum.filter(fn {key, schema} ->
-            is_map(schema) and relation_name?(schema, key, relation)
+            is_map(schema) and relation_name?(schema, key, relation, same?)
           end)
           |> Enum.map(fn {_key, schema} -> {schema, Core.map_value(schema, :tenant_field)} end)
 
@@ -3241,7 +3243,7 @@ defmodule SelectoUpdato.PortableCommand do
   # A reference names a physical relation, so a schema matches by its table,
   # or by that table in its declared schema; a schema key stands in only for a
   # schema that declares no table.
-  defp relation_name?(relation, key, name) do
+  defp relation_name?(relation, key, name, same? \\ &==/2) do
     case Enum.reject(
            [Core.map_value(relation, :source_table), Core.map_value(relation, :table)],
            &is_nil/1
@@ -3250,8 +3252,8 @@ defmodule SelectoUpdato.PortableCommand do
         not is_nil(key) and to_string(key) == name
 
       tables ->
-        Enum.any?(tables, &(to_string(&1) == name)) or
-          to_string(SelectoUpdato.WriteContract.relation_name(relation)) == name
+        Enum.any?(tables, &same?.(to_string(&1), name)) or
+          same?.(to_string(SelectoUpdato.WriteContract.relation_name(relation)), name)
     end
   end
 

@@ -117,7 +117,7 @@ defmodule Selecto.Configuration do
     domain =
       domain
       |> Selecto.Extensions.merge_domain_extensions(extension_specs)
-      |> then(&if(extension_specs == [], do: &1, else: validate_shared_tables!(&1)))
+      |> then(&if(extension_specs == [], do: &1, else: validate_relations!(&1)))
 
     if domain_ref do
       # Registry validation already runs both Selecto.Domain.validate and
@@ -217,7 +217,7 @@ defmodule Selecto.Configuration do
     domain
     |> runtime_form!()
     |> validate_tenant_requirement!()
-    |> validate_shared_tables!()
+    |> validate_relations!()
     |> expand_computed_shorthand!()
   end
 
@@ -238,9 +238,11 @@ defmodule Selecto.Configuration do
   defp validate_tenant_requirement!(domain), do: domain
 
   # Whatever :validate says: the mark lets a write through without its tenant, so a
-  # table that has a tenant column may not carry it.
-  defp validate_shared_tables!(domain) do
-    case Selecto.Domain.SharedTables.conflicts(domain) do
+  # table that has a tenant column may not carry it. Reads go by the tenant column of the
+  # table's own definition, so what the write settings name has to stand there.
+  # Nor may an association own rows that its declaration does not tie to one parent.
+  defp validate_relations!(domain) do
+    case Selecto.Domain.DeclaredTenants.errors(domain) ++ Selecto.Domain.Ownership.errors(domain) do
       [] ->
         domain
 

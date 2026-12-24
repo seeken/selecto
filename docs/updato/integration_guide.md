@@ -24,6 +24,7 @@ grant policy.
 
 ```elixir
 source: %{
+  tenant_field: :tenant_id,
   columns: %{
     tenant_id: %{type: :integer, write: %{insertable: true, immutable: true}},
     external_id: %{type: :string, write: %{insertable: true, immutable: true}},

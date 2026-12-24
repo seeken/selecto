@@ -445,6 +445,31 @@ domain declares it as a [path alias](#path-aliases). Bounded self-joins do not c
 a schema. Generated aliases for repeated names are short and avoid declared
 join IDs, independently of public path lengths.
 
+An association may say `ownership: :owned`, or `:composition`, which means the same:
+each row of the child belongs to the row above it, as an order's lines do.
+
+```elixir
+lines: %{
+  queryable: :lines,
+  owner_key: :id,
+  related_key: :order_id,
+  cardinality: :many,
+  ownership: :owned
+}
+```
+
+The association has to match the whole primary key of the relation that declares it. The
+`owner_key` is a column of that key, and any other column of it is matched by
+`source_scope_key` and `target_scope_key`, or by the tenant pair that Selecto adds where
+both relations declare a `tenant_field`. Orders with the key `[:tenant_id, :id]` so own
+lines with `tenant_id` and `order_id`, but not lines without a tenant column, whose
+`order_id` does not name one order. An association with a join table (`through`) cannot
+be owned. Any other value, also `nil`, is refused. The word grants no write:
+`writes.relationships` alone does that. If the relationship of the same name says that
+the rows are shared (`:shared_association` or `:join_association`), the domain
+contradicts itself. Each of these is `:invalid_domain`, with the path, when the domain
+loads.
+
 An association's `where` map applies to both flat joins and correlated
 collections. Values normally declare bound scalar equality. A value
 `{:ne, {:field, :parent_id}}` compares the map key's target-local column with
@@ -1415,9 +1440,11 @@ the compatibility spelling `writes.scopes`). It is a map with an optional
 boolean `required` flag and a `field` that MUST resolve to a known domain field.
 Consumer-facing metadata may declare `satisfied_by` sources such as trusted
 context or a database prefix. A required tenant scope is server-owned policy:
-clients MUST NOT be permitted to replace the trusted tenant value. Where the source
-declares no `tenant_field`, this `field`, if the source has it, is the tenant column of
-its reads too. It says nothing about joined relations.
+clients MUST NOT be permitted to replace the trusted tenant value. The source MUST declare
+its `tenant_field`; otherwise the domain is `invalid_tenant_field`. Reads go by
+`tenant_field` alone. It is the same column as `field`, except in a source with a second one,
+such as a site: there `field` names the second, which the source MUST list, and it limits
+writes further.
 
 `writes.scope.may_leave` is a non-empty list of distinct fields of the source. An
 updated row MUST still meet every required condition, except a conjunct that reads
@@ -1451,6 +1478,11 @@ A relationship may declare a stable non-empty `path_id`, `target`,
 child `relationships`. A nested `domain` MUST itself be a map. Physical keys and
 database foreign keys provide provenance only; they never grant ownership,
 write authority, tenant inheritance, or delete authority.
+
+A relationship's `tenant_field`, and the `source.tenant_field` and `writes.scope.tenant` of
+its nested `domain`, name the tenant column of the child. Every `source` and schema over
+that table MUST declare the same column as its `tenant_field`; otherwise the domain is
+`invalid_tenant_field`. See [tenant scope](tenant_scope.md).
 
 The optional `read` map accepts:
 
@@ -1701,6 +1733,7 @@ Updato and database adapters.
 ```elixir
 %{
   source: %{
+    tenant_field: :tenant_id,
     columns: %{
       id: %{type: :integer, write: %{server_managed: true}},
       tenant_id: %{
