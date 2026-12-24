@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed: a new parent whose key the database gives can have children under a `unique_by`
+  that names the parent key. The write was refused with `:required_data_rule_pending`.
+- Fixed: a `temporal_delta` with `otherwise: "now"`, or between a stored time and the
+  current one, works on SQLite, MySQL and MariaDB. It was refused with
+  `:unsupported_feature`, because those databases have no time zones to convert to.
 - Security, breaking: an upsert follows the data rules that name `insert`, `update` or
   `upsert`, and those that name no operation, whether or not the row exists. That goes for
   input, candidate, transaction and evidence rules, for their conditions and normalizers,

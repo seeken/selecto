@@ -2726,7 +2726,7 @@ defmodule Selecto.Builder.Sql.Select do
 
     if mode == :elapsed or (:zoned in kinds and not Selecto.ReadClock.calendar_context?(selecto)) do
       Enum.zip_with(kinds, parts, fn
-        :zoneless, sql -> Instant.from_utc(selecto, sql)
+        :zoneless, sql -> Instant.convert(selecto, sql, :zoneless, :zoned)
         _kind, sql -> sql
       end)
     else

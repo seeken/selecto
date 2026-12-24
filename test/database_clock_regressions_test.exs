@@ -300,6 +300,51 @@ defmodule Selecto.DatabaseClockRegressionsTest do
     def supports?(_), do: false
   end
 
+  # It has no time zones, and so no conversion for `calendar_bound`.
+  defmodule ZonelessDialect do
+    def render_computed_value(%{operation: :hours_between, expression: [a, b]}, _),
+      do: {:ok, ["hours(", a, ", ", b, ")"]}
+
+    def render_computed_value(%{operation: :calendar_bound}, _),
+      do: {:error, Selecto.Error.validation_error("unsupported computed value")}
+
+    def render_computed_value(%{expression: value}, _), do: {:ok, [value]}
+
+    def render_datetime_operation(_, _),
+      do: {:error, Selecto.Error.validation_error("unsupported datetime conversion")}
+  end
+
+  defmodule ZonelessAdapter do
+    defdelegate connect(connection), to: TimedAdapter
+    defdelegate placeholder(index), to: TimedAdapter
+    defdelegate quote_identifier(field), to: TimedAdapter
+    def name, do: :sqlite
+    def dialect, do: ZonelessDialect
+    def supports?(_), do: false
+  end
+
+  test "a database without time zones takes the current time for a missing end" do
+    domain = put_in(@domain.source.fields, [:id, :started, :ended, :hours])
+    hours = %{kind: :temporal_delta, from: "started", to: "ended", unit: "hour", otherwise: "now"}
+
+    domain =
+      put_in(domain.source.columns, %{
+        id: %{type: :integer},
+        started: %{type: :utc_datetime},
+        ended: %{type: :utc_datetime},
+        hours: %{type: :decimal, computed: hours}
+      })
+
+    query =
+      Selecto.configure!(domain, :compile_only, adapter: ZonelessAdapter)
+      |> Selecto.select(["hours"])
+      |> Selecto.as_of("2026-03-15")
+
+    {sql, _params} = Selecto.to_sql(query)
+    assert sql =~ "COALESCE("
+    refute sql =~ "AT TIME ZONE"
+  end
+
   test "DuckDB calendar ages localize UTC instants without requesting zoned formatting" do
     domain = put_in(@domain.source.fields, [:id, :started, :age])
 

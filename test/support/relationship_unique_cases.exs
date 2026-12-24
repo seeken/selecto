@@ -53,6 +53,10 @@ defmodule SelectoTest.RelationshipUniqueCases do
       {"an insert of different names", name, {:insert, [%{name: "a"}, %{name: "b"}]}, :ok},
       {"an insert of one name twice", name, {:insert, [%{name: "a"}, %{name: "a"}]}, :refused},
       {"an insert with a name of another parent", name, {:insert, [%{name: "a"}]}, :ok},
+      {"new names below a parent whose key the database gives", [[:order_id, :name]],
+       {:generated, [%{name: "a"}, %{name: "b"}]}, :ok},
+      {"one name twice below a parent whose key the database gives", [[:order_id, :name]],
+       {:generated, [%{name: "a"}, %{name: "a"}]}, :refused},
       {"an insert of an upsert twice", name, {:upsert_new, [%{name: "a"}, %{name: "a"}]},
        :refused},
       {"an added row with a stored name", name, {:update, %{create: [%{name: "c"}]}}, :refused},
@@ -195,6 +199,9 @@ defmodule SelectoTest.RelationshipUniqueCases do
         :insert ->
           SelectoUpdato.insert(start, new)
 
+        :generated ->
+          SelectoUpdato.insert(start, Map.delete(new, "id"))
+
         :upsert_new ->
           start |> SelectoUpdato.upsert(new) |> SelectoUpdato.conflict_target([:tenant_id, :id])
 
@@ -249,7 +256,7 @@ defmodule SelectoTest.RelationshipUniqueCases do
     modes =
       case way do
         :append -> [:append_only]
-        way when way in [:insert, :upsert_new, :sync, :keep] -> [:full_set]
+        way when way in [:insert, :generated, :upsert_new, :sync, :keep] -> [:full_set]
         _delta -> [:delta]
       end
 

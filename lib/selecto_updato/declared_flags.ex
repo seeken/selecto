@@ -442,6 +442,9 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   # A stored value and a given one that the column holds as the same value are one
   # value here. Text of a number or a time that cannot be read as one is unknown.
+  # The key that a new parent will get is not known yet and stands for itself.
+  defp typed_unique_value({:ok, :generated_parent} = key, _type), do: key
+
   defp typed_unique_value({:ok, value}, type)
        when type in [:decimal, :numeric, :integer, :bigint, :float] or
               type in ["decimal", "numeric", "integer", "bigint", "float"] do
