@@ -68,6 +68,7 @@ defmodule SelectoUpdato.PortableCommand do
       :record_state_ownership,
       :record_state_request,
       :candidate_parent_command,
+      :collection_rule_operation,
       :collection_field_types,
       :collection_parent_field_types,
       :collection_scope_predicate,

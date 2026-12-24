@@ -6,7 +6,7 @@ defmodule Selecto.Rule.Evaluator do
   as obligations until a host supplies the corresponding authoritative stage.
   """
 
-  alias Selecto.Rule.{Budget, CompiledPlan, Contract, FastEvaluator, Pattern, Result}
+  alias Selecto.Rule.{Budget, CompiledPlan, Contract, FastEvaluator, Pattern, Result, Selection}
 
   @missing :__selecto_rule_missing__
   @messages %{
@@ -218,11 +218,10 @@ defmodule Selecto.Rule.Evaluator do
   end
 
   defp applies?(binding, scope, opts) do
-    operation = opts |> Keyword.get(:operation) |> maybe_string()
     action = opts |> Keyword.get(:action) |> maybe_string()
 
     binding.stage == scope and
-      (binding.operations == [] or operation in binding.operations) and
+      Selection.applies?(binding, Keyword.get(opts, :operation)) and
       (is_nil(binding.subject[:action]) or binding.subject.action == action)
   end
 

@@ -2,7 +2,7 @@ defmodule Selecto.Rule.CompiledPlan do
   @moduledoc false
 
   alias Selecto.Analytics.Native
-  alias Selecto.Rule.{Budget, Pattern}
+  alias Selecto.Rule.{Budget, Pattern, Selection}
 
   @scopes ~w(input action_input candidate transaction evidence)
   @operations [nil, "insert", "update", "delete", "upsert"]
@@ -120,7 +120,7 @@ defmodule Selecto.Rule.CompiledPlan do
   end
 
   defp matches_scope_op?(cb, scope, op) do
-    cb.stage == scope and (cb.operations == [] or op in cb.operations)
+    cb.stage == scope and Selection.applies?(cb, op)
   end
 
   defp build_norm_locs(compiled_bindings) do

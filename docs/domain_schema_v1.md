@@ -1268,6 +1268,23 @@ structured outcomes. Required transaction and evidence bindings remain pending
 unless the caller explicitly supplies that authoritative stage. A pending
 result is not permission to execute a write.
 
+### Rules for an upsert
+
+A binding applies to the operations that it names, and to every operation when it
+names none. An upsert can insert or update, so it follows the bindings that name
+`insert`, `update` or `upsert`, whether or not the row exists. A binding that
+names only `delete` does not apply. Each binding runs once, with its condition
+and its normalizer, also when it names several operations. An `action_input`
+binding applies only to the operation that it names.
+
+An upsert is refused before anything is written where such a binding cannot be
+checked; it is never left out. This includes, with `required_data_rule_pending`:
+
+- a `candidate` normalizer that changes the conflict target or another field that
+  the upsert does not update, when the row exists;
+- an `input` normalizer that changes the conflict target of a nested upsert, when a
+  stored child has the submitted key. Submit such a key in its normalized form.
+
 ### Candidate rules for nested writes
 
 A `candidate` binding whose subject begins with a writable relationship path
@@ -1317,7 +1334,7 @@ with `FOR UPDATE`; Updato merges those stored values with normalized submitted
 assignments before evaluating the final candidate. A missing, ambiguous,
 incomplete, or unprotected record state rejects the write.
 
-An upsert whose required binding reaches candidate, transaction, or evidence
+An upsert with an applicable binding on candidate, transaction, or evidence
 state rejects with `upsert_rule_strategy_unsupported` until its adapter exposes
 a branch-aware protected-state strategy. Treating every upsert as an insert
 would allow the conflict-update branch to bypass final-state rules.

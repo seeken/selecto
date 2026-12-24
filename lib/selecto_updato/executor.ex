@@ -447,7 +447,7 @@ defmodule SelectoUpdato.Executor do
             child = Map.get(relationship, :domain, Map.get(relationship, "domain"))
 
             is_map(child) and
-              Enum.any?([:insert, :update, :delete], &required_domain_rules?(child, &1))
+              Enum.any?([:upsert, :delete], &required_domain_rules?(child, &1))
           end)
 
       _ ->

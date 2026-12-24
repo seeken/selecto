@@ -1,6 +1,8 @@
 defmodule SelectoUpdato.StorageDependencies do
   @moduledoc false
 
+  alias Selecto.Rule.Selection
+
   # Prospective availability is independent of enforcement and applicability.
   # Collect every consumed branch before evaluating conditions or logical tests.
   def storage?(rules, operation), do: active_bindings(rules, operation) != []
@@ -38,7 +40,7 @@ defmodule SelectoUpdato.StorageDependencies do
   defp active_bindings(rules, operation) do
     Enum.filter(rules.bindings, fn {_id, binding} ->
       binding.stage in ["candidate", "transaction", "evidence"] and
-        (binding.operations == [] or to_string(operation) in binding.operations)
+        Selection.applies?(binding, operation)
     end)
   end
 

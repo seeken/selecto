@@ -152,7 +152,8 @@ commit or roll back while the protection is still held. If that strategy is
 not available, the operation fails closed; `required_data_rule_pending` is not
 permission to dispatch.
 
-An upsert has two possible branches. When a required rule needs candidate,
+An upsert has two possible branches and follows the rules that name `insert`,
+`update` or `upsert`, whichever branch it takes. When a rule needs candidate,
 transaction, or evidence state, the adapter must provide a branch-aware
 protected-state strategy. Treating the request as an insert check would let an
 existing-row conflict branch bypass final-state rules, so unsupported adapters

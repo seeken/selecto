@@ -95,6 +95,7 @@ defmodule SelectoUpdato.NestedGraph do
            opts
            |> Keyword.put(:context, context)
            |> Keyword.put(:candidate_parent_command, root_command)
+           |> Keyword.put(:collection_rule_operation, operation.type)
            |> Keyword.put(:collection_parent_field_types, field_types(contract))
            |> Keyword.put(
              :graph_root_tenant,
@@ -273,13 +274,14 @@ defmodule SelectoUpdato.NestedGraph do
          opts
        ) do
     submitted = MapSet.new(Map.keys(payload), &to_string/1)
+    rule_operation = Keyword.fetch!(opts, :collection_rule_operation)
 
     Enum.reduce_while(contract.relationships, :ok, fn {name, spec}, :ok ->
       # Bounds describe the collection of a retained parent. Deleting that
       # parent does not mutate its omitted descendants into an empty candidate.
       # Explicitly applicable rule bindings still follow their operation masks.
       if ((operation != :delete and SelectoUpdato.DeclaredFlags.collection?(spec)) or
-            SelectoUpdato.RuleValidation.relationship_rules?(contract, name, operation)) and
+            SelectoUpdato.RuleValidation.relationship_rules?(contract, name, rule_operation)) and
            not MapSet.member?(submitted, to_string(name)) do
         result =
           with {:ok, domain, child_contract, limits} <- child_domain(spec, opts, path),
@@ -591,7 +593,11 @@ defmodule SelectoUpdato.NestedGraph do
               target = op.conflict_target
               given = Map.new(entry.attrs, fn {field, value} -> {to_string(field), value} end)
               attrs = bound |> Map.merge(given) |> Map.put(to_string(child_key), owner)
-              entry = Map.put(entry, :conflict_target, stated_target(target, given, bound))
+
+              entry =
+                entry
+                |> Map.put(:conflict_target, stated_target(target, given, bound))
+                |> Map.put(:sought_key, Map.take(given, Enum.map(target, &to_string/1)))
 
               matches =
                 Enum.filter(state.rows, fn row ->
@@ -803,6 +809,8 @@ defmodule SelectoUpdato.NestedGraph do
       with :ok <- validate_nested_entry(attrs, row_path),
            :ok <- reject_generated_field(attrs, child_key, row_path),
            {:ok, flat_payload, nested_payload} <- split_payload(attrs, child_contract),
+           :ok <-
+             SelectoUpdato.RuleValidation.keep_sought_key(entry, child_contract, flat_payload),
            {:ok, child_operation} <-
              child_operation(
                child_domain,
@@ -859,7 +867,11 @@ defmodule SelectoUpdato.NestedGraph do
             (command.operation == :update and
                SelectoUpdato.RuleValidation.requires_record_state?(:update, child_contract))
 
-        nested_row = {row_id, row_path, command.operation, nested_payload, command, held?}
+        # The command does what an upsert came down to. The rules are still those of
+        # the upsert.
+        rule_operation = if semantic_operation == :upsert, do: :upsert, else: command.operation
+
+        nested_row = {row_id, row_path, rule_operation, nested_payload, command, held?}
         {:cont, {:ok, rows ++ [{row, nested_row}]}}
       else
         {:error, %Error{} = error} ->
@@ -870,14 +882,15 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp compile_descendants(nested_by_row, child_domain, child_contract, node_id, opts, depth) do
     Enum.reduce_while(nested_by_row, {:ok, []}, fn
-      {_row_id, _row_path, _operation, nested, _command, _held?}, {:ok, nodes}
+      {_row_id, _row_path, _rule_operation, nested, _command, _held?}, {:ok, nodes}
       when map_size(nested) == 0 and map_size(child_contract.relationships) == 0 ->
         {:cont, {:ok, nodes}}
 
-      {row_id, row_path, operation, nested, command, held?}, {:ok, nodes} ->
+      {row_id, row_path, rule_operation, nested, command, held?}, {:ok, nodes} ->
         nested_opts =
           opts
           |> Keyword.put(:candidate_parent_command, command)
+          |> Keyword.put(:collection_rule_operation, rule_operation)
           |> Keyword.put(:collection_parent_field_types, field_types(child_contract))
 
         with {:ok, parent_key} <- primary_key(child_domain),
@@ -887,7 +900,7 @@ defmodule SelectoUpdato.NestedGraph do
                  child_domain,
                  child_contract,
                  nested,
-                 operation,
+                 command.operation,
                  {node_id, row_id, parent_key},
                  row_path,
                  nested_opts,

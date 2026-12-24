@@ -39,8 +39,10 @@ not_null rejects both; nonblank requires nonblank text.
 
 Write fields default to candidate stage, insert/update/upsert, required
 enforcement and version 1. Action inputs default to action_input and the
-action's execution.operation, including delete. An operation mask that can
-never apply refuses with rule_never_applies. Default IDs are field.check or
+action's execution.operation, including delete. A write-field rule with
+`on: ["insert"]` or `on: ["update"]` also applies to an upsert, which can do
+either. An operation mask that can never apply refuses with
+rule_never_applies. Default IDs are field.check or
 action.input.check; repeating a check needs an explicit unique string id.
 
 Normalizers are trim, uppercase, lowercase, nfc, line_endings, empty_to_null.

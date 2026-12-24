@@ -12,25 +12,13 @@ defmodule Selecto.Rule.ProtocolFixtureTest do
     cases_fixture = read_json("baseline.cases.json")
     assert {:ok, contract} = Contract.compile(domain(contract_fixture))
 
-    for fixture <- cases_fixture["cases"] do
-      opts =
-        [operation: fixture["operation"]]
-        |> maybe_put(:action, fixture["action"])
-        |> maybe_put(:authoritative_stage, fixture["authoritative_stage"])
+    for fixture <- cases_fixture["cases"], do: assert_case(contract, fixture)
+  end
 
-      result = Evaluator.evaluate(contract, fixture["stage"], fixture["subject"], opts)
-      expected = fixture["expected"]
-
-      assert to_string(result.disposition) == expected["state"], fixture["id"]
-
-      if expected["code"] do
-        assert Enum.any?(result.outcomes, &(to_string(&1.code) == expected["code"])),
-               fixture["id"]
-      end
-
-      if Map.has_key?(expected, "normalized") do
-        assert result.values == expected["normalized"], fixture["id"]
-      end
+  test "Elixir matches the normative upsert corpus" do
+    for fixture <- read_json("upsert.cases.json")["cases"] do
+      assert {:ok, contract} = Contract.compile(domain(fixture["contract"])), fixture["id"]
+      assert_case(contract, fixture)
     end
   end
 
@@ -53,8 +41,32 @@ defmodule Selecto.Rule.ProtocolFixtureTest do
     assert Contract.project(contract) == compiled
   end
 
+  # With the plan that is made when the contract is compiled, and without it.
+  defp assert_case(contract, fixture) do
+    opts =
+      [operation: fixture["operation"]]
+      |> maybe_put(:action, fixture["action"])
+      |> maybe_put(:authoritative_stage, fixture["authoritative_stage"])
+
+    for contract <- [contract, %{contract | compiled: nil}] do
+      result = Evaluator.evaluate(contract, fixture["stage"], fixture["subject"], opts)
+      expected = fixture["expected"]
+
+      assert to_string(result.disposition) == expected["state"], fixture["id"]
+
+      if expected["code"] do
+        assert Enum.any?(result.outcomes, &(to_string(&1.code) == expected["code"])),
+               fixture["id"]
+      end
+
+      if Map.has_key?(expected, "normalized") do
+        assert result.values == expected["normalized"], fixture["id"]
+      end
+    end
+  end
+
   defp domain(rules) do
-    fields = ~w(id quantity reference selected items verdict)
+    fields = ~w(id code quantity reference selected items verdict)
 
     types = %{
       "quantity" => :integer,

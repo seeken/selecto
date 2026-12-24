@@ -2,7 +2,7 @@ defmodule SelectoUpdato.RuleValidation do
   @moduledoc false
 
   alias Selecto.Domain.WriteContract
-  alias Selecto.Rule.{Contract, Evaluator, Legacy}
+  alias Selecto.Rule.{Contract, Evaluator, Legacy, Selection}
 
   alias Selecto.Write.{
     RecordState,
@@ -44,7 +44,7 @@ defmodule SelectoUpdato.RuleValidation do
       input_rules? =
         Enum.any?(rules.bindings, fn {_id, binding} ->
           binding.stage == "input" and
-            (binding.operations == [] or Atom.to_string(operation) in binding.operations)
+            Selection.applies?(binding, operation)
         end)
 
       if expressions? and input_rules? do
@@ -56,6 +56,26 @@ defmodule SelectoUpdato.RuleValidation do
       end
     end
   end
+
+  # The stored child of an upsert is found by the key as submitted, before the rules
+  # of the child run. If they make another key of it, they would check the row of that
+  # key, and the write would change the row that was found.
+  @doc false
+  def keep_sought_key(%{owned_prior: prior, sought_key: sought}, contract, values)
+      when not is_nil(prior) do
+    case validate_input(:upsert, contract, values) do
+      {:ok, normalized} ->
+        if Map.take(normalized, Map.keys(sought)) === sought,
+          do: :ok,
+          else: mutation_pending("A normalizer cannot change the key by which a child was found")
+
+      # The child's own compile gives this error with its path.
+      {:error, _} ->
+        :ok
+    end
+  end
+
+  def keep_sought_key(_entry, _contract, _values), do: :ok
 
   # The portable compiler validates original INPUT before it creates assignments.
   # Keep the storage stage separate so those normalizers cannot run a second time.
@@ -339,7 +359,7 @@ defmodule SelectoUpdato.RuleValidation do
 
     Enum.any?(rules.bindings, fn {_id, binding} ->
       binding.stage in ["candidate", "transaction", "evidence"] and
-        (binding.operations == [] or Atom.to_string(operation) in binding.operations)
+        Selection.applies?(binding, operation)
     end)
   end
 
@@ -355,7 +375,7 @@ defmodule SelectoUpdato.RuleValidation do
       native = Map.get(binding, :native_constraint)
 
       if binding.enforcement == "required" and is_map(native) and
-           (binding.operations == [] or Atom.to_string(operation) in binding.operations) do
+           Selection.applies?(binding, operation) do
         [
           %{
             binding_id: binding_id,
@@ -428,7 +448,7 @@ defmodule SelectoUpdato.RuleValidation do
     contract.rules.bindings
     |> Enum.filter(fn {_id, binding} ->
       binding.stage in ["candidate", "transaction", "evidence"] and
-        (binding.operations == [] or Atom.to_string(operation) in binding.operations)
+        Selection.applies?(binding, operation)
     end)
     |> Enum.map(fn {id, binding} -> %{binding_id: id, stage: binding.stage} end)
   end
@@ -524,20 +544,24 @@ defmodule SelectoUpdato.RuleValidation do
     relationship = to_string(relationship)
     rules = rules_for_relationship(contract, relationship)
 
+    # `operation` is what the write does to the parent. An upsert that is known to
+    # insert or to update it still follows the rules of an upsert.
+    rule_operation = Keyword.fetch!(opts, :collection_rule_operation)
+
     opts =
       Keyword.put(
         opts,
         :rule_candidate_dependency_fields,
         StorageDependencies.collection_fields(
           rules,
-          operation,
+          rule_operation,
           relationship,
           Map.keys(Keyword.get(opts, :collection_field_types, %{}))
         )
       )
 
     opts =
-      if StorageDependencies.storage?(rules, operation),
+      if StorageDependencies.storage?(rules, rule_operation),
         do: opts,
         else: Keyword.put(opts, :native_rule_candidate?, false)
 
@@ -548,7 +572,7 @@ defmodule SelectoUpdato.RuleValidation do
       submitted = Enum.map(active, fn {_index, entry} -> entry.attrs end)
       input_values = %{relationship => submitted}
 
-      with input <- Evaluator.evaluate(rules, :input, input_values, operation: operation),
+      with input <- Evaluator.evaluate(rules, :input, input_values, operation: rule_operation),
            {:ok, input_values} <- accept_nested(input, path),
            {:ok, candidate_rows, source} <-
              complete_candidate(
@@ -570,7 +594,7 @@ defmodule SelectoUpdato.RuleValidation do
              project_collection_rows(operation, candidate_rows, child_relation, opts),
            candidate_values = %{relationship => candidate_rows},
            candidate <-
-             Evaluator.evaluate(rules, :candidate, candidate_values, operation: operation),
+             Evaluator.evaluate(rules, :candidate, candidate_values, operation: rule_operation),
            {:ok, candidate_values} <- accept_nested(candidate, path),
            :ok <-
              stable_hydrated_normalization(
@@ -586,7 +610,7 @@ defmodule SelectoUpdato.RuleValidation do
                opts
              ),
            :ok <- stable_normalization(Map.fetch!(candidate_values, relationship), stored_rows),
-           :ok <- reject_nested_obligations(rules, operation, candidate_values, path),
+           :ok <- reject_nested_obligations(rules, rule_operation, candidate_values, path),
            {:ok, normalized} <-
              normalized_submitted(
                source,
@@ -818,7 +842,7 @@ defmodule SelectoUpdato.RuleValidation do
     rules = rules_for_relationship(contract, to_string(relationship))
 
     Enum.any?(rules.bindings, fn {_id, binding} ->
-      binding.operations == [] or to_string(operation) in binding.operations
+      Selection.applies?(binding, operation)
     end)
   end
 
@@ -837,7 +861,7 @@ defmodule SelectoUpdato.RuleValidation do
       Enum.any?(rules.bindings, fn {_id, binding} ->
         binding.enforcement == "required" and
           binding.stage in ["candidate", "transaction", "evidence"] and
-          (binding.operations == [] or to_string(operation) in binding.operations)
+          Selection.applies?(binding, operation)
       end)
     end)
   end
@@ -889,10 +913,7 @@ defmodule SelectoUpdato.RuleValidation do
     operation = to_string(operation)
 
     candidate? =
-      Enum.any?(rules.bindings, fn {_id, binding} ->
-        binding.stage in ["candidate", "transaction", "evidence"] and
-          (binding.operations == [] or operation in binding.operations)
-      end)
+      StorageDependencies.storage?(rules, Keyword.fetch!(opts, :collection_rule_operation))
 
     new_membership? =
       representation in [:full_set, :replace_one] and
@@ -1165,7 +1186,7 @@ defmodule SelectoUpdato.RuleValidation do
   defp candidate_normalizers?(rules) do
     Enum.any?(rules.bindings, fn {_id, binding} ->
       binding.stage == "candidate" and not is_nil(Map.get(binding, :normalizer)) and
-        (binding.operations == [] or "upsert" in binding.operations)
+        Selection.applies?(binding, :upsert)
     end)
   end
 

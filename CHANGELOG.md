@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Security, breaking: an upsert follows the data rules that name `insert`, `update` or
+  `upsert`, and those that name no operation, whether or not the row exists. That goes for
+  input, candidate, transaction and evidence rules, for their conditions and normalizers,
+  for the `on` list of field rules, and for a parent's rules about a collection. Before, a
+  rule for `insert` or `update` was skipped, so an upsert could store a row that both
+  refuse. A nested upsert also skipped collection rules that name only `upsert`. An upsert
+  is refused before anything is written where the stored row that a candidate, transaction
+  or evidence rule needs cannot be proved, as it was for a rule that names `upsert`: with
+  `:upsert_rule_strategy_unsupported` where the adapter has no strategy for it
+  (PostgreSQL, MySQL, MariaDB, DuckDB), and with `:required_data_rule_pending` on SQLite.
+  Use an insert or an update there.
+  `Selecto.Rule.Evaluator` answers by the same rule for `operation: :upsert`. See
+  [the domain schema](docs/domain_schema_v1.md#rules-for-an-upsert).
+- Security, breaking: a nested upsert is refused with `:required_data_rule_pending` if an
+  input normalizer changes the key by which its stored child was found. Before, the rules
+  could check the row of the normalized key while the write changed the row of the
+  submitted one.
 - Breaking: a write or `Selecto.transaction/3` whose `COMMIT` got no answer fails with the
   code and type `:transaction_outcome_unknown` and the details
   `%{transaction_state: :unknown}`: the connection was lost, a time limit passed, or the
