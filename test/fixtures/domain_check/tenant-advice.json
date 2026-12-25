@@ -1,0 +1,655 @@
+{
+  "code": "possible_tenant_field",
+  "reason": "This column looks like a tenant column.",
+  "suggestion": "Declare this column as the table's tenant_field or mark the table as shared.",
+  "cases": [
+    {
+      "id": "common names",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "tenant_id",
+            "org_id",
+            "organization_id",
+            "account_id",
+            "company_id",
+            "workspace_id",
+            "tenant",
+            "ORG_ID",
+            "my_tenant_id"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "tenant_id": {
+              "type": "integer"
+            },
+            "org_id": {
+              "type": "integer"
+            },
+            "organization_id": {
+              "type": "integer"
+            },
+            "account_id": {
+              "type": "integer"
+            },
+            "company_id": {
+              "type": "integer"
+            },
+            "workspace_id": {
+              "type": "integer"
+            },
+            "tenant": {
+              "type": "integer"
+            },
+            "ORG_ID": {
+              "type": "integer"
+            },
+            "my_tenant_id": {
+              "type": "integer"
+            }
+          }
+        },
+        "schemas": {}
+      },
+      "valid": true,
+      "pointers": [
+        "/source/columns/account_id",
+        "/source/columns/company_id",
+        "/source/columns/org_id",
+        "/source/columns/organization_id",
+        "/source/columns/tenant_id",
+        "/source/columns/workspace_id"
+      ]
+    },
+    {
+      "id": "has another tenant",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "site",
+            "tenant_id"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "site": {
+              "type": "integer"
+            },
+            "tenant_id": {
+              "type": "integer"
+            }
+          },
+          "tenant_field": "site"
+        },
+        "schemas": {}
+      },
+      "valid": true,
+      "pointers": []
+    },
+    {
+      "id": "declared on later schema",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "client"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "client": {
+              "type": "integer"
+            }
+          }
+        },
+        "schemas": {
+          "orders": {
+            "source_table": "orders",
+            "primary_key": "id",
+            "fields": [
+              "id",
+              "client"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "client": {
+                "type": "integer"
+              }
+            },
+            "tenant_field": "client"
+          }
+        }
+      },
+      "valid": true,
+      "pointers": [
+        "/source/columns/client"
+      ]
+    },
+    {
+      "id": "declared on source",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "site"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "site": {
+              "type": "integer"
+            }
+          },
+          "tenant_field": "site"
+        },
+        "schemas": {
+          "sales": {
+            "source_table": "sales",
+            "primary_key": "id",
+            "fields": [
+              "id",
+              "site",
+              "company_id"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "site": {
+                "type": "integer"
+              },
+              "company_id": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "valid": true,
+      "pointers": [
+        "/schemas/sales/columns/company_id",
+        "/schemas/sales/columns/site"
+      ]
+    },
+    {
+      "id": "join table schema",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "site"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "site": {
+              "type": "integer"
+            }
+          },
+          "tenant_field": "site"
+        },
+        "schemas": {
+          "links": {
+            "source_table": "links",
+            "primary_key": "id",
+            "fields": [
+              "id",
+              "site",
+              "item_id",
+              "tag_id"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "site": {
+                "type": "integer"
+              },
+              "item_id": {
+                "type": "integer"
+              },
+              "tag_id": {
+                "type": "integer"
+              }
+            }
+          },
+          "tags": {
+            "source_table": "tags",
+            "primary_key": "id",
+            "fields": [
+              "id"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "valid": true,
+      "pointers": [
+        "/schemas/links/columns/site"
+      ]
+    },
+    {
+      "id": "declared on join table",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "site"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "site": {
+              "type": "integer"
+            }
+          },
+          "tenant_field": "site",
+          "associations": {
+            "tags": {
+              "queryable": "tags",
+              "cardinality": "many",
+              "owner_key": "id",
+              "related_key": "id",
+              "through": {
+                "table": "links",
+                "owner_key": "item_id",
+                "related_key": "tag_id",
+                "source_scope_key": "site",
+                "through_scope_key": "place",
+                "target_scope_key": "site"
+              }
+            }
+          }
+        },
+        "schemas": {
+          "links": {
+            "source_table": "links",
+            "primary_key": "id",
+            "fields": [
+              "id",
+              "place",
+              "item_id",
+              "tag_id"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "place": {
+                "type": "integer"
+              },
+              "item_id": {
+                "type": "integer"
+              },
+              "tag_id": {
+                "type": "integer"
+              }
+            },
+            "tenant_field": "place"
+          },
+          "tags": {
+            "source_table": "tags",
+            "primary_key": "id",
+            "fields": [
+              "id",
+              "site"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "site": {
+                "type": "integer"
+              }
+            },
+            "tenant_field": "site"
+          },
+          "other": {
+            "source_table": "other",
+            "primary_key": "id",
+            "fields": [
+              "id",
+              "place"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "place": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "valid": true,
+      "pointers": [
+        "/schemas/other/columns/place"
+      ]
+    },
+    {
+      "id": "version two tenant",
+      "document": {
+        "schema_version": 2,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "zone": {
+              "type": "integer"
+            },
+            "region": {
+              "type": "integer"
+            }
+          }
+        },
+        "schemas": {
+          "sales": {
+            "source_table": "sales",
+            "primary_key": "id",
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "region": {
+                "type": "integer"
+              },
+              "zone": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "tenant": {
+          "field": "zone",
+          "write_field": "region"
+        }
+      },
+      "valid": true,
+      "pointers": [
+        "/schemas/sales/columns/region",
+        "/schemas/sales/columns/zone"
+      ]
+    },
+    {
+      "id": "shared",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "tenant_id"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "tenant_id": {
+              "type": "integer"
+            }
+          }
+        },
+        "schemas": {},
+        "writes": {
+          "scope": {
+            "shared": true
+          }
+        }
+      },
+      "valid": true,
+      "pointers": []
+    },
+    {
+      "id": "shared alias",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "account_id"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "account_id": {
+              "type": "integer"
+            }
+          }
+        },
+        "schemas": {},
+        "writes": {
+          "scopes": {
+            "shared": true
+          }
+        }
+      },
+      "valid": true,
+      "pointers": []
+    },
+    {
+      "id": "same shared table",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "company_id"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "company_id": {
+              "type": "integer"
+            }
+          }
+        },
+        "schemas": {
+          "copy": {
+            "source_table": "items",
+            "primary_key": "id",
+            "fields": [
+              "id",
+              "company_id"
+            ],
+            "columns": {
+              "id": {
+                "type": "integer"
+              },
+              "company_id": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "writes": {
+          "scope": {
+            "shared": true
+          }
+        }
+      },
+      "valid": true,
+      "pointers": []
+    },
+    {
+      "id": "conflict keeps its own error",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "org_id",
+            "tenant_id"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "org_id": {
+              "type": "integer"
+            },
+            "tenant_id": {
+              "type": "integer"
+            }
+          },
+          "tenant_field": "org_id"
+        },
+        "schemas": {},
+        "writes": {
+          "scope": {
+            "shared": true
+          }
+        }
+      },
+      "valid": false,
+      "pointers": []
+    },
+    {
+      "id": "nested domain",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "zone"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "zone": {
+              "type": "integer"
+            }
+          },
+          "tenant_field": "zone"
+        },
+        "schemas": {},
+        "writes": {
+          "relationships": {
+            "lines": {
+              "ownership": "owned",
+              "domain": {
+                "schema_version": 1,
+                "name": "lines",
+                "source": {
+                  "source_table": "lines",
+                  "primary_key": "id",
+                  "fields": [
+                    "id",
+                    "zone"
+                  ],
+                  "columns": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "zone": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "schemas": {}
+              }
+            }
+          }
+        }
+      },
+      "valid": true,
+      "pointers": [
+        "/writes/relationships/lines/domain/source/columns/zone"
+      ]
+    },
+    {
+      "id": "no tenant names",
+      "document": {
+        "schema_version": 1,
+        "name": "items",
+        "source": {
+          "source_table": "items",
+          "primary_key": "id",
+          "fields": [
+            "id",
+            "item_id",
+            "company",
+            "my_account_id"
+          ],
+          "columns": {
+            "id": {
+              "type": "integer"
+            },
+            "item_id": {
+              "type": "integer"
+            },
+            "company": {
+              "type": "integer"
+            },
+            "my_account_id": {
+              "type": "integer"
+            }
+          }
+        },
+        "schemas": {}
+      },
+      "valid": true,
+      "pointers": []
+    }
+  ]
+}

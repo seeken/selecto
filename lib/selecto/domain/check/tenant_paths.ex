@@ -139,13 +139,72 @@ defmodule Selecto.Domain.Check.TenantPaths do
         do: paths,
         else: Enum.reject(paths, &(&1.code == :invalid_relationship_ownership))
 
-    disagreements ++ paths ++ foreign_keys
+    disagreements ++ paths ++ foreign_keys ++ tenant_advice(domains)
   end
 
   defp order(%{id: :source}), do: {0, ""}
   defp order(%{id: id}), do: {1, id}
 
   # ---------------------------------------------------------------- tenant columns
+
+  @common_tenant_names ~w(tenant_id org_id organization_id account_id company_id workspace_id)
+
+  # A later schema or nested domain can supply a name for an earlier column.
+  # Keep these hints out of the table index used for ownership and joins.
+  defp tenant_advice(domains) do
+    {names, shared, candidates} =
+      Enum.reduce(domains, {MapSet.new(@common_tenant_names), %{}, []}, &collect_names/2)
+
+    for table <- candidates,
+        facts(shared, table.name) == [],
+        column <- Map.keys(object(table.spec["columns"])),
+        MapSet.member?(names, column) do
+      warning(
+        :possible_tenant_field,
+        table.path ++ ["columns", column],
+        "This column looks like a tenant column.",
+        "Declare this column as the table's tenant_field or mark the table as shared."
+      )
+    end
+  end
+
+  defp collect_names(%{document: document, tables: tables}, {names, shared, candidates}) do
+    writes = object(document["writes"])
+    scope = if is_map(writes["scope"]), do: writes["scope"], else: object(writes["scopes"])
+    tenant = object(scope["tenant"])
+
+    second =
+      if version(document) == 2,
+        do: name(object(document["tenant"])["write_field"]),
+        else: name(tenant["field"]) || name(tenant["tenant_field"])
+
+    shared =
+      if scope["shared"] == true,
+        do: learn(shared, tables.source.name, true, tables.source.path),
+        else: shared
+
+    for {id, table} <- tables, reduce: {names, shared, candidates} do
+      {names, shared, candidates} ->
+        fields = Enum.reject([table.tenant, if(id == :source, do: second)], &is_nil/1)
+        candidates = if fields == [], do: [table | candidates], else: candidates
+        names = Enum.reduce(fields, names, &MapSet.put(&2, &1))
+
+        names =
+          for {_, edge} <- object(table.spec["associations"]),
+              is_map(edge),
+              through = object(edge["through"]),
+              column = name(through["through_scope_key"]),
+              through["source_scope_key"] in fields or
+                tenant_target?(tables[edge["queryable"]], through["target_scope_key"]),
+              into: names,
+              do: column
+
+        {names, shared, candidates}
+    end
+  end
+
+  defp tenant_target?(%{tenant: field}, field) when is_binary(field), do: true
+  defp tenant_target?(_, _), do: false
 
   # Each definition of a table names the same tenant column, or none does.
   defp define(table, {index, warnings}) do

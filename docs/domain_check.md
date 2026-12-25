@@ -60,11 +60,19 @@ show the rows of one tenant to another.
 
 | Warning | Meaning |
 | --- | --- |
+| `possible_tenant_field` | A column looks like a tenant column. Declare it or mark the table as shared. |
 | `shared_to_tenant` | A table that all tenants share leads to a tenant's table, by an association, its join table (`through.table`) or a CTE, lateral or subquery of `query_members`. |
 | `foreign_key_tenant_scope_undeclared` | No schema describes a join table, or its definitions disagree about the tenant column. |
 | `invalid_tenant_field` | Two definitions of one table disagree about its tenant column, or a foreign key names a tenant column that the table does not declare. |
 | `invalid_relationship_ownership` | A table is called owned where it cannot be, or belongs to its parent on one path and is shared on another. |
 | `unknown_domain_key` | Selecto does not know a key of a column or of `writes`. |
+
+On tables without a tenant declaration, the check looks for exact matches
+to `tenant_id`, `org_id`, `organization_id`, `account_id`, `company_id` and
+`workspace_id`. It also checks names used for tenant columns elsewhere in
+the document, including nested writes and join tables. It skips tables
+marked with `writes.scope.shared` or `writes.scopes.shared` set to true.
+A name alone never sets a tenant or changes how a domain loads, reads or writes.
 
 The check follows the associations from the source, also those without a join. A table
 is a tenant's if it declares its tenant column: `tenant.field` for the source of a version 2
@@ -89,7 +97,7 @@ about ownership.
 
 Table names are compared without regard to case, and `orders` may be `sales.orders`;
 `old.orders` and `sales.orders` are two tables. The check reads the document only. It
-cannot find a tenant column that every definition of a table leaves out.
+cannot tell from a name alone whether a column belongs to a tenant.
 
 ## Command line and MCP
 

@@ -113,7 +113,9 @@ defmodule Selecto.DomainCheckTest do
       result = Domain.check(doc, opts)
       sig = fn list -> Enum.map(list, &Map.take(&1, ["code", "path"])) end
       assert sig.(result["errors"]) == @probe["expected_errors"]
-      assert sig.(result["warnings"]) == @probe["expected_warnings"]
+      # The shared admission corpus predates the tenant column warnings.
+      warnings = Enum.reject(result["warnings"], &(&1["code"] == "possible_tenant_field"))
+      assert sig.(warnings) == @probe["expected_warnings"]
 
       assert sig.(Map.get(result, "adapter_errors", [])) ==
                Map.get(@probe, "expected_adapter_errors", [])

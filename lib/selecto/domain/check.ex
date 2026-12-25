@@ -836,17 +836,20 @@ defmodule Selecto.Domain.Check do
     |> Enum.uniq_by(fn {_, code, path, _, _} -> {path, code} end)
     |> Enum.sort_by(fn {key, code, _, _, _} -> {key, code} end)
     |> Enum.map(fn {_, code, path, pointer, error} ->
+      pointer = IO.iodata_to_binary(pointer)
+
       %{
         "code" => code,
         "severity" => severity,
         "path" => path,
-        "pointer" => IO.iodata_to_binary(pointer),
+        "pointer" => pointer,
         "message" =>
-          Map.get_lazy(error, :advice, fn ->
-            if severity == "error",
-              do: "Domain validation failed: #{code}.",
-              else: "Domain authoring advice: #{code}."
-          end),
+          case error do
+            %{code: :possible_tenant_field, advice: advice} -> ~s(At "#{pointer}", #{advice})
+            %{advice: advice} -> advice
+            _ when severity == "error" -> "Domain validation failed: #{code}."
+            _ -> "Domain authoring advice: #{code}."
+          end,
         "suggestion" =>
           Map.get_lazy(error, :suggestion, fn ->
             Map.get(@diagnostics["suggestions"], code, @diagnostics["default_suggestion"])

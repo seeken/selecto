@@ -41,7 +41,7 @@ defmodule Selecto.DomainCheckTenantPathsTest do
       errors = @other_errors[@case["id"]] || signature(@case["expected_errors"])
 
       assert signature(result["errors"]) == errors
-      assert signature(result["warnings"]) == signature(@case["expected_warnings"])
+      assert path_warnings(result) == signature(@case["expected_warnings"])
       assert Enum.all?(result["warnings"], &(&1["severity"] == "warning"))
       assert result["domain"] == @case["expected_domain"]
       assert result["schema_version"] == @case["expected_schema_version"]
@@ -81,7 +81,7 @@ defmodule Selecto.DomainCheckTenantPathsTest do
 
       result = Domain.check(document)
       assert {id, result["errors"]} == {id, []}
-      assert signature(result["warnings"]) == signature(expected)
+      assert path_warnings(result) == signature(expected)
       assert {:ok, _domain} = Domain.load_json(Jason.encode!(document))
     end
   end
@@ -199,7 +199,10 @@ defmodule Selecto.DomainCheckTenantPathsTest do
       |> Map.delete("tenant")
       |> update_in(["schemas", "item"], &Map.delete(&1, "tenant_field"))
 
-    assert advice(document) == []
+    assert advice(document) == [
+             {"possible_tenant_field", "/schemas/item/columns/tenant_id"},
+             {"possible_tenant_field", "/source/columns/tenant_id"}
+           ]
   end
 
   test "owned link rows may be the join table of their own parent" do
@@ -251,7 +254,10 @@ defmodule Selecto.DomainCheckTenantPathsTest do
       |> put_in(["source", "associations"], %{})
       |> update_in(["schemas"], &Map.delete(&1, "line"))
 
-    assert advice(shared) == [{"shared_to_tenant", "/query_members/ctes/stock/source"}]
+    assert advice(shared) == [
+             {"shared_to_tenant", "/query_members/ctes/stock/source"},
+             {"possible_tenant_field", "/source/columns/tenant_id"}
+           ]
   end
 
   test "a bare table name stands for the table in any schema, and two schemas are two tables" do
@@ -350,9 +356,15 @@ defmodule Selecto.DomainCheckTenantPathsTest do
         "next" => %{"queryable" => "s1", "owner_key" => "id", "related_key" => "id"}
       })
 
-    assert [%{"code" => "shared_to_tenant", "message" => message}] =
-             Domain.check(document)["warnings"]
+    # The last schema declares id as its tenant column. Every earlier table has id.
+    {columns, paths} =
+      Enum.split_with(
+        Domain.check(document)["warnings"],
+        &(&1["code"] == "possible_tenant_field")
+      )
 
+    assert length(columns) == count
+    assert [%{"code" => "shared_to_tenant", "message" => message}] = paths
     assert byte_size(message) < 500
   end
 
@@ -459,6 +471,11 @@ defmodule Selecto.DomainCheckTenantPathsTest do
     assert result["errors"] == []
 
     for warning <- result["warnings"], do: {warning["code"], warning["pointer"]}
+  end
+
+  # The shared path cases predate the separate tenant column cases.
+  defp path_warnings(result) do
+    result["warnings"] |> Enum.reject(&(&1["code"] == "possible_tenant_field")) |> signature()
   end
 
   defp signature(findings), do: for(finding <- findings, do: {finding["code"], finding["path"]})
