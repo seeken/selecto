@@ -346,6 +346,19 @@ tagging_domain = %{
         visible: %{type: :boolean},
         tenant_id: %{type: :integer}
       }
+    },
+    article_tags: %{
+      name: "Article Tag",
+      source_table: "article_tags",
+      primary_key: :id,
+      tenant_field: :tenant_id,
+      fields: [:id, :article_id, :tag_id, :tenant_id],
+      columns: %{
+        id: %{type: :integer},
+        article_id: %{type: :integer},
+        tag_id: %{type: :integer},
+        tenant_id: %{type: :integer}
+      }
     }
   },
   joins: %{

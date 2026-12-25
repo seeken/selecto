@@ -12937,9 +12937,9 @@
     ],
     "expected_rows": 1
    },
-   "expect": "stored",
+   "expect": "invalid_domain",
    "today": "stored",
-   "why": "the domain declares no tenant column for vendors, so the check has none, as a read"
+   "why": "the domain does not say which tenant the vendors have"
   },
   {
    "id": "c-no-tenant-column-10-vendor",
@@ -12957,8 +12957,9 @@
     ],
     "expected_rows": 1
    },
-   "expect": "cardinality_mismatch",
-   "today": "stored"
+   "expect": "invalid_domain",
+   "today": "stored",
+   "why": "the domain does not say which tenant the vendors have"
   },
   {
    "id": "c-upsert-24-body",

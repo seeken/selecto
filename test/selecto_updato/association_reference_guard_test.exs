@@ -565,10 +565,9 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
       assert %{relation: "customers", pairs: [{"site_id", "site_id"}]} = customer
       assert %{relation: "vendors", conditions: [%{left: "title", right: "name"}]} = vendor
 
-      # Not a field that they read, one association alone, a filter of the target, a lookup.
+      # Not a field that they read, a filter of the target, a lookup.
       for {domain, changes} <- [
             {both, %{code: "B"}},
-            {subject_domain(condition.(:name), %{}), %{title: "renamed"}},
             {subject_domain(%{where: %{name: "c"}}, %{where: %{name: "v"}}), %{title: "renamed"}},
             {subject_domain(
                condition.(:name),
@@ -577,6 +576,13 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
           ] do
         assert nil == conditions(update(domain, 1, changes))
       end
+
+      # Beside an association without conditions no value names one table for certain.
+      assert {:error, %Error{details: %{code: :foreign_key_relation_ambiguous}}} =
+               condition.(:name)
+               |> subject_domain(%{})
+               |> update(1, %{title: "renamed"})
+               |> PortableCommand.compile()
     end
 
     test "takes only the policy of a declared foreign key" do

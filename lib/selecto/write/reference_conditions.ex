@@ -355,7 +355,15 @@ defmodule Selecto.Write.ReferenceConditions do
         Enum.any?(association.conditions, &Map.has_key?(written, to_string(&1.left)))
       end)
 
-    if touched? and Enum.all?(associations, &(&1.conditions != [])) and
+    # One without any conditions takes every row that has the key.
+    known? =
+      Enum.zip_with(
+        check.associations,
+        associations,
+        &(&1.conditions == [] or &2.conditions != [])
+      )
+
+    if touched? and Enum.all?(known?) and
          not (check.mode == :stored and Map.has_key?(written, to_string(check.field))),
        do: %{check | associations: associations}
   end

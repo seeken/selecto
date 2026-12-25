@@ -103,8 +103,8 @@ defmodule SelectoUpdato.NestedGraph do
            )
            |> Keyword.update(
              :graph_limits,
-             %Limits.Graph{root_filters: root_filters},
-             &%{&1 | root_filters: root_filters}
+             %Limits.Graph{root: operation.domain, root_filters: root_filters},
+             &%{&1 | root: operation.domain, root_filters: root_filters}
            )
            |> limit_children(root_operation, contract, nil)
            |> Keyword.put(
@@ -1432,7 +1432,7 @@ defmodule SelectoUpdato.NestedGraph do
       for {_tenant, {declared, host}, _relation} <- graph_limits(opts).parents,
           do: {declared, Enum.map(host, & &1.condition)}
 
-    %{operation | limits: %{operation.limits | above: above}}
+    %{operation | limits: %{operation.limits | above: above, graph: graph_limits(opts).root}}
   end
 
   # The limits of each parent above on its tenant columns hold each child that has

@@ -1731,7 +1731,16 @@ and a field name missing from a domain relation backed by the referenced table
 the consumer. When `tenant_field` is omitted, Selecto Updato derives it from
 the domain relations backed by the referenced table that declare
 `tenant_field`, and requires it to be declared for an input foreign key on a
-tenant-scoped write that it cannot resolve.
+tenant-scoped write that it cannot resolve. A write is tenant-scoped by the tenant
+of the engine and by a required filter of the host on the tenant column.
+
+A row below a parent may have no tenant column of its own: it belongs to the tenant of
+the rows above it, and so do the rows that it refers to. Its own domain says for each
+table that it refers to which tenant field that has, or `false` for a shared one. If it
+does not, a write of the reference is `:invalid_domain`
+(`foreign_key_tenant_scope_undeclared`). `false` or another name is refused too
+(`foreign_key_tenant_field_conflict`) if the root's domain or another relationship below
+it declares a tenant field for the table.
 
 Where the source has two tenant columns, its `tenant_field` and another
 `writes.scope.tenant.field`, a referenced relation that lists both in its `fields`
@@ -1801,7 +1810,9 @@ vendor: %{queryable: :vendors, owner_key: :parent_id, related_key: :id,
 - A write of a condition field alone, such as an update of `parent_type`, must leave a
   row that one of these associations finds in the tenant with the stored key. A row
   whose key is `NULL` is not checked, nor is one that shares its own primary key with
-  the targets while none of them has a row of it.
+  the targets while none of them has a row of it. As for a new key, a tenant's write is
+  `:invalid_domain` if one of the tables has no declared tenant field, or if one of the
+  associations has no conditions and no foreign key is declared.
 
 The database compares the row that it has written, as a read does, and a refusal is a
 `cardinality_mismatch` that undoes the whole write, also one of many rows. A write that

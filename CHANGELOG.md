@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Breaking, security: a row without a tenant column, below a row that has one, may refer to
+  another table only if its own domain says which tenant column that table has, or that all
+  tenants share it (`references.tenant_field: false`). An undeclared reference is refused with
+  `:invalid_domain` (`:foreign_key_tenant_scope_undeclared`), and one that contradicts what the
+  root's domain or another relationship declares for the table with
+  `:foreign_key_tenant_field_conflict`. Before, a tenant's order line could refer to another
+  tenant's vendor. A child that refers to a shared table has to say so now.
+- Breaking, security: an update of only the field that chooses between two parents, such as
+  `parent_type`, is refused with `:invalid_domain` if the domain does not say which tenant one
+  of the two tables has, or if one association has no conditions and no foreign key is
+  declared. Before, a note could take another tenant's vendor as its parent, or none at all.
+- Breaking, security: an undeclared reference is refused also where the host limits the tenant
+  with `required_filters`, to one tenant or several, on a domain without `writes.scope.tenant`.
+  Before, only the tenant of the engine counted, and the row could refer to another tenant's.
+- Added `possible_tenant_field` to the domain check for columns that may need a tenant declaration.
 - Fixed: `docs/schemas/domain.v1.schema.json` now matches what the runtimes read, including
   `writes.operations.<op>.expected_cardinality`, `source.fts5_index`, `through` bridge objects,
   join `conditions`, `computed` value/aggregate forms, and missing top-level and write keys.

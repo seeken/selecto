@@ -46,18 +46,18 @@ defmodule SelectoUpdato.Limits do
     @moduledoc false
     # What the rows of a nested write are held to by the writes above them:
     # the tenant's required filters on the engine, the limits of the engine's
-    # domain, the root's filters on a tenant column it does not declare, and for
-    # each parent its limits, from the root down. The filters of the root and the
-    # limits of the parents are `Limit`s.
-    defstruct tenant_filters: [], domain: {nil, [], []}, root_filters: [], parents: []
+    # domain, the root's domain, the root's filters on a tenant column it does not
+    # declare, and for each parent its limits, from the root down. The filters of the
+    # root and the limits of the parents are `Limit`s.
+    defstruct tenant_filters: [], domain: {nil, [], []}, root: nil, root_filters: [], parents: []
   end
 
   # `kept_fields`: what a row may not leave, whatever `writes.scope.may_leave` of the
   # written domain says. `added`: the filters that the execution put into the
   # write's own. For a row of a nested write, `carried` are the limits of the writes
   # above that hold it as what its own domain requires does, and `above` all those of
-  # its parents, for what it refers to.
-  defstruct entries: [], kept_fields: [], added: [], carried: [], above: []
+  # its parents, for what it refers to. `graph` is the domain of the root.
+  defstruct entries: [], kept_fields: [], added: [], carried: [], above: [], graph: nil
 
   @type origin ::
           :tenant

@@ -3405,7 +3405,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp foreign_key_guard_scope(operation, contract, spec, references, context, guard) do
     relation = spec_value(references, :relation)
 
-    case referenced_tenant_field(operation.domain, contract, references) do
+    case referenced_tenant_field(operation, contract, references) do
       {:tenant, tenant_field} ->
         case context[:tenant_id] do
           nil ->
@@ -3425,7 +3425,8 @@ defmodule SelectoUpdato.PortableCommand do
         {:ok, []}
 
       :undeclared ->
-        if tenant_scoped_write?(contract, context) and foreign_key_source(spec) == :input do
+        if tenant_scoped_write?(operation, contract, context) and
+             foreign_key_source(spec) == :input do
           {:error,
            Error.new(
              :invalid_domain,
@@ -3450,10 +3451,10 @@ defmodule SelectoUpdato.PortableCommand do
 
   # Resolution order: an explicit `references.tenant_field` (a field, or
   # `false` for a relation shared by every tenant; neither may contradict what
-  # the domain declares; `nil` declares nothing), then the root relation for
-  # a self-reference, then every domain schema backed by the referenced
-  # relation that declares `tenant_field`.
-  defp referenced_tenant_field(domain, contract, references) do
+  # the domain declares, or another domain of the same nested write; `nil`
+  # declares nothing), then the root relation for a self-reference, then every
+  # domain schema backed by the referenced relation that declares `tenant_field`.
+  defp referenced_tenant_field(%Operation{domain: domain} = operation, contract, references) do
     relation = to_string(spec_value(references, :relation))
     candidates = referenced_relations(domain, contract, relation, &SqlName.same_table?/2)
 
@@ -3464,9 +3465,14 @@ defmodule SelectoUpdato.PortableCommand do
       |> Enum.map(&field_id/1)
       |> Enum.uniq()
 
+    # What the others say only contradicts: it fills nothing in.
+    recorded = fn ->
+      if declared == [], do: graph_tenant_fields(operation.limits.graph, relation), else: declared
+    end
+
     case Core.map_value(references, :tenant_field) do
       false ->
-        if declared == [] and not paired_tenant?(domain, contract, relation),
+        if recorded.() == [] and not paired_tenant?(domain, contract, relation),
           do: :shared,
           else: {:error, :foreign_key_tenant_field_conflict}
 
@@ -3478,13 +3484,46 @@ defmodule SelectoUpdato.PortableCommand do
         end
 
       field when is_atom(field) or is_binary(field) ->
-        if declared == [] or field_id(field) in declared,
+        if recorded.() == [] or field_id(field) in recorded.(),
           do: validate_referenced_tenant_field(field_id(field), candidates),
           else: {:error, :foreign_key_tenant_field_conflict}
 
       _value ->
         {:error, :invalid_foreign_key_tenant_field}
     end
+  end
+
+  # The tenant columns that the root's domain of a nested write and the domains of the
+  # relationships below it declare for a table.
+  defp graph_tenant_fields(nil, _relation), do: []
+
+  defp graph_tenant_fields(domain, relation) do
+    source = Core.map_value(domain, :source) || %{}
+    writes = Core.map_value(domain, :writes) || %{}
+
+    own =
+      with true <- relation_name?(source, nil, relation, &SqlName.same_table?/2),
+           {:ok, contract} <- compile_contract(domain),
+           do: tenant_columns(contract),
+           else: (_other -> [])
+
+    schemas =
+      for {key, schema} <- domain_schemas(domain),
+          is_map(schema),
+          relation_name?(schema, key, relation, &SqlName.same_table?/2),
+          field = Core.map_value(schema, :tenant_field),
+          field_name?(field),
+          do: field_id(field)
+
+    below =
+      for {_name, spec} <- Core.map_value(writes, :relationships) || %{},
+          is_map(spec),
+          child = Core.map_value(spec, :domain),
+          is_map(child),
+          field <- graph_tenant_fields(child, relation),
+          do: field
+
+    Enum.uniq(own ++ schemas ++ below)
   end
 
   # An association that pairs the tenant column of the row that is written with a column of
@@ -3609,11 +3648,21 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  # A write confined to a trusted tenant by `writes.scope.tenant`; a reference
-  # whose tenancy the domain does not record cannot be guarded on it.
-  defp tenant_scoped_write?(contract, context) do
-    match?(%{tenant: %{field: field}} when not is_nil(field), contract.scope) and
-      not is_nil(context[:tenant_id])
+  # A write that the engine's tenant, or a limit of the host on a tenant column, confines
+  # to tenants: of a row with a tenant column, or of one without it below such a row,
+  # which belongs to the same tenant. A reference whose tenancy the domain does not
+  # record cannot be guarded on it.
+  defp tenant_scoped_write?(operation, contract, context) do
+    above = Enum.flat_map(operation.limits.above, fn {columns, _limits} -> columns end)
+
+    case List.wrap(root_tenant_field(contract)) ++ above do
+      [] ->
+        false
+
+      [column | _others] ->
+        reference_tenant(operation, contract, relation_table(contract.source), column, context) !=
+          {:ok, nil}
+    end
   end
 
   # The owner key of a direct to-one association references the target row.
@@ -3636,7 +3685,7 @@ defmodule SelectoUpdato.PortableCommand do
     root =
       operation
       |> reference_root(contract)
-      |> Map.put(:untenanted_keys, untenanted_keys(declared, operation.domain, contract))
+      |> Map.put(:untenanted_keys, untenanted_keys(declared, operation, contract))
 
     case Core.map_value(contract.source, :associations) do
       associations when is_map(associations) ->
@@ -3704,7 +3753,7 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   defp association_guards(references, operation, contract, context) do
-    with :ok <- one_target_per_field(references, contract, context) do
+    with :ok <- one_target_per_field(references, operation, contract, context) do
       references
       |> Enum.reduce_while({:ok, []}, fn
         %{value: value} = reference, {:ok, guards} ->
@@ -3785,19 +3834,18 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp put_association(command, _association), do: command
 
-  # The keys that associations with `conditions` take to different tables, each with
-  # these associations, by the primary key of a to-one target alone: a lookup by any
-  # other key does not say which row the key names.
+  # The keys that `conditions` take to different tables, each with its associations, by
+  # the primary key of a to-one target alone: a lookup by any other key does not say which
+  # row the key names. One without conditions finds any row that has the key.
   defp conditional_keys(contract, operation) do
     associations = Core.map_value(contract.source, :associations)
 
     with true <- is_map(associations),
-         conditional = Enum.filter(associations, &(join_conditions(elem(&1, 1)) != [])),
-         [_, _ | _] <- conditional do
+         true <- Enum.any?(associations, &(join_conditions(elem(&1, 1)) != [])) do
       schemas = domain_schemas(operation.domain)
       root = reference_root(operation, contract)
 
-      conditional
+      associations
       |> Enum.sort_by(fn {name, _association} -> to_string(name) end)
       |> Enum.flat_map(fn {_name, association} ->
         case named_row(association, schemas, root) do
@@ -3807,7 +3855,11 @@ defmodule SelectoUpdato.PortableCommand do
       end)
       |> Enum.group_by(fn {_association, reference, _conditions} -> reference.field end)
       |> Enum.filter(fn {_field, named} ->
-        match?([_, _ | _], Enum.uniq_by(named, fn {_a, reference, _c} -> reference.relation end))
+        Enum.any?(named, fn {_a, _reference, conditions} -> conditions != [] end) and
+          match?(
+            [_, _ | _],
+            Enum.uniq_by(named, fn {_a, reference, _c} -> reference.relation end)
+          )
       end)
       |> Enum.sort()
     else
@@ -3837,6 +3889,7 @@ defmodule SelectoUpdato.PortableCommand do
         relation: to_string(table),
         table: table,
         target_field: field_id(related_key),
+        tenancy: association_tenancy(association, target, table, root),
         target: reference_target(target, table, root, schemas) || %{}
       }
     else
@@ -3853,9 +3906,23 @@ defmodule SelectoUpdato.PortableCommand do
       parent = {to_string(ownership.parent_command.relation), field_id(ownership.parent_key)}
       parent_condition(field, associations, parent, operation, contract, context)
     else
-      with {:ok, named} <- condition_targets(associations, operation, contract, context),
+      with :ok <- one_target_by_type(field, associations, operation, contract, context),
+           {:ok, named} <- condition_targets(associations, operation, contract, context),
            do: {:ok, reference_check(:stored, field, named, contract)}
     end
+  end
+
+  # A row that an association without `conditions` finds says nothing of the others: which
+  # table the new values name is not known, as for a new key.
+  defp one_target_by_type(field, associations, operation, contract, context) do
+    references =
+      for {_association, reference, conditions} <- associations,
+          do: Map.put(reference, :conditional?, conditions != [])
+
+    if Enum.all?(references, & &1.conditional?) or field in root_primary_keys(contract) or
+         Map.has_key?(WriteContract.foreign_keys(contract), field),
+       do: :ok,
+       else: one_target_per_field(references, operation, contract, context)
   end
 
   # An association without `conditions` that names the parent is met by its key alone.
@@ -3916,7 +3983,8 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # A row with a tenant column pairs it with the target's, as a read does. One without
-  # is written for the tenants that the write is limited to.
+  # is written for the tenants that the write is limited to. A target that declares no
+  # tenant may be another tenant's row.
   defp condition_tenant(
          %{table: :undeclared, relation: relation},
          _operation,
@@ -3928,9 +3996,17 @@ defmodule SelectoUpdato.PortableCommand do
   defp condition_tenant(reference, operation, contract, context) do
     tenant_field = Core.map_value(reference.target, :tenant_field)
 
-    if field_name?(tenant_field) and is_nil(root_tenant_field(contract)),
-      do: reference_tenant(operation, contract, reference.relation, tenant_field, context),
-      else: {:ok, nil}
+    cond do
+      reference.tenancy == :undeclared and reference.field not in root_primary_keys(contract) and
+          tenant_scoped_write?(operation, contract, context) ->
+        undeclared_reference(reference)
+
+      field_name?(tenant_field) and is_nil(root_tenant_field(contract)) ->
+        reference_tenant(operation, contract, reference.relation, tenant_field, context)
+
+      true ->
+        {:ok, nil}
+    end
   end
 
   defp condition_target({association, reference, conditions}, contract, tenant) do
@@ -3983,7 +4059,7 @@ defmodule SelectoUpdato.PortableCommand do
   # prove: requiring all of them would refuse with a misleading cardinality,
   # and choosing one would leave the others unchecked. A write that no tenant
   # limits has no such guard.
-  defp one_target_per_field(references, contract, context) do
+  defp one_target_per_field(references, operation, contract, context) do
     references
     |> Enum.reject(&(&1[:presence] == :optional))
     |> Enum.group_by(& &1.field)
@@ -3992,7 +4068,7 @@ defmodule SelectoUpdato.PortableCommand do
       relations = references |> Enum.map(& &1.relation) |> Enum.uniq()
 
       guarded? =
-        tenant_scoped_write?(contract, context) or
+        tenant_scoped_write?(operation, contract, context) or
           Enum.any?(references, &match?({:tenant, _field}, &1.tenancy))
 
       if match?([_, _ | _], relations) and guarded? and Enum.any?(references, & &1.conditional?),
@@ -4112,11 +4188,11 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # The declared foreign keys whose referenced relation names no tenant.
-  defp untenanted_keys(declared, domain, contract) do
+  defp untenanted_keys(declared, operation, contract) do
     for {field, spec} <- declared,
         references = spec_value(spec, :references),
         is_map(references),
-        referenced_tenant_field(domain, contract, references) == :undeclared,
+        referenced_tenant_field(operation, contract, references) == :undeclared,
         do: field_id(field)
   end
 
@@ -4180,25 +4256,27 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp association_reference_guard(
          %{tenancy: :undeclared} = reference,
-         _operation,
+         operation,
          contract,
          context
        ) do
-    if tenant_scoped_write?(contract, context) do
-      {:error,
-       Error.new(
-         :invalid_domain,
-         "a reference on a tenant-scoped write must declare the referenced relation's tenant field",
-         details: %{
-           code: :foreign_key_tenant_scope_undeclared,
-           field: reference.field,
-           relation: reference.relation,
-           required: [:references, :tenant_field]
-         }
-       )}
-    else
-      {:ok, []}
-    end
+    if tenant_scoped_write?(operation, contract, context),
+      do: undeclared_reference(reference),
+      else: {:ok, []}
+  end
+
+  defp undeclared_reference(reference) do
+    {:error,
+     Error.new(
+       :invalid_domain,
+       "a reference on a tenant-scoped write must declare the referenced relation's tenant field",
+       details: %{
+         code: :foreign_key_tenant_scope_undeclared,
+         field: reference.field,
+         relation: reference.relation,
+         required: [:references, :tenant_field]
+       }
+     )}
   end
 
   defp association_target(_schemas, nil), do: nil
