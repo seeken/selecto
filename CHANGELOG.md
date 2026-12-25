@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: `docs/schemas/domain.v1.schema.json` now matches what the runtimes read, including
+  `writes.operations.<op>.expected_cardinality`, `source.fts5_index`, `through` bridge objects,
+  join `conditions`, `computed` value/aggregate forms, and missing top-level and write keys.
 - Fixed: a JSON domain can declare `expected_cardinality` as `["exactly", 2]`, `["at_most", 5]`,
   `["at_least", 1]` or `["between", 1, 5]`. Before, only `"many"` was accepted and the others
   refused the domain with `:invalid_write_cardinality`.

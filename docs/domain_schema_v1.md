@@ -110,8 +110,9 @@ domain_fingerprint: "sha256:9f5d..."
 Selecto core preserves a supplied fingerprint but does not compute one during
 normalization.
 
-The root may declare `fts5_index: %{table: "people_fts", key: :id}` for a
-host-maintained SQLite external-content FTS5 index. This closed map accepts only
+The root `source` relation may declare `source.fts5_index: %{table: "people_fts", key: :id}` for a
+host-maintained SQLite external-content FTS5 index. It is a `source` key, not a
+top-level domain key, and is refused on `schemas` entries. This closed map accepts only
 `table` and `key` identifiers; `key` must be the root's single public stored
 integer primary key. It carries configuration and does not create an index or
 authorize a lookup. The SQLite adapter verifies the physical index and content

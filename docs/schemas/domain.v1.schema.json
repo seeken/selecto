@@ -26,29 +26,57 @@
       "description": "Canonical. Human-readable domain name.",
       "$ref": "#/$defs/nonEmptyString"
     },
-    "fts5_index": {
-      "description": "Documented root key (not in the Sections vocabulary). Declares 'a host-maintained SQLite external-content FTS5 index. This closed map accepts only table and key identifiers; key must be the root's single public stored integer primary key.' It carries configuration and does not create an index or authorize a lookup.",
+    "synonyms": {
+      "description": "Canonical. Domain-level search synonyms (1 to 20 non-empty strings).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {"type": "string", "minLength": 1, "maxLength": 100}
+    },
+    "associations": {
+      "description": "Canonical parser vocabulary for simple-form root associations; canonical domains declare root associations under source.associations.",
       "type": "object",
-      "additionalProperties": false,
-      "required": ["table", "key"],
-      "properties": {
-        "table": {"description": "FTS5 virtual table name.", "$ref": "#/$defs/identifier"},
-        "key": {"description": "The root's single public stored integer primary key field.", "$ref": "#/$defs/identifier"}
-      }
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {"$ref": "#/$defs/association"}
     },
     "tenant_required": {
-      "description": "Runtime tenant policy flag read by Selecto.Tenant.tenant_required?/2 and accepted by the selecto_mcp published-JSON loader. It is not part of the Selecto.Domain.Sections vocabulary, so normalization reports it under the `unknown` category; it is listed here so that every strict published domain is also valid against this schema.",
+      "description": "Runtime tenant policy flag read by Selecto.Tenant.tenant_required?/2 and accepted by the selecto_mcp published-JSON loader.",
+      "type": "boolean"
+    },
+    "require_tenant": {
+      "description": "Alias of tenant_required.",
       "type": "boolean"
     },
     "source": {
-      "description": "Canonical, required. The root relation map ('source and schemas must be present in the authored domain').",
-      "$ref": "#/$defs/relation"
+      "description": "Canonical, required. The root relation map ('source and schemas must be present in the authored domain'). May also declare fts5_index.",
+      "allOf": [
+        {"$ref": "#/$defs/relation"},
+        {
+          "properties": {
+            "fts5_index": {
+              "description": "Host-maintained SQLite external-content FTS5 index for the root relation. Closed map of table and key identifiers; key must be the root's single public stored integer primary key.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["table", "key"],
+              "properties": {
+                "table": {"description": "FTS5 virtual table name.", "$ref": "#/$defs/identifier"},
+                "key": {"description": "The root's single public stored integer primary key field.", "$ref": "#/$defs/identifier"}
+              }
+            }
+          }
+        }
+      ]
     },
     "schemas": {
-      "description": "Canonical, required. Registry of joinable relation maps keyed by schema id; every queryable association must point at a schema available here unless it explicitly targets `source`.",
+      "description": "Canonical, required. Registry of joinable relation maps keyed by schema id; every queryable association must point at a schema available here unless it explicitly targets `source`. Related schemas MUST NOT declare fts5_index.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/identifier"},
-      "additionalProperties": {"$ref": "#/$defs/relation"}
+      "additionalProperties": {
+        "allOf": [
+          {"$ref": "#/$defs/relation"},
+          {"not": {"required": ["fts5_index"]}}
+        ]
+      }
     },
     "joins": {
       "description": "Canonical. 'joins must be a map when present. Each join key must be declared as a queryable association on its parent relation.'",
@@ -172,6 +200,38 @@
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/identifier"},
       "additionalProperties": {"$ref": "#/$defs/fieldPath"}
+    },
+    "ratio_measures": {
+      "description": "Canonical. Governed decimal ratios of independently summed numeric measures, keyed by identifier.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "numerator", "denominator"],
+        "properties": {
+          "label": {"description": "Display label.", "$ref": "#/$defs/nonEmptyString"},
+          "numerator": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "function"],
+            "properties": {
+              "field": {"$ref": "#/$defs/fieldPath"},
+              "function": {"const": "sum"}
+            }
+          },
+          "denominator": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "function"],
+            "properties": {
+              "field": {"$ref": "#/$defs/fieldPath"},
+              "function": {"const": "sum"}
+            }
+          },
+          "unit": {"$ref": "#/$defs/unit"}
+        }
+      }
     },
     "rules": {
       "description": "Canonical. Portable validation and normalization under the independently versioned selecto.data_rules.v1 schema: versioned `definitions`, versioned `normalizers`, and `bindings` attaching them to a semantic subject. The rule-test AST is owned by that schema and left open here.",
@@ -326,6 +386,10 @@
     },
     "json_schemas": {
       "description": "Projection. 'Typed schemas for structured JSON columns.' Open consumer contract.",
+      "type": "object"
+    },
+    "jsonb_schemas": {
+      "description": "Projection. Typed schemas for structured JSONB columns. Open consumer contract.",
       "type": "object"
     },
     "subfilters": {
@@ -534,15 +598,28 @@
       "description": "A column definition. 'Column definitions are open metadata maps.' Consumers MUST ignore unknown display metadata and MUST NOT derive SQL identifiers or write permission from arbitrary values.",
       "type": "object",
       "properties": {
-        "type": {"description": "Portable column type, e.g. integer, string, text, boolean, decimal, float, date, time, utc_datetime, naive_datetime, uuid, enum. Open set.", "$ref": "#/$defs/nonEmptyString"},
+        "type": {"description": "Portable column type, e.g. integer, string, text, boolean, decimal, float, date, time, utc_datetime, naive_datetime, uuid, enum, array. Open set.", "$ref": "#/$defs/nonEmptyString"},
+        "items": {"description": "Element type of an array column."},
+        "name": {"description": "Display name.", "type": "string"},
         "label": {"description": "Display label.", "type": "string"},
+        "description": {"description": "Human-readable description.", "type": "string"},
+        "classification": {"description": "Data classification label.", "type": "string"},
+        "synonyms": {"description": "Column synonyms (1 to 20 non-empty strings).", "type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
         "format": {"description": "Display format hint.", "type": "string"},
+        "precision": {"description": "Numeric precision.", "type": "integer", "minimum": 1},
+        "scale": {"description": "Numeric scale.", "type": "integer", "minimum": 0},
         "unit": {"description": "Semantic unit of a numeric column's stored value.", "$ref": "#/$defs/unit"},
         "behavior": {"description": "Analytical behavior of a numeric column.", "enum": ["flow", "stock", "ratio", "rate"]},
         "storage": {"description": "Only on a non-computed utc_datetime column: the database column is a time-zone-less timestamp holding UTC wall time. 'naive_utc is the only value.'", "const": "naive_utc"},
+        "nullable": {"description": "Whether the column may hold null.", "type": "boolean"},
+        "hidden": {"description": "When true, callers of the API, Explorer and MCP cannot list or read the column.", "type": "boolean"},
         "internal": {"description": "When true, callers of the API, Explorer and MCP cannot list, select, filter, sort or group by the column. The domain's own filters and computed columns may use it, and so may a query that the host builds; redact_fields withholds it from those too.", "type": "boolean"},
-        "computed": {"description": "Query-computed value; the portable form is a predicate-computed boolean.", "$ref": "#/$defs/computedPredicate"},
+        "redacted": {"description": "When true, withholds the column from every query like a redact_fields entry.", "type": "boolean"},
+        "computed": {"description": "Query-computed value: predicate boolean, value expression, or association aggregate.", "anyOf": [{"$ref": "#/$defs/computedPredicate"}, {"$ref": "#/$defs/computedExpression"}, {"$ref": "#/$defs/computedAssociationAggregate"}]},
         "capability": {"description": "Capability id reference; must exist in `capabilities`.", "$ref": "#/$defs/nonEmptyString"},
+        "capability_target": {"description": "Capability target identifier.", "$ref": "#/$defs/nonEmptyString"},
+        "presentation": {"description": "Column presentation metadata.", "type": "object"},
+        "value_order": {"description": "Ordered discrete values for sorting or display.", "type": "array"},
         "choice_source": {
           "description": "Compact field binding to a declared choice source id, or the authoring shorthand map that normalization expands into choice_sources and source_relationships.",
           "anyOf": [{"$ref": "#/$defs/nonEmptyString"}, {"type": "object"}]
@@ -558,8 +635,10 @@
           }
         },
         "write": {"description": "Colocated write authoring shorthand normalized into writes.fields. Only source columns grant shorthand write policy.", "$ref": "#/$defs/writeField"},
+        "selectable": {"description": "Whether the field may be selected.", "type": "boolean"},
         "detail_selectable": {"description": "Whether detail selection may expose the field (default true).", "type": "boolean"},
         "filterable": {"description": "Whether predicates may use the field.", "type": "boolean"},
+        "query_filterable": {"description": "Whether query predicates may use the field.", "type": "boolean"},
         "sortable": {"description": "Whether ordering may use the field (defaults by portable type).", "type": "boolean"},
         "groupable": {"description": "Whether grouping may use the field (defaults by portable type).", "type": "boolean"},
         "aggregatable": {"description": "Whether numeric aggregation may use the field.", "type": "boolean"},
@@ -595,10 +674,37 @@
     "computedPredicate": {
       "description": "Predicate-computed boolean: 'Fields must be governed root columns, the declared column type must be boolean, and dependencies between computed predicates must be acyclic.'",
       "type": "object",
+      "additionalProperties": false,
       "required": ["kind", "expression"],
       "properties": {
         "kind": {"description": "Computed kind.", "const": "predicate"},
         "expression": {"description": "Portable filter AST.", "$ref": "#/$defs/predicate"}
+      }
+    },
+    "computedExpression": {
+      "description": "Computed value column evaluated from fields of the row and constants.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "expression"],
+      "properties": {
+        "kind": {"description": "Computed kind.", "const": "expression"},
+        "expression": {"description": "Portable value AST.", "type": "array"}
+      }
+    },
+    "computedAssociationAggregate": {
+      "description": "Computed aggregate over a direct to-many association.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "association", "function", "field"],
+      "properties": {
+        "kind": {"const": "association_aggregate"},
+        "association": {"$ref": "#/$defs/identifier"},
+        "function": {"enum": ["sum", "count", "min", "max"]},
+        "field": {"$ref": "#/$defs/identifier"},
+        "where": {"$ref": "#/$defs/predicate"},
+        "default": {"type": "number"},
+        "through_owner_keys": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "through_exclude_owner_field": {"$ref": "#/$defs/identifier"}
       }
     },
     "predicate": {
@@ -635,13 +741,72 @@
         "cardinality": {"description": "Runtime query cardinality; also becomes the shorthand relationship cardinality.", "enum": ["one", "many"]},
         "ownership": {"description": "`owned` or `composition`, which mean the same: each row of the child belongs to the row above it. The association must match the whole primary key of the owning relation: owner_key is a column of it, and any other column is matched by source_scope_key and target_scope_key, or by the tenant_field that both relations declare. An association with a join table (`through`) cannot say it. It grants no write; a relationship of the same name in writes.relationships must not say shared_association or join_association.", "enum": ["owned", "composition"]},
         "where": {
-          "description": "Association policy: a non-empty equality map of target field id to a bound scalar, ANDed into the join (runtime association policy accepted by the selecto_mcp loader).",
+          "description": "Association policy: a non-empty map of target field id to a bound scalar or [\"ne\", [\"field\", other]], ANDed into the join.",
           "type": "object",
           "minProperties": 1,
           "propertyNames": {"$ref": "#/$defs/identifier"},
-          "additionalProperties": {"$ref": "#/$defs/scalar"}
+          "additionalProperties": {
+            "anyOf": [
+              {"$ref": "#/$defs/scalar"},
+              {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "prefixItems": [
+                  {"const": "ne"},
+                  {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [{"const": "field"}, {"$ref": "#/$defs/identifier"}]
+                  }
+                ]
+              }
+            ]
+          }
         },
-        "through": {"description": "Association path for a through association.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "through": {
+          "description": "Join table bridge between this relation and the target.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["table", "owner_key", "related_key"],
+          "properties": {
+            "table": {"description": "Join table name.", "$ref": "#/$defs/nonEmptyString"},
+            "owner_key": {"description": "Bridge column matching the owning relation's owner_key.", "$ref": "#/$defs/identifier"},
+            "related_key": {"description": "Bridge column matching the target relation's related_key.", "$ref": "#/$defs/identifier"},
+            "source_scope_key": {"description": "Scope column of the owning relation.", "$ref": "#/$defs/identifier"},
+            "through_scope_key": {"description": "Scope column of the join table.", "$ref": "#/$defs/identifier"},
+            "target_scope_key": {"description": "Scope column of the target relation.", "$ref": "#/$defs/identifier"},
+            "target_key_cast": {"description": "Optional target key cast.", "$ref": "#/$defs/nonEmptyString"},
+            "where": {
+              "description": "Equality predicates on the join table.",
+              "type": "object",
+              "propertyNames": {"$ref": "#/$defs/identifier"},
+              "additionalProperties": {"$ref": "#/$defs/scalar"}
+            }
+          }
+        },
+        "conditions": {
+          "description": "Additional column-to-column join comparisons (1 to 8 entries), ANDed after the key equality.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["left", "op", "right"],
+            "properties": {
+              "left": {"description": "Column of the owning relation.", "$ref": "#/$defs/identifier"},
+              "op": {"description": "Comparison operator.", "enum": ["eq", "ne", "lt", "lte", "gt", "gte"]},
+              "right": {"description": "Column of the target relation.", "$ref": "#/$defs/identifier"},
+              "open": {"description": "For ordering ops only: also matches NULL right values.", "type": "boolean"}
+            },
+            "if": {"properties": {"open": {"const": true}}, "required": ["open"]},
+            "then": {"properties": {"op": {"enum": ["lt", "lte", "gt", "gte"]}}}
+          }
+        },
+        "join_strategy": {"description": "Association join strategy hint.", "const": "lateral_lookup"},
+        "synonyms": {"description": "Root association synonyms (1 to 20 non-empty strings).", "type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
         "source_scope_key": {"description": "Owning-side scope key; a complete pair with target_scope_key is ANDed into the join. 'A partial pair is invalid.'", "$ref": "#/$defs/identifier"},
         "target_scope_key": {"description": "Target-side scope key paired with source_scope_key.", "$ref": "#/$defs/identifier"},
         "write": {"description": "Colocated nested-write relationship policy normalized into writes.relationships; owner_key and related_key become parent_key and child_key unless declared here.", "$ref": "#/$defs/writeRelationship"}
@@ -676,8 +841,15 @@
       "description": "A join entry. 'Join type, display fields, cardinality, and advanced dimension or hierarchy options are runtime query configuration; they do not confer write or authorization rights.' Open beyond the documented keys because advanced join kinds carry their own options.",
       "type": "object",
       "properties": {
-        "type": {"description": "Join type, e.g. left, inner, right, full, or an advanced kind such as hierarchical, tagging or dimension.", "$ref": "#/$defs/nonEmptyString"},
+        "type": {"description": "Join type, e.g. left, inner, right, full, star_dimension, or an advanced kind such as hierarchical, tagging or dimension.", "$ref": "#/$defs/nonEmptyString"},
         "name": {"description": "Display name.", "type": "string"},
+        "alias": {"description": "SQL correlation alias for the joined table.", "$ref": "#/$defs/identifier"},
+        "display_field": {"description": "Display field for dimension joins.", "$ref": "#/$defs/nonEmptyString"},
+        "dimension_key": {"description": "Dimension key for star_dimension joins.", "$ref": "#/$defs/nonEmptyString"},
+        "display_fallback": {"description": "Display fallback for star_dimension joins.", "$ref": "#/$defs/nonEmptyString"},
+        "source": {"description": "Target table restatement.", "$ref": "#/$defs/nonEmptyString"},
+        "fields": {"description": "Target fields restatement.", "type": "object"},
+        "on": {"description": "Join condition restatement.", "type": "array"},
         "joins": {"description": "Nested joins.", "$ref": "#/$defs/joinRegistry"}
       }
     },
@@ -1007,11 +1179,20 @@
       "properties": {
         "insertable": {"description": "Grants the field to insert/upsert.", "type": "boolean"},
         "updatable": {"description": "Grants the field to update.", "type": "boolean"},
+        "required": {"description": "Whether the field is required on write.", "type": "boolean"},
         "immutable": {"description": "Set at insert and never changed.", "type": "boolean"},
         "write_once": {"description": "An update may set the field only while it is NULL.", "type": "boolean"},
         "server_managed": {"description": "Supplied by the database or server; never written by a caller.", "type": "boolean"},
         "required_on": {"description": "Operations on which the field is required (consumer-executed).", "type": "array", "items": {"$ref": "#/$defs/writeOperationId"}},
-        "forbidden_on": {"description": "Operations on which the field is forbidden (consumer-executed).", "type": "array", "items": {"$ref": "#/$defs/writeOperationId"}}
+        "forbidden_on": {"description": "Operations on which the field is forbidden (consumer-executed).", "type": "array", "items": {"$ref": "#/$defs/writeOperationId"}},
+        "type": {"description": "Field write type metadata."},
+        "label": {"description": "Display label.", "type": "string"},
+        "default": {"description": "Default value."},
+        "default_provider": {"description": "Named default provider.", "$ref": "#/$defs/nonEmptyString"},
+        "rules": {"description": "Colocated field rules.", "type": "array"},
+        "normalize": {"description": "Normalizer steps or ids.", "type": "array", "items": {"$ref": "#/$defs/nonEmptyString"}},
+        "validators": {"description": "Field validators.", "type": "array"},
+        "constraints": {"description": "Field constraints.", "type": "array"}
       },
       "if": {"properties": {"server_managed": {"const": true}}, "required": ["server_managed"]},
       "then": {"properties": {"insertable": {"not": {"const": true}}, "updatable": {"not": {"const": true}}}}
@@ -1084,8 +1265,15 @@
         "allowed_ops": {"description": "Flat shorthand using the four writes.operations ids.", "type": "array", "items": {"$ref": "#/$defs/writeOperationId"}},
         "strategy": {"description": "Flat shorthand strategy.", "const": "sync"},
         "delete_missing": {"description": "Flat shorthand delete-missing flag.", "type": "boolean"},
+        "required": {"description": "Whether the relationship is required.", "type": "boolean"},
         "min_items": {"description": "Flat shorthand minimum items.", "type": "integer", "minimum": 0},
-        "max_items": {"description": "Flat shorthand maximum items.", "type": "integer", "minimum": 1}
+        "max_items": {"description": "Flat shorthand maximum items.", "type": "integer", "minimum": 1},
+        "unique_by": {"description": "Uniqueness key lists for child items.", "type": "array"},
+        "orphan_strategy": {"description": "Orphan handling strategy.", "$ref": "#/$defs/nonEmptyString"},
+        "cascade_delete": {"description": "Cascade delete flag.", "type": "boolean"},
+        "cascade_update": {"description": "Cascade update flag.", "type": "boolean"},
+        "rules": {"description": "Relationship-level field rules.", "type": "array"},
+        "tenant_field": {"description": "Tenant field for the child relation.", "$ref": "#/$defs/identifier"}
       },
       "allOf": [
         {"if": {"anyOf": [{"properties": {"enabled": {"const": true}}, "required": ["enabled"]}, {"properties": {"writable": {"const": true}}, "required": ["writable"]}]}, "then": {"required": ["cardinality", "ownership"]}},
@@ -1093,9 +1281,54 @@
       ]
     },
     "writes": {
-      "description": "The write contract. Its canonical sections are operations, fields, scope, relationships, validations, constraints, transitions and hooks.",
+      "description": "The write contract. Its canonical sections are operations, fields, scope, relationships, validations, constraints, transitions, hooks, row_revision, host_bound_fields, unique_keys and version.",
       "type": "object",
       "properties": {
+        "version": {"description": "Optional write contract version.", "type": "integer", "minimum": 1},
+        "row_revision": {
+          "description": "Optimistic concurrency revision column(s) on the root table.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "column": {"description": "Single physical revision column.", "$ref": "#/$defs/identifier"},
+            "columns": {"description": "Non-empty list of distinct physical revision columns.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+            "required": {"description": "Whether callers must supply a row revision token.", "type": "boolean"}
+          },
+          "oneOf": [
+            {"required": ["column"], "not": {"required": ["columns"]}},
+            {"required": ["columns"], "not": {"required": ["column"]}}
+          ]
+        },
+        "host_bound_fields": {
+          "description": "Physical root fields bound by the host from trusted context or database clock.",
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mode"],
+            "properties": {
+              "mode": {"enum": ["owner", "created_by", "modified_by", "created_at", "modified_at"]},
+              "source": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "prefixItems": [{"const": "context"}, {"$ref": "#/$defs/identifier"}]
+              }
+            }
+          }
+        },
+        "unique_keys": {
+          "description": "Named unique key column lists on the root table.",
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/identifier"}
+          }
+        },
         "operations": {
           "description": "Operation policies keyed by insert, update, delete or upsert. Only operations with enabled: true execute.",
           "type": "object",
@@ -1107,7 +1340,7 @@
               "bulk": {"description": "Bulk flag.", "type": "boolean"},
               "require_filter": {"description": "Require a filter.", "type": "boolean"},
               "fields": {"description": "Known fields the operation may touch.", "type": "array", "items": {"$ref": "#/$defs/fieldPath"}},
-              "cardinality": {"description": "Affected-row cardinality.", "$ref": "#/$defs/writeCardinality"},
+              "expected_cardinality": {"description": "Affected-row cardinality.", "$ref": "#/$defs/writeCardinality"},
               "returning": {"description": "Preserved for write consumers."},
               "conflict_targets": {"description": "Preserved for write consumers."}
             }
@@ -1161,7 +1394,9 @@
                           "tenant_field": {"description": "Tenant field of the referenced relation, or false/null for a shared relation.", "anyOf": [{"$ref": "#/$defs/nonEmptyString"}, {"const": false}, {"type": "null"}]}
                         }
                       },
-                      "required": {"description": "Required flag.", "type": "boolean"}
+                      "required": {"description": "Required flag.", "type": "boolean"},
+                      "where": {"description": "Additional reference filter predicates.", "type": ["array", "object"]},
+                      "error_code": {"description": "Error code returned on foreign-key refusal.", "$ref": "#/$defs/nonEmptyString"}
                     }
                   }
                 }
@@ -1188,11 +1423,16 @@
         "tenant": {
           "description": "Tenant scope.",
           "type": "object",
-          "required": ["field"],
+          "anyOf": [
+            {"required": ["field"]},
+            {"required": ["tenant_field"]}
+          ],
           "properties": {
             "required": {"description": "Whether tenant scope is required.", "type": "boolean"},
             "field": {"description": "Tenant column of the source: the same as `source.tenant_field`, or a second column beside it that limits writes further. Without `source.tenant_field` the domain does not load.", "$ref": "#/$defs/fieldPath"},
-            "satisfied_by": {"description": "Consumer-facing sources such as trusted context or a database prefix."}
+            "tenant_field": {"description": "Compatibility spelling of `field`.", "$ref": "#/$defs/fieldPath"},
+            "satisfied_by": {"description": "Consumer-facing sources such as trusted context or a database prefix."},
+            "sources": {"description": "Compatibility spelling of `satisfied_by`.", "type": "array", "items": {"$ref": "#/$defs/nonEmptyString"}}
           }
         },
         "shared": {
@@ -1232,10 +1472,23 @@
       "description": "A named business command.",
       "type": "object",
       "properties": {
+        "label": {"description": "Display label.", "type": "string"},
+        "description": {"description": "Human-readable description.", "type": "string"},
         "target": {"description": "Action target.", "$ref": "#/$defs/nonEmptyString"},
         "scope": {"description": "Action scope, e.g. row.", "$ref": "#/$defs/nonEmptyString"},
         "type": {"description": "Action type; transition requires `transition`.", "$ref": "#/$defs/nonEmptyString"},
         "capability": {"description": "Must exist in `capabilities`.", "$ref": "#/$defs/nonEmptyString"},
+        "confirmation": {"description": "Human-confirmation policy metadata.", "type": "object"},
+        "audit": {"description": "Audit metadata.", "type": "object"},
+        "presentation": {"description": "Presentation metadata.", "type": "object"},
+        "bulk": {
+          "description": "Optional bulk selection opt-in for row actions.",
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"}
+          }
+        },
+        "variants": {"description": "Conditional action input/execution variants.", "type": "array", "items": {"type": "object"}},
         "preconditions": {"description": "Server-owned predicates combined with AND.", "type": "array", "items": {"$ref": "#/$defs/precondition"}},
         "transition": {
           "description": "Direct transition edge; must exist in writes.transitions.",
@@ -1254,7 +1507,10 @@
             "type": "object",
             "properties": {
               "type": {"description": "Input type.", "$ref": "#/$defs/nonEmptyString"},
-              "required": {"description": "Required flag.", "type": "boolean"}
+              "required": {"description": "Required flag.", "type": "boolean"},
+              "default": {"description": "Default input value."},
+              "rules": {"description": "Colocated input field rules.", "type": "array"},
+              "normalize": {"description": "Normalizer steps or ids.", "type": "array", "items": {"$ref": "#/$defs/nonEmptyString"}}
             }
           }
         },
@@ -1266,6 +1522,10 @@
             "kind": {"description": "Execution kind.", "enum": ["updato", "event_stream"]},
             "operation": {"description": "Direct Updato operation.", "$ref": "#/$defs/writeOperationId"},
             "set": {"description": "Field assignments; must set the transition field to the target state.", "type": "object"},
+            "returning": {"description": "Fields returned by the action write.", "type": "array", "items": {"$ref": "#/$defs/nonEmptyString"}},
+            "conflict_target": {"description": "Upsert conflict target columns.", "type": "array", "items": {"$ref": "#/$defs/nonEmptyString"}},
+            "cases": {"description": "Conditional execution cases.", "type": "array", "items": {"type": "object"}},
+            "collection_patches": {"description": "Nested collection patches applied by the action.", "type": "object"},
             "aggregate": {"description": "Event-stream aggregate.", "$ref": "#/$defs/nonEmptyString"},
             "bounded_context": {"description": "Bounded context.", "$ref": "#/$defs/nonEmptyString"},
             "stream_id": {"description": "Stream id or [\"target\"|\"input\"|\"context\", field] reference."},
