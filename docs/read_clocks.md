@@ -71,6 +71,9 @@ The effective zone of a read is its `Selecto.timezone/2`, else the host's
   `case`, `coalesce`, `nullif`, typed literals and casts to `utc_datetime`. An
   ambiguous local time is the later of the two, and one that a clock change
   skips is read with the offset before the change, as PostgreSQL does.
+- In `hours_between` and `fractional_days_between`, a date is the instant at which its
+  day starts: its first midnight, or the clock change that skips midnight. A local time
+  beside a date is read in the effective zone too.
 - The exception is a plain filter on a column with `storage: :naive_utc`: such a
   value is compared with the column as it is stored, that is as UTC.
 - A date or text made from an instant is in the effective zone. The text has an
@@ -78,8 +81,9 @@ The effective zone of a read is its `Selecto.timezone/2`, else the host's
   without a zone.
 
 MySQL, MariaDB and SQLite cannot convert between zones. With a query zone other
-than UTC they refuse a cast of an instant to a date or text and a cast to
-`utc_datetime`; values that the query binds are converted before they are sent.
+than UTC they refuse a cast of an instant to a date or text, a cast to
+`utc_datetime` and a duration in hours or fractional days from or to a date;
+values that the query binds are converted before they are sent.
 They end at "9999-12-31 23:59:59", so that reading keeps its digits west of UTC.
 
 On PostgreSQL and DuckDB these rules hold wherever an instant goes:

@@ -1,0 +1,674 @@
+{
+ "cases": [
+  {
+   "profile": "temporal_durations",
+   "id": "TDU003",
+   "title": "Dates start at local midnight in the effective zone, so a day of a clock change has 23 or 25 hours",
+   "expected": {
+    "postgresql": [
+     {
+      "probe": "query_zone",
+      "rows": [
+       [
+        1,
+        24,
+        1.0
+       ],
+       [
+        2,
+        23,
+        0.9583333333333334
+       ],
+       [
+        3,
+        25,
+        1.0416666666666667
+       ],
+       [
+        4,
+        -25,
+        -1.0416666666666667
+       ],
+       [
+        5,
+        24,
+        1.0
+       ],
+       [
+        6,
+        null,
+        null
+       ],
+       [
+        7,
+        24,
+        1.0
+       ],
+       [
+        8,
+        23,
+        0.9583333333333334
+       ]
+      ]
+     },
+     {
+      "probe": "query_zone_wins_over_session",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        23
+       ],
+       [
+        3,
+        25
+       ],
+       [
+        4,
+        -25
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "beside_instant",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        23
+       ],
+       [
+        3,
+        25
+       ],
+       [
+        4,
+        -25
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "beside_date_clock",
+      "rows": [
+       [
+        2,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "skipped_midnight",
+      "rows": [
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "query_utc",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        24
+       ],
+       [
+        3,
+        24
+       ],
+       [
+        4,
+        -24
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        24
+       ]
+      ]
+     },
+     {
+      "probe": "no_query_zone",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        24
+       ],
+       [
+        3,
+        24
+       ],
+       [
+        4,
+        -24
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        24
+       ]
+      ]
+     }
+    ],
+    "duckdb": [
+     {
+      "probe": "query_zone",
+      "rows": [
+       [
+        1,
+        24,
+        1.0
+       ],
+       [
+        2,
+        23,
+        0.9583333333333334
+       ],
+       [
+        3,
+        25,
+        1.0416666666666667
+       ],
+       [
+        4,
+        -25,
+        -1.0416666666666667
+       ],
+       [
+        5,
+        24,
+        1.0
+       ],
+       [
+        6,
+        null,
+        null
+       ],
+       [
+        7,
+        24,
+        1.0
+       ],
+       [
+        8,
+        23,
+        0.9583333333333334
+       ]
+      ]
+     },
+     {
+      "probe": "query_zone_wins_over_session",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        23
+       ],
+       [
+        3,
+        25
+       ],
+       [
+        4,
+        -25
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "beside_instant",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        23
+       ],
+       [
+        3,
+        25
+       ],
+       [
+        4,
+        -25
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "beside_date_clock",
+      "rows": [
+       [
+        2,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "skipped_midnight",
+      "rows": [
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        23
+       ]
+      ]
+     },
+     {
+      "probe": "query_utc",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        24
+       ],
+       [
+        3,
+        24
+       ],
+       [
+        4,
+        -24
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        24
+       ]
+      ]
+     },
+     {
+      "probe": "no_query_zone",
+      "rows": [
+       [
+        1,
+        24
+       ],
+       [
+        2,
+        24
+       ],
+       [
+        3,
+        24
+       ],
+       [
+        4,
+        -24
+       ],
+       [
+        5,
+        24
+       ],
+       [
+        6,
+        null
+       ],
+       [
+        7,
+        24
+       ],
+       [
+        8,
+        24
+       ]
+      ]
+     }
+    ]
+   },
+   "fixture": {
+    "domain": {
+     "schema_version": 1,
+     "domain_version": "1",
+     "domain_fingerprint": "sha256:date-duration-zones",
+     "name": "Certification spans",
+     "source": {
+      "source_table": "selecto_cert_clock_spans",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "starts",
+       "ends",
+       "ended",
+       "hours",
+       "fraction",
+       "mixed",
+       "age"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "starts": {
+        "type": "date"
+       },
+       "ends": {
+        "type": "date"
+       },
+       "ended": {
+        "type": "utc_datetime"
+       },
+       "hours": {
+        "type": "decimal",
+        "computed": {
+         "kind": "temporal_delta",
+         "from": "starts",
+         "to": "ends",
+         "unit": "hour"
+        }
+       },
+       "fraction": {
+        "type": "decimal",
+        "computed": {
+         "kind": "temporal_delta",
+         "from": "starts",
+         "to": "ends",
+         "unit": "fractional_day"
+        }
+       },
+       "mixed": {
+        "type": "decimal",
+        "computed": {
+         "kind": "temporal_delta",
+         "from": "starts",
+         "to": "ended",
+         "unit": "hour"
+        }
+       },
+       "age": {
+        "type": "decimal",
+        "computed": {
+         "kind": "temporal_delta",
+         "from": "starts",
+         "to": "now",
+         "unit": "hour"
+        }
+       }
+      },
+      "associations": {}
+     },
+     "schemas": {},
+     "joins": {}
+    },
+    "setup": {
+     "postgresql": [
+      "CREATE TEMP TABLE selecto_cert_clock_spans(id INTEGER,starts DATE,ends DATE,ended TIMESTAMPTZ)",
+      "INSERT INTO selecto_cert_clock_spans VALUES(1,'2026-03-01','2026-03-02','2026-03-02 07:00:00+00'),(2,'2026-03-08','2026-03-09','2026-03-09 06:00:00+00'),(3,'2026-11-01','2026-11-02','2026-11-02 07:00:00+00'),(4,'2026-11-02','2026-11-01','2026-11-01 06:00:00+00'),(5,'2026-03-07','2026-03-08','2026-03-08 07:00:00+00'),(6,'2026-03-08',NULL,NULL),(7,'2025-03-08','2025-03-09','2025-03-09 07:00:00+00'),(8,'2025-03-09','2025-03-10','2025-03-10 06:00:00+00')"
+     ],
+     "duckdb": [
+      "CREATE TEMP TABLE selecto_cert_clock_spans(id INTEGER,starts DATE,ends DATE,ended TIMESTAMPTZ)",
+      "INSERT INTO selecto_cert_clock_spans VALUES(1,'2026-03-01','2026-03-02','2026-03-02 07:00:00+00'),(2,'2026-03-08','2026-03-09','2026-03-09 06:00:00+00'),(3,'2026-11-01','2026-11-02','2026-11-02 07:00:00+00'),(4,'2026-11-02','2026-11-01','2026-11-01 06:00:00+00'),(5,'2026-03-07','2026-03-08','2026-03-08 07:00:00+00'),(6,'2026-03-08',NULL,NULL),(7,'2025-03-08','2025-03-09','2025-03-09 07:00:00+00'),(8,'2025-03-09','2025-03-10','2025-03-10 06:00:00+00')"
+     ]
+    },
+    "teardown": {
+     "postgresql": [
+      "DROP TABLE selecto_cert_clock_spans"
+     ],
+     "duckdb": [
+      "DROP TABLE selecto_cert_clock_spans"
+     ]
+    },
+    "probes": [
+     {
+      "probe": "query_zone",
+      "session_zone": "UTC",
+      "query": {
+       "select": [
+        "id",
+        "hours",
+        "fraction"
+       ],
+       "order_by": [
+        [
+         "id",
+         "asc"
+        ]
+       ],
+       "timezone": "America/Denver"
+      }
+     },
+     {
+      "probe": "query_zone_wins_over_session",
+      "session_zone": "Asia/Tokyo",
+      "query": {
+       "select": [
+        "id",
+        "hours"
+       ],
+       "order_by": [
+        [
+         "id",
+         "asc"
+        ]
+       ],
+       "timezone": "America/Denver"
+      }
+     },
+     {
+      "probe": "beside_instant",
+      "session_zone": "Asia/Tokyo",
+      "query": {
+       "select": [
+        "id",
+        "mixed"
+       ],
+       "order_by": [
+        [
+         "id",
+         "asc"
+        ]
+       ],
+       "timezone": "America/Denver"
+      }
+     },
+     {
+      "probe": "beside_date_clock",
+      "session_zone": "Asia/Tokyo",
+      "query": {
+       "select": [
+        "id",
+        "age"
+       ],
+       "order_by": [
+        [
+         "id",
+         "asc"
+        ]
+       ],
+       "timezone": "America/Denver",
+       "as_of": "2026-03-09",
+       "filters": [
+        [
+         "eq",
+         "id",
+         2
+        ]
+       ]
+      }
+     },
+     {
+      "probe": "skipped_midnight",
+      "session_zone": "UTC",
+      "query": {
+       "select": [
+        "id",
+        "hours"
+       ],
+       "order_by": [
+        [
+         "id",
+         "asc"
+        ]
+       ],
+       "timezone": "America/Havana",
+       "filters": [
+        [
+         "gt",
+         "id",
+         6
+        ]
+       ]
+      }
+     },
+     {
+      "probe": "query_utc",
+      "session_zone": "UTC",
+      "query": {
+       "select": [
+        "id",
+        "hours"
+       ],
+       "order_by": [
+        [
+         "id",
+         "asc"
+        ]
+       ],
+       "timezone": "UTC"
+      }
+     },
+     {
+      "probe": "no_query_zone",
+      "session_zone": "UTC",
+      "query": {
+       "select": [
+        "id",
+        "hours"
+       ],
+       "order_by": [
+        [
+         "id",
+         "asc"
+        ]
+       ]
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

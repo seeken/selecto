@@ -465,6 +465,80 @@ defmodule Selecto.Builder.Instant do
     end
   end
 
+  @doc "Whether a computed value is a date or a local time; nil for any other value."
+  @spec local_kind(Selecto.t(), list()) :: :date | :time | nil
+  def local_kind(selecto, ["field", path]) do
+    column = Selecto.field(selecto, path)
+
+    cond do
+      column?(column) or not Temporal.date_like?(column) -> nil
+      to_string(column.type) == "date" -> :date
+      true -> :time
+    end
+  end
+
+  def local_kind(_selecto, ["cast", _value, "date"]), do: :date
+  def local_kind(_selecto, ["literal", _value, "date" | _inferred]), do: :date
+  def local_kind(selecto, ["nullif", value, _null]), do: local_kind(selecto, value)
+  def local_kind(selecto, ["coalesce" | values]), do: common_local_kind(selecto, values)
+
+  def local_kind(selecto, ["case" | branches]),
+    do: common_local_kind(selecto, Enum.map(branches, &List.last/1))
+
+  def local_kind(_selecto, _value), do: nil
+
+  defp common_local_kind(selecto, values),
+    do: Enum.find_value(values, &local_kind(selecto, &1))
+
+  @doc """
+  The SQL and parameters of a date or local time as the instant at which it
+  starts in the effective zone. Any other value stays as it is, and so does
+  every value in UTC, where it holds that instant already.
+
+  A day starts at its first midnight, or where a clock change skips midnight,
+  with the change. SQL reads a midnight that occurs twice as the later one, so
+  the end of the day before is read too, and the earlier of both is taken.
+  """
+  @spec local_start(Selecto.t(), list(), iodata(), list()) :: {iodata(), list()}
+  def local_start(selecto, value, sql, params) do
+    kind = local_kind(selecto, value)
+    zone = if kind, do: zone_path(selecto)
+
+    cond do
+      is_nil(kind) or utc?(selecto, zone) ->
+        {sql, params}
+
+      kind == :time ->
+        {from_zone(selecto, sql, zone), params}
+
+      true ->
+        midnight = ["CAST(", sql, " AS TIMESTAMP)"]
+        before = ["CAST(", midnight, " - INTERVAL '1 microsecond' AS TIMESTAMP)"]
+
+        {[
+           ["LEAST(", from_zone(selecto, midnight, zone), ", "],
+           [from_zone(selecto, before, zone), " + INTERVAL '1 microsecond')"]
+         ], params ++ params}
+    end
+  end
+
+  @doc "How `local_start/4` returns a date or a local time; nil for any other value."
+  @spec local_start_kind(Selecto.t(), list()) :: kind()
+  def local_start_kind(selecto, value) do
+    if local_kind(selecto, value),
+      do: if(utc?(selecto, zone_path(selecto)), do: :zoneless, else: :zoned)
+  end
+
+  defp zone_path(selecto) do
+    case zone(selecto) do
+      nil -> []
+      zone -> [zone]
+    end
+  end
+
+  defp utc?(selecto, zone),
+    do: not zones?(selecto) or IO.iodata_to_binary(zone) in ["'UTC'", "'Etc/UTC'"]
+
   defp mariadb_text?(selecto, value) do
     Selecto.AdapterSupport.adapter_name(selecto.adapter) == :mariadb and
       not instant_value?(selecto, value) and not local?(selecto, value)

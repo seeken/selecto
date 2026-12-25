@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed, breaking: `hours_between` and `fractional_days_between` count from and to a date
+  in the effective zone: that of the query, else the host's, else the session's. The day
+  of a clock change has 23 or 25 hours in America/Denver; before, it had 24. SQLite, MySQL
+  and MariaDB cannot convert between zones and refuse such a date in a zone other than
+  UTC with `:unsupported_feature`. Whole `days_between` and durations between two instants
+  or two local times are as before.
 - Fixed: `Selecto.Error.known_codes/0` lists all runtime error codes, so
   `Selecto.Error.normalize/1` keeps them as atoms instead of turning them into strings.
 - Fixed: equal queries with a related-row filter (`Selecto.Expr.related_exists/2`) have

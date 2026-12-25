@@ -2226,13 +2226,15 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp compile_value(selecto, [op, start, finish], aliases)
        when op in ~w(days_between hours_between fractional_days_between) do
+    mode =
+      cond do
+        op == "days_between" -> :calendar
+        Enum.any?([start, finish], &names_day?(selecto, &1)) -> :day_start
+        true -> :elapsed
+      end
+
     {operands, joins, params} =
-      compile_temporal_values(
-        selecto,
-        [start, finish],
-        aliases,
-        if(op == "days_between", do: :calendar, else: :elapsed)
-      )
+      compile_temporal_values(selecto, [start, finish], aliases, mode)
 
     operands =
       if op == "days_between",
@@ -2549,9 +2551,21 @@ defmodule Selecto.Builder.Sql.Select do
       sql =
         normalize_temporal_sql(selecto, value, sql, mode)
 
+      {sql, binds} =
+        if mode == :day_start,
+          do: Instant.local_start(selecto, value, sql, binds),
+          else: {sql, binds}
+
       {parts ++ [sql], joins ++ List.wrap(dependencies), params ++ binds}
     end)
   end
+
+  # Whether elapsed time is counted from or to a date. Every value without a
+  # zone beside it is then a reading in the effective zone, as the date is.
+  defp names_day?(selecto, ["temporal_coalesce" | operands]),
+    do: Enum.any?(operands, &names_day?(selecto, &1))
+
+  defp names_day?(selecto, value), do: Instant.local_kind(selecto, value) == :date
 
   defp render_computed_value!(selecto, fragment) do
     case Selecto.DialectSupport.render_computed_value(selecto.adapter, fragment, selecto) do
@@ -2683,9 +2697,14 @@ defmodule Selecto.Builder.Sql.Select do
       ["now"] ->
         clock =
           case mode do
-            :calendar -> Selecto.ReadClock.date_sql(selecto)
-            :elapsed -> Selecto.ReadClock.now_sql(selecto, false)
-            :local -> Selecto.ReadClock.now_sql(selecto)
+            :calendar ->
+              Selecto.ReadClock.date_sql(selecto)
+
+            elapsed when elapsed in [:elapsed, :day_start] ->
+              Selecto.ReadClock.now_sql(selecto, false)
+
+            :local ->
+              Selecto.ReadClock.now_sql(selecto)
           end
 
         {clock, [], []}
@@ -2698,7 +2717,7 @@ defmodule Selecto.Builder.Sql.Select do
         {parts, joins, params} = compile_temporal_values(selecto, operands, aliases, mode)
 
         parts =
-          if Instant.value_kind(selecto, value) == :zoned,
+          if mode == :day_start or Instant.value_kind(selecto, value) == :zoned,
             do: align_instants(selecto, operands, parts, mode),
             else: parts
 
@@ -2724,7 +2743,9 @@ defmodule Selecto.Builder.Sql.Select do
   defp align_instants(selecto, operands, parts, mode) do
     kinds = Enum.map(operands, &temporal_kind(selecto, &1, mode))
 
-    if mode == :elapsed or (:zoned in kinds and not Selecto.ReadClock.calendar_context?(selecto)) do
+    if mode == :elapsed or
+         (:zoned in kinds and
+            (mode == :day_start or not Selecto.ReadClock.calendar_context?(selecto))) do
       Enum.zip_with(kinds, parts, fn
         :zoneless, sql -> Instant.convert(selecto, sql, :zoneless, :zoned)
         _kind, sql -> sql
@@ -2738,6 +2759,15 @@ defmodule Selecto.Builder.Sql.Select do
 
   defp temporal_kind(selecto, ["now"], _mode),
     do: if(Selecto.ReadClock.now_zoned?(selecto), do: :zoned, else: :zoneless)
+
+  defp temporal_kind(selecto, ["field", path] = value, :day_start) do
+    if Instant.epoch?(Selecto.field(selecto, path)),
+      do: :zoneless,
+      else: Instant.kind(selecto, path) || Instant.local_start_kind(selecto, value)
+  end
+
+  defp temporal_kind(selecto, value, :day_start),
+    do: Instant.value_kind(selecto, value) || Instant.local_start_kind(selecto, value)
 
   defp temporal_kind(selecto, ["field", path], _mode), do: Instant.kind(selecto, path)
 
