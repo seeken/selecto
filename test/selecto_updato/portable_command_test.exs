@@ -291,21 +291,27 @@ defmodule SelectoUpdato.PortableCommandTest do
     end
 
     test "a two-column domain binds tenant_id, never the site column, to the engine value" do
-      command =
+      update = fn tenant ->
         two_column_domain()
         |> SelectoUpdato.new()
-        |> SelectoUpdato.with_tenant(%{tenant_id: 7})
+        |> SelectoUpdato.with_tenant(tenant)
         |> SelectoUpdato.filter({:id, 12})
         |> SelectoUpdato.update(%{name: "renamed"})
         |> SelectoUpdato.execute(recording())
-        |> written()
+      end
 
-      assert command.predicate ==
-               {:and,
-                [
-                  {:eq, {:field, "id"}, {:literal, 12}},
-                  {:eq, {:field, "tenant_id"}, {:literal, 7}}
-                ]}
+      assert {:error, %Selecto.Error{type: :missing_tenant_scope}} = update.(%{tenant_id: 7})
+      refute_received {:portable_write, _command, _opts}
+
+      command = written(update.(%{tenant_id: 7, required_filters: [{:site_id, 70}]}))
+      assert {:and, conditions} = command.predicate
+
+      assert Enum.sort(conditions) ==
+               Enum.sort([
+                 {:eq, {:field, "id"}, {:literal, 12}},
+                 {:eq, {:field, "site_id"}, {:literal, 70}},
+                 {:eq, {:field, "tenant_id"}, {:literal, 7}}
+               ])
     end
 
     test "only a host-scope query pins sites, and a pinned fill skips insertability" do
@@ -388,13 +394,18 @@ defmodule SelectoUpdato.PortableCommandTest do
       insert = &SelectoUpdato.insert(&1, &2)
       relabel = &(&1 |> SelectoUpdato.filter({:id, 12}) |> SelectoUpdato.update(%{site_id: &2}))
 
-      # Unpinned: any write setting the site is refused, even one the caller's
-      # own filter "pins"; writes that leave the site alone are unaffected.
+      rename = &(&1 |> SelectoUpdato.filter({:id, 12}) |> SelectoUpdato.update(%{name: "r"}))
+      remove = &(&1 |> SelectoUpdato.filter({:id, 12}) |> SelectoUpdato.delete())
+
+      # Unpinned: every write is refused, even one the caller's own filter "pins".
       for build <- [
             &insert.(&1, %{site_id: 70, name: "x"}),
             &insert.(&1, %{name: "x"}),
             &relabel.(&1, 70),
-            &(&1 |> SelectoUpdato.filter({:site_id, 7}) |> insert.(%{site_id: 7, name: "x"}))
+            &(&1 |> SelectoUpdato.filter({:site_id, 7}) |> insert.(%{site_id: 7, name: "x"})),
+            rename,
+            &(&1 |> SelectoUpdato.filter({:site_id, 70}) |> rename.()),
+            remove
           ] do
         assert {:error, %Selecto.Error{type: :missing_tenant_scope}} =
                  write.(unpinned, build)
@@ -402,13 +413,10 @@ defmodule SelectoUpdato.PortableCommandTest do
 
       refute_received {:portable_write, _command, _opts}
 
-      assert {:ok, _} =
-               write.(
-                 unpinned,
-                 &(&1 |> SelectoUpdato.filter({:id, 12}) |> SelectoUpdato.update(%{name: "r"}))
-               )
-
-      assert_receive {:portable_write, _command, _opts}
+      for build <- [rename, remove] do
+        {:and, conditions} = written(write.(one, build)).predicate
+        assert {:eq, {:field, "site_id"}, {:literal, 70}} in conditions
+      end
 
       # Pinned: the value must lie inside the pin; one pinned site fills an
       # omitted insert value, two do not.

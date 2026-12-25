@@ -140,6 +140,8 @@ defmodule Selecto.Error.Codes do
     forbidden
     forbidden_document_patch
     forbidden_document_path
+    conflicting_write_scope
+    foreign_key_condition_unsupported
     foreign_key_field_not_found
     foreign_key_relation_ambiguous
     foreign_key_relation_undeclared

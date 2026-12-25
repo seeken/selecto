@@ -31,8 +31,10 @@ defmodule Selecto.Domain.WriteContract do
   @type t :: %__MODULE__{
           source: map(),
           operations: %{optional(atom()) => map()},
+          declared_operations: map(),
           fields: %{optional(String.t()) => map()},
           scope: map(),
+          scope_conflict?: boolean(),
           relationships: map(),
           constraints: term(),
           transitions: map(),
@@ -52,8 +54,10 @@ defmodule Selecto.Domain.WriteContract do
   @enforce_keys [:source, :operations, :fields]
   defstruct source: %{},
             operations: %{},
+            declared_operations: %{},
             fields: %{},
             scope: %{},
+            scope_conflict?: false,
             relationships: %{},
             constraints: %{},
             transitions: %{},
@@ -114,8 +118,10 @@ defmodule Selecto.Domain.WriteContract do
        %__MODULE__{
          source: Map.get(normalized, :source, %{}),
          operations: operations,
+         declared_operations: map_section(writes, :operations),
          fields: fields,
          scope: scope,
+         scope_conflict?: scope_conflict?(writes),
          relationships: map_section(writes, :relationships),
          constraints: map_section(writes, :constraints),
          transitions: map_section(writes, :transitions),
@@ -157,8 +163,10 @@ defmodule Selecto.Domain.WriteContract do
   def field_spec(%__MODULE__{fields: fields}, field), do: Map.get(fields, Core.field_id(field))
 
   @doc """
-  Whether the domain grants `field` to `operation` (`insertable` for insert
-  and upsert, `updatable` for update).
+  Whether the domain grants `field` to `operation`: by the field's own flag
+  (`insertable` for insert and upsert, `updatable` for update), and by the
+  `fields` list of the operation where `writes.operations` has one. An upsert
+  can insert, so a list of `insert` holds for it too.
 
   This is the grant only. The narrowing flags in `field_spec/2` still apply:
   a write consumer refuses `server_managed` fields for every caller write and
@@ -168,14 +176,35 @@ defmodule Selecto.Domain.WriteContract do
   @spec writable?(t(), atom(), atom() | String.t()) :: boolean()
   def writable?(%__MODULE__{} = contract, operation, field)
       when operation in [:insert, :upsert] do
-    match?(%{insertable: true}, field_spec(contract, field))
+    match?(%{insertable: true}, field_spec(contract, field)) and
+      lists_field?(contract.declared_operations, operation, field)
   end
 
   def writable?(%__MODULE__{} = contract, :update, field) do
-    match?(%{updatable: true}, field_spec(contract, field))
+    match?(%{updatable: true}, field_spec(contract, field)) and
+      lists_field?(contract.declared_operations, :update, field)
   end
 
   def writable?(%__MODULE__{}, _operation, _field), do: false
+
+  @doc false
+  # Whether the `fields` lists of a `writes.operations` registry leave `field` to
+  # `operation`. An operation without a list leaves every field; a value that is
+  # not a list names none.
+  @spec lists_field?(term(), atom(), atom() | String.t()) :: boolean()
+  def lists_field?(operations, :upsert, field) do
+    listed?(operations, :upsert, field) and listed?(operations, :insert, field)
+  end
+
+  def lists_field?(operations, operation, field), do: listed?(operations, operation, field)
+
+  defp listed?(operations, operation, field) do
+    case operations |> Core.map_value(operation) |> Core.map_value(:fields) do
+      nil -> true
+      fields when is_list(fields) -> Core.field_in_list?(fields, field)
+      _unreadable -> false
+    end
+  end
 
   @doc """
   Returns the authored foreign-key policies keyed by normalized local field.
@@ -435,6 +464,25 @@ defmodule Selecto.Domain.WriteContract do
       end
     end
   end
+
+  # `writes.scopes` is another spelling of `writes.scope`. A domain that has both
+  # and does not say the same in them loads, and its writes are refused.
+  defp scope_conflict?(writes) do
+    case {map_section(writes, :scope, nil), map_section(writes, :scopes, nil)} do
+      {scope, scopes} when is_nil(scope) or is_nil(scopes) -> false
+      {scope, scopes} -> plain(scope) != plain(scopes)
+    end
+  end
+
+  defp plain(map) when is_map(map) and not is_struct(map),
+    do: Map.new(map, fn {key, value} -> {plain(key), plain(value)} end)
+
+  defp plain(list) when is_list(list), do: Enum.map(list, &plain/1)
+
+  defp plain(value) when is_atom(value) and not is_boolean(value) and not is_nil(value),
+    do: Atom.to_string(value)
+
+  defp plain(value), do: value
 
   defp validate_ownership(normalized) do
     case Selecto.Domain.Ownership.errors(normalized) do

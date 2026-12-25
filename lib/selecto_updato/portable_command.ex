@@ -180,6 +180,7 @@ defmodule SelectoUpdato.PortableCommand do
          :ok <- ensure_trusted_filters_applied(operation, opts),
          :ok <- ensure_write_policy(contract, operation.type),
          :ok <- ensure_supported_operation(contract, operation.type),
+         :ok <- ensure_one_scope(contract),
          {:ok, operation} <- Upsert.apply_domain_conflict_policy(operation),
          :ok <- RuleValidation.ensure_supported_operation_rules(operation, contract),
          {:ok, context} <- trusted_context(operation, opts),
@@ -202,7 +203,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, assignments} <- pin_site_assignment(assignments, operation, contract, context),
          {:ok, assignments} <- root_tenant_assignment(assignments, operation, contract, context),
          {:ok, assignments} <-
-           apply_foreign_key_sources(assignments, operation, contract, context),
+           apply_foreign_key_sources(assignments, operation, contract, context, opts),
          :ok <- required_assignment_fields(assignments, operation, contract),
          :ok <- validate_upsert_required_mask(operation, contract, assignments),
          :ok <- validate_upsert_field_mask(operation, contract, assignments),
@@ -274,7 +275,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, assignments} <-
            normalized_assignment_policy(operation, contract, assignments, context),
          {:ok, assignments} <-
-           apply_foreign_key_sources(assignments, operation, contract, context),
+           apply_foreign_key_sources(assignments, operation, contract, context, opts),
          predicate <- normalized_write_once_predicate(operation, contract, assignments, predicate),
          :ok <- validate_values_foreign_keys(operation.domain, assignments, relation),
          {:ok, command} <-
@@ -323,6 +324,17 @@ defmodule SelectoUpdato.PortableCommand do
       {:error, %Selecto.Write.Error{} = error} ->
         {:error, Error.new(error.type, error.message, details: error.details)}
     end
+  end
+
+  defp ensure_one_scope(%{scope_conflict?: false}), do: :ok
+
+  defp ensure_one_scope(_contract) do
+    {:error,
+     Error.new(
+       :conflicting_write_scope,
+       "writes.scope and writes.scopes declare different limits",
+       details: %{path: [:writes, :scopes]}
+     )}
   end
 
   # Trusted required filters are never dropped: a compile reached without
@@ -1680,8 +1692,8 @@ defmodule SelectoUpdato.PortableCommand do
          do: :many,
          else: expected_cardinality(contract, operation.type)
 
-    with {:ok, domain_expected} <-
-           normalize_cardinality(domain_expected) do
+    with :ok <- refuse_other_cardinality(operation_spec, operation.type),
+         {:ok, domain_expected} <- normalize_cardinality(domain_expected) do
       case operation.action_policy do
         nil ->
           resolve_caller_cardinality(operation.expected_cardinality, domain_expected)
@@ -1689,6 +1701,22 @@ defmodule SelectoUpdato.PortableCommand do
         policy when is_map(policy) ->
           resolve_action_cardinality(operation, contract, policy, domain_expected)
       end
+    end
+  end
+
+  # `cardinality` is another name for `expected_cardinality` in the JSON Schema. It
+  # was never read, so an operation that has it states a limit that is not known.
+  defp refuse_other_cardinality(operation_spec, operation) do
+    if Core.has_key?(operation_spec, :cardinality) do
+      {:error,
+       Error.new(:invalid_domain, "a write operation takes expected_cardinality, not cardinality",
+         details: %{
+           code: :invalid_expected_cardinality,
+           path: [:writes, :operations, operation, :cardinality]
+         }
+       )}
+    else
+      :ok
     end
   end
 
@@ -2357,6 +2385,16 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   @doc false
+  # The contract with the sites that `filters` name as well. For trusted filters only:
+  # a filter of the caller never names the site.
+  def pin_trusted_sites(%{scope: %{site_pin: %{child: false} = pin}} = contract, filters) do
+    values = intersect_pins(pin.values, site_values(filters, pin.field))
+    %{contract | scope: Map.put(contract.scope, :site_pin, %{pin | values: values})}
+  end
+
+  def pin_trusted_sites(contract, _filters), do: contract
+
+  @doc false
   def bind_filter_times(predicates, operation, opts) when is_list(predicates) do
     with {:ok, {:and, predicates}} <- bind_filter_times({:and, predicates}, operation, opts),
          do: {:ok, predicates}
@@ -2933,13 +2971,18 @@ defmodule SelectoUpdato.PortableCommand do
     |> Enum.map(& &1.field)
   end
 
-  defp apply_foreign_key_sources(assignments, operation, contract, context) do
+  defp apply_foreign_key_sources(assignments, operation, contract, context, opts) do
+    # The parent of a nested row fills these, so they are not left out.
+    bound = opts |> Keyword.get(:graph_bound_fields, []) |> Enum.map(&field_id/1)
+
     contract
     |> WriteContract.foreign_keys()
     |> Enum.reduce_while({:ok, assignments}, fn {field, spec}, {:ok, current} ->
       case foreign_key_source(spec) do
         :input ->
-          ensure_required_foreign_key(current, field, spec, operation.type)
+          if field_id(field) in bound,
+            do: {:ok, current},
+            else: ensure_required_foreign_key(current, field, spec, operation.type)
 
         {:context, key} ->
           apply_context_foreign_key(current, field, key, spec, operation.type, context)
@@ -2967,7 +3010,7 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp apply_context_foreign_key(assignments, field, key, spec, operation, context)
        when operation in [:insert, :upsert] do
-    case Map.fetch(context, key) do
+    case Core.fetch_key(context, key) do
       {:ok, value} ->
         case assignment_for(assignments, field) do
           nil ->
@@ -2977,22 +3020,22 @@ defmodule SelectoUpdato.PortableCommand do
             {:ok, assignments}
 
           _ ->
-            {:error,
-             Error.new(
-               :foreign_key_source_mismatch,
-               "foreign-key value must match trusted context",
-               details: %{field: field, context_key: key}
-             )}
+            foreign_key_source_mismatch(field, key)
         end
 
       :error ->
-        if spec_value(spec, :required) == true do
-          {:error,
-           Error.new(:missing_foreign_key_context, "required foreign-key context is missing",
-             details: %{field: field, context_key: key}
-           )}
-        else
-          {:ok, assignments}
+        cond do
+          spec_value(spec, :required) == true ->
+            {:error,
+             Error.new(:missing_foreign_key_context, "required foreign-key context is missing",
+               details: %{field: field, context_key: key}
+             )}
+
+          assignment_for(assignments, field) ->
+            foreign_key_source_mismatch(field, key)
+
+          true ->
+            {:ok, assignments}
         end
     end
   end
@@ -3003,25 +3046,24 @@ defmodule SelectoUpdato.PortableCommand do
         {:ok, assignments}
 
       %{value: {:literal, value}} ->
-        if Map.get(context, key) == value do
-          {:ok, assignments}
-        else
-          {:error,
-           Error.new(:foreign_key_source_mismatch, "foreign-key value must match trusted context",
-             details: %{field: field, context_key: key}
-           )}
-        end
+        if Core.fetch_key(context, key) == {:ok, value},
+          do: {:ok, assignments},
+          else: foreign_key_source_mismatch(field, key)
 
       _ ->
-        {:error,
-         Error.new(:foreign_key_source_mismatch, "foreign-key value must match trusted context",
-           details: %{field: field, context_key: key}
-         )}
+        foreign_key_source_mismatch(field, key)
     end
   end
 
   defp apply_context_foreign_key(assignments, _field, _key, _spec, _operation, _context),
     do: {:ok, assignments}
+
+  defp foreign_key_source_mismatch(field, key) do
+    {:error,
+     Error.new(:foreign_key_source_mismatch, "foreign-key value must match trusted context",
+       details: %{field: field, context_key: key}
+     )}
+  end
 
   # Each guard asks the adapter to prove the referenced row exists. When the
   # referenced relation is tenant-scoped the guard also carries the trusted
@@ -3070,8 +3112,11 @@ defmodule SelectoUpdato.PortableCommand do
       case {assignment_for(assignments, field), spec_value(spec, :references)} do
         {%{value: value, field: assignment_field}, references}
         when is_map(references) ->
-          if guardable?(value),
-            do:
+          cond do
+            conditional_reference?(spec, references) ->
+              {:halt, unchecked_condition(assignment_field)}
+
+            guardable?(value) ->
               declared_reference_guard(
                 references,
                 operation,
@@ -3080,8 +3125,11 @@ defmodule SelectoUpdato.PortableCommand do
                 context,
                 guards,
                 spec
-              ),
-            else: {:halt, unguarded_foreign_key(assignment_field)}
+              )
+
+            true ->
+              {:halt, unguarded_foreign_key(assignment_field)}
+          end
 
         _ ->
           {:cont, {:ok, guards}}
@@ -3091,6 +3139,22 @@ defmodule SelectoUpdato.PortableCommand do
       {:ok, guards} -> {:ok, Enum.reverse(guards)}
       error -> error
     end
+  end
+
+  # `where` would limit the rows that a reference may name. The guard compares the
+  # key and the tenant only, so a value for such a reference is refused.
+  defp conditional_reference?(spec, references),
+    do: Enum.any?([spec, references], &(spec_value(&1, :where) != nil))
+
+  defp unchecked_condition(field) do
+    {:error,
+     Error.new(:invalid_domain, "the where of a foreign key cannot be checked in a write",
+       details: %{
+         code: :foreign_key_condition_unsupported,
+         field: field_id(field),
+         path: [:writes, :constraints, :foreign_keys, field_id(field), :where]
+       }
+     )}
   end
 
   defp foreign_key_guard_scope(operation, contract, spec, references, context) do
@@ -4092,7 +4156,12 @@ defmodule SelectoUpdato.PortableCommand do
         scope =
           contract.scope
           |> Map.put(:tenant, Map.put(scope_tenant, :field, field_id(declared)))
-          |> Map.put(:site_pin, %{field: site, values: values, child: false})
+          |> Map.put(:site_pin, %{
+            field: site,
+            values: values,
+            child: false,
+            required: scope_tenant[:required] != false
+          })
 
         %{contract | scope: scope}
 
@@ -4207,6 +4276,11 @@ defmodule SelectoUpdato.PortableCommand do
       values -> {:ok, filters ++ [{field, :in, values}]}
     end
   end
+
+  # The trusted tenant says nothing of the site, which the domain requires too. Where
+  # a trusted predicate names sites, that predicate limits the rows.
+  defp bind_site_pin(_filters, %{scope: %{site_pin: %{field: field, values: nil, required: true}}}),
+       do: site_scope_missing(field)
 
   defp bind_site_pin(filters, _contract), do: {:ok, filters}
 
@@ -4515,7 +4589,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp input_required_foreign_key(spec, context, acc, field) do
     case foreign_key_source(spec) do
       {:context, key} ->
-        case Map.fetch(context, key) do
+        case Core.fetch_key(context, key) do
           {:ok, value} -> Map.put_new(acc, field_id(field), value)
           :error -> acc
         end

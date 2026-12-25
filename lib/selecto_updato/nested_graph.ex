@@ -1656,6 +1656,7 @@ defmodule SelectoUpdato.NestedGraph do
            detect_representation(value, cardinality, spec, parent_operation, path),
          {:ok, entries} <-
            representation_entries(representation, payload, cardinality, spec, path),
+         :ok <- validate_max_rows(entries, spec, representation, parent_operation, path),
          :ok <- validate_unique_entry_ids(entries, spec, path),
          :ok <- validate_relationship_validation(entries, spec, representation, path) do
       {:ok, representation, entries}
@@ -1697,14 +1698,16 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp representation_entries(:append_only, payload, cardinality, spec, path) do
     with {:ok, values} <- collection_values(payload, cardinality, path),
-         {:ok, values} <- validate_item_bounds(values, spec, path, cardinality_max(cardinality)) do
+         {:ok, values} <- validate_item_bounds(values, spec, path, cardinality_max(cardinality)),
+         :ok <- validate_mutation_count(values, spec, path) do
       {:ok, Enum.map(values, &entry(:create, &1, spec))}
     end
   end
 
   defp representation_entries(:full_set, payload, cardinality, spec, path) do
     with {:ok, values} <- collection_values(payload, cardinality, path),
-         {:ok, values} <- validate_item_bounds(values, spec, path, cardinality_max(cardinality)) do
+         {:ok, values} <- validate_item_bounds(values, spec, path, cardinality_max(cardinality)),
+         :ok <- validate_mutation_count(values, spec, path) do
       {:ok,
        Enum.map(values, fn
          %{"$operation" => "upsert", "values" => attrs} -> entry(:upsert, attrs, spec)
@@ -1855,18 +1858,63 @@ defmodule SelectoUpdato.NestedGraph do
     end
   end
 
-  defp validate_mutation_count(entries, spec, path) do
-    write = value(spec, :write, %{})
-    maximum = value(write, :max_mutations)
+  # `max_rows` bounds the rows that a parent has after the write. They are known
+  # where the parent is new or the write names all of them. Any other write that
+  # may add a row is refused, as the stored rows are not counted here.
+  defp validate_max_rows(entries, spec, representation, parent_operation, path) do
+    maximum = value(spec, :max_rows)
 
-    if is_integer(maximum) and maximum > 0 and length(entries) > maximum do
-      {:error,
-       graph_error("nested mutation exceeds its declared mutation bound", path, %{
-         maximum: maximum,
-         actual: length(entries)
-       })}
-    else
-      :ok
+    known? =
+      parent_operation == :insert or
+        (representation == :full_set and delete_missing?(spec, representation))
+
+    adds? = Enum.any?(entries, &(&1.operation not in [:update, :delete, :unlink]))
+
+    cond do
+      is_nil(maximum) ->
+        :ok
+
+      not is_integer(maximum) or maximum < 1 ->
+        {:error, graph_error("nested relationship max_rows is invalid", path, %{actual: maximum})}
+
+      known? and length(entries) > maximum ->
+        {:error,
+         graph_error("nested mutation exceeds the declared max_rows", path, %{
+           maximum: maximum,
+           actual: length(entries)
+         })}
+
+      not known? and adds? ->
+        {:error,
+         graph_error("nested mutation cannot be checked against max_rows", path, %{
+           maximum: maximum
+         })}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp validate_mutation_count(entries, spec, path) do
+    maximum = spec |> value(:write, %{}) |> value(:max_mutations)
+
+    cond do
+      is_nil(maximum) ->
+        :ok
+
+      not is_integer(maximum) or maximum < 1 ->
+        {:error,
+         graph_error("nested relationship max_mutations is invalid", path, %{actual: maximum})}
+
+      length(entries) > maximum ->
+        {:error,
+         graph_error("nested mutation exceeds its declared mutation bound", path, %{
+           maximum: maximum,
+           actual: length(entries)
+         })}
+
+      true ->
+        :ok
     end
   end
 
@@ -2468,7 +2516,11 @@ defmodule SelectoUpdato.NestedGraph do
   # `filters`: those that are read as rule candidates, and those that a sync
   # deletes.
   defp collection_scope_predicate(contract, child, opts, filters) do
-    effective = effective_child_contract(contract, child, opts)
+    effective =
+      contract
+      |> effective_child_contract(child, opts)
+      |> PortableCommand.pin_trusted_sites(filters)
+
     context = %{tenant_id: opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id)}
 
     with {:ok, predicates} <- PortableCommand.scope_predicates(filters, effective, context),
@@ -2649,31 +2701,35 @@ defmodule SelectoUpdato.NestedGraph do
       (is_map(write) and List.wrap(value(write, :modes, [])) != [])
   end
 
+  # A relationship may use the `write` flags and the short form `allowed_ops`. An
+  # operation needs one of them, and neither may leave it out: a flag that is there
+  # and not true, or a list without the operation, refuses it.
   defp allowed_semantic_operations(spec) do
     write = value(spec, :write, %{})
+    listed = legacy_allowed_operations(spec)
+    listed? = value(spec, :allowed_ops) != nil
 
-    explicit =
-      if is_map(write) do
-        [:create, :update, :delete, :reorder, :link, :unlink]
-        |> Enum.filter(&truthy?(value(write, &1, false)))
-      else
-        []
+    flag = fn operation ->
+      case value(write, operation) do
+        nil -> nil
+        value -> truthy?(value)
       end
+    end
 
-    legacy =
-      spec
-      |> value(:allowed_ops, [])
-      |> List.wrap()
-      |> Enum.map(fn
-        value when value in [:insert, "insert", :nested_insert, "nested_insert"] -> :create
-        value when value in [:update, "update", :nested_update, "nested_update"] -> :update
-        value when value in [:delete, "delete"] -> :delete
-        value when value in [:upsert, "upsert"] -> :upsert
-        _value -> nil
-      end)
-      |> Enum.reject(&is_nil/1)
+    rows =
+      for {operation, listed_as} <- [create: :insert, update: :update, delete: :delete],
+          flag.(operation) != false,
+          if(listed?, do: listed_as in listed, else: flag.(operation)),
+          do: operation
 
-    Enum.uniq(explicit ++ legacy)
+    links = for operation <- [:reorder, :link, :unlink], flag.(operation), do: operation
+
+    upsert =
+      if :upsert in listed and flag.(:create) != false and flag.(:update) != false,
+        do: [:upsert],
+        else: []
+
+    rows ++ links ++ upsert
   end
 
   defp legacy_allowed_operations(spec) do

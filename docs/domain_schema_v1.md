@@ -1420,6 +1420,13 @@ boolean `enabled`, `bulk`, and `require_filter` flags, an optional list of known
 - `{:at_least, non_negative_integer}`
 - `{:between, minimum, maximum}` where `0 <= minimum <= maximum`
 
+Where an operation lists `fields`, a write may give a value only to those, beside the
+grant in `writes.fields`; another one is `:write_field_not_writable`. An empty list names
+none. An upsert needs a field in its own list and in that of `insert`, and what it updates
+in that of `update`. Fields that the host or the tenant fills need no place in the list.
+The key for the cardinality is `expected_cardinality`: an operation with `cardinality` takes
+no write (`:invalid_domain`).
+
 Additional operation metadata such as `returning` and `conflict_targets` is
 preserved for write consumers. A consumer MUST reject an unsupported option or
 adapter requirement rather than silently weakening it.
@@ -1472,8 +1479,9 @@ structs or executable terms safe write metadata.
 
 ### Scope
 
-The canonical tenant policy is `writes.scope.tenant` (the validator also reads
-the compatibility spelling `writes.scopes`). It is a map with an optional
+The canonical tenant policy is `writes.scope.tenant`. `writes.scopes` is a
+compatibility spelling of `writes.scope`; where a domain has both and they differ, every
+write is refused with `:conflicting_write_scope`. The policy is a map with an optional
 boolean `required` flag and a `field` that MUST resolve to a known domain field.
 Consumer-facing metadata may declare `satisfied_by` sources such as trusted
 context or a database prefix. A required tenant scope is server-owned policy:
@@ -1481,7 +1489,9 @@ clients MUST NOT be permitted to replace the trusted tenant value. The source MU
 its `tenant_field`; otherwise the domain is `invalid_tenant_field`. Reads go by
 `tenant_field` alone. It is the same column as `field`, except in a source with a second one,
 such as a site: there `field` names the second, which the source MUST list, and it limits
-writes further.
+writes further: a write needs the tenant and, unless `required` is false, the site. The site
+comes from a condition of the host with `=` or `in`; without one every write is refused with
+`:missing_tenant_scope`.
 
 `writes.scope.may_leave` is a non-empty list of distinct fields of the source. An
 updated row MUST still meet every required condition, except a conjunct that reads
@@ -1542,7 +1552,11 @@ The optional `write` map accepts a non-empty `modes` list containing
 an `omission` policy of `unchanged`, `delete_missing`, `reject_missing`, or
 `retain_missing`; non-negative `min_items`; and positive `max_items` and
 `max_mutations`. When both item bounds are present, `max_items` MUST be greater
-than or equal to `min_items`.
+than or equal to `min_items`. `max_mutations` counts the rows that one write names for the
+relationship; the rows that a full set removes by leaving them out are not counted.
+`max_rows` of the relationship counts all rows of a parent. It holds for a new parent and
+for a full set that deletes missing rows. Any other write that adds rows is refused, as the
+stored rows are not counted.
 
 `unique_by`, in the relationship or in its `write` map, is a list of groups of
 child fields, such as `[[:sku], [:kind, :position]]`. After a write of the parent
@@ -1577,7 +1591,8 @@ writable relationship MUST declare both conflict and idempotency policy.
 The earlier flat fields `allowed_ops`, `strategy: :sync`, `delete_missing`,
 `min_items`, and `max_items` remain valid input shorthand and compile into the
 same canonical composition contract. `allowed_ops` uses the four
-`writes.operations` ids. New contracts SHOULD author the explicit `read` and
+`writes.operations` ids. Beside a `write` map both must allow an operation: neither a
+flag that is false nor a list that leaves it out is overruled by the other. New contracts SHOULD author the explicit `read` and
 `write` maps because their omission and bounds are unambiguous.
 
 `Selecto.Domain.composition_contract/1` compiles these declarations into the
@@ -1597,7 +1612,12 @@ release and certification workflow.
   accepted);
 - `references: %{relation: relation_id, field: field_id}`, where `relation` is
   the referenced physical table;
-- optional boolean `required`.
+- optional boolean `required`: an insert or upsert that leaves the field out is
+  `:missing_foreign_key`, unless a parent in the same write fills it.
+
+With `source: {:context, key}` the value is the host's. A value of the caller is refused with
+`:foreign_key_source_mismatch` unless it equals the host's. `where`, on the foreign key or in
+`references`, is not supported: a write that gives such a field a value is `:invalid_domain`.
 
 `references` MAY also declare `tenant_field`, the tenant field of the
 referenced relation:

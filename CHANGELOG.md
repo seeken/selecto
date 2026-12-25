@@ -3,6 +3,24 @@
 ## Unreleased
 
 - The JSON Schema of a published domain knows `through` and `conditions` of an association.
+- Security, breaking: limits that a domain declares and that a write did not read now hold,
+  or the write is refused. Reads and loading are as before.
+
+  | declared | before | now |
+  | --- | --- | --- |
+  | `writes.operations.<op>.fields` | any field with a grant in `writes.fields` was stored | a field that the list leaves out is `:write_field_not_writable`; an upsert needs it in its own list and in that of `insert`, and what it updates in that of `update` |
+  | `writes.scope` and `writes.scopes` with different contents | `scope` was ignored | every write is `:conflicting_write_scope` |
+  | a second tenant column, such as a site, in `writes.scope.tenant.field` | an update or delete without a site changed the rows of every site of the tenant | `:missing_tenant_scope`, unless a condition of the host names the site |
+  | a foreign key whose `source` is a key of the context | a value of the caller was stored when the host gave none, and the text keys of a JSON domain never matched the context | `:foreign_key_source_mismatch`; the value of the host is filled in |
+  | `where` on a foreign key | not checked | a value for that key is `:invalid_domain` (`foreign_key_condition_unsupported`) |
+  | `create`, `update` or `delete` in the `write` map of a relationship, beside `allowed_ops` | either one granted the operation | both must |
+  | `write.max_mutations` | counted for `delta` only | counted for every nested write |
+  | `max_rows` of a relationship | not read | a new parent, or a full set that deletes missing rows, may have that many rows; a write that adds rows to a stored parent is refused, as the others are not counted |
+  | `cardinality` of an operation | not read | `:invalid_domain`: the key is `expected_cardinality` |
+
+  A new row of a relationship no longer needs a value for a `required` foreign key that its
+  parent fills. See [operations](docs/domain_schema_v1.md#operations) and
+  [scope](docs/domain_schema_v1.md#scope).
 - Fixed, breaking: `hours_between` and `fractional_days_between` count from and to a date
   in the effective zone: that of the query, else the host's, else the session's. The day
   of a clock change has 23 or 25 hours in America/Denver; before, it had 24. SQLite, MySQL
