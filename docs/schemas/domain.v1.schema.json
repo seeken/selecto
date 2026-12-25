@@ -1429,7 +1429,7 @@
             {"required": ["tenant_field"]}
           ],
           "properties": {
-            "required": {"description": "Whether tenant scope is required.", "type": "boolean"},
+            "required": {"description": "Every write needs this tenant. Set this flag to true or leave it out.", "const": true},
             "field": {"description": "Tenant column of the source: the same as `source.tenant_field`, or a second column beside it that limits writes further. Without `source.tenant_field` the domain does not load.", "$ref": "#/$defs/fieldPath"},
             "tenant_field": {"description": "Compatibility spelling of `field`.", "$ref": "#/$defs/fieldPath"},
             "satisfied_by": {"description": "Consumer-facing sources such as trusted context or a database prefix."},

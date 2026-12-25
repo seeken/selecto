@@ -155,6 +155,9 @@ defmodule Selecto.Retarget do
   defp reroot_expression({:func, name, args, opts}, path),
     do: {:func, name, Enum.map(args, &reroot_expression(&1, path)), opts}
 
+  defp reroot_expression({:selecto_internal, tag, {:group_spelling, field}}, path),
+    do: {:selecto_internal, tag, {:group_spelling, reroot_expression(field, path)}}
+
   defp reroot_expression({:grouping, fields}, path),
     do: {:grouping, Enum.map(fields, &reroot_expression(&1, path))}
 

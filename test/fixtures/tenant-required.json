@@ -1,0 +1,12 @@
+[
+  { "tenant": { "field": "site" }, "valid": true },
+  { "tenant": { "field": "site", "required": true }, "valid": true },
+  { "tenant": { "field": "site", "required": false }, "valid": false },
+  { "tenant": { "field": "site", "required": null }, "valid": false },
+  { "tenant": { "field": "site", "required": 0 }, "valid": false },
+  { "tenant": { "field": "site", "required": 1 }, "valid": false },
+  { "tenant": { "field": "site", "required": "1" }, "valid": false },
+  { "tenant": { "field": "site", "required": "true" }, "valid": false },
+  { "tenant": { "field": "site", "required": [] }, "valid": false },
+  { "tenant": { "field": "site", "required": {} }, "valid": false }
+]

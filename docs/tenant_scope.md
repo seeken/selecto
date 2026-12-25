@@ -547,6 +547,10 @@ root's tenant columns, and there the same columns of a child as a bound tenant: 
 another column, such as an order's `status`, they say nothing about its lines. To
 limit children by such a column as well, put the filter into `with_tenant/2`.
 
+Leave out `writes.scope.tenant.required` or set it to `true`. When the scope
+names a second column, every write needs both values. A filter from the caller
+cannot supply the second value.
+
 A domain with `tenant_required: true` takes a write as it takes a read: beside a
 bound tenant, or a trusted required filter on its tenant field. A `host_filter/2`
 alone does not bind it, but a child with `tenant_required` below a root limited by

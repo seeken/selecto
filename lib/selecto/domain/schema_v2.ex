@@ -385,14 +385,20 @@ defmodule Selecto.Domain.SchemaV2 do
   def migrate(v1) when is_map(v1) do
     doc = stringify_keys(v1)
 
-    if Map.get(doc, "schema_version", 1) == 1 do
+    with 1 <- Map.get(doc, "schema_version", 1),
+         :ok <- Selecto.Domain.WriteScope.validate_requirements(Map.get(doc, "writes")) do
       doc
       |> Map.put("schema_version", 2)
       |> migrate_fields()
       |> migrate_tenancy()
       |> migrate_finish()
     else
-      refuse(:not_version_1, ["schema_version"])
+      {:error, message} ->
+        {:refused,
+         %{code: :invalid_domain, path: ~w(writes scope tenant required), message: message}}
+
+      _ ->
+        refuse(:not_version_1, ["schema_version"])
     end
   end
 

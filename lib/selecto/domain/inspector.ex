@@ -210,7 +210,7 @@ defmodule Selecto.Domain.Inspector do
 
     scope =
       %{
-        required: MapHelpers.map_value(spec, :required),
+        required: true,
         field: MapHelpers.map_value(spec, :field) || MapHelpers.map_value(spec, :tenant_field)
       }
       |> MapHelpers.compact_nil()

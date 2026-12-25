@@ -16,6 +16,7 @@ defmodule Selecto.Domain.Contract.Writes do
     errors
     |> validate_operations(Core.map_value(writes, :operations), field_index)
     |> validate_fields(Core.map_value(writes, :fields), field_index)
+    |> validate_tenant_required(writes)
     |> validate_scope(
       Core.map_value(writes, :scopes) || Core.map_value(writes, :scope),
       field_index
@@ -356,7 +357,6 @@ defmodule Selecto.Domain.Contract.Writes do
 
       tenant when is_map(tenant) ->
         errors
-        |> validate_tenant_required(tenant)
         |> validate_tenant_field(tenant, field_index)
         |> reject_unsafe_terms(tenant, [:writes, :scope, :tenant])
 
@@ -422,24 +422,13 @@ defmodule Selecto.Domain.Contract.Writes do
 
   defp nested?(_conflict), do: false
 
-  defp validate_tenant_required(errors, tenant) do
-    case Core.map_value(tenant, :required) do
-      nil ->
+  defp validate_tenant_required(errors, writes) do
+    case WriteScope.validate_requirements(writes) do
+      :ok ->
         errors
 
-      value when is_boolean(value) ->
-        errors
-
-      value ->
-        [
-          Core.error(
-            :invalid_tenant_required,
-            [:writes, :scope, :tenant, :required],
-            "write tenant required must be boolean",
-            actual: Core.value_type(value)
-          )
-          | errors
-        ]
+      {:error, message} ->
+        [Core.error(:invalid_domain, [:writes, :scope, :tenant, :required], message) | errors]
     end
   end
 

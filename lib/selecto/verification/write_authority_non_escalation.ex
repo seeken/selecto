@@ -393,7 +393,7 @@ defmodule Selecto.Verification.WriteAuthorityNonEscalation do
 
     writes =
       if dimensions.scope_required? do
-        Map.put(writes, :scope, %{tenant: %{required: true, field: :tenant_id}})
+        Map.put(writes, :scope, %{tenant: %{field: :tenant_id}})
       else
         writes
       end

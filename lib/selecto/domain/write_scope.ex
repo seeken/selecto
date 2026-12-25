@@ -4,6 +4,26 @@ defmodule Selecto.Domain.WriteScope do
   alias Selecto.Domain.Contract.Shared.Core
 
   @doc false
+  @spec tenant_required(term()) :: :ok | {:error, String.t()}
+  def tenant_required(tenant) when is_map(tenant) do
+    if Map.get(tenant, :required, true) == true and Map.get(tenant, "required", true) == true,
+      do: :ok,
+      else: {:error, "Set writes.scope.tenant.required to true or leave it out."}
+  end
+
+  def tenant_required(_tenant), do: :ok
+
+  @doc false
+  def validate_requirements(writes) do
+    Enum.reduce_while([:scope, :scopes], :ok, fn key, :ok ->
+      case writes |> Core.map_value(key) |> Core.map_value(:tenant) |> tenant_required() do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  @doc false
   # The fields of `writes.scope.may_leave`, by name. A required condition that reads
   # no other field chooses the rows of an update, and does not bind them afterwards.
   @spec may_leave(term(), term()) :: {:ok, [String.t()]} | {:error, String.t()}

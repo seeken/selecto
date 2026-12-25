@@ -101,7 +101,8 @@ defmodule SelectoUpdato.WriteContract do
 
   @spec validate_writes_shape(map()) :: :ok | {:error, SelectoUpdato.Error.t()}
   def validate_writes_shape(domain) when is_map(domain) do
-    with {:ok, domain} <- DomainInput.normalize_write_authoring(domain) do
+    with {:ok, domain} <- DomainInput.normalize_write_authoring(domain),
+         :ok <- validate_tenant_required(domain) do
       errors =
         []
         |> validate_operation_shapes(domain)
@@ -433,7 +434,7 @@ defmodule SelectoUpdato.WriteContract do
 
   defp scope_config(domain) do
     writes = Map.get(domain, :writes, Map.get(domain, "writes", %{}))
-    if is_map(writes), do: Map.get(writes, :scope, Map.get(writes, "scope")), else: nil
+    config_value(writes, :scopes) || config_value(writes, :scope)
   end
 
   defp normalize_scope_spec(scope) do
@@ -456,12 +457,10 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   defp normalize_tenant_scope_spec(spec) do
-    required = config_value(spec, :required)
     field = config_value(spec, :field, config_value(spec, :tenant_field))
     sources = config_value(spec, :satisfied_by, config_value(spec, :sources))
 
-    %{}
-    |> maybe_put_scope_value(:required, if(is_boolean(required), do: required))
+    %{required: true}
     |> maybe_put_scope_value(:field, normalize_scope_field(field))
     |> Map.put(:satisfied_by, normalize_tenant_scope_sources(sources))
   end
@@ -892,6 +891,13 @@ defmodule SelectoUpdato.WriteContract do
     end
   end
 
+  defp validate_tenant_required(domain) do
+    case Selecto.Domain.WriteScope.validate_requirements(config_value(domain, :writes)) do
+      :ok -> :ok
+      {:error, message} -> {:error, SelectoUpdato.Error.new(:invalid_domain, message)}
+    end
+  end
+
   defp validate_scope_shapes(errors, domain) do
     scope = scope_config(domain)
 
@@ -943,7 +949,6 @@ defmodule SelectoUpdato.WriteContract do
       tenant ->
         errors
         |> validate_unknown_keys([:writes, :scope, :tenant], tenant, @known_tenant_scope_keys)
-        |> validate_boolean_field([:writes, :scope, :tenant], tenant, :required)
         |> validate_tenant_scope_field(tenant, domain)
         |> validate_tenant_scope_sources(tenant)
     end

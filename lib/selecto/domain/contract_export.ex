@@ -217,7 +217,6 @@ defmodule Selecto.Domain.ContractExport do
     writes
     |> update("operations", &each_value(&1, fn op -> booleans(op, @write_operation_flags) end))
     |> update("fields", &each_value(&1, fn field -> booleans(field, @write_field_flags) end))
-    |> update("scope", &update(&1, "tenant", fn tenant -> booleans(tenant, ["required"]) end))
     |> update("relationships", &each_value(&1, fn rel -> relationship_flags(rel) end))
   end
 

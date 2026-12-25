@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Breaking: omit `writes.scope.tenant.required` or set it to `true`. Any other value
+  is `:invalid_domain`. Every write needs a trusted value for each tenant column.
 - Breaking: a read through a join table counts its rows as SQL does. A pair that the table
   holds twice gives the target twice, in a join, a list, a count, a group and a computed
   aggregate; before, it gave it once, so a computed sum could be too small. A related filter
@@ -11,6 +13,8 @@
   not hold for the statement that an adapter sends first for the columns of a table. An
   adapter gives such a statement `Selecto.Executor.call_limit_options/0`; those for PostgreSQL,
   MySQL and MariaDB do.
+- Added, for the Explorer of `selecto_api`: an internal selector that names a group of texts
+  which the column takes as equal, the same in every query over the same rows.
 - Fixed: `SelectoUpdato.new(engine, timeout: 5_000)` limits the write. Before, the option was
   accepted and did nothing. A `timeout:` of `execute` or `run` counts instead. A batch has the
   shortest `timeout:` of its operations.

@@ -27,6 +27,16 @@ defmodule Selecto.Domain.DeclaredTenants do
     end
   end
 
+  @doc false
+  def requirement_errors(domain) do
+    for %{domain: child, path: path} <- nested(domain, [], nil),
+        {:error, message} <- [
+          Selecto.Domain.WriteScope.validate_requirements(Core.map_value(child, :writes))
+        ] do
+      Core.error(:invalid_domain, path ++ [:writes, :scope, :tenant, :required], message)
+    end
+  end
+
   defp errors(_domains, []), do: []
 
   defp errors(domains, named) do

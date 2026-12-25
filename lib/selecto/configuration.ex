@@ -232,7 +232,8 @@ defmodule Selecto.Configuration do
   # Invalid requirement shapes cannot silently disable a scope obligation,
   # even when legacy structural validation is disabled.
   defp validate_tenant_requirement!(domain) when is_map(domain) do
-    case Contract.tenant_requirement_errors(domain) do
+    case Contract.tenant_requirement_errors(domain) ++
+           Selecto.Domain.DeclaredTenants.requirement_errors(domain) do
       [] ->
         domain
 

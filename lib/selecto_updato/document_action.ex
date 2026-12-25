@@ -140,7 +140,9 @@ defmodule SelectoUpdato.DocumentAction do
     field = Map.get(release["shape"]["fields"], to_string(value(tenant, :field)))
 
     if is_map(field) and field["path"] == release["source"]["tenant_path"] and
-         value(tenant, :required) == true, do: :ok, else: invalid(:document_scope_mismatch)
+         Selecto.Domain.WriteScope.tenant_required(tenant) == :ok,
+       do: :ok,
+       else: invalid(:document_scope_mismatch)
   end
 
   defp resolve_mutations(spec, plan, operation, release, root) do

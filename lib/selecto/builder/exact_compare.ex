@@ -1196,6 +1196,21 @@ defmodule Selecto.Builder.ExactCompare do
     ]
 
   @doc false
+  # Text that keeps each spelling of `expression` apart and has an order of its
+  # own, whatever the collation of the column.
+  def spelling(expression, :sqlite), do: ["hex(", expression, ")"]
+
+  def spelling(expression, name) when name in [:mysql, :mariadb],
+    do: ["HEX(CONVERT(", expression, " USING utf8mb4))"]
+
+  def spelling(expression, :postgresql), do: ["(CAST(", expression, ~s| AS TEXT) COLLATE "C")|]
+
+  def spelling(expression, :duckdb),
+    do: ["(CAST(", expression, " AS VARCHAR) COLLATE posix)"]
+
+  def spelling(expression, _name), do: expression
+
+  @doc false
   # The utf8mb4 bytes of a column expression or a bound value.
   # With `:bytes` a column's stored bytes are taken as they are.
   def bytes(expression, mode \\ true)

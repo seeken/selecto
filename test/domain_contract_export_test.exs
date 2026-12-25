@@ -232,7 +232,7 @@ defmodule Selecto.DomainContractExportTest do
     }
 
     flagged = ContractExport.flags(nested)
-    assert flagged["writes"]["scope"]["tenant"] == %{"required" => true, "field" => "site_id"}
+    assert flagged["writes"]["scope"]["tenant"] == %{"required" => 1, "field" => "site_id"}
     lines = flagged["writes"]["relationships"]["lines"]
     assert lines["writable"] == true
     assert lines["delete_missing"] == false

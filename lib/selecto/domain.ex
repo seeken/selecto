@@ -631,12 +631,13 @@ defmodule Selecto.Domain do
   action's `payload.navigation_enabled`; each editor field's `required`,
   `nullable` and `readonly`; `writes.operations.*` `enabled`, `bulk` and
   `require_filter`; `writes.fields.*` `insertable`, `updatable`, `required`
-  and `write_once`; `writes.scope.tenant.required`; and
+  and `write_once`; and
   `writes.relationships.*` `writable`, `delete_missing`, `required`,
   `cascade_delete` and `cascade_update`, recursively through each
   relationship's `domain`. Everything else is data and keeps its JSON type
   (a column's `options`, literals, choice values, inline rows).
 
+  `writes.scope.tenant.required` must be true or absent. It is never coerced.
   The contract is validated (`validate/1`) after its flags are read. A
   configured `%Selecto{}` exports its domain only: required filters a host
   attached to the query (`Selecto.require_tenant_filter/2`, a tenant scope)

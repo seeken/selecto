@@ -614,7 +614,6 @@ defmodule SelectoUpdato.DirectWrite do
                to_string(declared_field) == to_string(field))) do
       tenant =
         tenant
-        |> Map.put(:required, true)
         |> Map.put(:field, field)
         |> Map.put(:satisfied_by, [:trusted_context])
 

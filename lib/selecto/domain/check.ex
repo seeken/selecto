@@ -464,6 +464,14 @@ defmodule Selecto.Domain.Check do
     Enum.map(keys, &%{code: :unknown_domain_key, path: path ++ [&1]})
   end
 
+  def translate_error(%{
+        code: :invalid_domain,
+        path: [:writes, :scope, :tenant, :required] = path,
+        message: message
+      }) do
+    [%{code: :invalid_domain, path: path, advice: message}]
+  end
+
   def translate_error(%{code: code} = error) do
     path = Map.get(error, :path, [])
     legacy = Map.get(error, :legacy_code, code)

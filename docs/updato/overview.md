@@ -410,6 +410,9 @@ SelectoUpdato.new(domain)
 
 ## Tenant Scope Safety
 
+Omit `writes.scope.tenant.required` or set it to `true`. If the write scope names
+a second column, the host must limit it as well as the source tenant.
+
 `SelectoUpdato` requires a trusted tenant value for a tenant-scoped write. It
 adds the tenant field to insert values and update/delete predicates, and
 requires it in upsert conflict targets. Schema-prefix routing, if desired,

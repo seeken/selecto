@@ -242,10 +242,13 @@ defmodule Selecto.Domain.WriteContract do
         {:ok, normalized}
 
       {:error, diagnostics} ->
-        {:error,
-         Error.new(:invalid_domain, "domain does not satisfy the Selecto contract",
-           details: %{errors: diagnostics.errors}
-         )}
+        message =
+          Enum.find_value(diagnostics.errors, "domain does not satisfy the Selecto contract", fn
+            %{path: [:writes, :scope, :tenant, :required], message: message} -> message
+            _ -> nil
+          end)
+
+        {:error, Error.new(:invalid_domain, message, details: %{errors: diagnostics.errors})}
     end
   end
 
@@ -530,22 +533,21 @@ defmodule Selecto.Domain.WriteContract do
         {:ok, %{}}
 
       tenant when is_map(tenant) ->
-        tenant = normalize_map_keys(tenant)
-        field = Map.get(tenant, :field)
+        field = Core.map_value(tenant, :field)
         source_fields = Core.relation_fields(Map.get(normalized, :source, %{}))
 
-        cond do
-          Map.get(tenant, :required) != true ->
-            {:error, Error.new(:invalid_domain, "tenant scope must explicitly be required")}
+        with :ok <- WriteScope.tenant_required(tenant),
+             true <- Core.field_ref?(field) and Core.field_in_list?(source_fields, field) do
+          {:ok, %{tenant: Map.put(normalize_map_keys(tenant), :required, true)}}
+        else
+          {:error, message} ->
+            {:error, Error.new(:invalid_domain, message)}
 
-          not Core.field_ref?(field) or not Core.field_in_list?(source_fields, field) ->
+          false ->
             {:error,
              Error.new(:invalid_domain, "tenant scope field must exist on the source relation",
                details: %{field: field}
              )}
-
-          true ->
-            {:ok, %{tenant: tenant}}
         end
 
       other ->

@@ -984,7 +984,12 @@ defmodule Selecto.Builder.Sql.Select do
 
   def prep_selector(_selecto, selector, _aliases)
       when is_tuple(selector) and tuple_size(selector) > 0 and
-             elem(selector, 0) in [:revision_storage, :association_aggregate, :association_count],
+             elem(selector, 0) in [
+               :revision_storage,
+               :association_aggregate,
+               :association_count,
+               :group_spelling
+             ],
       do: raise(ArgumentError, "unmarked internal selector")
 
   def prep_selector(selecto, {:related_rows, association, fields}, _aliases) do
@@ -1287,6 +1292,21 @@ defmodule Selecto.Builder.Sql.Select do
   defp prep_internal_selector(selecto, {:association_count, field}, aliases) do
     {value, joins, params} = prep_selector(selecto, field, aliases)
     {["CASE WHEN COUNT(*) = 0 THEN NULL ELSE COUNT(", value, ") END"], joins, params}
+  end
+
+  # Names a group by the least of its spellings, in every query over the same
+  # rows, also where the collation of the column takes several as equal. A bound
+  # value is not recognized as the one in GROUP BY, but MIN gives a value of the
+  # same group. SQLite's MIN has no collation and needs none.
+  defp prep_internal_selector(selecto, {:group_spelling, field}, aliases) do
+    {value, joins, params} = prep_selector(selecto, field, aliases)
+    name = Selecto.AdapterSupport.adapter_name(selecto.adapter)
+
+    group =
+      if params == [] or name == :sqlite, do: value, else: ["MIN(", value, ")"]
+
+    {["MIN(MIN(", ExactCompare.spelling(value, name), ")) OVER (PARTITION BY ", group, ")"],
+     joins, params ++ params}
   end
 
   defp prep_internal_selector(_, _, _), do: raise(ArgumentError, "unknown internal selector")

@@ -1555,17 +1555,16 @@ structs or executable terms safe write metadata.
 The canonical tenant policy is `writes.scope.tenant`. `writes.scopes` is a
 compatibility spelling of `writes.scope`; where a domain has both and they differ, every
 write is refused with `:conflicting_write_scope`; where one of them is no map, with
-`:invalid_domain`. The policy is a map with an optional
-boolean `required` flag and a `field` that MUST resolve to a known domain field.
-Declaring `writes.scope.tenant` requires a trusted tenant even when `required`
-is omitted (`:missing_tenant_scope`).
+`:invalid_domain`. The policy names a `field` that MUST resolve to a known domain field.
+Omit `writes.scope.tenant.required` or set it to `true`. Any other value is `:invalid_domain`.
+A declared scope needs a trusted tenant even when the flag is omitted (`:missing_tenant_scope`).
 Consumer-facing metadata may declare `satisfied_by` sources such as trusted
 context or a database prefix. A required tenant scope is server-owned policy:
 clients MUST NOT be permitted to replace the trusted tenant value. The source MUST declare
 its `tenant_field`; otherwise the domain is `invalid_tenant_field`. Reads go by
 `tenant_field` alone. It is the same column as `field`, except in a source with a second one,
 such as a site: there `field` names the second, which the source MUST list, and it limits
-writes further: a write needs the tenant and, unless `required` is false, the site. The site
+writes further: every write needs both the tenant and the site. The site
 comes from a condition of the host with `=` or `in`; without one every write is refused with
 `:missing_tenant_scope`.
 

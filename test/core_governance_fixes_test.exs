@@ -49,6 +49,7 @@ defmodule Selecto.CoreGovernanceFixesTest do
     for selector <- [
           {:revision_storage, "id"},
           {:association_count, "id"},
+          {:group_spelling, "id"},
           {:association_aggregate, %{association: :lines, function: "max", field: "cost"},
            :selecto_root}
         ] do
@@ -60,6 +61,47 @@ defmodule Selecto.CoreGovernanceFixesTest do
         Selecto.gen_sql(put_in(q.set.selected, [selector]), [])
       end
     end
+  end
+
+  test "a group of several spellings has one name in strict mode" do
+    context = Process.get(:fix_conn)
+    execute = &SelectoDBSQLite.Adapter.execute(context.connection, &1, [], [])
+
+    {:ok, _} =
+      execute.(
+        "CREATE TABLE notes(id INTEGER PRIMARY KEY, note TEXT COLLATE NOCASE, size INTEGER)"
+      )
+
+    {:ok, _} =
+      execute.(
+        "INSERT INTO notes VALUES (1, 'pen', 1), (2, 'PEN', 2), (3, 'cup', 1), (4, NULL, 1)"
+      )
+
+    name =
+      Selecto.Builder.Provenance.internal_selector({:group_spelling, "note"})
+
+    {:ok, {rows, _, _}} =
+      %{
+        name: "Notes",
+        source:
+          relation("notes", %{
+            id: %{type: :integer},
+            note: %{type: :string},
+            size: %{type: :integer}
+          }),
+        schemas: %{},
+        joins: %{}
+      }
+      |> Selecto.configure!(context, adapter: SelectoDBSQLite.Adapter, mode: :strict)
+      |> Selecto.select(["size", {:field, name, "name"}])
+      |> Selecto.group_by(["note", "size"])
+      |> Selecto.execute()
+
+    assert Enum.sort(rows) ==
+             Enum.sort(
+               [[1, ""], [1, Base.encode16("cup")]] ++
+                 for(n <- 1..2, do: [n, Base.encode16("PEN")])
+             )
   end
 
   test "aggregate compiler revalidates specs even for direct internal calls" do

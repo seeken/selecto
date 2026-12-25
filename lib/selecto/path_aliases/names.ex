@@ -148,6 +148,9 @@ defmodule Selecto.PathAliases.Names do
   defp selector(selector, query) when FunctionHeads.statistical_selector?(selector),
     do: statistic(selector, query)
 
+  defp selector({:selecto_internal, tag, {:group_spelling, field}}, query),
+    do: {:selecto_internal, tag, {:group_spelling, selector(field, query)}}
+
   defp selector(selector, _query)
        when is_tuple(selector) and tuple_size(selector) > 0 and elem(selector, 0) in @closed,
        do: selector

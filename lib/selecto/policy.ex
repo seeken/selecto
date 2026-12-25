@@ -380,7 +380,12 @@ defmodule Selecto.Policy do
 
   defp find_unsafe_query_term(term, path, _selecto)
        when is_tuple(term) and tuple_size(term) > 0 and
-              elem(term, 0) in [:revision_storage, :association_aggregate, :association_count],
+              elem(term, 0) in [
+                :revision_storage,
+                :association_aggregate,
+                :association_count,
+                :group_spelling
+              ],
        do:
          {:internal_selector_forbidden, path,
           "strict mode prohibits query-authored internal selectors"}

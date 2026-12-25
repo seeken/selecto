@@ -189,13 +189,19 @@ defmodule Selecto.QueryValidator do
       {:revision_storage, _field} -> :ok
       {:association_aggregate, _spec, _alias} -> :ok
       {:association_count, field} -> validate_selector!(selecto, field)
+      {:group_spelling, field} -> validate_selector!(selecto, field)
       _ -> raise ArgumentError, "unknown internal selector"
     end
   end
 
   defp validate_selector!(_selecto, selector)
        when is_tuple(selector) and tuple_size(selector) > 0 and
-              elem(selector, 0) in [:revision_storage, :association_aggregate, :association_count],
+              elem(selector, 0) in [
+                :revision_storage,
+                :association_aggregate,
+                :association_count,
+                :group_spelling
+              ],
        do: raise(ArgumentError, "unmarked internal selector")
 
   defp validate_selector!(selecto, selector) when is_binary(selector) or is_atom(selector) do

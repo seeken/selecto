@@ -46,6 +46,7 @@ defmodule SelectoUpdato.DomainContract do
   @doc false
   def build_with_rules(input) do
     with {:ok, normalized, diagnostics} <- normalize_input(input),
+         :ok <- validate_tenant_required(Map.get(normalized, :writes), diagnostics),
          {:ok, rules} <- RuleContract.compile_normalized(normalized) do
       projection = Domain.project(normalized, :write)
       write_warnings = write_section_warnings(projection)
@@ -164,6 +165,22 @@ defmodule SelectoUpdato.DomainContract do
       unmodeled_write_sections: unmodeled_write_sections(writes),
       diagnostics: diagnostics_summary(diagnostics)
     }
+  end
+
+  defp validate_tenant_required(writes, diagnostics) do
+    case Selecto.Domain.WriteScope.validate_requirements(writes) do
+      :ok ->
+        :ok
+
+      {:error, message} ->
+        error = %{
+          code: :invalid_domain,
+          path: [:writes, :scope, :tenant, :required],
+          message: message
+        }
+
+        {:error, %{diagnostics | errors: [error | diagnostics.errors]}}
+    end
   end
 
   defp normalize_input(

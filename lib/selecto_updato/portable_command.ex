@@ -4739,8 +4739,7 @@ defmodule SelectoUpdato.PortableCommand do
           |> Map.put(:site_pin, %{
             field: site,
             values: values,
-            child: false,
-            required: scope_tenant[:required] != false
+            child: false
           })
 
         %{contract | scope: scope}
@@ -4859,8 +4858,8 @@ defmodule SelectoUpdato.PortableCommand do
 
   # The trusted tenant says nothing of the site, which the domain requires too. Where
   # a trusted predicate names sites, that predicate limits the rows.
-  defp bind_site_pin(_filters, %{scope: %{site_pin: %{field: field, values: nil, required: true}}}),
-       do: site_scope_missing(field)
+  defp bind_site_pin(_filters, %{scope: %{site_pin: %{field: field, values: nil}}}),
+    do: site_scope_missing(field)
 
   defp bind_site_pin(filters, _contract), do: {:ok, filters}
 

@@ -324,11 +324,11 @@ defmodule SelectoUpdato.Tenant do
     domain_required = Selecto.Tenant.domain_requirement(operation.domain || %{})
 
     cond do
+      is_map(canonical_scope) ->
+        true
+
       is_boolean(Keyword.get(opts, :require_tenant)) ->
         Keyword.get(opts, :require_tenant)
-
-      is_boolean(map_get(canonical_scope, :required)) ->
-        map_get(canonical_scope, :required)
 
       is_boolean(map_get(context, :required)) ->
         map_get(context, :required)
@@ -756,7 +756,7 @@ defmodule SelectoUpdato.Tenant do
     else
       %{
         tenant: %{
-          required: map_get(scope, :required) == true,
+          required: true,
           field: scope |> map_get(:field) |> normalize_field(),
           sources: sources
         }
