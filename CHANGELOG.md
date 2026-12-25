@@ -31,6 +31,11 @@
   lines. The adapter was asked for that column as if it were stored. This held for nested
   updates and, on SQLite, for upserts too. A rule that reads a computed column is refused with
   `:required_data_rule_pending`.
+- Breaking: MySQL and MariaDB refuse `hours_between` and `fractional_days_between` from or to a
+  time without a zone (`naive_datetime`), if the query has a timezone other than UTC. They
+  ignored that timezone: a day with a clock change had 24 hours, and a local time beside an
+  instant was read as UTC. Dates were refused already. Leave out the timezone, or compare
+  instants.
 - Fixed: `docs/schemas/domain.v1.schema.json` now matches what the runtimes read, including
   `writes.operations.<op>.expected_cardinality`, `source.fts5_index`, `through` bridge objects,
   join `conditions`, `computed` value/aggregate forms, and missing top-level and write keys.

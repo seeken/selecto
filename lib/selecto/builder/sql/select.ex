@@ -2565,7 +2565,15 @@ defmodule Selecto.Builder.Sql.Select do
   defp names_day?(selecto, ["temporal_coalesce" | operands]),
     do: Enum.any?(operands, &names_day?(selecto, &1))
 
-  defp names_day?(selecto, value), do: Instant.local_kind(selecto, value) == :date
+  # MySQL and MariaDB ask no server about zones, so there a local time is refused
+  # in a zone other than UTC, as a date is.
+  defp names_day?(selecto, value) do
+    case Instant.local_kind(selecto, value) do
+      :date -> true
+      :time -> Selecto.AdapterSupport.adapter_name(selecto.adapter) in [:mysql, :mariadb]
+      nil -> false
+    end
+  end
 
   defp render_computed_value!(selecto, fragment) do
     case Selecto.DialectSupport.render_computed_value(selecto.adapter, fragment, selecto) do

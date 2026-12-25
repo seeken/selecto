@@ -82,8 +82,9 @@ The effective zone of a read is its `Selecto.timezone/2`, else the host's
 
 MySQL, MariaDB and SQLite cannot convert between zones. With a query zone other
 than UTC they refuse a cast of an instant to a date or text, a cast to
-`utc_datetime` and a duration in hours or fractional days from or to a date;
-values that the query binds are converted before they are sent.
+`utc_datetime` and a duration in hours or fractional days from or to a date. MySQL and
+MariaDB refuse such a duration from or to a time without a zone too. Values that the query
+binds are converted before they are sent.
 They end at "9999-12-31 23:59:59", so that reading keeps its digits west of UTC.
 
 On PostgreSQL and DuckDB these rules hold wherever an instant goes:
