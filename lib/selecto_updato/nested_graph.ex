@@ -308,6 +308,7 @@ defmodule SelectoUpdato.NestedGraph do
             collection_opts =
               opts
               |> Keyword.put(:collection_field_types, field_types(child_contract))
+              |> Keyword.put(:collection_fields, declared_fields(child_contract))
               |> Keyword.put(:collection_path, path ++ [normalize_path_segment(name)])
               |> Keyword.put(:collection_scope_predicate, scope)
               |> Keyword.put(:collection_association, association)
@@ -417,6 +418,7 @@ defmodule SelectoUpdato.NestedGraph do
          collection_opts =
            opts
            |> Keyword.put(:collection_field_types, field_types(child_contract))
+           |> Keyword.put(:collection_fields, declared_fields(child_contract))
            |> Keyword.put(:collection_path, path)
            |> Keyword.put(
              :collection_delete_missing,
@@ -2671,16 +2673,18 @@ defmodule SelectoUpdato.NestedGraph do
 
   defp parent_ref(node, row, field), do: {:generated, node, row, field}
 
+  # The columns of the table. A computed one is not stored, so no adapter is asked for it.
   defp field_types(contract) do
-    contract.source
-    |> value(:columns, %{})
-    |> Enum.reduce(%{}, fn {field, spec}, types ->
-      case value(spec, :type) do
-        type when is_atom(type) or is_binary(type) -> Map.put(types, field, type)
-        _ -> types
-      end
-    end)
+    for {field, spec} <- value(contract.source, :columns, %{}),
+        is_nil(value(spec, :computed)),
+        type = value(spec, :type),
+        is_atom(type) or is_binary(type),
+        into: %{},
+        do: {field, type}
   end
+
+  # All fields that a rule may read, computed ones too: it stays pending with those.
+  defp declared_fields(contract), do: Map.keys(value(contract.source, :columns, %{}))
 
   # The node of a relationship called `root` is not the root of the graph.
   defp path_id([name]) when name in [:root, "root"], do: "/root"

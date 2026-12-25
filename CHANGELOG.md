@@ -26,6 +26,11 @@
   (`:foreign_key_relation_ambiguous`). See
   [constraints](docs/domain_schema_v1.md#constraints).
 - Added `possible_tenant_field` to the domain check for columns that may need a tenant declaration.
+- Fixed: a required data rule on an update was refused with `:record_state_unavailable` or
+  `:candidate_state_load_failed` if the table has a computed column, such as a count of its
+  lines. The adapter was asked for that column as if it were stored. This held for nested
+  updates and, on SQLite, for upserts too. A rule that reads a computed column is refused with
+  `:required_data_rule_pending`.
 - Fixed: `docs/schemas/domain.v1.schema.json` now matches what the runtimes read, including
   `writes.operations.<op>.expected_cardinality`, `source.fts5_index`, `through` bridge objects,
   join `conditions`, `computed` value/aggregate forms, and missing top-level and write keys.

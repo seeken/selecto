@@ -155,7 +155,7 @@ defmodule SelectoUpdato.RuleValidation do
     request = %UpsertCandidateRequest{
       command: command,
       field_types: types,
-      dependencies: StorageDependencies.fields(rules, :upsert, Map.keys(types)),
+      dependencies: StorageDependencies.fields(rules, :upsert, candidate_fields(opts)),
       context: Keyword.get(opts, :context, %{}),
       subject: subject
     }
@@ -178,7 +178,11 @@ defmodule SelectoUpdato.RuleValidation do
       Keyword.get(opts, :upsert_choice_candidate?, false) and
         (state.branch == :insert or state.effect == :update or normalizes?)
 
-    fields = Map.keys(request.field_types) |> Enum.map(&to_string/1) |> Enum.sort()
+    fields =
+      (Map.keys(request.field_types) ++ request.dependencies)
+      |> Enum.map(&to_string/1)
+      |> Enum.uniq()
+      |> Enum.sort()
 
     if needs_record? and Enum.sort(request.dependencies) != fields do
       # A membership resolver may consume the complete prospective record.
@@ -336,7 +340,7 @@ defmodule SelectoUpdato.RuleValidation do
 
   defp storage_options(operation, contract, opts) do
     rules = rules_for_fields(contract)
-    all_fields = Map.keys(Keyword.get(opts, :rule_candidate_types, %{}))
+    all_fields = candidate_fields(opts)
     fields = StorageDependencies.fields(rules, operation, all_fields)
 
     opts =
@@ -348,6 +352,13 @@ defmodule SelectoUpdato.RuleValidation do
       )
 
     if fields == [], do: Keyword.put(opts, :native_rule_candidate?, false), else: opts
+  end
+
+  # A rule for the whole record reads the computed fields too, which no candidate has.
+  defp candidate_fields(opts) do
+    Keyword.get_lazy(opts, :rule_candidate_fields, fn ->
+      Map.keys(Keyword.get(opts, :rule_candidate_types, %{}))
+    end)
   end
 
   @doc false
@@ -583,7 +594,7 @@ defmodule SelectoUpdato.RuleValidation do
         rules,
         rule_operation,
         relationship,
-        Map.keys(Keyword.get(opts, :collection_field_types, %{}))
+        Keyword.get(opts, :collection_fields, [])
       )
     end
 

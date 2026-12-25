@@ -71,6 +71,7 @@ defmodule SelectoUpdato.PortableCommand do
       :candidate_parent_command,
       :collection_rule_operation,
       :collection_field_types,
+      :collection_fields,
       :collection_parent_field_types,
       :collection_scope_predicate,
       :collection_scope_columns,
@@ -81,6 +82,7 @@ defmodule SelectoUpdato.PortableCommand do
       :graph_root_tenant,
       :graph_limits,
       :rule_candidate_types,
+      :rule_candidate_fields,
       :rule_candidate_relation,
       :rule_candidate_dependency_fields,
       :upsert_choice_candidate?
@@ -243,6 +245,7 @@ defmodule SelectoUpdato.PortableCommand do
            |> Keyword.merge(record_state_opts)
            |> Keyword.put(:rule_candidate_relation, relation)
            |> Keyword.put(:rule_candidate_types, portable_field_types(contract))
+           |> Keyword.put(:rule_candidate_fields, Map.keys(declared_field_types(contract)))
            |> Keyword.put(
              :upsert_choice_candidate?,
              operation.type == :upsert and choice_candidate?(operation)
@@ -3100,18 +3103,27 @@ defmodule SelectoUpdato.PortableCommand do
     end)
   end
 
+  # The columns of the table. A computed one is not stored, so no adapter is asked for it.
   defp portable_field_types(contract) do
-    contract.source
-    |> map_value(:columns)
-    |> case do
-      columns when is_map(columns) ->
-        Enum.reduce(columns, %{}, fn {field, spec}, types ->
-          portable_field_type(spec, types, field)
-        end)
+    contract
+    |> declared_columns()
+    |> Map.reject(fn {_field, spec} -> not is_nil(map_value(spec, :computed)) end)
+    |> column_types()
+  end
 
-      _columns ->
-        %{}
+  defp declared_field_types(contract), do: contract |> declared_columns() |> column_types()
+
+  defp declared_columns(contract) do
+    case map_value(contract.source, :columns) do
+      columns when is_map(columns) -> columns
+      _columns -> %{}
     end
+  end
+
+  defp column_types(columns) do
+    Enum.reduce(columns, %{}, fn {field, spec}, types ->
+      portable_field_type(spec, types, field)
+    end)
   end
 
   defp validate_upsert_required_mask(%Operation{type: :upsert} = operation, contract, assignments) do

@@ -28,6 +28,28 @@ defmodule SelectoTest.StoredRuleCases do
     end
   end
 
+  # A computed column is no part of the stored row. Beside a rule it changes nothing, and
+  # a required rule that reads it cannot be judged.
+  @computed %{
+    count: %{
+      type: :integer,
+      computed: %{
+        kind: :association_aggregate,
+        association: :lines,
+        function: :count,
+        field: :id
+      }
+    },
+    expression: %{
+      type: :integer,
+      computed: %{kind: "expression", expression: ["field", "quantity"]}
+    },
+    condition: %{
+      type: :boolean,
+      computed: %{kind: "predicate", expression: ["eq", "quantity", 5]}
+    }
+  }
+
   # The rows as "table id quantity note".
   @order "o 1 5 open"
   @line "l 10 5 open"
@@ -38,6 +60,7 @@ defmodule SelectoTest.StoredRuleCases do
   def cases(reads) do
     judged = if reads, do: :data_rule_failed, else: :required_data_rule_pending
     pending = :required_data_rule_pending
+    {kept, after_kept} = kept(reads)
 
     [
       {"an insert that leaves out the condition's field", nil, {:orders, :insert},
@@ -54,6 +77,10 @@ defmodule SelectoTest.StoredRuleCases do
        :ok, ["o 2 -1 open" | @before]},
       {"an update that leaves out the condition's field", nil, {:orders, :update},
        update(%{quantity: -1}), judged, @before},
+      {"an update that breaks the rule", nil, {:orders, :update},
+       update(%{quantity: -1, note: "open"}), judged, @before},
+      {"an update that keeps the rule", nil, {:orders, :update},
+       update(%{quantity: 6, note: "open"}), kept, after_kept},
       {"a nested insert that leaves out the condition's field", :graphs, {:lines, :insert},
        lines(%{create: [%{id: 11, quantity: -1}]}), pending, @before},
       {"a nested insert that breaks the rule", :graphs, {:lines, :insert},
@@ -76,6 +103,7 @@ defmodule SelectoTest.StoredRuleCases do
       {"a sync that deletes under a rule for updates", :graphs, {:lines, :update}, {:sync, []},
        :ok, [@order, @other]}
     ] ++
+      Enum.flat_map(Map.keys(@computed), &computed_cases(&1, judged, reads)) ++
       if(reads,
         do: [],
         else: [
@@ -86,6 +114,57 @@ defmodule SelectoTest.StoredRuleCases do
         ]
       )
   end
+
+  # An adapter that does not read the stored row refuses each update under a rule.
+  defp kept(true), do: {:ok, ["o 1 6 open", @line, @other]}
+  defp kept(false), do: {:required_data_rule_pending, @before}
+
+  defp computed_cases(kind, judged, reads) do
+    pending = :required_data_rule_pending
+    update = {:orders, :update, :required, kind}
+    insert = {:orders, :insert, :required, kind}
+    broken = %{quantity: -1, note: "open"}
+    keeps = %{quantity: 6, note: "open"}
+    {kept, after_kept} = kept(reads)
+
+    [
+      {"an update that breaks the rule beside a computed #{kind}", nil, update, update(broken),
+       judged, @before},
+      {"an update that keeps the rule beside a computed #{kind}", nil, update, update(keeps),
+       kept, after_kept},
+      {"an update that leaves out the condition's field beside a computed #{kind}", nil, update,
+       update(%{quantity: -1}), judged, @before},
+      {"an insert that breaks the rule beside a computed #{kind}", nil, insert, insert(broken),
+       :data_rule_failed, @before},
+      {"an insert that keeps the rule beside a computed #{kind}", nil, insert, insert(keeps), :ok,
+       ["o 2 6 open" | @before]},
+      {"an update under a rule that reads a computed #{kind}", nil, reads(update), update(keeps),
+       pending, @before},
+      {"an insert under a rule that reads a computed #{kind}", nil, reads(insert), insert(keeps),
+       pending, @before}
+    ] ++ if(reads, do: computed_graph_cases(kind), else: [])
+  end
+
+  # The lines have the computed column too, but for the count, which counts them.
+  defp computed_graph_cases(kind) do
+    rule = {:lines, :update, :required, kind}
+
+    [
+      {"a nested update that keeps the rule beside a computed #{kind}", :graphs, rule,
+       lines(%{update: [%{id: 10, quantity: 1}]}), :ok, [@order, "l 10 1 open", @other]},
+      {"a nested update that breaks the rule beside a computed #{kind}", :graphs, rule,
+       lines(%{update: [%{id: 10, quantity: -1}]}), :data_rule_failed, @before}
+    ] ++
+      if(kind == :count,
+        do: [],
+        else: [
+          {"a nested update under a rule that reads a computed #{kind}", :graphs, reads(rule),
+           lines(%{update: [%{id: 10, quantity: 1}]}), :required_data_rule_pending, @before}
+        ]
+      )
+  end
+
+  defp reads(rule), do: Tuple.insert_at(rule, tuple_size(rule), :reads)
 
   defp insert(values), do: {:insert, Map.merge(%{id: 2, tenant_id: 7}, values)}
   defp update(values), do: {:update, values}
@@ -135,9 +214,15 @@ defmodule SelectoTest.StoredRuleCases do
     do: operation(new, {:update, %{note: "open", lines: lines}})
 
   defp domain(rule, sync?) do
-    lines = table("sr_lines", %{order_id: %{type: :integer}}, rule(:lines, rule), %{})
+    lines =
+      table(
+        "sr_lines",
+        Map.put(line_computed(rule), :order_id, %{type: :integer}),
+        rule(:lines, rule),
+        %{}
+      )
 
-    table("sr_orders", %{}, rule(:orders, rule), %{
+    table("sr_orders", computed(rule), rule(:orders, rule), %{
       lines: %{
         writable: true,
         cardinality: :many,
@@ -151,9 +236,51 @@ defmodule SelectoTest.StoredRuleCases do
         delete_missing: sync?
       }
     })
+    |> with_lines(lines)
+  end
+
+  defp computed(rule) when tuple_size(rule) < 4, do: %{}
+
+  defp computed(rule) do
+    kind = elem(rule, 3)
+    %{if(kind == :expression, do: "calc", else: :calc) => @computed[kind]}
+  end
+
+  defp line_computed(rule) do
+    if elem(rule, 0) == :lines and tuple_size(rule) > 3 and elem(rule, 3) != :count,
+      do: computed(rule),
+      else: %{}
+  end
+
+  defp with_lines(domain, lines) do
+    association = %{
+      field: :lines,
+      queryable: :lines,
+      owner_key: :id,
+      related_key: :order_id,
+      cardinality: :many
+    }
+
+    domain
+    |> put_in([:source, :associations], %{lines: association})
+    |> Map.put(:schemas, %{lines: lines.source})
+    |> Map.put(:joins, %{lines: %{type: :left, name: "lines"}})
   end
 
   defp rule(table, {table, operation}), do: rule(table, {table, operation, :required})
+
+  defp rule(table, {table, operation, enforcement, _computed}),
+    do: rule(table, {table, operation, enforcement})
+
+  defp rule(table, {table, operation, enforcement, computed, :reads}) do
+    value = if computed == :condition, do: true, else: 1
+
+    put_in(
+      rule(table, {table, operation, enforcement}),
+      [:bindings, :positive, :condition],
+      %{op: "path.test", path: ["calc"], test: %{op: "value.eq", value: value}}
+    )
+  end
 
   defp rule(table, {table, operation, enforcement}) do
     %{
@@ -200,9 +327,9 @@ defmodule SelectoTest.StoredRuleCases do
         operations: Map.new([:insert, :update, :delete], &{&1, %{enabled: true}}),
         scope: %{tenant: %{field: :tenant_id, required: true}},
         fields:
-          Map.new(columns, fn {field, _} ->
+          for {field, _} <- columns, field not in [:calc, "calc"], into: %{} do
             {field, %{insertable: true, updatable: field not in [:id, :tenant_id]}}
-          end),
+          end,
         relationships: relationships
       }
     }

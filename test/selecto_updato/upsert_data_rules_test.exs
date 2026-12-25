@@ -121,6 +121,34 @@ defmodule SelectoUpdato.UpsertDataRulesTest do
     end
   end
 
+  test "a computed column is asked for only by a rule that reads it" do
+    double = %{type: :integer, computed: %{kind: "expression", expression: ["field", "amount"]}}
+    plain = rule("candidate", ["upsert"])
+
+    reads =
+      put_in(plain, [:bindings, :positive, :condition], %{
+        op: "path.test",
+        path: ["double"],
+        test: %{op: "value.eq", value: 1}
+      })
+
+    for name <- [:double, "double"], {rules, read} <- [{plain, []}, {reads, ["double"]}] do
+      domain = put_in(domain(rules), [:source, :columns, name], double)
+      result = compile(domain, %{id: 1, amount: 2}, :conflict)
+
+      assert [_ | _] = requests = candidate_requests()
+
+      for request <- requests do
+        assert Enum.sort(Map.keys(request.field_types)) == [:amount, :id, :note]
+        assert request.dependencies == ["amount" | read]
+      end
+
+      if read == [],
+        do: assert({:ok, _command, _context} = result),
+        else: assert({:error, %{details: %{code: :required_data_rule_pending}}} = result)
+    end
+  end
+
   test "without the stored row the upsert is refused before it is written" do
     for stage <- ["candidate", "transaction", "evidence"], operations <- @applying do
       domain = domain(rule(stage, operations))
@@ -134,6 +162,14 @@ defmodule SelectoUpdato.UpsertDataRulesTest do
 
       assert {:error, %{details: %{code: :upsert_rule_strategy_unsupported}}} =
                PortableCommand.compile(operation)
+    end
+  end
+
+  defp candidate_requests do
+    receive do
+      {:upsert_candidate, request} -> [request | candidate_requests()]
+    after
+      0 -> []
     end
   end
 
@@ -155,6 +191,8 @@ defmodule SelectoUpdato.UpsertDataRulesTest do
     prior = if branch == :insert, do: %{}, else: %{"id" => 1, "amount" => 1, "note" => "old"}
 
     provider = fn request ->
+      send(self(), {:upsert_candidate, request})
+
       values =
         Map.new(request.command.assignments, fn %{field: field, value: {:literal, value}} ->
           {field, value}
