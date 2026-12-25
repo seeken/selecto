@@ -1810,13 +1810,24 @@ vendor: %{queryable: :vendors, owner_key: :parent_id, related_key: :id,
 - A write of a condition field alone, such as an update of `parent_type`, must leave a
   row that one of these associations finds in the tenant with the stored key. A row
   whose key is `NULL` is not checked, nor is one that shares its own primary key with
-  the targets while none of them has a row of it. As for a new key, a tenant's write is
-  `:invalid_domain` if one of the tables has no declared tenant field, or if one of the
-  associations has no conditions and no foreign key is declared.
+  the targets while none of them has a row of it.
+- A write that gives the key, where `constraints.foreign_keys` declares it, must leave such
+  a row too, with the new key. The guard of the foreign key asks for a row of its own table
+  besides, so a note moves to a vendor only if a customer has the number too. The table of
+  the foreign key counts as one that the key names: beside an association to the vendors
+  alone, a note of a customer is refused.
+
+In both cases the write of a row with a tenant column is `:invalid_domain` if one of the
+tables has no declared tenant field, or if one of the associations has no conditions. An
+association with only a `where` has none. For a declared foreign key this holds for a single
+association too: where `user_id` is a foreign key to the users, an association that takes it
+to the profiles without conditions is refused when `user_id` is written, for the profile may
+be another tenant's. Reach the profile through the user. The foreign key's `tenant_field`
+counts for the association to its own table, if the schema of that names none.
 
 The database compares the row that it has written, as a read does, and a refusal is a
 `cardinality_mismatch` that undoes the whole write, also one of many rows. A write that
-touches neither the key nor a condition field is not checked. A value that is an
+touches neither such a key nor a condition field is not checked. A value that is an
 expression, and a field that an insert leaves out, are not compared. A `where` is not
 checked, nor are the conditions of a single association: an order may still name a
 customer that is not active. A write that needs this check is refused with
@@ -1853,8 +1864,8 @@ association goes through a table in between and its relationship writes that tab
 
 A tenant's write to a field whose associations lead to several relations, at
 least one of them under conditions, fails with `foreign_key_relation_ambiguous`
-until `constraints.foreign_keys` declares the field; then only the declaration
-applies.
+until `constraints.foreign_keys` declares the field. Then the declaration applies, and
+`conditions` that choose the row are checked as described above.
 
 These declarations let adapters preflight portable behavior. Database-native
 constraints remain authoritative and MUST still be enabled and tested.

@@ -11,12 +11,20 @@
   tenant's vendor. A child that refers to a shared table has to say so now.
 - Breaking, security: an update of only the field that chooses between two parents, such as
   `parent_type`, is refused with `:invalid_domain` if the domain does not say which tenant one
-  of the two tables has, or if one association has no conditions and no foreign key is
-  declared. Before, a note could take another tenant's vendor as its parent, or none at all.
+  of the two tables has, or if one association has no conditions. Before, a note could take
+  another tenant's vendor as its parent, or none at all.
 - Breaking, security: an undeclared reference of a row that has a tenant column is refused for
   every host: one that limits the tenant with `required_filters`, and one that gives no tenant
   at all. Before, only the tenant of the engine counted, and the row could refer to another
   tenant's.
+- Breaking, security: a write that gives a key which `conditions` take to different tables, such
+  as `parent_id`, and which is a declared foreign key, has to leave a row that one of the
+  associations finds in the tenant. Otherwise it is a `:cardinality_mismatch`. Before, only the
+  table of the foreign key was asked, and a note could name another tenant's vendor. An
+  association without `conditions` that takes the declared key to another table, also one with
+  only a `where`, refuses the write with `:invalid_domain`
+  (`:foreign_key_relation_ambiguous`). See
+  [constraints](docs/domain_schema_v1.md#constraints).
 - Added `possible_tenant_field` to the domain check for columns that may need a tenant declaration.
 - Fixed: `docs/schemas/domain.v1.schema.json` now matches what the runtimes read, including
   `writes.operations.<op>.expected_cardinality`, `source.fts5_index`, `through` bridge objects,

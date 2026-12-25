@@ -108,24 +108,35 @@ defmodule Selecto.WriteReferenceConditionsTest do
            )
   end
 
-  test "a write with nothing to check needs no support" do
-    note = %{"id" => 100, "tenant_id" => 7, "parent_id" => 1, "parent_type" => "vendor"}
-
-    insert =
-      Cases.notes("choice_fk_customers") |> SelectoUpdato.new() |> SelectoUpdato.insert(note)
-
+  test "a declared foreign key beside conditions needs the check" do
     both = %{"parent_id" => 3, "parent_type" => "vendor"}
 
     for write <- [
-          command(insert),
+          insert(both),
+          update(both, "choice_fk_customers"),
+          update(%{"parent_id" => 3}, "choice_fk_customers")
+        ],
+        do: assert(:reference_conditions in Capabilities.requirements(command(write)))
+  end
+
+  test "a write with nothing to check needs no support" do
+    for write <- [
+          command(insert(%{"parent_id" => nil, "parent_type" => "vendor"})),
+          command(insert(%{"parent_id" => 1})),
           command(update(%{"body" => "x"})),
-          command(update(both, "choice_fk_customers")),
+          command(update(%{"parent_id" => nil}, "choice_fk_customers")),
           graph(%{"create" => [%{"id" => 100, "body" => "x"}]})
         ] do
       refute :reference_conditions in Capabilities.requirements(write)
       assert {:ok, _result} = Write.execute_unsafe(engine(%{}), write)
       assert_received {:written, ^write}
     end
+  end
+
+  defp insert(values) do
+    Cases.notes("choice_fk_customers")
+    |> SelectoUpdato.new()
+    |> SelectoUpdato.insert(Map.merge(%{"id" => 100, "tenant_id" => 7}, values))
   end
 
   defp prepared(engine, write),

@@ -8,7 +8,9 @@ defmodule Selecto.Write.ReferenceConditions do
   # Each check has the key (`field`), its associations and a `mode`. `:parent`: a graph
   # takes the key from the row above, and the associations are those that name its
   # table. `:stored`: the write changes a field that the conditions read and leaves the
-  # key as it is stored. One association must find a row that meets its conditions.
+  # key as it is stored, or it gives the key and that is a declared foreign key
+  # (`foreign_key?`), whose own guard asks for a row of one table only. One association
+  # must find a row that meets its conditions.
   #
   # The database compares, as in a read, with the row as the statement leaves it: in
   # the statement's own RETURNING, so that a row that fails refuses the whole write. An
@@ -72,7 +74,9 @@ defmodule Selecto.Write.ReferenceConditions do
               params: statement.params ++ params
           }
 
-          with {:ok, result} <- fun.(checked), do: verify(result)
+          with {:ok, result} <- fun.(checked),
+               {:ok, result} <- verify(result),
+               do: updated(result, checks(command, :conflict) != [])
         end
     end
   end
@@ -308,19 +312,26 @@ defmodule Selecto.Write.ReferenceConditions do
 
     command.metadata
     |> Map.get(:reference_conditions, [])
-    |> Enum.filter(&(place(&1, command) == place))
-    |> Enum.flat_map(&List.wrap(compared(&1, command, written)))
+    |> Enum.filter(&(place in places(&1, command)))
+    |> Enum.flat_map(&List.wrap(compared(&1, command, place, written)))
   end
 
   defp child?(check), do: check.mode == :child
 
-  defp place(%{mode: mode}, %Command{operation: operation})
+  defp places(%{mode: mode}, %Command{operation: operation})
        when mode in [:parent, :child] and operation != :delete,
-       do: :written
+       do: [:written]
 
-  defp place(%{mode: :stored}, %Command{operation: :update}), do: :written
-  defp place(%{mode: :stored}, %Command{operation: :upsert}), do: :conflict
-  defp place(_check, _command), do: nil
+  defp places(%{mode: :stored}, %Command{operation: :update}), do: [:written]
+  defp places(%{mode: :stored} = check, %Command{operation: :insert}), do: inserted(check)
+
+  defp places(%{mode: :stored} = check, %Command{operation: :upsert}),
+    do: [:conflict | inserted(check)]
+
+  defp places(_check, _command), do: []
+
+  # A new row has no stored key: only one that the write gives is checked.
+  defp inserted(check), do: if(check.foreign_key?, do: [:written], else: [])
 
   # The fields that the write assigns, of an upsert's update part those that it
   # updates, and whether their values are known.
@@ -337,10 +348,11 @@ defmodule Selecto.Write.ReferenceConditions do
   end
 
   # The check with the conditions that can be compared, or nil when it says nothing.
-  defp compared(%{mode: :child} = check, _command, _written), do: check
+  defp compared(%{mode: :child} = check, _command, _place, _written), do: check
 
-  defp compared(check, command, written) do
-    stored? = check.mode == :stored or command.operation == :update
+  defp compared(check, command, place, written) do
+    stored? = place == :conflict or command.operation == :update
+    key? = Map.has_key?(written, to_string(check.field))
 
     associations =
       for association <- check.associations do
@@ -363,9 +375,22 @@ defmodule Selecto.Write.ReferenceConditions do
         &(&1.conditions == [] or &2.conditions != [])
       )
 
-    if touched? and Enum.all?(known?) and
-         not (check.mode == :stored and Map.has_key?(written, to_string(check.field))),
-       do: %{check | associations: associations}
+    needed? =
+      cond do
+        check.mode == :parent -> touched?
+        key? -> check.foreign_key? and not null_key?(check, command)
+        true -> touched? and stored?
+      end
+
+    if needed? and Enum.all?(known?), do: %{check | associations: associations}
+  end
+
+  # A key of NULL names no row.
+  defp null_key?(check, command) do
+    Enum.any?(
+      command.assignments,
+      &(to_string(&1.field) == to_string(check.field) and &1.value == {:literal, nil})
+    )
   end
 
   # In DO UPDATE the new value of a column is EXCLUDED's. Elsewhere the table's name

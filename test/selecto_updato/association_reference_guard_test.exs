@@ -585,22 +585,38 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
                |> PortableCommand.compile()
     end
 
-    test "takes only the policy of a declared foreign key" do
+    test "takes the policy of a declared foreign key, and conditions choose the row" do
+      condition = [%{left: :title, op: :eq, right: :name}]
+
       for tenant_field <- [:site_id, nil, false],
-          pair <- [%{}, %{source_scope_key: :site_id, target_scope_key: :site_id}] do
+          pair <- [%{}, %{source_scope_key: :site_id, target_scope_key: :site_id}],
+          {customer, vendor} <- [
+            {%{conditions: condition}, %{conditions: condition}},
+            {%{where: %{name: "c"}}, %{where: %{name: "v"}}}
+          ] do
         domain =
-          %{where: %{name: "c"}}
+          customer
           |> Map.merge(pair)
-          |> subject_domain(Map.merge(%{where: %{name: "v"}}, pair))
+          |> subject_domain(Map.merge(vendor, pair))
           |> put_in([:writes, :constraints, :foreign_keys, :customer_id], %{
             source: :input,
             references: %{relation: "customers", field: :id, tenant_field: tenant_field}
           })
 
         for operation <- subject_writes(domain) do
-          if tenant_field == false,
-            do: assert_tenant_conflict(operation),
-            else: assert([@customer_guard] == guards(operation))
+          cond do
+            tenant_field == false ->
+              assert_tenant_conflict(operation)
+
+            Map.has_key?(customer, :where) ->
+              # A filter of the targets does not say which of them the row names.
+              assert {:error, %Error{details: %{code: :foreign_key_relation_ambiguous}}} =
+                       PortableCommand.compile(operation)
+
+            true ->
+              assert [@customer_guard] == guards(operation)
+              assert [%{field: "customer_id", foreign_key?: true}] = conditions(operation)
+          end
         end
       end
     end

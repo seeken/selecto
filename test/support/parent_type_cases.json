@@ -1,10 +1,10 @@
 {
  "about": [
   "Cases for a child whose type column chooses its parent. `point` names the part of the rule: A which domains, B below a parent, C a type written without the key, D both written alone, F an expression. Every write runs with tenant 7 bound to the engine, on fresh tables that hold `rows` (or the case's own `rows` for a table that it names).",
-  "`domains.<name>` has a full domain for each root: `notes` for a note written alone, `customers` and `vendors` with the owned collection `notes` for one written below a parent. In two_levels the notes are below tickets.",
+  "`domains.<name>` has a full domain for each root: `notes` for a note written alone, `customers` and `vendors` with the owned collection `notes` for one written below a parent. In two_levels the notes are below tickets, and in fk_below_ticket too, there by `weight`.",
   "write.kind `below`: run it once for each of `ways`, in one graph. `parent.op` update finds the parent by `id`; insert assigns `set`. The children take their key from the parent. An `id` in a child's `set` is for graph and sync; the HTTP API makes its own, so nested_insert and nested_update leave it out (notes.id then needs a generated default).",
   "sync is an owned sync that replaces the stored notes of the parent; compare the children only. nested_update creates the children and does not assign the parent's fields unless parent.set changes `kind`. A backend that cannot count stored children (MySQL, MariaDB) refuses nested_update as before; drop `max_items` for plain graphs there.",
-  "write.kind `alone`: one command on notes. update finds `ids`; expected_rows is the exact cardinality, or any. upsert, here and for a child, assigns `set` and updates `update_fields` on a conflict; the table then has PRIMARY KEY (tenant_id, id).",
+  "write.kind `alone`: one command on notes. insert assigns `set`. update finds `ids`; expected_rows is the exact cardinality, or any. upsert, here and for a child, assigns `set` and updates `update_fields` on a conflict; the table then has PRIMARY KEY (tenant_id, id).",
   "`expect`: `stored`, a code, or `refused` for any code. The code may differ by runtime only where the runtime answers its other reference guards with another one. After a refusal every table is as before. `today` is the answer before the fix. `point` 4: neither the key nor a condition field is written.",
   "The HTTP API answers with its own code where it hides one."
  ],
@@ -9772,6 +9772,1857 @@
      }
     }
    }
+  },
+  "fk_undeclared": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "customer": {
+       "queryable": "customer",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      },
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "customer": {
+      "source_table": "customers",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "tier",
+       "max_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "max_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_vendor_only": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_plain_customer": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "customer": {
+       "queryable": "customer",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "customer": {
+      "source_table": "customers",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "tier",
+       "max_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "max_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_kept_type": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "customer": {
+       "queryable": "customer",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      },
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": false
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "customer": {
+      "source_table": "customers",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "tier",
+       "max_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "max_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_says_tenant": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "customer": {
+       "queryable": "customer",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      },
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "customer": {
+      "source_table": "customers",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "tier",
+       "max_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "max_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_says_shared": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "customer": {
+       "queryable": "customer",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      },
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "conditions": [
+        {
+         "left": "parent_type",
+         "op": "eq",
+         "right": "kind"
+        }
+       ]
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": false
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "customer": {
+      "source_table": "customers",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "tier",
+       "max_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "max_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_vendor_plain": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_vendor_where": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "where": {
+        "name": "three"
+       }
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_wheres": {
+   "notes": {
+    "schema_version": 1,
+    "name": "Notes",
+    "source": {
+     "source_table": "notes",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "parent_id",
+      "parent_type",
+      "weight",
+      "body"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "parent_id": {
+       "type": "integer"
+      },
+      "parent_type": {
+       "type": "string"
+      },
+      "weight": {
+       "type": "integer"
+      },
+      "body": {
+       "type": "string"
+      }
+     },
+     "associations": {
+      "customer": {
+       "queryable": "customer",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "where": {
+        "name": "three"
+       }
+      },
+      "vendor": {
+       "queryable": "vendor",
+       "owner_key": "parent_id",
+       "related_key": "id",
+       "cardinality": "one",
+       "where": {
+        "name": "three"
+       }
+      }
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      },
+      "delete": {
+       "enabled": true
+      },
+      "upsert": {
+       "enabled": true,
+       "conflict_targets": [
+        [
+         "tenant_id",
+         "id"
+        ]
+       ]
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "parent_type": {
+       "insertable": true,
+       "updatable": true
+      },
+      "weight": {
+       "insertable": true,
+       "updatable": true
+      },
+      "body": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "parent_id": {
+        "references": {
+         "relation": "customers",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "customer": {
+      "source_table": "customers",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "tier",
+       "max_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "tier": {
+        "type": "string"
+       },
+       "max_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "vendor": {
+      "source_table": "vendors",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "kind",
+       "min_weight",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "min_weight": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    }
+   }
+  },
+  "fk_below_ticket": {
+   "tickets": {
+    "schema_version": 1,
+    "name": "Tickets",
+    "source": {
+     "source_table": "tickets",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "customer_id",
+      "kind"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "customer_id": {
+       "type": "integer"
+      },
+      "kind": {
+       "type": "string"
+      }
+     },
+     "associations": {}
+    },
+    "schemas": {},
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "scope": {
+      "tenant": {
+       "field": "tenant_id"
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "customer_id": {
+       "insertable": true,
+       "updatable": true
+      },
+      "kind": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "relationships": {
+      "notes": {
+       "enabled": true,
+       "writable": true,
+       "ownership": "owned",
+       "cardinality": "many",
+       "allowed_ops": [
+        "insert",
+        "update",
+        "upsert",
+        "delete"
+       ],
+       "identity_fields": [
+        "id"
+       ],
+       "parent_key": "id",
+       "child_key": "weight",
+       "max_items": 5,
+       "domain": {
+        "schema_version": 1,
+        "name": "Notes",
+        "source": {
+         "source_table": "notes",
+         "primary_key": "id",
+         "tenant_field": "tenant_id",
+         "fields": [
+          "id",
+          "tenant_id",
+          "parent_id",
+          "parent_type",
+          "weight",
+          "body"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "tenant_id": {
+           "type": "integer"
+          },
+          "parent_id": {
+           "type": "integer"
+          },
+          "parent_type": {
+           "type": "string"
+          },
+          "weight": {
+           "type": "integer"
+          },
+          "body": {
+           "type": "string"
+          }
+         },
+         "associations": {
+          "customer": {
+           "queryable": "customer",
+           "owner_key": "parent_id",
+           "related_key": "id",
+           "cardinality": "one",
+           "conditions": [
+            {
+             "left": "parent_type",
+             "op": "eq",
+             "right": "kind"
+            }
+           ]
+          },
+          "vendor": {
+           "queryable": "vendor",
+           "owner_key": "parent_id",
+           "related_key": "id",
+           "cardinality": "one",
+           "conditions": [
+            {
+             "left": "parent_type",
+             "op": "eq",
+             "right": "kind"
+            }
+           ]
+          }
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          },
+          "update": {
+           "enabled": true
+          },
+          "delete": {
+           "enabled": true
+          },
+          "upsert": {
+           "enabled": true,
+           "conflict_targets": [
+            [
+             "tenant_id",
+             "id"
+            ]
+           ]
+          }
+         },
+         "scope": {
+          "tenant": {
+           "field": "tenant_id"
+          }
+         },
+         "fields": {
+          "id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "parent_id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "parent_type": {
+           "insertable": true,
+           "updatable": true
+          },
+          "weight": {
+           "insertable": true,
+           "updatable": true
+          },
+          "body": {
+           "insertable": true,
+           "updatable": true
+          }
+         },
+         "constraints": {
+          "foreign_keys": {
+           "parent_id": {
+            "references": {
+             "relation": "customers",
+             "field": "id",
+             "tenant_field": "tenant_id"
+            }
+           }
+          }
+         }
+        },
+        "schemas": {
+         "customer": {
+          "source_table": "customers",
+          "primary_key": "id",
+          "tenant_field": "tenant_id",
+          "fields": [
+           "id",
+           "tenant_id",
+           "kind",
+           "tier",
+           "max_weight",
+           "name"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "tenant_id": {
+            "type": "integer"
+           },
+           "kind": {
+            "type": "string"
+           },
+           "tier": {
+            "type": "string"
+           },
+           "max_weight": {
+            "type": "integer"
+           },
+           "name": {
+            "type": "string"
+           }
+          },
+          "associations": {}
+         },
+         "vendor": {
+          "source_table": "vendors",
+          "primary_key": "id",
+          "tenant_field": "tenant_id",
+          "fields": [
+           "id",
+           "tenant_id",
+           "kind",
+           "min_weight",
+           "name"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "tenant_id": {
+            "type": "integer"
+           },
+           "kind": {
+            "type": "string"
+           },
+           "min_weight": {
+            "type": "integer"
+           },
+           "name": {
+            "type": "string"
+           }
+          },
+          "associations": {}
+         }
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "cases": [
@@ -13121,6 +14972,935 @@
    "expect": "stored",
    "today": "stored",
    "why": "as today: coalesce('vendor', parent_type) is not checked"
+  },
+  {
+   "id": "d-fk-23-key-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the customers have the key, and the vendor of that number is another tenant's"
+  },
+  {
+   "id": "d-fk-23-key-6",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 6
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-10-key-3",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 3
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-10-no-key",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": null
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-10-vendor-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5,
+     "parent_type": "vendor"
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the customers have the key, and the vendor of that number is another tenant's"
+  },
+  {
+   "id": "d-fk-10-vendor-3",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 3,
+     "parent_type": "vendor"
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored",
+   "why": "a note moves to a row of the other table that has the number too"
+  },
+  {
+   "id": "d-fk-10-vendor-7",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 7,
+     "parent_type": "vendor"
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "cardinality_mismatch",
+   "why": "the foreign key asks for a customer"
+  },
+  {
+   "id": "d-fk-10-null-type",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 3,
+     "parent_type": null
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-bulk-key-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     13,
+     23
+    ],
+    "expected_rows": "any"
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the whole update is refused"
+  },
+  {
+   "id": "d-fk-bulk-key-6",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 6
+    },
+    "ids": [
+     13,
+     23
+    ],
+    "expected_rows": "any"
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "customer 6 is of the kind gold"
+  },
+  {
+   "id": "d-fk-insert-vendor-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "insert",
+    "table": "notes",
+    "set": {
+     "id": 40,
+     "parent_id": 5,
+     "parent_type": "vendor"
+    }
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the customers have the key, and the vendor of that number is another tenant's"
+  },
+  {
+   "id": "d-fk-insert-vendor-3",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "insert",
+    "table": "notes",
+    "set": {
+     "id": 40,
+     "parent_id": 3,
+     "parent_type": "vendor"
+    }
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-insert-customer-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "insert",
+    "table": "notes",
+    "set": {
+     "id": 40,
+     "parent_id": 5,
+     "parent_type": "customer"
+    }
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-insert-no-type",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "insert",
+    "table": "notes",
+    "set": {
+     "id": 40,
+     "parent_id": 5
+    }
+   },
+   "expect": "stored",
+   "today": "stored",
+   "why": "the type is left to the database and not compared"
+  },
+  {
+   "id": "d-fk-upsert-new-vendor-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "upsert",
+    "table": "notes",
+    "set": {
+     "id": 40,
+     "parent_id": 5,
+     "parent_type": "vendor"
+    },
+    "conflict": [
+     "tenant_id",
+     "id"
+    ],
+    "update_fields": [
+     "parent_id",
+     "parent_type"
+    ]
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the customers have the key, and the vendor of that number is another tenant's"
+  },
+  {
+   "id": "d-fk-upsert-new-vendor-3",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "upsert",
+    "table": "notes",
+    "set": {
+     "id": 40,
+     "parent_id": 3,
+     "parent_type": "vendor"
+    },
+    "conflict": [
+     "tenant_id",
+     "id"
+    ],
+    "update_fields": [
+     "parent_id",
+     "parent_type"
+    ]
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-upsert-10-vendor-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "upsert",
+    "table": "notes",
+    "set": {
+     "id": 10,
+     "parent_id": 5,
+     "parent_type": "vendor"
+    },
+    "conflict": [
+     "tenant_id",
+     "id"
+    ],
+    "update_fields": [
+     "parent_id",
+     "parent_type"
+    ]
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the customers have the key, and the vendor of that number is another tenant's"
+  },
+  {
+   "id": "d-fk-upsert-10-vendor-3",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "upsert",
+    "table": "notes",
+    "set": {
+     "id": 10,
+     "parent_id": 3,
+     "parent_type": "vendor"
+    },
+    "conflict": [
+     "tenant_id",
+     "id"
+    ],
+    "update_fields": [
+     "parent_id",
+     "parent_type"
+    ]
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-upsert-23-key-5",
+   "point": "D",
+   "domain": "choice_fk_customers",
+   "write": {
+    "kind": "alone",
+    "op": "upsert",
+    "table": "notes",
+    "set": {
+     "id": 23,
+     "parent_id": 5
+    },
+    "conflict": [
+     "tenant_id",
+     "id"
+    ],
+    "update_fields": [
+     "parent_id"
+    ]
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the new key is compared with the stored type"
+  },
+  {
+   "id": "d-fk-upsert-23-keeps-its-type",
+   "point": "D",
+   "domain": "fk_kept_type",
+   "write": {
+    "kind": "alone",
+    "op": "upsert",
+    "table": "notes",
+    "set": {
+     "id": 23,
+     "parent_id": 5,
+     "parent_type": "customer"
+    },
+    "conflict": [
+     "tenant_id",
+     "id"
+    ],
+    "update_fields": [
+     "parent_id"
+    ]
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the type is for a new note only"
+  },
+  {
+   "id": "d-fk-upsert-13-keeps-its-type",
+   "point": "D",
+   "domain": "fk_kept_type",
+   "write": {
+    "kind": "alone",
+    "op": "upsert",
+    "table": "notes",
+    "set": {
+     "id": 13,
+     "parent_id": 5,
+     "parent_type": "customer"
+    },
+    "conflict": [
+     "tenant_id",
+     "id"
+    ],
+    "update_fields": [
+     "parent_id"
+    ]
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-undeclared-10-key-3",
+   "point": "D",
+   "domain": "fk_undeclared",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 3
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "invalid_domain",
+   "today": "stored",
+   "why": "the domain does not say which tenant the vendors have"
+  },
+  {
+   "id": "d-fk-undeclared-insert",
+   "point": "D",
+   "domain": "fk_undeclared",
+   "write": {
+    "kind": "alone",
+    "op": "insert",
+    "table": "notes",
+    "set": {
+     "id": 40,
+     "parent_id": 3,
+     "parent_type": "customer"
+    }
+   },
+   "expect": "invalid_domain",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-vendor-only-23-key-5",
+   "point": "D",
+   "domain": "fk_vendor_only",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the table of the foreign key counts as one that the key names"
+  },
+  {
+   "id": "d-fk-vendor-only-23-key-6",
+   "point": "D",
+   "domain": "fk_vendor_only",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 6
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-vendor-only-10-key-3",
+   "point": "D",
+   "domain": "fk_vendor_only",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 3
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "no association takes a note of a customer"
+  },
+  {
+   "id": "d-fk-plain-23-key-5",
+   "point": "D",
+   "domain": "fk_plain_customer",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "invalid_domain",
+   "today": "stored",
+   "why": "the association without conditions would take a note of either type"
+  },
+  {
+   "id": "d-fk-plain-15-vendor",
+   "point": "D",
+   "domain": "fk_plain_customer",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_type": "vendor"
+    },
+    "ids": [
+     15
+    ],
+    "expected_rows": 1
+   },
+   "expect": "invalid_domain",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-says-tenant-10-key-3",
+   "point": "D",
+   "domain": "fk_says_tenant",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 3
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored",
+   "why": "the schema of the customers says nothing, and the foreign key does"
+  },
+  {
+   "id": "d-fk-says-tenant-23-key-5",
+   "point": "D",
+   "domain": "fk_says_tenant",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-says-shared-10-key-3",
+   "point": "D",
+   "domain": "fk_says_shared",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 3
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored",
+   "why": "the schema of the customers says nothing, and the foreign key does"
+  },
+  {
+   "id": "d-fk-says-shared-23-key-5",
+   "point": "D",
+   "domain": "fk_says_shared",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-says-tenant-10-key-8",
+   "point": "D",
+   "domain": "fk_says_tenant",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 8
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "cardinality_mismatch",
+   "today": "cardinality_mismatch"
+  },
+  {
+   "id": "d-fk-says-shared-10-key-8",
+   "point": "D",
+   "domain": "fk_says_shared",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 8
+    },
+    "ids": [
+     10
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-wheres-23-key-5",
+   "point": "D",
+   "domain": "fk_wheres",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "invalid_domain",
+   "today": "stored",
+   "why": "a where reads no field of the note, so a note is one of both tables"
+  },
+  {
+   "id": "d-fk-vendor-plain-23-key-5",
+   "point": "D",
+   "domain": "fk_vendor_plain",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "invalid_domain",
+   "today": "stored",
+   "why": "every note would name a customer and a vendor"
+  },
+  {
+   "id": "d-fk-vendor-plain-23-body",
+   "point": "D",
+   "domain": "fk_vendor_plain",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "body": "x"
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-vendor-where-23-key-5",
+   "point": "D",
+   "domain": "fk_vendor_where",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "parent_id": 5
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "invalid_domain",
+   "today": "stored",
+   "why": "every note would name a customer and a vendor"
+  },
+  {
+   "id": "d-fk-vendor-where-23-body",
+   "point": "D",
+   "domain": "fk_vendor_where",
+   "write": {
+    "kind": "alone",
+    "op": "update",
+    "table": "notes",
+    "set": {
+     "body": "x"
+    },
+    "ids": [
+     23
+    ],
+    "expected_rows": 1
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-below-ticket-update-vendor-5",
+   "point": "D",
+   "domain": "fk_below_ticket",
+   "write": {
+    "kind": "below",
+    "ways": [
+     "graph",
+     "sync",
+     "nested_update"
+    ],
+    "parent": {
+     "op": "update",
+     "table": "tickets",
+     "id": 50,
+     "set": {
+      "kind": "changed"
+     }
+    },
+    "children": [
+     {
+      "op": "insert",
+      "set": {
+       "id": 100,
+       "parent_id": 5,
+       "parent_type": "vendor"
+      }
+     }
+    ]
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the row above gives another field, and the key is the write's own"
+  },
+  {
+   "id": "d-fk-below-ticket-update-vendor-3",
+   "point": "D",
+   "domain": "fk_below_ticket",
+   "write": {
+    "kind": "below",
+    "ways": [
+     "graph",
+     "sync",
+     "nested_update"
+    ],
+    "parent": {
+     "op": "update",
+     "table": "tickets",
+     "id": 50,
+     "set": {
+      "kind": "changed"
+     }
+    },
+    "children": [
+     {
+      "op": "insert",
+      "set": {
+       "id": 100,
+       "parent_id": 3,
+       "parent_type": "vendor"
+      }
+     }
+    ]
+   },
+   "expect": "stored",
+   "today": "stored"
+  },
+  {
+   "id": "d-fk-below-ticket-insert-vendor-5",
+   "point": "D",
+   "domain": "fk_below_ticket",
+   "write": {
+    "kind": "below",
+    "ways": [
+     "graph",
+     "sync",
+     "nested_insert"
+    ],
+    "parent": {
+     "op": "insert",
+     "table": "tickets",
+     "set": {
+      "id": 51,
+      "kind": "new"
+     }
+    },
+    "children": [
+     {
+      "op": "insert",
+      "set": {
+       "id": 100,
+       "parent_id": 5,
+       "parent_type": "vendor"
+      }
+     }
+    ]
+   },
+   "expect": "cardinality_mismatch",
+   "today": "stored",
+   "why": "the row above gives another field, and the key is the write's own"
+  },
+  {
+   "id": "d-fk-below-ticket-insert-vendor-3",
+   "point": "D",
+   "domain": "fk_below_ticket",
+   "write": {
+    "kind": "below",
+    "ways": [
+     "graph",
+     "sync",
+     "nested_insert"
+    ],
+    "parent": {
+     "op": "insert",
+     "table": "tickets",
+     "set": {
+      "id": 51,
+      "kind": "new"
+     }
+    },
+    "children": [
+     {
+      "op": "insert",
+      "set": {
+       "id": 100,
+       "parent_id": 3,
+       "parent_type": "vendor"
+      }
+     }
+    ]
+   },
+   "expect": "stored",
+   "today": "stored"
   }
  ]
 }

@@ -165,7 +165,8 @@ defmodule SelectoTest.ParentTypeCases do
 
   defp stored?(%{"children" => children}, id), do: Enum.any?(children, &(&1["id"] == id))
 
-  defp written(%{"kind" => "alone", "op" => "upsert", "set" => set}), do: [{set["id"], set}]
+  defp written(%{"kind" => "alone", "op" => op, "set" => set}) when op in ~w(insert upsert),
+    do: [{set["id"], set}]
 
   defp written(%{"kind" => "alone", "set" => set, "ids" => ids}) do
     values = Map.reject(set, fn {_field, value} -> is_map(value) end)
@@ -279,6 +280,9 @@ defmodule SelectoTest.ParentTypeCases do
       do: operation,
       else: SelectoUpdato.expected_cardinality(operation, {:exactly, write["expected_rows"]})
   end
+
+  defp operation(domain, %{"kind" => "alone", "op" => "insert", "set" => set}, _way),
+    do: SelectoUpdato.insert(SelectoUpdato.new(domain), Map.put(set, "tenant_id", 7))
 
   defp operation(domain, %{"op" => "upsert", "set" => set}, _way) do
     domain
