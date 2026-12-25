@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: a JSON domain can declare `expected_cardinality` as `["exactly", 2]`, `["at_most", 5]`,
+  `["at_least", 1]` or `["between", 1, 5]`. Before, only `"many"` was accepted and the others
+  refused the domain with `:invalid_write_cardinality`.
 - Fixed: on MySQL, a CTE that no part of the statement reads is left out. Before, a value in it,
   such as the tenant, closed the connection with "Adapter execution failed".
 - Fixed: on MariaDB, a set operation takes an operand that has a CTE. Before, it was a syntax

@@ -22,6 +22,56 @@ defmodule Selecto.JsonWriteCardinalityTest do
     end
   end
 
+  test "a JSON policy declares each form of the cardinality as a list" do
+    for {json, expected} <- [
+          {["exactly", 2], {:exactly, 2}},
+          {["at_most", 5], {:at_most, 5}},
+          {["at_least", 1], {:at_least, 1}},
+          {["between", 1, 5], {:between, 1, 5}}
+        ],
+        kind <- [:update, :delete] do
+      draft =
+        json |> load_domain(false) |> SelectoUpdato.new() |> SelectoUpdato.filter({"name", "a"})
+
+      draft =
+        if kind == :update,
+          do: SelectoUpdato.update(draft, %{"name" => "changed"}),
+          else: SelectoUpdato.delete(draft)
+
+      assert {:ok, %{operation: ^kind, expected_cardinality: ^expected}, _} =
+               PortableCommand.compile(draft)
+
+      # A caller may ask for less, not for more.
+      assert {:error, %{details: %{code: :expected_cardinality_policy_violation}}} =
+               draft |> SelectoUpdato.expected_cardinality(:many) |> PortableCommand.compile()
+    end
+  end
+
+  test "a JSON policy that names no number of rows is refused" do
+    for json <- [
+          "one",
+          2,
+          [],
+          ["many"],
+          ["up_to", 2],
+          ["at_most"],
+          ["at_most", 1, 2],
+          ["at_most", -1],
+          ["at_most", 1.5],
+          ["at_most", "2"],
+          ["exactly", 0],
+          ["between", 2, 1]
+        ] do
+      document = document(json, false)
+      assert {:error, error} = Selecto.Domain.load_json(Jason.encode!(document))
+
+      assert Enum.any?(error.details.errors, &(&1.code == :invalid_write_cardinality)),
+             inspect(json)
+
+      assert {:error, _} = SelectoUpdato.DirectWrite.import_domain(document)
+    end
+  end
+
   test "an omitted JSON policy keeps the one-row default" do
     draft =
       load_domain(nil, false)
@@ -57,12 +107,17 @@ defmodule Selecto.JsonWriteCardinalityTest do
   end
 
   defp load_domain(cardinality, bulk) do
+    {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(document(cardinality, bulk)))
+    domain
+  end
+
+  defp document(cardinality, bulk) do
     operation = %{"enabled" => true, "bulk" => bulk}
 
     operation =
       if cardinality, do: Map.put(operation, "expected_cardinality", cardinality), else: operation
 
-    document = %{
+    %{
       "schema_version" => 1,
       "name" => "Bulk policy",
       "source" => %{
@@ -79,8 +134,5 @@ defmodule Selecto.JsonWriteCardinalityTest do
         "fields" => %{"name" => %{"updatable" => true}}
       }
     }
-
-    {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(document))
-    domain
   end
 end

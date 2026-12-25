@@ -174,7 +174,9 @@ defmodule Selecto.Domain.Contract.Writes do
   end
 
   defp validate_expected_cardinality(errors, operation, spec, path) do
-    case Core.map_value(spec, :expected_cardinality) do
+    case spec
+         |> Core.map_value(:expected_cardinality)
+         |> Selecto.Write.Command.cardinality_from_json() do
       nil ->
         errors
 

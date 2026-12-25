@@ -1484,6 +1484,10 @@ boolean `enabled`, `bulk`, and `require_filter` flags, an optional list of known
 - `{:at_least, non_negative_integer}`
 - `{:between, minimum, maximum}` where `0 <= minimum <= maximum`
 
+In JSON these are `"many"`, `["exactly", 2]`, `["at_most", 5]`, `["at_least", 1]` and
+`["between", 1, 5]`. Without one an update or delete changes one row, unless the
+operation has `bulk` and the caller states another number.
+
 With `require_filter: true` an update or delete needs a filter from the caller, in the
 command or in the query that guards it. The tenant, the domain's required filters and the
 host's conditions do not count. Without one it is `:missing_predicate`.

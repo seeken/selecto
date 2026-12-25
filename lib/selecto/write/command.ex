@@ -44,6 +44,16 @@ defmodule Selecto.Write.Command do
             native_constraints: [],
             metadata: %{}
 
+  @doc false
+  # JSON has no tuples: a domain there declares `["at_most", 5]`. Any other value is
+  # returned as it is, for the caller to judge.
+  @spec cardinality_from_json(term()) :: term()
+  def cardinality_from_json(["exactly", count]), do: {:exactly, count}
+  def cardinality_from_json(["at_most", count]), do: {:at_most, count}
+  def cardinality_from_json(["at_least", count]), do: {:at_least, count}
+  def cardinality_from_json(["between", minimum, maximum]), do: {:between, minimum, maximum}
+  def cardinality_from_json(value), do: value
+
   @spec new(map() | keyword()) :: {:ok, t()} | {:error, Error.t()}
   def new(attrs) when is_list(attrs), do: attrs |> Map.new() |> new()
 

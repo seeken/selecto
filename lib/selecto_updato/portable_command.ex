@@ -2634,6 +2634,7 @@ defmodule SelectoUpdato.PortableCommand do
     contract.operations
     |> Map.fetch!(operation)
     |> map_value(:expected_cardinality)
+    |> Command.cardinality_from_json()
     |> case do
       nil -> {:exactly, 1}
       cardinality -> cardinality

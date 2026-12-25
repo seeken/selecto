@@ -1225,7 +1225,10 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   defp validate_expected_cardinality(errors, path, spec) do
-    value = Map.get(spec, :expected_cardinality, Map.get(spec, "expected_cardinality"))
+    value =
+      spec
+      |> Map.get(:expected_cardinality, Map.get(spec, "expected_cardinality"))
+      |> Selecto.Write.Command.cardinality_from_json()
 
     if valid_expected_cardinality?(value) do
       errors
