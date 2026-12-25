@@ -220,6 +220,7 @@ defmodule Selecto.Error do
     :data_violation,
     :lock_timeout,
     :invalid_session,
+    :fulltext_index_missing,
     :datetime_field_overflow | Map.values(@sqlstate_categories)
   ]
   @recoverable_categories [:unique_violation, :foreign_key_violation, :not_null_violation]

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fixed: on MySQL, a CTE that no part of the statement reads is left out. Before, a value in it,
+  such as the tenant, closed the connection with "Adapter execution failed".
+- Fixed: on MariaDB, a set operation takes an operand that has a CTE. Before, it was a syntax
+  error.
+- Changed: on MySQL and MariaDB, a subquery with a limit or an offset in `IN`, `ANY` or `ALL` is
+  refused with the reason `:unsupported_feature`. Before, the server refused it with error 1235.
+- Fixed: the category `:fulltext_index_missing` of an adapter reaches the caller. Before, it
+  became `:database_error`.
 - Added, breaking: an action with `confirmation: %{required: true}` is refused with
   `:action_needs_confirmation` until the host passes `confirmed: %{by: name, token: token}`
   with the token of a preview, and carried out only if its rows are still what the preview

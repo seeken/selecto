@@ -180,6 +180,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {:subquery, :in, %Selecto{} = query_selecto}}) do
     conf = field_conf(selecto, field)
+    :ok = ensure_no_limit!(selecto, conf, field, query_selecto, :in)
     {sel, join, param} = Select.prep_selector(selecto, field)
 
     clause =
@@ -231,6 +232,7 @@ defmodule Selecto.Builder.Sql.Where do
        when agg in [:any, :all] do
     :ok = ensure_quantified_comparison!(selecto, agg)
     conf = field_conf(selecto, field)
+    :ok = ensure_no_limit!(selecto, conf, field, query_selecto, {comp, agg})
     {sel, join, param} = Select.prep_selector(selecto, field)
     sel = Instant.align_query(selecto, field, sel, query_selecto)
     query_iodata = quantified_subquery_to_iodata(query_selecto, agg)
@@ -2013,7 +2015,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp quantified_clause(selecto, conf, field, sel, {comparison, agg}, fragment, bytes_fun) do
     operator = subquery_operator!(comparison)
-    mode = operator in ["=", "!="] and exact?(selecto, conf, field)
+    mode = exact_quantified?(selecto, conf, field, comparison)
 
     {sel, fragment} =
       if mode,
@@ -2022,6 +2024,9 @@ defmodule Selecto.Builder.Sql.Where do
 
     [" ", sel, " ", operator, " ", to_string(agg), " ", fragment, " "]
   end
+
+  defp exact_quantified?(selecto, conf, field, comparison),
+    do: subquery_operator!(comparison) in ["=", "!="] and exact?(selecto, conf, field)
 
   # The exact mode of a tenant/site column: by the field's own declared type
   # when it has one, else by the name's declarations across the domain.
@@ -2239,6 +2244,31 @@ defmodule Selecto.Builder.Sql.Where do
 
     :ok
   end
+
+  # MySQL and MariaDB refuse a LIMIT directly inside IN, ANY and ALL (error 1235).
+  # An exact comparison reads the subquery as a derived table, where it is allowed.
+  defp ensure_no_limit!(selecto, conf, field, query_selecto, comparison) do
+    adapter = AdapterSupport.adapter_name(Map.get(selecto, :adapter))
+    set = query_selecto.set
+    limited? = Map.get(set, :limit) != nil or Map.get(set, :offset) not in [nil, 0]
+
+    if adapter in [:mysql, :mariadb] and limited? and
+         not derived_subquery?(selecto, conf, field, comparison) do
+      ScopeRefusal.unsupported!(
+        Error.validation_error(
+          "A subquery with a limit or offset in IN, ANY or ALL is not supported by the #{adapter} adapter",
+          %{unsupported_feature: :limited_subquery_comparison, adapter: adapter}
+        )
+      )
+    end
+
+    :ok
+  end
+
+  defp derived_subquery?(selecto, conf, field, :in), do: !!exact?(selecto, conf, field)
+
+  defp derived_subquery?(selecto, conf, field, {comparison, _quantifier}),
+    do: !!exact_quantified?(selecto, conf, field, comparison)
 
   @doc false
   # The subquery selecting the utf8mb4 bytes of a single-column Selecto

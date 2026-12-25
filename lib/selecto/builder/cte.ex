@@ -26,9 +26,11 @@ defmodule Selecto.Builder.CteSql do
   Returns {with_clause_iodata, parameters} tuple with properly ordered
   CTEs and parameter bindings.
   """
-  def build_with_clause(ctes, adapter \\ nil)
+  def build_with_clause(ctes, adapter \\ nil), do: build_with_clause(ctes, adapter, :unknown)
 
-  def build_with_clause(ctes, adapter) when is_list(ctes) and ctes != [] do
+  defp build_with_clause([], _adapter, _query), do: {[], []}
+
+  defp build_with_clause(ctes, adapter, query) when is_list(ctes) do
     {structured_ctes, raw_ctes, invalid_entries} = partition_ctes(ctes)
 
     if invalid_entries != [] do
@@ -50,10 +52,8 @@ defmodule Selecto.Builder.CteSql do
           end
       end
 
-    build_ordered_with_clause(ordered_structured_ctes, raw_ctes, adapter)
+    build_ordered_with_clause(ordered_structured_ctes, raw_ctes, adapter, query)
   end
-
-  def build_with_clause([], _adapter), do: {[], []}
 
   @doc """
   Build a single CTE definition SQL.
@@ -71,21 +71,7 @@ defmodule Selecto.Builder.CteSql do
   end
 
   # Build WITH clause from ordered CTEs
-  defp build_ordered_with_clause(ordered_structured_ctes, raw_ctes, adapter) do
-    # Check if any CTE is recursive
-    has_recursive =
-      Enum.any?(ordered_structured_ctes, &(&1.type == :recursive)) or
-        Enum.any?(raw_ctes, fn
-          {:raw_recursive_cte, _, _} -> true
-          _ -> false
-        end)
-
-    # Build structured CTE definitions
-    {structured_definitions, structured_params} =
-      ordered_structured_ctes
-      |> Enum.map(&build_cte_definition/1)
-      |> Enum.unzip()
-
+  defp build_ordered_with_clause(ordered_structured_ctes, raw_ctes, adapter, query) do
     # Raw CTE entries are already complete CTE definitions.
     {raw_definitions, raw_params} =
       raw_ctes
@@ -98,16 +84,64 @@ defmodule Selecto.Builder.CteSql do
       end)
       |> Enum.unzip()
 
+    # Build structured CTE definitions
+    structured =
+      ordered_structured_ctes
+      |> Enum.map(&{&1, build_cte_definition(&1)})
+      |> named_in_statement([query | raw_definitions], adapter)
+
+    {structured_definitions, structured_params} =
+      structured |> Enum.map(&elem(&1, 1)) |> Enum.unzip()
+
+    # Check if any CTE is recursive
+    has_recursive =
+      Enum.any?(structured, fn {spec, _definition} -> spec.type == :recursive end) or
+        Enum.any?(raw_ctes, &match?({:raw_recursive_cte, _, _}, &1))
+
     # Combine with proper WITH syntax
-    with_keyword = with_keyword(has_recursive, adapter)
     cte_definitions = raw_definitions ++ structured_definitions
     cte_list = Enum.intersperse(cte_definitions, ",\n    ")
-
-    with_clause = [with_keyword | cte_list]
     combined_params = List.flatten(raw_params) ++ List.flatten(structured_params)
 
-    {with_clause, combined_params}
+    if cte_definitions == [],
+      do: {[], []},
+      else: {[with_keyword(has_recursive, adapter) | cte_list], combined_params}
   end
+
+  # MySQL gives a parameter of a CTE that nothing reads no type, and the driver
+  # cannot read the prepared statement. Such a CTE changes no result, so it is left
+  # out. A CTE that a later kept one names stays, and so does any that may be named.
+  defp named_in_statement(structured, [query | _] = texts, adapter) do
+    if query != :unknown and Selecto.AdapterSupport.adapter_name(adapter) == :mysql do
+      {kept, _text} =
+        structured
+        |> Enum.reverse()
+        |> Enum.reduce({[], statement_text(texts)}, fn {spec, {definition, _params}} = cte,
+                                                       {kept, text} ->
+          if names_relation?(text, spec.name),
+            do: {[cte | kept], [text, " ", statement_text(definition)] |> IO.iodata_to_binary()},
+            else: {kept, text}
+        end)
+
+      kept
+    else
+      structured
+    end
+  end
+
+  # The name as a whole word that is not the column of a relation or an alias.
+  defp names_relation?(text, name) do
+    Regex.match?(
+      ~r/(?<![\w$.])(?<!\.`)(?<!\bAS )(?<!\bAS `)#{Regex.escape(to_string(name))}(?![\w$])/iu,
+      text
+    )
+  end
+
+  defp statement_text(iodata), do: iodata |> text_only() |> IO.iodata_to_binary()
+
+  defp text_only({:param, _value}), do: "?"
+  defp text_only([head | tail]), do: [text_only(head) | text_only(tail)]
+  defp text_only(text), do: text
 
   defp partition_ctes(ctes) do
     Enum.reduce(ctes, {[], [], []}, fn
@@ -310,7 +344,7 @@ defmodule Selecto.Builder.CteSql do
   """
   def integrate_ctes_with_query(ctes, query_iodata, query_params, adapter \\ nil)
       when is_list(ctes) do
-    case build_with_clause(ctes, adapter) do
+    case build_with_clause(ctes, adapter, query_iodata) do
       {[], []} ->
         # No CTEs, return query as-is
         {query_iodata, query_params}

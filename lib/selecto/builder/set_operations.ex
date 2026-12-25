@@ -245,10 +245,23 @@ defmodule Selecto.Builder.SetOperations do
   # any complete query into a valid compound term.
   defp operand_sql(sql, adapter) do
     case Selecto.AdapterSupport.adapter_name(adapter) do
-      :sqlite -> ["SELECT * FROM (", sql, ") AS selecto_set_operand"]
-      _ -> ["(", sql, ")"]
+      :sqlite ->
+        derived_operand(sql)
+
+      # MariaDB takes no operand in brackets that begins with WITH.
+      :mariadb ->
+        if starts_with_cte?(sql), do: ["(", derived_operand(sql), ")"], else: ["(", sql, ")"]
+
+      _ ->
+        ["(", sql, ")"]
     end
   end
+
+  defp derived_operand(sql), do: ["SELECT * FROM (", sql, ") AS selecto_set_operand"]
+
+  defp starts_with_cte?([head | tail]) when head in ["", []], do: starts_with_cte?(tail)
+  defp starts_with_cte?([head | _tail]), do: starts_with_cte?(head)
+  defp starts_with_cte?(sql), do: is_binary(sql) and sql =~ ~r/\A\s*WITH\s/i
 
   # Build the operation SQL keyword
   defp build_operation_sql(operation, true, adapter) when operation in [:intersect, :except] do
