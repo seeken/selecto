@@ -2960,7 +2960,7 @@ passing JSON-derived maps to the current query runtime:
     "customer": {}
   },
   "filters": {
-    "customer_name": {"field": "customers.name"}
+    "customer_name": {"field": "customer.name"}
   },
   "query_library": {
     "segments": {
