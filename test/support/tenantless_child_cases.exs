@@ -10,15 +10,20 @@ defmodule SelectoTest.TenantlessChildCases do
     quote do
       alias SelectoTest.TenantlessChildCases, as: Cases
 
-      for variant <- Cases.variants(), deep <- [false, true], operation <- ["create", "update"] do
+      for variant <- Cases.variants(),
+          deep <- [false, true],
+          operation <- ["create", "update"],
+          {host, tenant} <- [{"a tenant", %{}}, {"no tenant", %{filter: :none}}],
+          host == "a tenant" or elem(variant, 2) != :stored do
         @variant variant
+        @tenant tenant
+        @place if deep, do: "a mark", else: "a line"
         @deep deep
         @operation operation
 
-        test "#{elem(variant, 0)}, #{if deep, do: "a mark", else: "a line"}, #{operation}", %{
-          db: db
-        } do
+        test "#{elem(variant, 0)}, #{@place}, #{operation}, #{host}", %{db: db} do
           {_name, options, own, other} = @variant
+          options = Map.merge(options, @tenant)
 
           for {vendor, expected} <- [{1, own}, {2, other}] do
             Cases.fill(db)
@@ -85,12 +90,14 @@ defmodule SelectoTest.TenantlessChildCases do
     ]
   end
 
-  # The tenant of the engine, or a limit that the host gives on the tenant column.
+  # The tenant of the engine, or a limit that the host gives on the tenant column,
+  # or none.
   def hosts do
     [
       {"a tenant", %{}},
       {"one tenant by a filter", %{filter: 7}},
-      {"two tenants by a filter", %{filter: {:in, [7, 9]}}}
+      {"two tenants by a filter", %{filter: {:in, [7, 9]}}},
+      {"no tenant", %{filter: :none}}
     ]
   end
 
@@ -130,7 +137,7 @@ defmodule SelectoTest.TenantlessChildCases do
 
     orders(options, deep)
     |> update(%{"note" => "x", "lines" => if(deep, do: marks, else: change)}, 1)
-    |> SelectoUpdato.execute(engine(db, orders(options, deep)))
+    |> SelectoUpdato.execute(engine(db, orders(options, deep), options[:filter]))
   end
 
   def references(db) do
@@ -153,12 +160,14 @@ defmodule SelectoTest.TenantlessChildCases do
   def outcome({:error, %{type: :invalid_domain, details: %{code: code}}}), do: code
   def outcome({:error, %{type: type}}), do: type
 
-  defp engine(db, domain, filter \\ nil) do
-    tenant = if filter, do: %{required_filters: [{"tenant_id", filter}]}, else: 7
+  defp engine(db, domain, filter) do
+    engine = Selecto.configure!(domain, db.connection, adapter: db.adapter)
 
-    domain
-    |> Selecto.configure!(db.connection, adapter: db.adapter)
-    |> Selecto.with_tenant(tenant)
+    case filter do
+      nil -> Selecto.with_tenant(engine, 7)
+      :none -> engine
+      filter -> Selecto.with_tenant(engine, %{required_filters: [{"tenant_id", filter}]})
+    end
   end
 
   defp update(domain, set, id) do
@@ -189,6 +198,7 @@ defmodule SelectoTest.TenantlessChildCases do
     orders =
       domain("tc_orders", ~w(id tenant_id note), "tenant_id", %{relationships: relationships})
 
+    orders = if options[:filter], do: unscoped(orders), else: orders
     if options[:root], do: %{orders | schemas: %{"vendor" => vendors("tenant_id")}}, else: orders
   end
 
@@ -220,19 +230,21 @@ defmodule SelectoTest.TenantlessChildCases do
       "vendor" => to_one("vendor", "parent_id", vendor)
     }
 
-    # A filter counts where the scope does not ask for the tenant of the engine.
-    writes = if options[:filter], do: Map.delete(memos.writes, :scope), else: memos.writes
+    memos = if options[:filter], do: unscoped(memos), else: memos
 
     %{
       memos
       | source: %{memos.source | associations: associations},
-        writes: writes,
         schemas: %{
           "customer" => relation("tc_customers", ~w(id tenant_id kind), "tenant_id"),
           "vendor" => vendors(Map.get(options, :vendor, "tenant_id"))
         }
     }
   end
+
+  # Without a scope that asks for the tenant of the engine, the host may give a filter or
+  # nothing.
+  defp unscoped(domain), do: %{domain | writes: Map.delete(domain.writes, :scope)}
 
   defp vendors(tenant), do: relation("tc_vendors", ~w(id tenant_id kind), tenant)
 

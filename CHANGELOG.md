@@ -13,9 +13,10 @@
   `parent_type`, is refused with `:invalid_domain` if the domain does not say which tenant one
   of the two tables has, or if one association has no conditions and no foreign key is
   declared. Before, a note could take another tenant's vendor as its parent, or none at all.
-- Breaking, security: an undeclared reference is refused also where the host limits the tenant
-  with `required_filters`, to one tenant or several, on a domain without `writes.scope.tenant`.
-  Before, only the tenant of the engine counted, and the row could refer to another tenant's.
+- Breaking, security: an undeclared reference of a row that has a tenant column is refused for
+  every host: one that limits the tenant with `required_filters`, and one that gives no tenant
+  at all. Before, only the tenant of the engine counted, and the row could refer to another
+  tenant's.
 - Added `possible_tenant_field` to the domain check for columns that may need a tenant declaration.
 - Fixed: `docs/schemas/domain.v1.schema.json` now matches what the runtimes read, including
   `writes.operations.<op>.expected_cardinality`, `source.fts5_index`, `through` bridge objects,

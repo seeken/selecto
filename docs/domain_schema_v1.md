@@ -1730,9 +1730,9 @@ and a field name missing from a domain relation backed by the referenced table
 `unknown_foreign_key_tenant_field`). A table outside the domain is checked by
 the consumer. When `tenant_field` is omitted, Selecto Updato derives it from
 the domain relations backed by the referenced table that declare
-`tenant_field`, and requires it to be declared for an input foreign key on a
-tenant-scoped write that it cannot resolve. A write is tenant-scoped by the tenant
-of the engine and by a required filter of the host on the tenant column.
+`tenant_field`, and requires it to be declared for an input foreign key that it
+cannot resolve, where the source has a tenant column. This holds for every host,
+also one that gives no tenant.
 
 A row below a parent may have no tenant column of its own: it belongs to the tenant of
 the rows above it, and so do the rows that it refers to. Its own domain says for each
