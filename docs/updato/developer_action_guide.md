@@ -338,8 +338,10 @@ endpoints when you want diagnostics without execution.
 
 ## Choice-Source Membership
 
-Writable fields can reference Selecto choice sources. Updato can validate that
-submitted values belong to the scoped option set.
+Writable fields can reference Selecto choice sources. A write that assigns a
+field with a `choice_source` requires the host's membership resolver; without
+one it is refused with `:validation` (`details.code: :choice_membership_resolver_required`),
+and an unaccepted value fails with `:validation`.
 
 ```elixir
 SelectoUpdato.new(domain,

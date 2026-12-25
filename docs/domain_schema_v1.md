@@ -1557,6 +1557,8 @@ compatibility spelling of `writes.scope`; where a domain has both and they diffe
 write is refused with `:conflicting_write_scope`; where one of them is no map, with
 `:invalid_domain`. The policy is a map with an optional
 boolean `required` flag and a `field` that MUST resolve to a known domain field.
+Declaring `writes.scope.tenant` requires a trusted tenant even when `required`
+is omitted (`:missing_tenant_scope`).
 Consumer-facing metadata may declare `satisfied_by` sources such as trusted
 context or a database prefix. A required tenant scope is server-owned policy:
 clients MUST NOT be permitted to replace the trusted tenant value. The source MUST declare

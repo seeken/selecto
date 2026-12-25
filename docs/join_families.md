@@ -172,7 +172,8 @@ Rules (violations refuse with `:invalid_join_conditions`):
 Text `eq`/`ne` compare exactly (by bytes) on MySQL and MariaDB.
 `Selecto.Domain.contract_json/1` exports each `open` as a JSON boolean. A
 conditioned association, like one with a non-empty `where`, is a filtered
-lookup: write-side foreign-key guards skip it.
+lookup when its `related_key` is not the target's primary key: write-side
+foreign-key guards skip it then.
 
 ## Removed
 
