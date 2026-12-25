@@ -12,6 +12,20 @@
   it read the bare table name, so another schema on the connection's path could answer.
 - Fixed: a strict query can rank a text search on PostgreSQL. Before, a lookup with
   `search: %{rank: true}` was refused with `:function_forbidden` for `to_tsvector`.
+- Security, breaking: five more declarations that a write read wrongly. Loading is as before.
+
+  | declared | before | now |
+  | --- | --- | --- |
+  | a relationship whose `parent_key` is not the parent's primary key, such as an order number | its rows were bound by the primary key, so a full set or a delta changed and deleted the rows of another order, also another tenant's | a nested write of it is `:invalid_domain` |
+  | `references: %{tenant_field: nil}` on a foreign key | the table counted as shared, also where the domain declares its tenant column, and the id of another tenant's row was stored | `nil` declares nothing: the declared column holds, and without one the write is `:invalid_domain` (`foreign_key_tenant_scope_undeclared`) |
+  | `references: %{tenant_field: false}` for a table whose `tenant_field` the domain declares | the same | a value for that key is `:invalid_domain` (`foreign_key_tenant_field_conflict`) |
+  | a full set with `delete_missing`, where the child's own `operations.delete` is off or missing | the missing rows were deleted | `:write_operation_not_enabled` |
+  | `writes.scope: false` or `writes.scopes: false` | no limit | every write is `:invalid_domain` |
+
+  `writes.scopes: nil` beside `writes.scope` no longer hides the tenant of `scope`. For a table
+  that all tenants share, say `tenant_field: false`; for a sync that deletes, enable `delete`
+  in the child's domain. See [relationships](docs/domain_schema_v1.md#relationships) and
+  [constraints](docs/domain_schema_v1.md#constraints).
 - The JSON Schema of a published domain knows `through` and `conditions` of an association.
 - Security, breaking: limits that a domain declares and that a write did not read now hold,
   or the write is refused. Reads and loading are as before.

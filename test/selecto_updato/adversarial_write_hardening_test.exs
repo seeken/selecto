@@ -659,7 +659,8 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
       writes: %{
         operations: %{
           insert: %{enabled: true, expected_cardinality: {:exactly, 1}},
-          update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}}
+          update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}},
+          delete: %{enabled: true, require_filter: true}
         },
         fields: write_fields,
         scope: %{tenant: %{required: true, field: :tenant_id}},

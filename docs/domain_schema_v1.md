@@ -1544,7 +1544,8 @@ structs or executable terms safe write metadata.
 
 The canonical tenant policy is `writes.scope.tenant`. `writes.scopes` is a
 compatibility spelling of `writes.scope`; where a domain has both and they differ, every
-write is refused with `:conflicting_write_scope`. The policy is a map with an optional
+write is refused with `:conflicting_write_scope`; where one of them is no map, with
+`:invalid_domain`. The policy is a map with an optional
 boolean `required` flag and a `field` that MUST resolve to a known domain field.
 Consumer-facing metadata may declare `satisfied_by` sources such as trusted
 context or a database prefix. A required tenant scope is server-owned policy:
@@ -1594,6 +1595,11 @@ A relationship may declare a stable non-empty `path_id`, `target`,
 child `relationships`. A nested `domain` MUST itself be a map. Physical keys and
 database foreign keys provide provenance only; they never grant ownership,
 write authority, tenant inheritance, or delete authority.
+
+A nested write binds the rows of a relationship to the primary key of their parent. It is
+refused with `:invalid_domain` when the relationship names another `parent_key`. A full set
+that deletes missing rows needs `delete` in the relationship and in `writes.operations` of
+the nested `domain`.
 
 A relationship's `tenant_field`, and the `source.tenant_field` and `writes.scope.tenant` of
 its nested `domain`, name the tenant column of the child. Every `source` and schema over
@@ -1690,8 +1696,11 @@ referenced relation:
   also requires that field to equal the trusted tenant, so a caller can neither
   attach a row to another tenant's parent nor probe whether it exists. Without
   a trusted tenant the write fails with `missing_tenant_scope`;
-- `false` or `nil`: the referenced relation is shared by every tenant (for
-  example a country list), and the guard is not tenant-scoped.
+- `false`: the referenced relation is shared by every tenant (for example a
+  country list), and the guard is not tenant-scoped. If the domain declares a
+  tenant field for that relation, a write that gives the key a value is
+  `:invalid_domain` (`foreign_key_tenant_field_conflict`);
+- `nil`: the same as leaving it out.
 
 Core validation rejects any other value (`invalid_foreign_key_tenant_field`)
 and a field name missing from a domain relation backed by the referenced table

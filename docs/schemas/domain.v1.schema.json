@@ -1026,7 +1026,7 @@
         "ownership": {"description": "Ownership; owned, shared_reference and join_only are input aliases of composition, shared_association and join_association.", "enum": ["composition", "shared_association", "join_association", "derived", "deferred", "owned", "shared_reference", "join_only"]},
         "path_id": {"description": "Stable non-empty path id.", "$ref": "#/$defs/nonEmptyString"},
         "target": {"description": "Target relation.", "$ref": "#/$defs/nonEmptyString"},
-        "parent_key": {"description": "Parent key (provenance only).", "$ref": "#/$defs/fieldPath"},
+        "parent_key": {"description": "The primary key of the parent. With another key, some runtimes refuse a nested write.", "$ref": "#/$defs/fieldPath"},
         "child_key": {"description": "Child key (provenance only).", "$ref": "#/$defs/fieldPath"},
         "foreign_key": {"description": "Foreign key (provenance only).", "$ref": "#/$defs/fieldPath"},
         "physical_provenance": {"description": "Physical provenance metadata."},

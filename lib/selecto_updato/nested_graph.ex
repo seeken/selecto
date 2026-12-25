@@ -386,6 +386,8 @@ defmodule SelectoUpdato.NestedGraph do
          {:ok, child_domain, child_contract, limits} <- child_domain(spec, opts, path),
          opts = Keyword.update!(opts, :shared_parent?, &(&1 and tenantless?(child_contract))),
          :ok <- readonly_child(child_contract, relationship, parent_operation, path),
+         :ok <- bound_by_primary_key(spec, parent_key, path),
+         :ok <- PortableCommand.ensure_readable_scope(child_contract),
          {:ok, strategy} <- strategy(spec, parent_operation, representation, path),
          delete_missing? = strategy == :sync and delete_missing?(spec, representation),
          strategy = if(strategy == :sync and not delete_missing?, do: :ordered, else: strategy),
@@ -501,7 +503,7 @@ defmodule SelectoUpdato.NestedGraph do
              collection_opts
            ),
          :ok <- validate_child_operations(spec, rows, path),
-         :ok <- validate_delete_missing_policy(spec, delete_missing?, path),
+         :ok <- validate_delete_missing_policy(spec, child_contract, delete_missing?, path),
          :ok <- unread_deletes(child_contract, delete_missing?, path),
          {:ok, deleted_scope} <-
            PortableCommand.bind_filter_times(collection_scope, scope, opts),
@@ -1365,24 +1367,36 @@ defmodule SelectoUpdato.NestedGraph do
     end
   end
 
-  defp validate_delete_missing_policy(_spec, false, _path), do: :ok
+  defp validate_delete_missing_policy(_spec, _child_contract, false, _path), do: :ok
 
-  defp validate_delete_missing_policy(spec, true, path) do
+  # Both the relationship and the child's own domain must allow the delete.
+  defp validate_delete_missing_policy(spec, child_contract, true, path) do
     explicit? = is_map(value(spec, :write))
 
     allowed =
       if explicit?, do: allowed_semantic_operations(spec), else: legacy_allowed_operations(spec)
 
-    if :delete in allowed do
-      :ok
-    else
-      {:error,
-       graph_error(
-         "delete_missing requires nested delete permission",
-         path,
-         %{operation: :delete, allowed_operations: allowed},
-         :write_operation_not_enabled
-       )}
+    cond do
+      :delete not in allowed ->
+        {:error,
+         graph_error(
+           "delete_missing requires nested delete permission",
+           path,
+           %{operation: :delete, allowed_operations: allowed},
+           :write_operation_not_enabled
+         )}
+
+      not Selecto.Domain.WriteContract.operation_enabled?(child_contract, :delete) ->
+        {:error,
+         graph_error(
+           "delete_missing requires that the child domain enables delete",
+           path,
+           %{operation: :delete, allowed_operations: allowed},
+           :write_operation_not_enabled
+         )}
+
+      true ->
+        :ok
     end
   end
 
@@ -1626,6 +1640,25 @@ defmodule SelectoUpdato.NestedGraph do
          "#{inspect(Enum.map_join(path, ".", &to_string/1))}; #{remedy}",
        details: %{code: :unbound_child_tenant, path: path, fields: [column]}
      )}
+  end
+
+  # The rows are bound to the primary key of their parent. A relationship that names
+  # another key means other rows, which may be another tenant's.
+  defp bound_by_primary_key(spec, primary_key, path) do
+    declared = value(spec, :parent_key)
+
+    if is_nil(declared) or
+         (valid_identifier?(declared) and to_string(declared) == to_string(primary_key)) do
+      :ok
+    else
+      {:error,
+       graph_error(
+         "the parent_key of a relationship that is written must be the parent's primary key",
+         path,
+         %{code: :invalid_domain, parent_key: declared, primary_key: primary_key},
+         :invalid_domain
+       )}
+    end
   end
 
   defp child_key(spec, path) do

@@ -35,6 +35,7 @@ defmodule Selecto.Domain.WriteContract do
           fields: %{optional(String.t()) => map()},
           scope: map(),
           scope_conflict?: boolean(),
+          scope_unreadable?: boolean(),
           relationships: map(),
           constraints: term(),
           transitions: map(),
@@ -58,6 +59,7 @@ defmodule Selecto.Domain.WriteContract do
             fields: %{},
             scope: %{},
             scope_conflict?: false,
+            scope_unreadable?: false,
             relationships: %{},
             constraints: %{},
             transitions: %{},
@@ -122,6 +124,7 @@ defmodule Selecto.Domain.WriteContract do
          fields: fields,
          scope: scope,
          scope_conflict?: scope_conflict?(writes),
+         scope_unreadable?: scope_unreadable?(writes),
          relationships: map_section(writes, :relationships),
          constraints: map_section(writes, :constraints),
          transitions: map_section(writes, :transitions),
@@ -444,7 +447,7 @@ defmodule Selecto.Domain.WriteContract do
   end
 
   defp compile_scope(writes, normalized) do
-    scope = map_section(writes, :scopes, map_section(writes, :scope))
+    scope = map_section(writes, :scopes, nil) || map_section(writes, :scope)
     source = Map.get(normalized, :source, %{})
 
     with {:ok, shared?} <- compile_shared(normalized),
@@ -472,6 +475,14 @@ defmodule Selecto.Domain.WriteContract do
       {scope, scopes} when is_nil(scope) or is_nil(scopes) -> false
       {scope, scopes} -> plain(scope) != plain(scopes)
     end
+  end
+
+  # Such a domain loads too when it says `false`, which names no limit and is none.
+  defp scope_unreadable?(writes) do
+    Enum.any?([:scope, :scopes], fn key ->
+      scope = map_section(writes, key, nil)
+      not is_nil(scope) and not is_map(scope)
+    end)
   end
 
   defp plain(map) when is_map(map) and not is_struct(map),

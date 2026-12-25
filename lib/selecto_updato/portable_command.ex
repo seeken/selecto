@@ -183,7 +183,7 @@ defmodule SelectoUpdato.PortableCommand do
          :ok <- ensure_trusted_filters_applied(operation, opts),
          :ok <- ensure_write_policy(contract, operation.type),
          :ok <- ensure_supported_operation(contract, operation.type),
-         :ok <- ensure_one_scope(contract),
+         :ok <- ensure_readable_scope(contract),
          {:ok, operation} <- Upsert.apply_domain_conflict_policy(operation),
          :ok <- RuleValidation.ensure_supported_operation_rules(operation, contract),
          {:ok, context} <- trusted_context(operation, opts),
@@ -328,9 +328,18 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  defp ensure_one_scope(%{scope_conflict?: false}), do: :ok
+  @doc false
+  # Limits that cannot be told from the domain, so nothing is written.
+  def ensure_readable_scope(%{scope_unreadable?: true}) do
+    {:error,
+     Error.new(:invalid_domain, "writes.scope and writes.scopes must be objects",
+       details: %{path: [:writes, :scope]}
+     )}
+  end
 
-  defp ensure_one_scope(_contract) do
+  def ensure_readable_scope(%{scope_conflict?: false}), do: :ok
+
+  def ensure_readable_scope(_contract) do
     {:error,
      Error.new(
        :conflicting_write_scope,
@@ -3205,34 +3214,40 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # Resolution order: an explicit `references.tenant_field` (a field, or
-  # `false` for a relation shared by every tenant), then the root relation for
+  # `false` for a relation shared by every tenant, which the domain may not
+  # contradict; `nil` declares nothing), then the root relation for
   # a self-reference, then every domain schema backed by the referenced
   # relation that declares `tenant_field`.
   defp referenced_tenant_field(domain, contract, references) do
     relation = to_string(spec_value(references, :relation))
     candidates = referenced_relations(domain, contract, relation, &SqlName.same_table?/2)
 
-    case Core.fetch_key(references, :tenant_field) do
-      {:ok, value} when value in [false, nil] ->
+    declared =
+      candidates
+      |> Enum.map(&elem(&1, 1))
+      |> Enum.reject(&is_nil/1)
+      |> Enum.map(&field_id/1)
+      |> Enum.uniq()
+
+    case Core.map_value(references, :tenant_field) do
+      false when declared == [] ->
         :shared
 
-      {:ok, field} when is_atom(field) or is_binary(field) ->
-        validate_referenced_tenant_field(field_id(field), candidates)
+      false ->
+        {:error, :foreign_key_tenant_field_conflict}
 
-      {:ok, _value} ->
-        {:error, :invalid_foreign_key_tenant_field}
-
-      :error ->
-        candidates
-        |> Enum.map(&elem(&1, 1))
-        |> Enum.reject(&is_nil/1)
-        |> Enum.map(&field_id/1)
-        |> Enum.uniq()
-        |> case do
+      nil ->
+        case declared do
           [] -> :undeclared
           [field] -> validate_referenced_tenant_field(field, candidates)
           _fields -> {:error, :ambiguous_foreign_key_tenant_field}
         end
+
+      field when is_atom(field) or is_binary(field) ->
+        validate_referenced_tenant_field(field_id(field), candidates)
+
+      _value ->
+        {:error, :invalid_foreign_key_tenant_field}
     end
   end
 

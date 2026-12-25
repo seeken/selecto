@@ -628,6 +628,88 @@ defmodule SelectoUpdato.NestedGraphTest do
              SelectoUpdato.PortableCommand.compile(delete_operation)
   end
 
+  test "delete-missing needs the delete of the child's own domain" do
+    items = [:writes, :relationships, :items, :domain, :writes, :operations]
+
+    for operations <- [&Map.delete(&1, :delete), &Map.put(&1, :delete, %{enabled: false})],
+        payload <- [[], [%{id: "1", sku: "KEPT", quantity: 1}]] do
+      operation =
+        order_domain()
+        |> update_in(items, operations)
+        |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+        |> SelectoUpdato.filter({:id, 42})
+        |> SelectoUpdato.update(%{reference: "SO-CHILD-DELETE", items: payload})
+
+      assert {:error, %{type: :write_operation_not_enabled, details: %{operation: :delete}}} =
+               SelectoUpdato.PortableCommand.compile(operation)
+    end
+  end
+
+  test "a relationship is written by the primary key of its parent only" do
+    item = %{sku: "WIDGET", quantity: 1}
+    parent_key = &put_in(&1, &2 ++ [:parent_key], &3)
+    items = [:writes, :relationships, :items]
+    allocations = items ++ [:domain, :writes, :relationships, :allocations]
+
+    write = fn domain, type, payload ->
+      operation = domain |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+
+      case type do
+        :insert -> SelectoUpdato.insert(operation, payload)
+        :update -> operation |> SelectoUpdato.filter({:id, 42}) |> SelectoUpdato.update(payload)
+      end
+      |> SelectoUpdato.PortableCommand.compile()
+    end
+
+    by_reference = parent_key.(order_domain(), items, :reference)
+
+    for {type, rows} <- [insert: [item], update: [], update: [item]] do
+      assert {:error, %{type: :invalid_domain, details: %{parent_key: :reference}}} =
+               write.(by_reference, type, %{reference: "SO", items: rows})
+    end
+
+    assert {:ok, _command, _context} = write.(by_reference, :update, %{reference: "SO"})
+
+    by_sku = parent_key.(order_domain(), allocations, "sku")
+    with_allocations = Map.put(item, :allocations, [%{bin: "A-1", quantity: 1}])
+
+    assert {:error, %{type: :invalid_domain, details: %{parent_key: "sku"}}} =
+             write.(by_sku, :insert, %{reference: "SO", items: [with_allocations]})
+
+    by_id = parent_key.(order_domain(), items, "id")
+    assert {:ok, _graph, _context} = write.(by_id, :insert, %{reference: "SO", items: [item]})
+  end
+
+  test "a scope that is no map limits nothing and is refused" do
+    for {name, payload} <- [{:root, %{reference: "SO"}}, {:child, %{reference: "SO", items: []}}],
+        key <- [:scope, :scopes] do
+      writes =
+        if name == :root, do: [:writes], else: [:writes, :relationships, :items, :domain, :writes]
+
+      operation =
+        order_domain()
+        |> update_in(writes, &(&1 |> Map.delete(:scope) |> Map.put(key, false)))
+        |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+        |> SelectoUpdato.filter({:id, 42})
+        |> SelectoUpdato.update(payload)
+
+      assert {:error, %{type: :invalid_domain}} =
+               SelectoUpdato.PortableCommand.compile(operation)
+    end
+  end
+
+  test "writes.scopes of nil does not hide writes.scope" do
+    operation =
+      order_domain()
+      |> put_in([:writes, :scopes], nil)
+      |> SelectoUpdato.new()
+      |> SelectoUpdato.filter({:id, 42})
+      |> SelectoUpdato.update(%{reference: "SO"})
+
+    assert {:error, %{type: :missing_tenant_scope}} =
+             SelectoUpdato.PortableCommand.compile(operation)
+  end
+
   test "empty owned sync includes required child predicates in cleanup scope" do
     domain =
       put_in(order_domain(), [:writes, :relationships, :items, :domain, :required_filters], [
@@ -853,7 +935,8 @@ defmodule SelectoUpdato.NestedGraphTest do
       writes: %{
         operations: %{
           insert: %{enabled: true, expected_cardinality: {:exactly, 1}},
-          update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}}
+          update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}},
+          delete: %{enabled: true}
         },
         fields:
           Map.merge(

@@ -501,16 +501,17 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
     end
 
     test "a declared foreign key still wins" do
-      domain =
+      domain = fn tenant_field ->
         orders_domain()
         |> filter_customer(%{where: %{name: "active"}})
         |> put_in([:writes, :constraints, :foreign_keys, :customer_id], %{
           source: :input,
-          references: %{relation: "customers", field: :id, tenant_field: false}
+          references: %{relation: "customers", field: :id, tenant_field: tenant_field}
         })
+      end
 
-      assert [%{field: "customer_id", relation: "customers", target_field: "id"}] ==
-               guards(insert(domain, %{customer_id: 2}))
+      assert [@customer_guard] == guards(insert(domain.(:site_id), %{customer_id: 2}))
+      assert_tenant_conflict(insert(domain.(false), %{customer_id: 2}))
     end
 
     test "a nested child's reference is guarded" do
@@ -579,10 +580,7 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
     end
 
     test "takes only the policy of a declared foreign key" do
-      for {tenant_field, extra} <- [
-            {:site_id, %{tenant_field: "site_id", tenant_value: 10, tenant_exact: false}},
-            {false, %{}}
-          ],
+      for tenant_field <- [:site_id, nil, false],
           pair <- [%{}, %{source_scope_key: :site_id, target_scope_key: :site_id}] do
         domain =
           %{where: %{name: "c"}}
@@ -593,10 +591,11 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
             references: %{relation: "customers", field: :id, tenant_field: tenant_field}
           })
 
-        expected =
-          Map.merge(%{field: "customer_id", relation: "customers", target_field: "id"}, extra)
-
-        for operation <- subject_writes(domain), do: assert([expected] == guards(operation))
+        for operation <- subject_writes(domain) do
+          if tenant_field == false,
+            do: assert_tenant_conflict(operation),
+            else: assert([@customer_guard] == guards(operation))
+        end
       end
     end
 
@@ -619,6 +618,15 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
                |> guards()
                |> Enum.map(& &1.relation)
     end
+  end
+
+  # The domain names the tenant column of the table that the reference calls shared.
+  defp assert_tenant_conflict(operation) do
+    assert {:error,
+            %Error{
+              type: :invalid_domain,
+              details: %{code: :foreign_key_tenant_field_conflict}
+            }} = PortableCommand.compile(operation)
   end
 
   defp subject_domain(customer, vendor) do

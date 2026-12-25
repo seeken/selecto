@@ -29,7 +29,8 @@ defmodule SelectoUpdato.TrustedScopeBindingTest do
       writes: %{
         operations: %{
           insert: %{enabled: true, expected_cardinality: {:exactly, 1}},
-          update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}}
+          update: %{enabled: true, require_filter: true, expected_cardinality: {:exactly, 1}},
+          delete: %{enabled: true}
         },
         fields:
           %{

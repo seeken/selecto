@@ -224,7 +224,8 @@ defmodule SelectoUpdato.Verification.NestedGraphSafety do
       writes: %{
         operations: %{
           insert: %{enabled: true, expected_cardinality: {:exactly, 1}},
-          update: %{enabled: true, expected_cardinality: {:exactly, 1}, require_filter: true}
+          update: %{enabled: true, expected_cardinality: {:exactly, 1}, require_filter: true},
+          delete: %{enabled: true}
         },
         fields: %{
           tenant_id: %{insertable: true, immutable: true},

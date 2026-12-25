@@ -234,6 +234,56 @@ defmodule SelectoTest.ConfirmationCases do
         end
       end
 
+      test "a yes does not lift a limit of the domain", %{db: db} do
+        # The action names another order in `total`: 2 is this tenant's, 3 is not.
+        domain = fn limit ->
+          domain(%{required: true, show: ["state"]}, fn domain ->
+            domain
+            |> put_in([:writes, :fields, :total, :updatable], true)
+            |> put_in([:actions, "pay", :inputs, "of"], %{type: :integer})
+            |> put_in([:actions, "pay", :execution, :set, :total], {:input, "of"})
+            |> limit.()
+          end)
+        end
+
+        refers = fn tenant_field ->
+          &put_in(&1, [:writes, :constraints], %{
+            foreign_keys: %{
+              total: %{
+                source: :input,
+                references: %{relation: "confirm_orders", field: :id, tenant_field: tenant_field}
+              }
+            }
+          })
+        end
+
+        pay = fn limit, of ->
+          action(engine(db, domain.(limit)), "pay", %{id: 1}, %{"why" => "sent", "of" => of})
+        end
+
+        for {name, limit, code} <- [
+              {:shared, refers.(false), :foreign_key_tenant_field_conflict},
+              {:scopes, &put_in(&1, [:writes, :scopes], false), :invalid_domain},
+              {:fields, &put_in(&1, [:writes, :operations, :update, :fields], [:state]),
+               :write_field_not_writable}
+            ] do
+          action = pay.(limit, 2)
+          assert {name, code(preview(action))} == {name, code}
+
+          # A yes to the same action, given before the domain had the limit.
+          token = review(pay.(& &1, 2)).token
+          assert {name, code(execute(action, yes(token)))} == {name, code}
+        end
+
+        foreign = pay.(refers.(nil), 3)
+        assert code(execute(foreign, yes(review(foreign).token))) == :cardinality_mismatch
+        assert states(db) == ~w(open open open open)
+
+        own = pay.(refers.(nil), 2)
+        assert code(execute(own, yes(review(own).token))) == :ok
+        assert states(db) == ~w(paid open open open)
+      end
+
       test "a row revision is checked beside the data rules", %{db: db} do
         domain =
           domain(%{required: true, show: ["state"]}, fn domain ->

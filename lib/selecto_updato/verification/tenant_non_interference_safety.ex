@@ -468,7 +468,8 @@ defmodule SelectoUpdato.Verification.TenantNonInterferenceSafety do
       writes: %{
         operations: %{
           insert: %{enabled: true},
-          update: %{enabled: true, require_filter: true}
+          update: %{enabled: true, require_filter: true},
+          delete: %{enabled: true, require_filter: true}
         },
         fields: %{
           tenant_id: %{insertable: true, immutable: true},
