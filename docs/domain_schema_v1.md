@@ -600,6 +600,69 @@ The errors have the code `:invalid_domain` and the reason `:invalid_path_alias`,
 They are raised whatever `validate:` says. An overlay may add an alias
 (`defpath_alias` in the overlay DSL); the check covers the merged domain.
 
+### Self-joins
+
+A domain may join its own table again through an association, such as an
+employee's manager. The joined schema is a separate definition with its own
+rules. The domain's `required_filters` limit the root table only; they are not
+carried over to the second visit. The tenant limit always holds on both visits,
+and both `source` and the joined schema must declare the same `tenant_field`.
+
+If the second visit needs the same condition as a root required filter, repeat
+it on the association with `where`. That condition stands in the join's `ON`
+clause alongside the key and tenant checks.
+
+```elixir
+%{
+  schema_version: 1,
+  name: "Employees",
+  source: %{
+    source_table: "employees",
+    primary_key: :id,
+    tenant_field: :tenant_id,
+    fields: [:id, :tenant_id, :name, :active, :manager_id],
+    columns: %{
+      id: %{type: :integer},
+      tenant_id: %{type: :integer},
+      name: %{type: :string},
+      active: %{type: :boolean},
+      manager_id: %{type: :integer}
+    },
+    associations: %{
+      manager: %{
+        queryable: :manager,
+        owner_key: :manager_id,
+        related_key: :id,
+        cardinality: :one,
+        where: %{active: true}
+      }
+    }
+  },
+  schemas: %{
+    manager: %{
+      source_table: "employees",
+      primary_key: :id,
+      tenant_field: :tenant_id,
+      fields: [:id, :tenant_id, :name, :active],
+      columns: %{
+        id: %{type: :integer},
+        tenant_id: %{type: :integer},
+        name: %{type: :string},
+        active: %{type: :boolean}
+      }
+    }
+  },
+  joins: %{
+    manager: %{type: :left}
+  },
+  required_filters: [{"active", true}]
+}
+```
+
+Here `required_filters` limits the root `employees` rows to active employees,
+`where` limits the joined `manager` rows to active managers in the `ON` clause,
+and `tenant_field` keeps both within the same tenant.
+
 ## Query Field Lists
 
 The normalized contract validates query field-list metadata before runtime query
