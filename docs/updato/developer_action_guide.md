@@ -97,8 +97,7 @@ Plan an action from a Components/API intent:
 intent = %{
   "action" => "approve",
   "target" => %{"id" => 42},
-  "inputs" => %{"note" => "Reviewed"},
-  "confirmed" => true
+  "inputs" => %{"note" => "Reviewed"}
 }
 
 {:ok, plan} = SelectoUpdato.plan_domain_action(domain, intent)
@@ -428,7 +427,7 @@ Bulk safety rules:
 - re-authorize at apply time
 - cap maximum row count in the host if needed
 - return per-row or aggregate result details
-- avoid destructive bulk actions unless confirmation is explicit
+- require a person's [confirmation](../confirmation.md) for destructive bulk actions
 - require the adapter to roll back if affected rows differ from selected rows
 
 ### Integer Primary-Key Targets

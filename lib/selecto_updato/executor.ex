@@ -3,7 +3,7 @@ defmodule SelectoUpdato.Executor do
 
   alias Selecto.Domain.WriteContract, as: DomainWriteContract
   alias Selecto.Domain.WriteScope
-  alias Selecto.Write.SharedContract
+  alias Selecto.Write.{RecordRequest, SharedContract}
   alias Selecto.Write.UniqueKeys
   alias SelectoUpdato.{Error, GovernedWrite, Limits, Operation, PortableCommand, QueryEnforcement}
 
@@ -15,7 +15,8 @@ defmodule SelectoUpdato.Executor do
   def execute(operation, selecto, opts \\ [])
 
   def execute(%Operation{} = operation, %Selecto{} = selecto, opts) do
-    Selecto.Rule.Budget.with_scope(fn -> execute_scoped(operation, selecto, opts) end)
+    with :ok <- SelectoUpdato.Confirmation.for_action(opts),
+         do: Selecto.Rule.Budget.with_scope(fn -> execute_scoped(operation, selecto, opts) end)
   end
 
   def execute(%Operation{}, _target, _opts) do
@@ -476,7 +477,8 @@ defmodule SelectoUpdato.Executor do
   def preview(%Operation{} = operation, %Selecto{} = selecto, opts \\ []) do
     opts = PortableCommand.public_options(opts)
 
-    with :ok <- readonly_source(operation),
+    with :ok <- SelectoUpdato.Confirmation.for_action(opts),
+         :ok <- readonly_source(operation),
          :ok <- Selecto.Tenant.Prefix.write_operation(operation, selecto, opts),
          {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
          {:ok, operation, opts} <- bind_engine_tenant(operation, selecto, opts),
@@ -550,6 +552,8 @@ defmodule SelectoUpdato.Executor do
       prepare = Selecto.Write.Capabilities.prepared(capabilities, prepare)
       selecto.adapter.preview_prepared_write(selecto.connection, prepare, opts)
     else
+      compile_opts = put_review_reader(compile_opts, operation, selecto, opts)
+
       with {:ok, command, context} <-
              PortableCommand.compile_internal(operation, compile_opts, known) do
         write_opts =
@@ -557,6 +561,22 @@ defmodule SelectoUpdato.Executor do
 
         Selecto.Write.preview(selecto, command, write_opts)
       end
+    end
+  end
+
+  # An adapter without prepared previews reads the row that a person has to see on its own,
+  # and does not lock it. The action's data rules look at the same row.
+  defp put_review_reader(compile_opts, %{confirmation: nil}, _selecto, _opts), do: compile_opts
+
+  defp put_review_reader(compile_opts, _operation, %{adapter: adapter} = selecto, opts) do
+    if function_exported?(adapter, :execute_prepared_write, 3) and
+         function_exported?(adapter, :load_record_state, 3) do
+      Keyword.put(compile_opts, :record_state_provider, fn
+        %RecordRequest{} = request ->
+          adapter.load_record_state(selecto.connection, %{request | lock: false}, opts)
+      end)
+    else
+      compile_opts
     end
   end
 
@@ -621,7 +641,8 @@ defmodule SelectoUpdato.Executor do
   end
 
   defp execute_unprepared(operation, known, selecto, compile_opts, opts) do
-    if PortableCommand.requires_prepared_record_state?(operation, known) do
+    if PortableCommand.requires_prepared_record_state?(operation, known) and
+         is_nil(operation.confirmation) do
       unread_row(operation)
     else
       with {:ok, command, context} <-

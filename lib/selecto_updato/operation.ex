@@ -20,6 +20,8 @@ defmodule SelectoUpdato.Operation do
     :returning,
     :expected_cardinality,
     :row_revision,
+    # What a person confirmed (SelectoUpdato.Confirmation).
+    :confirmation,
     :action_policy,
     :query_enforcement,
     :opts,

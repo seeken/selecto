@@ -12,7 +12,7 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
   refusal on that scope; the application engine facade returns `Selecto.Error`.
   """
 
-  alias SelectoUpdato.{ActionAuthorization, ActionPlan}
+  alias SelectoUpdato.{ActionAuthorization, ActionPlan, Confirmation}
 
   @type context :: map()
   @type result :: {:ok, term()} | {:error, term()}
@@ -50,6 +50,12 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
   planned-operation handle that raw write APIs cannot accept.
   Hosts that execute the authorized builder through `SelectoUpdato.execute/3`
   must pass this context through unchanged.
+
+  If the domain requires a person's confirmation, `opts` needs
+  `confirmed: %{by: name, token: token}` with the token of the review that `dry_run/4`
+  gave (`SelectoUpdato.Confirmation`). The builder then carries what has to be compared, so
+  an adapter that takes it apart and writes on its own goes without that comparison. The
+  name is in the context, as `:confirmed_by`, and in `:action_audit`.
   """
   @spec execute(module(), ActionPlan.t(), context(), keyword()) :: result()
   def execute(adapter, plan, context, opts \\ [])
@@ -59,14 +65,12 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
       with :ok <- ensure_adapter_callback(adapter, :execute_action),
            {:ok, authorized_plan, decision, grant} <-
              ActionAuthorization.authorize_and_issue(plan, :execute, context, opts) do
-        invoke_adapter(
-          adapter,
-          :execute_action,
-          authorized_plan,
-          put_action_context(context, authorized_plan, :execute, decision, opts),
-          opts,
-          grant
-        )
+        context = put_action_context(context, authorized_plan, :execute, decision, opts)
+
+        with_grant(grant, fn ->
+          with {:ok, plan} <- Confirmation.admit(authorized_plan, context, opts),
+               do: adapter.execute_action(plan, context, adapter_options(opts))
+        end)
       end
     end)
   end
@@ -77,6 +81,9 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
 
   @doc """
   Dry-run a planned action through a host-provided adapter.
+
+  If a person has to confirm the action, or with `review: true`, the result has the key
+  `:review`: what to show them, and the token to hand back.
   """
   @spec dry_run(module(), ActionPlan.t(), context(), keyword()) :: result()
   def dry_run(adapter, plan, context, opts \\ [])
@@ -86,14 +93,16 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
       with :ok <- ensure_adapter_callback(adapter, :dry_run_action),
            {:ok, authorized_plan, decision, grant} <-
              ActionAuthorization.authorize_and_issue(plan, :preview, context, opts) do
-        invoke_adapter(
-          adapter,
-          :dry_run_action,
-          authorized_plan,
-          put_action_context(context, authorized_plan, :preview, decision, opts),
-          opts,
-          grant
-        )
+        context = put_action_context(context, authorized_plan, :preview, decision, opts)
+
+        with_grant(grant, fn ->
+          Confirmation.review(
+            authorized_plan,
+            context,
+            opts,
+            &adapter.dry_run_action(&1, context, adapter_options(opts))
+          )
+        end)
       end
     end)
   end
@@ -166,6 +175,13 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
     |> put_capability_decision(decision)
     |> put_action_authorization(plan, phase, decision)
     |> maybe_put_action_audit(plan, phase, decision, opts)
+    |> put_confirmed_by(confirmed_by(phase, opts))
+  end
+
+  # Never the word of whoever sent the context.
+  defp put_confirmed_by(context, name) do
+    context = Map.drop(context, [:confirmed_by, "confirmed_by"])
+    if name, do: Map.put(context, :confirmed_by, name), else: context
   end
 
   defp put_authorized_identity(context, opts) do
@@ -207,8 +223,11 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
 
   defp action_authorization_grant(%ActionPlan{} = plan), do: plan.authorization_grant
 
-  defp invoke_adapter(adapter, callback, plan, context, opts, grant) do
-    apply(adapter, callback, [plan, context, opts])
+  # What a person confirmed is in the operation of the plan by now.
+  defp adapter_options(opts), do: Keyword.drop(opts, [:confirmed, :review])
+
+  defp with_grant(grant, callback) do
+    callback.()
   after
     ActionAuthorization.revoke(grant)
   end
@@ -248,6 +267,7 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
       target: json_safe(audit_value(audit, :include_target, plan.target)),
       inputs: json_safe(audit_value(audit, :include_inputs, plan.inputs)),
       capability_decision: capability_decision_for_audit(decision),
+      confirmed_by: confirmed_by(phase, opts),
       preview_id:
         audit_value(
           audit,
@@ -264,6 +284,15 @@ defmodule SelectoUpdato.ActionExecutionAdapter do
   defp audit_value(audit, key, value) do
     if truthy?(map_value(audit, key)), do: value
   end
+
+  defp confirmed_by(:execute, opts) do
+    case Keyword.get(opts, :confirmed) do
+      %{} = given -> map_value(given, :by)
+      _nobody -> nil
+    end
+  end
+
+  defp confirmed_by(:preview, _opts), do: nil
 
   defp audit_subject(nil), do: nil
   defp audit_subject(%{id: id}), do: %{id: json_safe(id)}

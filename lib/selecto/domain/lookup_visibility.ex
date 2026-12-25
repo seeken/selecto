@@ -178,7 +178,9 @@ defmodule Selecto.Domain.LookupVisibility do
       end
   end
 
-  defp marked?(relation, field) when is_map(relation) do
+  @doc false
+  # Whether a relation hides its own field, from readers or from an interface.
+  def marked?(relation, field) when is_map(relation) do
     column = entry(Core.map_value(relation, :columns), field)
 
     names =
@@ -189,7 +191,7 @@ defmodule Selecto.Domain.LookupVisibility do
       Enum.any?([:hidden, :internal], &ContractExport.flag(column, &1, false))
   end
 
-  defp marked?(_relation, _field), do: false
+  def marked?(_relation, _field), do: false
 
   defp without(map, []), do: map
   defp without(map, ids), do: Map.reject(map, fn {id, _value} -> to_string(id) in ids end)

@@ -16,6 +16,7 @@ defmodule SelectoUpdato.PortableCommand do
     ActionAuthorization,
     AssignmentShape,
     ChoiceMembership,
+    Confirmation,
     Error,
     FilterTimes,
     Limits,
@@ -91,7 +92,9 @@ defmodule SelectoUpdato.PortableCommand do
   def requires_prepared_record_state?(operation, known \\ nil)
 
   def requires_prepared_record_state?(%Operation{type: type} = operation, _known)
-      when type in [:update, :delete] and not is_nil(operation.row_revision), do: true
+      when type in [:update, :delete] and
+             (not is_nil(operation.row_revision) or not is_nil(operation.confirmation)),
+      do: true
 
   def requires_prepared_record_state?(%Operation{type: operation, domain: domain}, known)
       when operation in [:update, :upsert] do
@@ -186,6 +189,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, context} <- trusted_context(operation, opts),
          contract = effective_tenant_contract(contract, operation, context, opts),
          :ok <- validate_action_authorization(operation, context, opts),
+         :ok <- Confirmation.admitted(operation, Keyword.get(opts, :action_phase)),
          :ok <- validate_authorization_context(operation, context, opts),
          :ok <- consume_action_authorization(operation, context, opts),
          {:ok, operation, contract} <- Selecto.HostBindings.prepare(operation, contract, context),
@@ -212,18 +216,16 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, predicate} <- predicate(operation, contract, context, query_predicate),
          {:ok, predicate} <- bind_filter_times(predicate, operation, opts),
          predicate = associated(predicate, operation, opts),
-         {:ok, predicate} <-
-           Selecto.RowRevision.check(
-             operation,
-             contract,
-             predicate,
-             context,
-             Keyword.put(
-               opts,
-               :record_state_scope,
-               &record_state_scope(operation, contract, &1, context, opts)
-             )
+         state_opts =
+           Keyword.put(
+             opts,
+             :record_state_scope,
+             &record_state_scope(operation, contract, &1, context, opts)
            ),
+         {:ok, predicate} <-
+           Confirmation.check(operation, contract, predicate, context, state_opts),
+         {:ok, predicate} <-
+           Selecto.RowRevision.check(operation, contract, predicate, context, state_opts),
          {:ok, record_state_opts} <-
            record_state_options(
              operation,

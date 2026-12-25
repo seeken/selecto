@@ -1632,7 +1632,9 @@ defmodule SelectoUpdato.ActionPlanner do
              capability: map_get(action, :capability),
              operation: operation.type,
              returning: returning_value(returning),
-             expected_cardinality: expected_cardinality
+             expected_cardinality: expected_cardinality,
+             confirmation_required:
+               SelectoUpdato.Confirmation.required?(map_get(action, :confirmation))
            })}
         end
 

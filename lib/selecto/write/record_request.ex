@@ -11,6 +11,11 @@ defmodule Selecto.Write.RecordRequest do
   how the predicate compares (`tenant_fields`, `field_types`, `caller_predicates`).
   An adapter compiles the predicate with it, so that it reads no row that the
   command itself would not reach.
+
+  `candidate: false` says that the row is only compared, and forms no candidate.
+
+  `lock: false` asks for the row as it is, for somebody to look at. An adapter may lock it
+  all the same.
   """
 
   @enforce_keys [:operation, :relation, :predicate, :fields]
@@ -22,7 +27,9 @@ defmodule Selecto.Write.RecordRequest do
             context: %{},
             fields: [],
             metadata: %{},
-            ownership: nil
+            ownership: nil,
+            candidate: true,
+            lock: true
 
   @type t :: %__MODULE__{
           format: String.t(),
@@ -33,6 +40,8 @@ defmodule Selecto.Write.RecordRequest do
           context: map(),
           fields: [String.t()],
           metadata: map(),
-          ownership: map() | nil
+          ownership: map() | nil,
+          candidate: boolean(),
+          lock: boolean()
         }
 end

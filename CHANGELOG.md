@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Added, breaking: an action with `confirmation: %{required: true}` is refused with
+  `:action_needs_confirmation` until the host passes `confirmed: %{by: name, token: token}`
+  with the token of a preview, and carried out only if its rows are still what the preview
+  showed. Before, the declaration was a text for a dialog, and nothing checked it.
+  `confirmation.show` lists the fields to show and compare. Needs PostgreSQL or SQLite. See
+  [confirmation by a person](docs/confirmation.md).
+- Fixed: a write with a row revision reads its row in the schema that the domain names. Before,
+  it read the bare table name, so another schema on the connection's path could answer.
+- Fixed: a strict query can rank a text search on PostgreSQL. Before, a lookup with
+  `search: %{rank: true}` was refused with `:function_forbidden` for `to_tsvector`.
 - The JSON Schema of a published domain knows `through` and `conditions` of an association.
 - Security, breaking: limits that a domain declares and that a write did not read now hold,
   or the write is refused. Reads and loading are as before.

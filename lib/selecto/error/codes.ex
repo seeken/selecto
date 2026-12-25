@@ -21,6 +21,10 @@ defmodule Selecto.Error.Codes do
     action_authorization_phase_mismatch
     action_authorization_unavailable
     action_capability_evidence_mismatch
+    action_confirmation_outdated
+    action_confirmation_unsupported
+    action_needs_confirmation
+    invalid_action_confirmation
     action_capability_not_found
     action_cardinality_mismatch
     action_cardinality_target_mismatch

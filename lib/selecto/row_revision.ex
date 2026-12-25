@@ -157,12 +157,13 @@ defmodule Selecto.RowRevision do
         with {:ok, {scope, metadata}} <- Keyword.fetch!(opts, :record_state_scope).(predicate) do
           request = %Selecto.Write.RecordRequest{
             operation: :update,
-            relation: M.map_value(contract.source, :source_table),
+            relation: SelectoUpdato.WriteContract.relation_name(contract.source),
             predicate: scope,
             metadata: metadata,
             context: context,
             ownership: Keyword.get(opts, :record_state_ownership),
-            fields: Enum.uniq([key | fields(contract.row_revision)])
+            fields: Enum.uniq([key | fields(contract.row_revision)]),
+            candidate: false
           }
 
           compare_revision(provider.(request), operation, contract, predicate, opts)
@@ -232,23 +233,27 @@ defmodule Selecto.RowRevision do
     end
   end
 
-  defp canonical(%Decimal{} = value), do: {:decimal, Decimal.to_string(value, :normal)}
-  defp canonical(%DateTime{} = value), do: {:instant, DateTime.to_unix(value, :microsecond)}
-  defp canonical(%NaiveDateTime{} = value), do: {:datetime, NaiveDateTime.to_iso8601(value)}
-  defp canonical(%Date{} = value), do: {:date, Date.to_iso8601(value)}
+  @doc false
+  def canonical(%Decimal{} = value), do: {:decimal, Decimal.to_string(value, :normal)}
+  def canonical(%DateTime{} = value), do: {:instant, DateTime.to_unix(value, :microsecond)}
+  def canonical(%NaiveDateTime{} = value), do: {:datetime, NaiveDateTime.to_iso8601(value)}
+  def canonical(%Date{} = value), do: {:date, Date.to_iso8601(value)}
 
-  defp canonical(value) when is_map(value),
+  def canonical(%module{} = value), do: {module, value |> Map.from_struct() |> canonical()}
+
+  def canonical(value) when is_map(value),
     do: value |> Enum.map(fn {k, v} -> {k, canonical(v)} end) |> Enum.sort()
 
-  defp canonical(value) when is_list(value), do: Enum.map(value, &canonical/1)
-  defp canonical(value), do: value
+  def canonical(value) when is_list(value), do: Enum.map(value, &canonical/1)
+  def canonical(value), do: value
 
-  defp secure_equal?(left, right) when byte_size(left) == byte_size(right) do
+  @doc false
+  def secure_equal?(left, right) when byte_size(left) == byte_size(right) do
     left
     |> :binary.bin_to_list()
     |> Enum.zip(:binary.bin_to_list(right))
     |> Enum.reduce(0, fn {a, b}, acc -> Bitwise.bor(acc, Bitwise.bxor(a, b)) end) == 0
   end
 
-  defp secure_equal?(_, _), do: false
+  def secure_equal?(_, _), do: false
 end

@@ -37,6 +37,10 @@ defmodule Selecto.Policy.Functions do
     ascii md5
   )
 
+  @text_search ~w(
+    to_tsvector to_tsquery plainto_tsquery phraseto_tsquery websearch_to_tsquery ts_rank
+  )
+
   @math ~w(
     abs ceil ceiling floor round trunc truncate sqrt cbrt power pow mod sign exp ln log log2
     log10 degrees radians pi sin cos tan asin acos atan atan2 random
@@ -59,7 +63,8 @@ defmodule Selecto.Policy.Functions do
 
   @allowed MapSet.new(
              @aggregates ++
-               @window ++ @conditional ++ @text ++ @math ++ @datetime ++ @structured
+               @window ++
+               @conditional ++ @text ++ @text_search ++ @math ++ @datetime ++ @structured
            )
 
   @doc "The built-in names, lower case, sorted."

@@ -121,7 +121,8 @@ defmodule SelectoUpdato.ActionAuthorization do
       returning: operation.returning,
       expected_cardinality: operation.expected_cardinality,
       extensions: operation.extensions,
-      admission_opts: admission_opts(operation)
+      admission_opts: admission_opts(operation),
+      confirmation_required: (operation.action_policy || %{})[:confirmation_required]
     }
     |> :erlang.term_to_binary([:deterministic])
     |> then(&:crypto.hash(:sha256, &1))

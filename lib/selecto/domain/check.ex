@@ -12,7 +12,7 @@ defmodule Selecto.Domain.Check do
   @codes ~w(
     fts5_index_not_root db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep
     domain_input_too_large domain_schema_deprecated domain_string_too_long event_item_on_non_list field_not_public
-    fields_removed foreign_key_tenant_scope_undeclared invalid_adapter invalid_catalog invalid_columns
+    fields_removed foreign_key_tenant_scope_undeclared invalid_action_confirmation invalid_adapter invalid_catalog invalid_columns
     invalid_data_rules_contract invalid_db_context invalid_domain invalid_event_additional_fields invalid_event_data_contract
     invalid_event_enum invalid_event_field_id invalid_event_field_option invalid_event_field_spec invalid_event_id
     invalid_event_schema_version invalid_event_spec invalid_field_order invalid_field_rules invalid_host_bound_field
