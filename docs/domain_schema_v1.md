@@ -1654,7 +1654,8 @@ The optional `write` map accepts a non-empty `modes` list containing
 an `omission` policy of `unchanged`, `delete_missing`, `reject_missing`, or
 `retain_missing`; non-negative `min_items`; and positive `max_items` and
 `max_mutations`. When both item bounds are present, `max_items` MUST be greater
-than or equal to `min_items`. `max_mutations` counts the rows that one write names for the
+than or equal to `min_items`. A bound that is there and is not such a number, `nil`
+included, refuses every write. `max_mutations` counts the rows that one write names for the
 relationship; the rows that a full set removes by leaving them out are not counted.
 `max_rows` of the relationship counts all rows of a parent. It holds for a new parent and
 for a full set that deletes missing rows. Any other write that adds rows is refused, as the

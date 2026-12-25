@@ -73,6 +73,14 @@ defmodule Selecto.Subselect do
         }
       ]
 
+  A `:json_agg` configuration can also list fields that to-one associations reach
+  from the target, one value for each of its rows, under a key with the full path:
+
+      joined: [%{path: [:product], field: :name, key: "product.name"}]
+
+  The domain must declare these joins below the join of the target, as left or
+  inner joins. An inner join leaves out a row without a match, as it does in a query.
+
   ## Options
 
   - `:format` - Default aggregation format (`:json_agg`, `:array_agg`, `:string_agg`, `:count`)
@@ -132,7 +140,8 @@ defmodule Selecto.Subselect do
          :ok <- validate_collection_limit(subselect_config),
          :ok <- validate_collection_guard(subselect_config),
          :ok <- validate_collection_cursor(selecto, subselect_config),
-         :ok <- validate_relationship_path(selecto, subselect_config) do
+         :ok <- validate_relationship_path(selecto, subselect_config),
+         :ok <- validate_joined(selecto, subselect_config, path, parent) do
       Enum.each(Map.get(subselect_config, :nested, []), fn nested ->
         validate_subselect_config(selecto, normalize_config_map(nested, :json_agg, "", []), path)
       end)
@@ -141,6 +150,15 @@ defmodule Selecto.Subselect do
     else
       {:error, reason} -> raise ArgumentError, "Invalid subselect configuration: #{reason}"
     end
+  end
+
+  defp validate_joined(selecto, config, path, []),
+    do: Selecto.Builder.CollectionJoins.validate(selecto, config, path)
+
+  defp validate_joined(_selecto, config, _path, _parent) do
+    if Selecto.Builder.CollectionJoins.joined(config) == [],
+      do: :ok,
+      else: {:error, "a nested collection cannot have joined fields"}
   end
 
   @doc """
@@ -245,6 +263,7 @@ defmodule Selecto.Subselect do
       alias: Map.get(config, :alias, generate_alias(config.target_schema, alias_prefix)),
       join_path: Map.get(config, :join_path),
       nested: Map.get(config, :nested, []),
+      joined: Map.get(config, :joined, []),
       separator: Map.get(config, :separator, ","),
       order_by: Map.get(config, :order_by, default_order_by),
       limit: Map.get(config, :limit),

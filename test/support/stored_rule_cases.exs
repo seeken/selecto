@@ -25,6 +25,20 @@ defmodule SelectoTest.StoredRuleCases do
           assert {answer, Enum.sort(stored)} == {RuleCases.answer(result), RuleCases.contents(db)}
         end
       end
+
+      for {name, _rule, _write, _answer, _stored} <- RuleCases.reach_cases(@reads) do
+        @name name
+        test "a rule stops only what can change a value that it reads: #{name}", %{db: db} do
+          {_, rule, write, answer, stored} =
+            List.keyfind(RuleCases.reach_cases(@reads), @name, 0)
+
+          RuleCases.fill(db)
+          RuleCases.refer(db)
+          result = RuleCases.run(db, rule, write)
+          assert {answer, Enum.sort(stored)} == {RuleCases.answer(result), RuleCases.contents(db)}
+          assert RuleCases.seen(db, write) == (answer == :ok)
+        end
+      end
     end
   end
 
@@ -115,6 +129,44 @@ defmodule SelectoTest.StoredRuleCases do
       )
   end
 
+  # A write that sets a timestamp beside the rule's column, in a table that foreign keys
+  # with ON DELETE CASCADE and ON UPDATE CASCADE reference.
+  def reach_cases(reads) do
+    judged = if reads, do: :data_rule_failed, else: :required_data_rule_pending
+    {kept, after_kept} = kept(reads)
+    at = ~U[2026-12-25 10:11:12Z]
+    insert = {:orders, :insert, :required, :seen}
+    update = {:orders, :update, :required, :seen}
+
+    [
+      {"an insert that keeps the rule", insert, insert(%{quantity: 6, note: "open", seen_at: at}),
+       :ok, ["o 2 6 open" | @before]},
+      {"an insert that breaks the rule", insert,
+       insert(%{quantity: -1, note: "open", seen_at: at}), :data_rule_failed, @before},
+      {"an update that keeps the rule", update, update(%{quantity: 6, note: "open", seen_at: at}),
+       kept, after_kept},
+      {"an update that breaks the rule", update, update(%{quantity: -1, seen_at: at}), judged,
+       @before}
+    ]
+  end
+
+  # DuckDB has no such foreign keys.
+  def refer(db) do
+    if db.adapter.name() != :duckdb do
+      sql(db, """
+      CREATE TABLE sr_notes (id INTEGER PRIMARY KEY, order_id INTEGER,
+        FOREIGN KEY (order_id) REFERENCES sr_orders(id) ON DELETE CASCADE ON UPDATE CASCADE)
+      """)
+
+      sql(db, "INSERT INTO sr_notes VALUES (30, 1)")
+    end
+  end
+
+  def seen(db, {operation, _values}) do
+    id = if operation == :insert, do: 2, else: 1
+    sql(db, "SELECT id FROM sr_orders WHERE id = #{id} AND seen_at IS NOT NULL") != []
+  end
+
   # An adapter that does not read the stored row refuses each update under a rule.
   defp kept(true), do: {:ok, ["o 1 6 open", @line, @other]}
   defp kept(false), do: {:required_data_rule_pending, @before}
@@ -171,14 +223,25 @@ defmodule SelectoTest.StoredRuleCases do
   defp lines(changes), do: {:lines, changes}
 
   def fill(db) do
+    sql(db, "DROP TABLE IF EXISTS sr_notes")
+
     for {table, columns, rows} <- [
-          {"sr_orders", "id INTEGER PRIMARY KEY, #{@columns}", ["1, 7, 5, 'open'"]},
+          {"sr_orders", "id INTEGER PRIMARY KEY, #{@columns}, seen_at #{instant(db)}",
+           ["1, 7, 5, 'open', NULL"]},
           {"sr_lines", "id INTEGER PRIMARY KEY, order_id INTEGER, #{@columns}",
            ["10, 1, 7, 5, 'open'", "20, 1, 8, -5, 'open'"]}
         ] do
       sql(db, "DROP TABLE IF EXISTS #{table}")
       sql(db, "CREATE TABLE #{table} (#{columns})")
       for row <- rows, do: sql(db, "INSERT INTO #{table} VALUES (#{row})")
+    end
+  end
+
+  defp instant(db) do
+    case db.adapter.name() do
+      :sqlite -> "TEXT"
+      name when name in [:mysql, :mariadb] -> "DATETIME NULL"
+      _ -> "TIMESTAMP WITH TIME ZONE"
     end
   end
 
@@ -240,6 +303,7 @@ defmodule SelectoTest.StoredRuleCases do
   end
 
   defp computed(rule) when tuple_size(rule) < 4, do: %{}
+  defp computed({_, _, _, :seen}), do: %{seen_at: %{type: :utc_datetime}}
 
   defp computed(rule) do
     kind = elem(rule, 3)

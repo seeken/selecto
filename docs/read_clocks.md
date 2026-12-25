@@ -74,6 +74,8 @@ The effective zone of a read is its `Selecto.timezone/2`, else the host's
 - In `hours_between` and `fractional_days_between`, a date is the instant at which its
   day starts: its first midnight, or the clock change that skips midnight. A local time
   beside a date is read in the effective zone too.
+- A `date` or a time without a zone holds no instant. A filter on one refuses text
+  with an offset, a final `Z` included, in reads and in writes. Give the text without an offset.
 - The exception is a plain filter on a column with `storage: :naive_utc`: such a
   value is compared with the column as it is stored, that is as UTC.
 - A date or text made from an instant is in the effective zone. The text has an

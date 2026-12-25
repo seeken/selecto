@@ -388,15 +388,14 @@ defmodule Selecto.QueryMemberDataTest do
       end
     end
 
-    test "an unscoped root leaves members unscoped" do
-      {sql, _params} =
+    test "an unscoped root has nothing to hold its members to" do
+      assert_raise Selecto.Builder.ScopeRefusal, ~r/not held to the tenant_id/, fn ->
         tenant_domain()
         |> Selecto.configure!(:compile_only)
         |> Selecto.with_cte(:order_totals)
         |> Selecto.select(["name", "order_totals.spent"])
         |> sql()
-
-      refute sql =~ "tenant_id ="
+      end
     end
 
     defp split_member(sql) do

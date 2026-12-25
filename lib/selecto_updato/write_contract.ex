@@ -42,6 +42,7 @@ defmodule SelectoUpdato.WriteContract do
     :required,
     :min_items,
     :max_items,
+    :max_rows,
     :unique_by,
     :orphan_strategy,
     :cascade_delete,
@@ -781,8 +782,7 @@ defmodule SelectoUpdato.WriteContract do
         |> validate_boolean_field([:writes, :relationships, rel], spec, :writable)
         |> validate_boolean_field([:writes, :relationships, rel], spec, :required)
         |> validate_boolean_field([:writes, :relationships, rel], spec, :delete_missing)
-        |> validate_integer_field([:writes, :relationships, rel], spec, :min_items)
-        |> validate_integer_field([:writes, :relationships, rel], spec, :max_items)
+        |> validate_bounds([:writes, :relationships, rel], spec)
         |> validate_relationship_cardinality([:writes, :relationships, rel], spec)
         |> validate_allowed_ops([:writes, :relationships, rel], spec)
         |> validate_relationship_ownership([:writes, :relationships, rel], spec)
@@ -1114,13 +1114,30 @@ defmodule SelectoUpdato.WriteContract do
     end
   end
 
-  defp validate_integer_field(errors, path, spec, key) do
-    value = Map.get(spec, key, Map.get(spec, Atom.to_string(key)))
+  # A bound that is there and is not a whole number is an unknown limit, `nil` too.
+  defp validate_bounds(errors, path, spec) do
+    write =
+      case Map.get(spec, :write, Map.get(spec, "write")) do
+        %{} = write -> write
+        _ -> %{}
+      end
 
-    cond do
-      is_nil(value) -> errors
-      is_integer(value) and value >= 0 -> errors
-      true -> [{path ++ [key], "must be a non-negative integer"} | errors]
+    errors
+    |> validate_integer_field(path, spec, :min_items, 0)
+    |> validate_integer_field(path, spec, :max_items, 0)
+    |> validate_integer_field(path, spec, :max_rows, 1)
+    |> validate_integer_field(path ++ [:write], write, :min_items, 0)
+    |> validate_integer_field(path ++ [:write], write, :max_items, 0)
+    |> validate_integer_field(path ++ [:write], write, :max_mutations, 1)
+  end
+
+  defp validate_integer_field(errors, path, spec, key, least) do
+    given = for name <- [key, Atom.to_string(key)], Map.has_key?(spec, name), do: spec[name]
+
+    if Enum.all?(given, &(is_integer(&1) and &1 >= least)) do
+      errors
+    else
+      [{path ++ [key], "must be an integer of at least #{least}"} | errors]
     end
   end
 

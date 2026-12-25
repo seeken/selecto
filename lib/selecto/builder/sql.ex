@@ -2083,8 +2083,8 @@ defmodule Selecto.Builder.Sql do
     %Selecto.Advanced.CTE.Spec{
       name: spec.name,
       type: :recursive,
-      base_query: scoped_member_query(spec.base_query, root, seen),
-      recursive_query: scoped_member_query(spec.recursive_query, root, seen),
+      base_query: scoped_member_query(spec.base_query, root, spec, seen),
+      recursive_query: scoped_member_query(spec.recursive_query, root, spec, seen),
       validated: true,
       dependencies: Map.get(spec, :dependencies, []),
       columns: Map.get(spec, :columns),
@@ -2098,7 +2098,12 @@ defmodule Selecto.Builder.Sql do
       name: spec.name,
       type: :normal,
       query_builder:
-        scoped_member_query(spec.query_builder || spec.query, root, carried_ctes(root, spec)),
+        scoped_member_query(
+          spec.query_builder || spec.query,
+          root,
+          spec,
+          carried_ctes(root, spec)
+        ),
       validated: true,
       columns: Map.get(spec, :columns),
       dependencies: Map.get(spec, :dependencies, [])
@@ -2109,23 +2114,30 @@ defmodule Selecto.Builder.Sql do
   # a statement CTE the body can already see where it is emitted (one emitted
   # before it, or any under WITH RECURSIVE), and the body's own CTE, are left to
   # the statement; any other copy the body emits itself.
-  defp scoped_member_query(builder, root, seen) when is_function(builder, 0),
+  defp scoped_member_query(builder, root, spec, seen) when is_function(builder, 0),
     do: fn ->
       builder.()
-      |> QueryMemberData.scope_member(root)
+      |> held_member(root, spec)
       |> own_ctes(seen)
       |> visible_lists(root, seen)
     end
 
-  defp scoped_member_query(builder, root, seen) when is_function(builder, 1),
+  defp scoped_member_query(builder, root, spec, seen) when is_function(builder, 1),
     do: fn cte_ref ->
       builder.(cte_ref)
-      |> QueryMemberData.scope_member(root)
+      |> held_member(root, spec)
       |> own_ctes(seen)
       |> visible_lists(root, seen)
     end
 
-  defp scoped_member_query(builder, _root, _seen), do: builder
+  defp scoped_member_query(builder, _root, _spec, _seen), do: builder
+
+  # A named query shows rows only beside rows of the same tenant.
+  defp held_member(member, root, spec) do
+    member
+    |> QueryMemberData.scope_member(root)
+    |> QueryMemberData.hold_member!(root, QueryMemberData.cte_pairs(member, root, spec))
+  end
 
   @doc false
   # What a body leaves to the statement: its own spec, the statement CTEs it sees

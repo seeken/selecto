@@ -1457,6 +1457,14 @@ defmodule Selecto.Builder.Sql.Where do
     # 2 FINAL: a scope literal is checked as written, before the declared
     # type parses it (" 1", "+1" and "-0" would otherwise become 1 and 0).
     raw_literal!(selecto, conf, value)
+
+    if Selecto.Temporal.misplaced_offset?(conf, value) do
+      invalid_filter_value!(
+        conf.type,
+        "A text with an offset cannot be compared with a date or a time without a time zone"
+      )
+    end
+
     value = instant_reading(selecto, conf, value)
 
     if Instant.epoch?(conf) do

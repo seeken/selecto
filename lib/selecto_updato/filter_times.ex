@@ -169,11 +169,30 @@ defmodule SelectoUpdato.FilterTimes do
   defp bind_predicate({operator, {:field, field} = column, operand}, columns, session) do
     case Map.get(columns, Core.field_id(field)) do
       nil -> {operator, column, operand}
-      conf -> {operator, column, bind_operand(operand, conf, session)}
+      conf -> {operator, column, operand |> refuse_offset!(conf) |> bind_operand(conf, session)}
     end
   end
 
   defp bind_predicate(predicate, _columns, _session), do: predicate
+
+  defp refuse_offset!(operands, conf) when is_list(operands),
+    do: Enum.map(operands, &refuse_offset!(&1, conf))
+
+  defp refuse_offset!({:literal, value} = operand, conf) do
+    if Temporal.misplaced_offset?(conf, value) do
+      ScopeRefusal.unsupported!(
+        Selecto.Error.validation_error(
+          "A text with an offset cannot be compared with a date or a time without a time zone",
+          %{type: conf.type, unsupported_feature: :filter_value}
+        ),
+        :invalid_filter_value
+      )
+    end
+
+    operand
+  end
+
+  defp refuse_offset!(operand, _conf), do: operand
 
   defp bind_operand(operands, conf, session) when is_list(operands),
     do: Enum.map(operands, &bind_operand(&1, conf, session))

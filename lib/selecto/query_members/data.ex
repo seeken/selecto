@@ -197,7 +197,10 @@ defmodule Selecto.QueryMembers.Data do
         %{member | config: Map.put(member.config || %{}, :preserve_projection_aliases, true)}
         |> exact_group_keys(Enum.map(correlations, fn {child, _parent} -> child end))
 
-      scope_member(member, base_query)
+      pairs =
+        Enum.map(correlations, fn {child, parent} -> {to_string(child), to_string(parent)} end)
+
+      member |> scope_member(base_query) |> hold_member!(base_query, pairs)
     end
 
     %{
@@ -315,6 +318,102 @@ defmodule Selecto.QueryMembers.Data do
   end
 
   def scope_member(member, _root), do: member
+
+  @doc false
+  # Refuses a data member whose rows are not held to the tenant of the row they are
+  # joined to. Each tenant column that the root is limited on, and that the member's
+  # relation has, is either carried to the member as one and the same id, or compared
+  # by the member's own join: `pairs` are its equalities, {member field, root field}.
+  # Without a tenant on the root nothing holds them together.
+  def hold_member!(member, %Selecto{set: %{unfinished: true}}, _pairs), do: member
+
+  def hold_member!(%Selecto{set: %{query_member_tenant_field: field}} = member, root, pairs)
+      when not is_nil(field) do
+    relation = member.domain.source
+    columns = Selecto.Tenant.domain_tenant_columns(root)
+    left_out = Selecto.Tenant.left_out_column(root, relation)
+
+    limits =
+      root |> Selecto.Tenant.Scope.of(:host) |> Selecto.Tenant.Scope.root_limits()
+
+    cond do
+      columns == [] ->
+        member
+
+      limits == [] ->
+        refuse_member!(member, hd(columns), field)
+
+      true ->
+        for %{column: column, outer: outer, values: values} <- limits,
+            own = if(match?([_, _], columns), do: column, else: field),
+            own in fields_of(relation),
+            not (match?([_id], values) and own in [field, left_out]),
+            is_nil(outer) or {own, outer} not in pairs,
+            do: refuse_member!(member, column, own)
+
+        member
+    end
+  end
+
+  def hold_member!(member, _root, _pairs), do: member
+
+  defp fields_of(relation), do: Enum.map(relation[:fields] || [], &to_string/1)
+
+  # As a nested query of another tenant is refused: an execute call returns the error.
+  defp refuse_member!(member, column, own) do
+    ("query member #{member.domain.name} is not held to the #{column} of the row that it is joined to: " <>
+       "bind one value, or select #{own} in the member and compare it with #{column} in its join")
+    |> Selecto.Error.validation_error(%{
+      code: :missing_tenant_scope,
+      domain: member.domain.name,
+      tenant_field: own
+    })
+    |> Selecto.Builder.ScopeRefusal.unsupported!(:missing_tenant_scope)
+  end
+
+  @doc false
+  # The equalities {member field, root field} of the joins of the CTE member `spec`,
+  # for the plain fields that its body `member` selects. A CTE that is joined more than
+  # once has only those that every join makes. The steps of a recursive member follow
+  # rows of any tenant that its body admits, so its joins pair nothing.
+  def cte_pairs(_member, _root, %{type: :recursive}), do: []
+
+  def cte_pairs(member, root, spec) do
+    outputs = Enum.map(Map.get(spec, :columns) || [], &to_string/1)
+
+    fields =
+      for {column, field} when is_binary(field) or is_atom(field) <-
+            Enum.zip(outputs, List.wrap(member.set[:selected])),
+          into: %{},
+          do: {column, to_string(field)}
+
+    joins =
+      for {_id, %{source_kind: :cte} = join} <- Map.get(root.set, :dynamic_joins) || %{},
+          to_string(join.source) == to_string(spec.name),
+          do: join |> join_keys() |> Enum.flat_map(&member_pair(&1, fields))
+
+    case joins do
+      [] -> []
+      [first | rest] -> Enum.filter(first, fn pair -> Enum.all?(rest, &(pair in &1)) end)
+    end
+  end
+
+  defp join_keys(%{requires_join: root}) when root not in [:selecto_root, "selecto_root"], do: []
+
+  defp join_keys(%{on: [_ | _] = conditions}) do
+    for %{left: left, right: right} = condition <- conditions,
+        to_string(Map.get(condition, :operator, "=")) == "=",
+        do: {right, left}
+  end
+
+  defp join_keys(join), do: [{join.my_key, join.owner_key}]
+
+  defp member_pair({output, outer}, fields)
+       when (is_binary(output) or is_atom(output)) and (is_binary(outer) or is_atom(outer)) do
+    for field <- List.wrap(fields[to_string(output)]), do: {field, to_string(outer)}
+  end
+
+  defp member_pair(_keys, _fields), do: []
 
   defp carry_tenant(member, root, field) do
     case Selecto.Tenant.carry_conditions(root, field) do

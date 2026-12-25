@@ -57,7 +57,11 @@
       {"name": "null and a value", "in": [null, "{a}"], "rows": [1, 4, 5]},
       {"name": "null only", "in": [null], "rows": []},
       {"name": "not in a list", "not": true, "in": ["{b}", "{c}"], "rows": [1, 4, 5]},
-      {"name": "not in a list with null", "not": true, "in": ["{b}", null], "rows": []}
+      {"name": "not in a list with null", "not": true, "in": ["{b}", null], "rows": []},
+      {"name": "null, a value, null", "in": [null, "{a}", null], "rows": [1, 4, 5]},
+      {"name": "two values around null", "in": ["{a}", null, "{b}"], "rows": [1, 2, 4, 5]},
+      {"name": "nulls only", "in": [null, null], "rows": []},
+      {"name": "not in null and a value", "not": true, "in": [null, "{b}"], "rows": []}
     ]
   },
   "reads": {

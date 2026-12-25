@@ -12,6 +12,7 @@ defmodule Selecto.Builder.Subselect do
   alias Selecto.Builder.JsonOperations
   alias Selecto.AdapterSupport
   alias Selecto.Builder.Association
+  alias Selecto.Builder.CollectionJoins
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
@@ -299,7 +300,16 @@ defmodule Selecto.Builder.Subselect do
       |> Enum.map(&build_nested_json_pair(selecto, subselect_config, &1, target_alias))
       |> Enum.unzip()
 
-    {field_pairs ++ nested_pairs, List.flatten(nested_params)}
+    joined_pairs =
+      Enum.map(CollectionJoins.joined(subselect_config), fn item ->
+        [
+          escape_string(item.key),
+          ", ",
+          joined_json_value(selecto, subselect_config, target_alias, item)
+        ]
+      end)
+
+    {field_pairs ++ joined_pairs ++ nested_pairs, List.flatten(nested_params)}
   end
 
   defp nested_json_field_value(selecto, subselect_config, target_alias, field) do
@@ -308,6 +318,58 @@ defmodule Selecto.Builder.Subselect do
       ["CAST(", field_sql, " AS TEXT)"]
     else
       json_item(selecto, subselect_config, target_alias, field)
+    end
+  end
+
+  defp joined_json_value(selecto, config, target_alias, item) do
+    path = config_join_path!(selecto, config)
+    column = CollectionJoins.column(selecto, config, path, item) || %{}
+    type = Map.get(column, :type) || Map.get(column, "type")
+
+    # Ordered and limited rows come from a derived table that has the field already.
+    field_sql =
+      if rowset?(selecto, config),
+        do: [target_alias, ".", adapter_quote_identifier(selecto, item.key)],
+        else: joined_column(selecto, config, target_alias, item)
+
+    value =
+      if sqlite?(selecto) and JsonOperations.json_type?(type),
+        do: json_value!(selecto, field_sql),
+        else: field_sql
+
+    exact_json_field_value(selecto, type, value)
+  end
+
+  defp joined_column(selecto, config, target_alias, item) do
+    [
+      CollectionJoins.joined_alias(config, target_alias, item.path),
+      ".",
+      adapter_quote_identifier(selecto, to_string(item.field))
+    ]
+  end
+
+  # Whether `collection_from_clause/5` reads the rows from a derived table.
+  defp rowset?(selecto, config) do
+    limit = Map.get(config, :limit)
+    adapter = Map.get(selecto, :adapter)
+
+    if sqlite?(selecto),
+      do: not is_nil(limit) or Map.get(config, :order_by, []) != [],
+      else:
+        not is_nil(limit) and
+          (AdapterSupport.adapter_name(adapter) == :postgresql or
+             AdapterSupport.supports_feature?(adapter, :correlated_derived_table))
+  end
+
+  # The target's table and those of its joined fields.
+  defp source_rows(selecto, config, table, target_alias) do
+    case CollectionJoins.joined(config) do
+      [] ->
+        [table, " ", target_alias]
+
+      _ ->
+        path = config_join_path!(selecto, config)
+        CollectionJoins.from(selecto, config, path, table, target_alias)
     end
   end
 
@@ -537,9 +599,7 @@ defmodule Selecto.Builder.Subselect do
         "(SELECT ",
         collection_projection(selecto, config, target_alias),
         " FROM ",
-        table,
-        " ",
-        target_alias,
+        source_rows(selecto, config, table, target_alias),
         " WHERE ",
         where_clause,
         " ORDER BY ",
@@ -556,7 +616,7 @@ defmodule Selecto.Builder.Subselect do
   defp collection_from_clause_with_limit(selecto, config, table, target_alias, where_clause) do
     case Map.get(config, :limit) do
       nil ->
-        [table, " ", target_alias, " WHERE ", where_clause]
+        [source_rows(selecto, config, table, target_alias), " WHERE ", where_clause]
 
       limit when is_integer(limit) and limit > 0 ->
         adapter = Map.get(selecto, :adapter)
@@ -583,9 +643,7 @@ defmodule Selecto.Builder.Subselect do
       "(SELECT ",
       collection_projection(selecto, config, target_alias),
       " FROM ",
-      table,
-      " ",
-      target_alias,
+      source_rows(selecto, config, table, target_alias),
       " WHERE ",
       where_clause,
       " ORDER BY ",
@@ -644,14 +702,18 @@ defmodule Selecto.Builder.Subselect do
       |> Enum.map(&to_string/1)
       |> Enum.uniq()
 
-    case fields do
-      [] ->
-        "1"
+    joined =
+      Enum.map(CollectionJoins.joined(config), fn item ->
+        [
+          joined_column(selecto, config, target_alias, item),
+          " AS ",
+          adapter_quote_identifier(selecto, item.key)
+        ]
+      end)
 
-      fields ->
-        fields
-        |> Enum.map(&[target_alias, ".", adapter_quote_identifier(selecto, &1)])
-        |> Enum.intersperse(", ")
+    case Enum.map(fields, &[target_alias, ".", adapter_quote_identifier(selecto, &1)]) ++ joined do
+      [] -> "1"
+      columns -> Enum.intersperse(columns, ", ")
     end
   end
 
@@ -844,6 +906,9 @@ defmodule Selecto.Builder.Subselect do
   end
 
   defp build_dialect_collection_query(selecto, config, source_alias, table, target_alias) do
+    if CollectionJoins.joined(config) != [],
+      do: raise(ArgumentError, "this adapter has no joined fields in a collection")
+
     {table, correlation, correlation_params} =
       correlated_source(selecto, config, table, target_alias, source_alias)
 
@@ -1782,6 +1847,7 @@ defmodule Selecto.Builder.Subselect do
     case subselect_config.format do
       :json_agg ->
         if length(subselect_config.fields) == 1 and nested_subselects(subselect_config) == [] and
+             CollectionJoins.joined(subselect_config) == [] and
              is_nil(Map.get(subselect_config, :guard)) do
           [field] = subselect_config.fields
 
@@ -1927,7 +1993,7 @@ defmodule Selecto.Builder.Subselect do
       json_rendered?(selecto, config) and
           AdapterSupport.supports_feature?(adapter, :json_agg_limit) ->
         # The JSON aggregate carries the ordered limit.
-        [table, " ", target_alias, " WHERE ", where_clause]
+        [source_rows(selecto, config, table, target_alias), " WHERE ", where_clause]
 
       true ->
         unsupported_collection!("this database cannot limit the rows of a collection per parent")

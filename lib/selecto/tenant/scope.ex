@@ -118,6 +118,33 @@ defmodule Selecto.Tenant.Scope do
   def limited?(scope), do: scope.limits != [] or scope.marks != []
 
   @doc """
+  The limits on the tenant columns of the table that the query started on. `outer` is
+  the column of the query's own table that holds the same tenant, or nil: after a
+  retarget only the tenant field of the target does.
+  """
+  @spec root_limits(t()) :: [%{column: String.t(), outer: String.t() | nil, values: term()}]
+  def root_limits(%{origin: %__MODULE__{} = origin} = scope) do
+    target = column(scope, :tenant) || column(scope, :scope)
+
+    own =
+      for limit <- scope.own,
+          do: %{column: limit.column, outer: limit.column, values: limit.values}
+
+    # A single tenant of the origin settles it, whatever else limits the target.
+    from_origin =
+      for limit <- root_limits(origin) do
+        pairs? = match?([_], origin.family) or limit.column == target
+        %{limit | outer: if(pairs?, do: target)}
+      end
+
+    if from_origin == [], do: own, else: from_origin
+  end
+
+  def root_limits(scope) do
+    for limit <- scope.own, do: %{column: limit.column, outer: limit.column, values: limit.values}
+  end
+
+  @doc """
   Whether the query has a limit of its own to pass on to a relation that it
   reaches and that has the tenant field `field`: relations pair by one column.
   """

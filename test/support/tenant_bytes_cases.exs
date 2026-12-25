@@ -62,6 +62,8 @@ defmodule SelectoTest.TenantBytesCases do
       "the engine's tenant",
       "a required tenant",
       "a required list",
+      "a list, null last",
+      "a list, null first",
       "none of the others",
       "not one, not the other"
     ]
@@ -133,15 +135,30 @@ defmodule SelectoTest.TenantBytesCases do
     tenants = column["tenants"] || @cases["tenants"]
     Enum.each(@cases["drop"] ++ (column["setup"] || []), &sql!(db, &1))
 
-    for %{"name" => name, "in" => list, "rows" => ids} = limit <- @cases["lists"]["limits"] do
+    # The column declared as a tenant, and as an ordinary text.
+    for tenant? <- [true, false],
+        %{"name" => name, "in" => list, "rows" => ids} = limit <- @cases["lists"]["limits"] do
+      name = {name, tenant?}
       fill(db, column["type"], tenants)
       values = Enum.map(list, &(&1 && tenants[String.trim(&1, "{") |> String.trim("}")]))
       operator = if limit["not"], do: :not_in, else: :in
       ids = if limit["not"] && folds?(db, tenants), do: [], else: ids
 
       query =
-        db
-        |> configure("string")
+        if(tenant?,
+          do: configure(db, "string"),
+          else:
+            false
+            |> text_domain("string")
+            |> put_in(["writes"], %{
+              "operations" => %{"update" => %{"enabled" => true, "bulk" => true}},
+              "fields" => %{"qty" => %{"updatable" => true}}
+            })
+            |> put_in(["source", "fields"], ~w(id tenant_id customer_id qty))
+            |> put_in(["source", "columns", "qty"], %{"type" => "integer"})
+            |> load()
+            |> Selecto.configure!(db.connection, adapter: db.adapter)
+        )
         |> Selecto.with_tenant(%{required_filters: [{"tenant_id", {operator, values}}]})
 
       case attempt(fn -> "orders" |> read(query) |> Selecto.execute() end) do
@@ -184,6 +201,10 @@ defmodule SelectoTest.TenantBytesCases do
     limits = [
       {{"tenant_id", own}, [1, 4, 5]},
       {{"tenant_id", {:in, [own, own]}}, [1, 4, 5]},
+      {{"tenant_id", {:in, [own, nil]}}, [1, 4, 5]},
+      {{"tenant_id", {:in, [nil, own, nil]}}, [1, 4, 5]},
+      {{"tenant_id", {:not_in, [own, nil]}}, []},
+      {{:not, {"tenant_id", {:in, [nil, own]}}}, []},
       {{:not, {:not, {"tenant_id", own}}}, [1, 4, 5]},
       {{"tenant_id", {"!=", own}}, ids.("NOT (#{is})")},
       {{"tenant_id", {:not_in, [own, own]}}, ids.("NOT (#{is})")},
@@ -197,6 +218,9 @@ defmodule SelectoTest.TenantBytesCases do
 
     related = [
       {Selecto.Expr.related_exists("customer", {"tenant_id", own}), [1, 6]},
+      {Selecto.Expr.related_exists("customer", {"tenant_id", {:in, [nil, own]}}), [1, 6]},
+      {{:not, Selecto.Expr.related_exists("customer", {"tenant_id", {:in, [nil, own]}})},
+       ids.("NOT #{customer}")},
       {{:not, Selecto.Expr.related_exists("customer", {"tenant_id", own})},
        ids.("NOT #{customer}")},
       {{:not, Selecto.Expr.related_exists("customer", {"tenant_id", {:neq, own}})}, [1, 6]}
@@ -380,7 +404,8 @@ defmodule SelectoTest.TenantBytesCases do
     result = write.(query)
     {now, theirs} = rows(db)
     label = "#{name}: #{result |> inspect(limit: 30) |> String.slice(0, 700)}"
-    open = ["none of the others", "not one, not the other"]
+    nulls = ["a list, null last", "a list, null first"]
+    open = ["none of the others", "not one, not the other" | nulls]
     assert {label, theirs} == {label, others}
 
     case own do
@@ -393,7 +418,7 @@ defmodule SelectoTest.TenantBytesCases do
         assert elem(result, 0) == :error or label =~ "affected_rows: 0"
 
       own ->
-        # A limit without a list of tenants may refuse a write.
+        # A limit without a list of tenants, or with a NULL, may refuse a write.
         if limit in open and elem(result, 0) == :error,
           do: assert({label, now} == {label, before}),
           else: assert({label, now} == {label, own})
@@ -448,6 +473,8 @@ defmodule SelectoTest.TenantBytesCases do
       case limit do
         "a required tenant" -> [{"tenant_id", a}]
         "a required list" -> [{"tenant_id", {:in, [a, unused]}}]
+        "a list, null last" -> [{"tenant_id", {:in, [a, unused, nil]}}]
+        "a list, null first" -> [{"tenant_id", {:in, [nil, nil, a]}}]
         "none of the others" -> [{"tenant_id", {:not_in, [b, tenants["c"]]}}]
         _not -> [{"tenant_id", {"!=", b}}, {:not, {"tenant_id", tenants["c"]}}]
       end

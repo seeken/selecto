@@ -219,6 +219,20 @@ defmodule Selecto.Temporal do
 
   defp to_datetime(value, _type), do: value
 
+  @offset_text ~r/\A\s*\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|UTC|[+-]\d{2}(?::?\d{2}){0,2})|\s*(?:Z|UTC|[+-]\d{2}:\d{2}))\s*\z/i
+
+  @doc """
+  Whether the value is text that names an instant, such as one that ends in `Z` or
+  `+09:00`, for a column of dates or of times without a time zone. Such a column holds
+  no instant to compare it with, so a filter refuses it.
+  """
+  @spec misplaced_offset?(map() | nil, term()) :: boolean()
+  def misplaced_offset?(%{type: type} = conf, value)
+      when type in [:date, :naive_datetime, :naive_datetime_usec] and is_binary(value),
+      do: epoch_storage(conf) == nil and Regex.match?(@offset_text, value)
+
+  def misplaced_offset?(_conf, _value), do: false
+
   @doc "What a value says about time: an instant, or a reading without a zone."
   @spec time(term()) :: {:instant, DateTime.t()} | {:local, NaiveDateTime.t()} | :error
   def time(%DateTime{} = value), do: {:instant, utc(value)}

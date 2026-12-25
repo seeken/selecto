@@ -311,8 +311,9 @@ defmodule Selecto.Advanced.LateralJoin do
 
   # Validate subquery correlations by analyzing the built subquery
   defp validate_subquery_correlations(%Spec{} = spec, base_selecto) do
-    # Create a dummy subquery to extract correlation references
-    dummy_subquery = spec.subquery_builder.(base_selecto)
+    # Create a dummy subquery to extract correlation references. The query is not
+    # finished: its tenant may still come.
+    dummy_subquery = spec.subquery_builder.(put_in(base_selecto.set[:unfinished], true))
     :ok = Selecto.Tenant.Nested.ensure!(base_selecto, dummy_subquery)
     correlation_refs = extract_subquery_correlations(dummy_subquery)
 

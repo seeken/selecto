@@ -1,0 +1,2880 @@
+{
+ "setup": [
+  "CREATE TABLE orders (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, item_id INTEGER)",
+  "CREATE TABLE items (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, n INTEGER)",
+  "CREATE TABLE kinds (id INTEGER PRIMARY KEY, n INTEGER)",
+  "INSERT INTO orders VALUES (1, 7, 3, 5), (2, 8, 3, 6), (3, 7, 3, 7), (4, 7, 3, 8), (5, 8, 3, 5)",
+  "INSERT INTO items VALUES (5, 8, 3, 99), (6, 7, 3, 66), (7, 7, 3, 77), (8, 7, 4, 88)",
+  "INSERT INTO kinds VALUES (3, 33)"
+ ],
+ "domains": {
+  "one_column": {
+   "schema_version": 1,
+   "name": "orders",
+   "source": {
+    "source_table": "orders",
+    "primary_key": "id",
+    "fields": [
+     "id",
+     "tenant_id",
+     "site_id",
+     "item_id"
+    ],
+    "columns": {
+     "id": {
+      "type": "integer",
+      "nullable": false
+     },
+     "tenant_id": {
+      "type": "integer",
+      "nullable": true
+     },
+     "site_id": {
+      "type": "integer",
+      "nullable": true
+     },
+     "item_id": {
+      "type": "integer",
+      "nullable": true
+     }
+    },
+    "associations": {},
+    "tenant_field": "tenant_id"
+   },
+   "schemas": {
+    "items": {
+     "source_table": "items",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "site_id",
+      "n"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer",
+       "nullable": false
+      },
+      "tenant_id": {
+       "type": "integer",
+       "nullable": true
+      },
+      "site_id": {
+       "type": "integer",
+       "nullable": true
+      },
+      "n": {
+       "type": "integer",
+       "nullable": true
+      }
+     },
+     "associations": {},
+     "tenant_field": "tenant_id"
+    },
+    "kinds": {
+     "source_table": "kinds",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "n"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer",
+       "nullable": false
+      },
+      "n": {
+       "type": "integer",
+       "nullable": true
+      }
+     },
+     "associations": {}
+    }
+   },
+   "joins": {},
+   "query_members": {
+    "ctes": {
+     "item": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     },
+     "inner_item": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "inner"
+      }
+     },
+     "greatest": {
+      "source": "items",
+      "query": {
+       "select": [
+        "tenant_id",
+        {
+         "as": "n",
+         "aggregate": "max",
+         "field": "n"
+        }
+       ],
+       "group_by": [
+        "tenant_id"
+       ]
+      },
+      "join": {
+       "owner_key": "tenant_id",
+       "related_key": "tenant_id",
+       "type": "left"
+      }
+     },
+     "computed": {
+      "source": "items",
+      "query": {
+       "select": [
+        {
+         "as": "tenant_id",
+         "aggregate": "max",
+         "field": "tenant_id"
+        },
+        {
+         "as": "n",
+         "aggregate": "max",
+         "field": "n"
+        }
+       ]
+      },
+      "join": {
+       "owner_key": "tenant_id",
+       "related_key": "tenant_id",
+       "type": "left"
+      }
+     },
+     "tree": {
+      "kind": "recursive",
+      "source": "items",
+      "base": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "step": {
+       "select": [
+        "id",
+        "n"
+       ],
+       "filter": [
+        "eq",
+        "id",
+        0
+       ]
+      },
+      "step_join": {
+       "owner_key": "id",
+       "related_key": "id"
+      },
+      "max_depth": 1,
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     },
+     "kind": {
+      "source": "kinds",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "site_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     }
+    },
+    "subqueries": {
+     "loose": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       }
+      ]
+     },
+     "tenant": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "tenant_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       }
+      ]
+     },
+     "site": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "site_id",
+        "right": "site_id"
+       }
+      ]
+     },
+     "both": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "tenant_id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       },
+       {
+        "left": "site_id",
+        "right": "site_id"
+       }
+      ]
+     },
+     "renamed": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       }
+      ],
+      "columns": [
+       "id",
+       "tenant_id",
+       "n"
+      ]
+     }
+    },
+    "laterals": {
+     "near": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "correlations": {
+       "id": "item_id"
+      },
+      "join_type": "left"
+     },
+     "near_tenant": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "correlations": {
+       "id": "item_id",
+       "tenant_id": "tenant_id"
+      },
+      "join_type": "left"
+     }
+    }
+   }
+  },
+  "tenant_and_site": {
+   "schema_version": 1,
+   "name": "orders",
+   "source": {
+    "source_table": "orders",
+    "primary_key": "id",
+    "fields": [
+     "id",
+     "tenant_id",
+     "site_id",
+     "item_id"
+    ],
+    "columns": {
+     "id": {
+      "type": "integer",
+      "nullable": false
+     },
+     "tenant_id": {
+      "type": "integer",
+      "nullable": true
+     },
+     "site_id": {
+      "type": "integer",
+      "nullable": true
+     },
+     "item_id": {
+      "type": "integer",
+      "nullable": true
+     }
+    },
+    "associations": {},
+    "tenant_field": "tenant_id"
+   },
+   "schemas": {
+    "items": {
+     "source_table": "items",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "site_id",
+      "n"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer",
+       "nullable": false
+      },
+      "tenant_id": {
+       "type": "integer",
+       "nullable": true
+      },
+      "site_id": {
+       "type": "integer",
+       "nullable": true
+      },
+      "n": {
+       "type": "integer",
+       "nullable": true
+      }
+     },
+     "associations": {},
+     "tenant_field": "tenant_id"
+    },
+    "kinds": {
+     "source_table": "kinds",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "n"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer",
+       "nullable": false
+      },
+      "n": {
+       "type": "integer",
+       "nullable": true
+      }
+     },
+     "associations": {}
+    }
+   },
+   "joins": {},
+   "query_members": {
+    "ctes": {
+     "item": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     },
+     "inner_item": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "inner"
+      }
+     },
+     "greatest": {
+      "source": "items",
+      "query": {
+       "select": [
+        "tenant_id",
+        {
+         "as": "n",
+         "aggregate": "max",
+         "field": "n"
+        }
+       ],
+       "group_by": [
+        "tenant_id"
+       ]
+      },
+      "join": {
+       "owner_key": "tenant_id",
+       "related_key": "tenant_id",
+       "type": "left"
+      }
+     },
+     "computed": {
+      "source": "items",
+      "query": {
+       "select": [
+        {
+         "as": "tenant_id",
+         "aggregate": "max",
+         "field": "tenant_id"
+        },
+        {
+         "as": "n",
+         "aggregate": "max",
+         "field": "n"
+        }
+       ]
+      },
+      "join": {
+       "owner_key": "tenant_id",
+       "related_key": "tenant_id",
+       "type": "left"
+      }
+     },
+     "tree": {
+      "kind": "recursive",
+      "source": "items",
+      "base": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "step": {
+       "select": [
+        "id",
+        "n"
+       ],
+       "filter": [
+        "eq",
+        "id",
+        0
+       ]
+      },
+      "step_join": {
+       "owner_key": "id",
+       "related_key": "id"
+      },
+      "max_depth": 1,
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     },
+     "kind": {
+      "source": "kinds",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "site_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     }
+    },
+    "subqueries": {
+     "loose": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       }
+      ]
+     },
+     "tenant": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "tenant_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       }
+      ]
+     },
+     "site": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "site_id",
+        "right": "site_id"
+       }
+      ]
+     },
+     "both": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "tenant_id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       },
+       {
+        "left": "site_id",
+        "right": "site_id"
+       }
+      ]
+     },
+     "renamed": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       }
+      ],
+      "columns": [
+       "id",
+       "tenant_id",
+       "n"
+      ]
+     }
+    },
+    "laterals": {
+     "near": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "correlations": {
+       "id": "item_id"
+      },
+      "join_type": "left"
+     },
+     "near_tenant": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "correlations": {
+       "id": "item_id",
+       "tenant_id": "tenant_id"
+      },
+      "join_type": "left"
+     }
+    }
+   },
+   "writes": {
+    "scope": {
+     "tenant": {
+      "field": "site_id",
+      "required": true
+     }
+    },
+    "operations": {
+     "insert": {
+      "enabled": true
+     }
+    },
+    "fields": {
+     "id": {
+      "insertable": true
+     },
+     "tenant_id": {
+      "insertable": true
+     },
+     "site_id": {
+      "insertable": true
+     },
+     "item_id": {
+      "insertable": true
+     }
+    }
+   }
+  },
+  "site_and_tenant": {
+   "schema_version": 1,
+   "name": "orders",
+   "source": {
+    "source_table": "orders",
+    "primary_key": "id",
+    "fields": [
+     "id",
+     "tenant_id",
+     "site_id",
+     "item_id"
+    ],
+    "columns": {
+     "id": {
+      "type": "integer",
+      "nullable": false
+     },
+     "tenant_id": {
+      "type": "integer",
+      "nullable": true
+     },
+     "site_id": {
+      "type": "integer",
+      "nullable": true
+     },
+     "item_id": {
+      "type": "integer",
+      "nullable": true
+     }
+    },
+    "associations": {},
+    "tenant_field": "site_id"
+   },
+   "schemas": {
+    "items": {
+     "source_table": "items",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "site_id",
+      "n"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer",
+       "nullable": false
+      },
+      "tenant_id": {
+       "type": "integer",
+       "nullable": true
+      },
+      "site_id": {
+       "type": "integer",
+       "nullable": true
+      },
+      "n": {
+       "type": "integer",
+       "nullable": true
+      }
+     },
+     "associations": {},
+     "tenant_field": "site_id"
+    },
+    "kinds": {
+     "source_table": "kinds",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "n"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer",
+       "nullable": false
+      },
+      "n": {
+       "type": "integer",
+       "nullable": true
+      }
+     },
+     "associations": {}
+    }
+   },
+   "joins": {},
+   "query_members": {
+    "ctes": {
+     "item": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     },
+     "inner_item": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "inner"
+      }
+     },
+     "greatest": {
+      "source": "items",
+      "query": {
+       "select": [
+        "tenant_id",
+        {
+         "as": "n",
+         "aggregate": "max",
+         "field": "n"
+        }
+       ],
+       "group_by": [
+        "tenant_id"
+       ]
+      },
+      "join": {
+       "owner_key": "tenant_id",
+       "related_key": "tenant_id",
+       "type": "left"
+      }
+     },
+     "computed": {
+      "source": "items",
+      "query": {
+       "select": [
+        {
+         "as": "tenant_id",
+         "aggregate": "max",
+         "field": "tenant_id"
+        },
+        {
+         "as": "n",
+         "aggregate": "max",
+         "field": "n"
+        }
+       ]
+      },
+      "join": {
+       "owner_key": "tenant_id",
+       "related_key": "tenant_id",
+       "type": "left"
+      }
+     },
+     "tree": {
+      "kind": "recursive",
+      "source": "items",
+      "base": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "step": {
+       "select": [
+        "id",
+        "n"
+       ],
+       "filter": [
+        "eq",
+        "id",
+        0
+       ]
+      },
+      "step_join": {
+       "owner_key": "id",
+       "related_key": "id"
+      },
+      "max_depth": 1,
+      "join": {
+       "owner_key": "item_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     },
+     "kind": {
+      "source": "kinds",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "join": {
+       "owner_key": "site_id",
+       "related_key": "id",
+       "type": "left"
+      }
+     }
+    },
+    "subqueries": {
+     "loose": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       }
+      ]
+     },
+     "tenant": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "tenant_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       }
+      ]
+     },
+     "site": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "site_id",
+        "right": "site_id"
+       }
+      ]
+     },
+     "both": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "tenant_id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       },
+       {
+        "left": "site_id",
+        "right": "site_id"
+       }
+      ]
+     },
+     "renamed": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "site_id",
+        "n"
+       ]
+      },
+      "type": "left",
+      "on": [
+       {
+        "left": "item_id",
+        "right": "id"
+       },
+       {
+        "left": "tenant_id",
+        "right": "tenant_id"
+       }
+      ],
+      "columns": [
+       "id",
+       "tenant_id",
+       "n"
+      ]
+     }
+    },
+    "laterals": {
+     "near": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "correlations": {
+       "id": "item_id"
+      },
+      "join_type": "left"
+     },
+     "near_tenant": {
+      "source": "items",
+      "query": {
+       "select": [
+        "id",
+        "n"
+       ]
+      },
+      "correlations": {
+       "id": "item_id",
+       "tenant_id": "tenant_id"
+      },
+      "join_type": "left"
+     }
+    }
+   },
+   "writes": {
+    "scope": {
+     "tenant": {
+      "field": "tenant_id",
+      "required": true
+     }
+    },
+    "operations": {
+     "insert": {
+      "enabled": true
+     }
+    },
+    "fields": {
+     "id": {
+      "insertable": true
+     },
+     "tenant_id": {
+      "insertable": true
+     },
+     "site_id": {
+      "insertable": true
+     },
+     "item_id": {
+      "insertable": true
+     }
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "note": "two tenants, and the join does not compare them",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "two tenants, and the join does not compare them",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "inner_item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "two tenants, and the join does not compare them",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "renamed"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "two tenants, and the join does not compare them",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "computed"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "two tenants, and the join does not compare them",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "two tenants, and the join does not compare them",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "two tenants, and the join does not compare them",
+   "domain": "one_column",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "two tenants, and the join compares them",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ],
+    [
+     5,
+     99
+    ]
+   ]
+  },
+  {
+   "note": "two tenants, and the join compares them",
+   "domain": "one_column",
+   "member": [
+    "laterals",
+    "near_tenant"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ],
+    [
+     5,
+     99
+    ]
+   ]
+  },
+  {
+   "note": "one row for each tenant",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "greatest"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     88
+    ],
+    [
+     2,
+     99
+    ],
+    [
+     3,
+     88
+    ],
+    [
+     4,
+     88
+    ],
+    [
+     5,
+     99
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "kind"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     33
+    ],
+    [
+     2,
+     33
+    ],
+    [
+     3,
+     33
+    ],
+    [
+     4,
+     33
+    ],
+    [
+     5,
+     33
+    ]
+   ],
+   "may_refuse": true
+  },
+  {
+   "note": "a list of one tenant",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "a list of one tenant",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "a list of one tenant",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "a list of one tenant",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "a list of one tenant",
+   "domain": "one_column",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the same tenant twice",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the same tenant twice",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the same tenant twice",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the same tenant twice",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the same tenant twice",
+   "domain": "one_column",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "two lists that leave one tenant",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    },
+    "trusted": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "two lists that leave one tenant",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    },
+    "trusted": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "two lists that leave one tenant",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    },
+    "trusted": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "two lists that leave one tenant",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    },
+    "trusted": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "two lists that leave one tenant",
+   "domain": "one_column",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    },
+    "trusted": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the tenant of the engine",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "engine": 7
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the tenant of the engine",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "engine": 7
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the tenant of the engine",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "engine": 7
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the tenant of the engine",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "engine": 7
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "the tenant of the engine",
+   "domain": "one_column",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "engine": 7
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  },
+  {
+   "note": "a query scope of two tenants beside a longer list",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8,
+      9
+     ]
+    },
+    "trusted": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a query scope of two tenants beside a longer list",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8,
+      9
+     ]
+    },
+    "trusted": {
+     "tenant_id": [
+      7,
+      8
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ],
+    [
+     5,
+     99
+    ]
+   ]
+  },
+  {
+   "note": "no tenant",
+   "domain": "one_column",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {},
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "no tenant",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {},
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "no tenant",
+   "domain": "one_column",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {},
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "no tenant",
+   "domain": "one_column",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {},
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "tenant_and_site",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "engine": 7,
+    "required": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "engine": 7,
+    "required": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "engine": 7,
+    "required": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "tenant_and_site",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "engine": 7,
+    "required": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "tenant"
+   ],
+   "host": {
+    "engine": 7,
+    "required": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "engine": 7,
+    "required": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ]
+   ],
+   "may_refuse": true
+  },
+  {
+   "note": "the second column in a query scope",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "engine": 7,
+    "trusted": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the second column in a query scope",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "engine": 7,
+    "trusted": {
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ]
+   ],
+   "may_refuse": true
+  },
+  {
+   "note": "two tenants of one site",
+   "domain": "tenant_and_site",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     99
+    ]
+   ]
+  },
+  {
+   "note": "two tenants of one site",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a shared table",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "kind"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     33
+    ],
+    [
+     3,
+     33
+    ],
+    [
+     4,
+     33
+    ]
+   ],
+   "may_refuse": true
+  },
+  {
+   "note": "both columns required",
+   "domain": "site_and_tenant",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "site_and_tenant",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "site_and_tenant",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "site"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "both columns required",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "site_and_tenant",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "engine": 3,
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "loose"
+   ],
+   "host": {
+    "engine": 3,
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "site_and_tenant",
+   "member": [
+    "ctes",
+    "tree"
+   ],
+   "host": {
+    "engine": 3,
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "site_and_tenant",
+   "member": [
+    "laterals",
+    "near"
+   ],
+   "host": {
+    "engine": 3,
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "site"
+   ],
+   "host": {
+    "engine": 3,
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the engine and a required condition",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "engine": 3,
+    "required": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ]
+   ],
+   "may_refuse": true
+  },
+  {
+   "note": "the second column in a query scope",
+   "domain": "site_and_tenant",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "engine": 3,
+    "trusted": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the second column in a query scope",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "engine": 3,
+    "trusted": {
+     "tenant_id": [
+      7
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ]
+   ],
+   "may_refuse": true
+  },
+  {
+   "note": "two tenants of one site",
+   "domain": "site_and_tenant",
+   "member": [
+    "subqueries",
+    "both"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     99
+    ]
+   ]
+  },
+  {
+   "note": "two tenants of one site",
+   "domain": "site_and_tenant",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7,
+      8
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a shared table",
+   "domain": "site_and_tenant",
+   "member": [
+    "ctes",
+    "kind"
+   ],
+   "host": {
+    "required": {
+     "tenant_id": [
+      7
+     ],
+     "site_id": [
+      3
+     ]
+    }
+   },
+   "rows": [
+    [
+     1,
+     33
+    ],
+    [
+     3,
+     33
+    ],
+    [
+     4,
+     33
+    ]
+   ],
+   "may_refuse": true
+  },
+  {
+   "note": "the second column is not limited",
+   "domain": "tenant_and_site",
+   "member": [
+    "ctes",
+    "item"
+   ],
+   "host": {
+    "engine": 7
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     88
+    ]
+   ]
+  }
+ ]
+}

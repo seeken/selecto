@@ -396,7 +396,7 @@ defmodule Selecto.TenantStatementTest do
       |> Selecto.with_cte(:member)
 
     for {kind, nest} <- kinds() do
-      assert {kind, answer(fn -> root end)} == {kind, [1, 2, 3, 4]}
+      assert {kind, code(fn -> root end)} == {kind, @refused}
       assert {kind, code(fn -> nest.(root, [bound(10)]) end)} == {kind, @refused}
 
       assert {kind, answer(fn -> root |> Selecto.with_tenant(10) |> nest.([bound(10)]) end)} ==

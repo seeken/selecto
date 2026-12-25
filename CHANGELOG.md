@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Added, for the Explorer of `selecto_api`: a subselect takes fields that its rows lead to
+  over left or inner joins of to-one associations. Each joined table keeps its own tenant
+  limit. A right or full join is refused.
+- Breaking: a filter that compares a date, or a time without a time zone, with a text that
+  has an offset is refused with `:invalid_filter_value` in a read and `:invalid_value` in
+  a write. A final `Z` is an offset too. Such a column holds no instant, and the databases
+  differed in what they made of the offset. This holds for reads, for the filters of
+  updates and deletes, and for guarding queries. Values that a write assigns are as
+  before. Leave the offset out, or declare a column that holds instants as `utc_datetime`.
+- Breaking, security: a bound of a write relationship that is there and cannot be read is
+  `:invalid_domain` for every write of the domain, `nil` too: `min_items`, `max_items`,
+  `max_rows` and `max_mutations`. Before, `nil` was no limit, and an odd `max_rows` or
+  `max_mutations` was refused in a nested write only. `max_rows` in the `write` of a
+  relationship is not read: write it beside `write`. Leave a key out where there is no limit.
+- Fixed: `max_rows` of a write relationship holds. Before, a nested write with it was refused
+  as `:invalid_operation`, whatever the number of rows.
 - Breaking: omit `writes.scope.tenant.required` or set it to `true`. Any other value
   is `:invalid_domain`. Every write needs a trusted value for each tenant column.
 - Fixed: a custom join (`non_assoc: true`, or `Selecto.join/3` with `:source`) and

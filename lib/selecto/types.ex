@@ -175,6 +175,9 @@ defmodule Selecto.Types do
           optional(:alias) => String.t(),
           optional(:join_path) => [atom() | String.t()] | nil,
           optional(:nested) => [map()],
+          optional(:joined) => [
+            %{path: [atom() | String.t()], field: field_name(), key: String.t()}
+          ],
           optional(:separator) => String.t(),
           optional(:order_by) => [order_spec()],
           optional(:limit) => pos_integer() | nil,

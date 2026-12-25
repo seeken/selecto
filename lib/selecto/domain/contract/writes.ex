@@ -796,9 +796,14 @@ defmodule Selecto.Domain.Contract.Writes do
   end
 
   defp validate_relationship_write_contract(errors, relationship, spec, path) do
+    errors =
+      errors
+      |> validate_legacy_relationship_bounds(relationship, spec, path)
+      |> validate_relationship_policy_positive_integer(relationship, spec, path, :max_rows)
+
     case Core.map_value(spec, :write) do
       nil ->
-        validate_legacy_relationship_bounds(errors, relationship, spec, path)
+        errors
 
       write when is_map(write) ->
         errors
@@ -1222,14 +1227,15 @@ defmodule Selecto.Domain.Contract.Writes do
          path,
          key
        ) do
-    case Core.map_value(policy, key) do
-      nil ->
+    # A bound that is there and says nil is unknown, not absent.
+    case Core.fetch_key(policy, key) do
+      :error ->
         errors
 
-      value when is_integer(value) and value >= 0 ->
+      {:ok, value} when is_integer(value) and value >= 0 ->
         errors
 
-      value ->
+      {:ok, value} ->
         relationship_option_error(
           errors,
           relationship,
@@ -1248,14 +1254,15 @@ defmodule Selecto.Domain.Contract.Writes do
          path,
          key
        ) do
-    case Core.map_value(policy, key) do
-      nil ->
+    # A bound that is there and says nil is unknown, not absent.
+    case Core.fetch_key(policy, key) do
+      :error ->
         errors
 
-      value when is_integer(value) and value > 0 ->
+      {:ok, value} when is_integer(value) and value > 0 ->
         errors
 
-      value ->
+      {:ok, value} ->
         relationship_option_error(
           errors,
           relationship,
