@@ -122,14 +122,36 @@ defmodule Selecto.WriteReferenceConditionsTest do
   test "a write with nothing to check needs no support" do
     for write <- [
           command(insert(%{"parent_id" => nil, "parent_type" => "vendor"})),
-          command(insert(%{"parent_id" => 1})),
+          command(insert(%{"body" => "x"})),
           command(update(%{"body" => "x"})),
           command(update(%{"parent_id" => nil}, "choice_fk_customers")),
-          graph(%{"create" => [%{"id" => 100, "body" => "x"}]})
+          graph(%{"update" => [%{"id" => 10, "body" => "x"}]})
         ] do
       refute :reference_conditions in Capabilities.requirements(write)
       assert {:ok, _result} = Write.execute_unsafe(engine(%{}), write)
       assert_received {:written, ^write}
+    end
+  end
+
+  test "a field that chooses the table of a key needs a value" do
+    from_body = SelectoUpdato.Mutation.field("body")
+
+    for operation <- [
+          insert(%{"parent_id" => 1}),
+          update(%{"parent_type" => from_body}),
+          update(%{"parent_id" => 3, "parent_type" => from_body}, "choice_fk_customers")
+        ] do
+      assert {:error, %{type: :invalid_domain, message: message, details: details}} =
+               PortableCommand.compile(operation, context: %{tenant_id: 7})
+
+      assert message == "give parent_type as a value: it says which table parent_id refers to"
+
+      assert details == %{
+               code: :foreign_key_condition_unknown,
+               relation: "notes",
+               field: "parent_id",
+               missing: "parent_type"
+             }
     end
   end
 

@@ -1827,8 +1827,26 @@ counts for the association to its own table, if the schema of that names none.
 
 The database compares the row that it has written, as a read does, and a refusal is a
 `cardinality_mismatch` that undoes the whole write, also one of many rows. A write that
-touches neither such a key nor a condition field is not checked. A value that is an
-expression, and a field that an insert leaves out, are not compared. A `where` is not
+touches neither such a key nor a condition field is not checked.
+
+A write of a row with a tenant column has to say which table the key names. Each field that
+the conditions compare is given as a value, or an update leaves it as it is stored:
+
+- A new row that gives the key, or takes it from its parent, needs a value for each of them.
+  A constant in `writes.fields.<field>.default` counts, and is written into the new row. An
+  upsert does not write it to a row that exists. A default of the database does not count.
+- An expression is never such a value, in an update of a condition field alone too.
+
+Otherwise the write is `:invalid_domain` with the code `:foreign_key_condition_unknown`, the
+key in `field` and the field without a value in `missing`. A key set to `NULL` needs none, nor
+does a key whose associations all lead to one table. In a domain without a tenant column such
+a field is not compared.
+
+A guard of a reference that keeps an update from every row that its filter finds is a
+`cardinality_mismatch`, whatever count was expected. An update whose filter finds no row
+changes none, as before. DuckDB and SQL Server still answer success with no rows.
+
+A `where` is not
 checked, nor are the conditions of a single association: an order may still name a
 customer that is not active. A write that needs this check is refused with
 `write_capability_missing` by an adapter that does not report `reference_conditions`.

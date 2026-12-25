@@ -25,6 +25,15 @@
   only a `where`, refuses the write with `:invalid_domain`
   (`:foreign_key_relation_ambiguous`). See
   [constraints](docs/domain_schema_v1.md#constraints).
+- Breaking, security: a write has to say to which of several tables such a key leads. A new
+  row that gives the key without the field that chooses, such as `parent_type`, and a write
+  that gives that field as an expression, are refused with `:invalid_domain`
+  (`:foreign_key_condition_unknown`). Before, the write was not checked: the database's own
+  default could make it a reference to another tenant's vendor. A constant
+  `writes.fields.<field>.default` in the domain is written into the new row.
+- Breaking: an update that only the guard of a reference keeps from its rows is a
+  `:cardinality_mismatch`, also with `expected_cardinality: :many`. Before, it was a success
+  with no rows. Needs the matching adapter.
 - Added `possible_tenant_field` to the domain check for columns that may need a tenant declaration.
 - Fixed: a required data rule on an update was refused with `:record_state_unavailable` or
   `:candidate_state_load_failed` if the table has a computed column, such as a count of its

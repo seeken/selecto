@@ -81,6 +81,25 @@ defmodule Selecto.Write.ReferenceGuards do
     end)
   end
 
+  @doc """
+  Refuses a write of no rows that only its guards kept from writing one, whatever count
+  was expected. `matches` answers whether the predicate of an update finds a row.
+  """
+  @spec written(Command.t(), non_neg_integer(), (-> {:ok, boolean()} | {:error, term()})) ::
+          :ok | {:error, term()}
+  def written(%Command{operation: operation} = command, 0, matches)
+      when operation in [:insert, :update] do
+    with [_ | _] <- before(command.metadata),
+         {:ok, true} <- if(operation == :insert, do: {:ok, true}, else: matches.()) do
+      refused()
+    else
+      {:error, _reason} = error -> error
+      _none -> :ok
+    end
+  end
+
+  def written(_command, _affected, _matches), do: :ok
+
   @doc "The refusal of a generated key that another tenant's row has."
   @spec refused() :: {:error, Error.t()}
   def refused do

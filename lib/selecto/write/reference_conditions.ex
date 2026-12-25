@@ -23,9 +23,10 @@ defmodule Selecto.Write.ReferenceConditions do
   # A third mode, `:child`, checks that the association through which a graph writes the
   # row takes it to its parent (`Selecto.Write.AssociationRows`).
   #
-  # A value that is not known before the write (an expression, or a field that an
-  # insert leaves to the database) is not compared, and neither is a row whose key and
-  # condition fields the write does not touch.
+  # A write that is held to a tenant and does not give such a value is refused before it
+  # comes here. Without a tenant, a value that is not known before the write (an
+  # expression, or a field that an insert leaves to the database) is not compared. Nor is
+  # a row whose key and condition fields the write does not touch.
 
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.Sql.Helpers

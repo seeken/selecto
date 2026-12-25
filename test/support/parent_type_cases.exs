@@ -29,7 +29,7 @@ defmodule SelectoTest.ParentTypeCases do
           before = Cases.contents(db)
           result = Cases.run(db, @parent_case, @way, @counts)
 
-          expected = if Cases.needs(@parent_case) in @without, do: "refused"
+          expected = if Cases.needs(@parent_case) in [:new_row | @without], do: "refused"
 
           case expected || @parent_case["expect"] do
             "stored" ->
@@ -76,8 +76,10 @@ defmodule SelectoTest.ParentTypeCases do
   def needs(%{"write" => %{"set" => set} = write}) do
     cond do
       write["op"] == "upsert" -> :upserts
-      Enum.any?(set, fn {_field, value} -> is_map(value) end) -> :expressions
-      true -> nil
+      not Enum.any?(set, fn {_field, value} -> is_map(value) end) -> nil
+      # An insert has no row whose fields an expression could read.
+      write["op"] == "insert" -> :new_row
+      true -> :expressions
     end
   end
 
@@ -94,6 +96,9 @@ defmodule SelectoTest.ParentTypeCases do
 
   def path, do: @path
   def all, do: @path |> File.read!() |> Jason.decode!()
+
+  # A write has no expression for the current time.
+  def ways(%{"id" => "u-type-now"}), do: []
 
   # A nested insert or update is a graph here. An owned set needs an identity beside
   # the key of the parent, which a shared primary key has not.
@@ -152,6 +157,9 @@ defmodule SelectoTest.ParentTypeCases do
   def contents(db), do: Map.new(@tables, &{&1, sql(db, "SELECT * FROM #{&1} ORDER BY id")})
 
   @doc "The notes that a write stores, by id (nil: the last one). An expression is left out."
+  def written(%{"note" => note}, way),
+    do: [{if(way != "sync", do: note["id"]), Map.delete(note, "id")}]
+
   def written(%{"domain" => domain, "write" => write}, way) do
     for {id, values} <- written(write) do
       cond do
@@ -170,7 +178,7 @@ defmodule SelectoTest.ParentTypeCases do
 
   defp written(%{"kind" => "alone", "set" => set, "ids" => ids}) do
     values = Map.reject(set, fn {_field, value} -> is_map(value) end)
-    for id <- ids, id != 999, do: {id, values}
+    for id <- ids, id in Enum.map(all()["rows"]["notes"], & &1["id"]), do: {id, values}
   end
 
   defp written(%{"kind" => "below", "children" => children}), do: below(children)
@@ -190,9 +198,44 @@ defmodule SelectoTest.ParentTypeCases do
 
   def run(db, %{"domain" => name, "write" => write}, way, counts? \\ true) do
     root = if write["kind"] == "below", do: write["parent"]["table"], else: write["table"]
-    domain = domain(all()["domains"][name][root], way, counts?)
+    domain = all()["domains"][name][root] |> keep(write) |> domain(way, counts?)
     execute(db, operation(domain, write, way), domain)
   end
+
+  # An upsert here updates each field that it is given and that may be updated. One that
+  # is not in the list of the case may not.
+  defp keep(document, %{"kind" => "below", "children" => children}) do
+    case document["writes"]["relationships"] do
+      %{} = relationships ->
+        kept =
+          Map.new(relationships, fn {name, relationship} ->
+            {name,
+             Map.update!(relationship, "domain", fn domain ->
+               Enum.reduce(children, domain, &keep(&2, &1))
+             end)}
+          end)
+
+        put_in(document, ["writes", "relationships"], kept)
+
+      _none ->
+        document
+    end
+  end
+
+  defp keep(document, %{"op" => "upsert", "set" => set, "update_fields" => updated}) do
+    Enum.reduce(Map.keys(set) -- ["id" | updated], document, fn field, document ->
+      update_in(document, ["writes", "fields"], fn fields ->
+        Map.update(
+          fields || %{},
+          field,
+          %{"updatable" => false},
+          &Map.put(&1, "updatable", false)
+        )
+      end)
+    end)
+  end
+
+  defp keep(document, _write), do: document
 
   def execute(db, operation, domain) do
     engine =
@@ -239,7 +282,8 @@ defmodule SelectoTest.ParentTypeCases do
 
   defp spelled(%{} = map) do
     Map.new(map, fn
-      {key, value} when key in ["source_table", "relation", "name"] and is_binary(value) ->
+      {key, value}
+      when key in ["source_table", "relation", "name", "default"] and is_binary(value) ->
         {String.to_atom(key), value}
 
       {key, value} ->
@@ -281,8 +325,10 @@ defmodule SelectoTest.ParentTypeCases do
       else: SelectoUpdato.expected_cardinality(operation, {:exactly, write["expected_rows"]})
   end
 
-  defp operation(domain, %{"kind" => "alone", "op" => "insert", "set" => set}, _way),
-    do: SelectoUpdato.insert(SelectoUpdato.new(domain), Map.put(set, "tenant_id", 7))
+  defp operation(domain, %{"kind" => "alone", "op" => "insert", "set" => set}, _way) do
+    set = Map.new(set, fn {field, value} -> {field, expression(value)} end)
+    SelectoUpdato.insert(SelectoUpdato.new(domain), Map.put(set, "tenant_id", 7))
+  end
 
   defp operation(domain, %{"op" => "upsert", "set" => set}, _way) do
     domain
@@ -297,6 +343,7 @@ defmodule SelectoTest.ParentTypeCases do
     entries =
       Enum.map(children, fn child ->
         set = if child["id"], do: Map.put(child["set"], "id", child["id"]), else: child["set"]
+        set = Map.new(set, fn {field, value} -> {field, expression(value)} end)
         set = if to_string(relationship.child_key) == "id", do: Map.delete(set, "id"), else: set
 
         case child["children"] do
@@ -325,10 +372,18 @@ defmodule SelectoTest.ParentTypeCases do
         )
   end
 
-  defp expression(%{"expression" => "coalesce", "args" => [value, %{"field" => field}]}),
-    do: SelectoUpdato.Mutation.coalesce([value, SelectoUpdato.Mutation.field(field)])
+  defp expression(%{"expression" => kind, "args" => args}) do
+    case {kind, Enum.map(args, &operand/1)} do
+      {"field", [field]} -> field
+      {"add", [left, right]} -> SelectoUpdato.Mutation.add(left, right)
+      {"coalesce", values} -> SelectoUpdato.Mutation.coalesce(values)
+    end
+  end
 
   defp expression(value), do: value
+
+  defp operand(%{"field" => field}), do: SelectoUpdato.Mutation.field(field)
+  defp operand(value), do: value
 
   def literal(nil), do: "NULL"
   def literal(value) when is_binary(value), do: "'#{value}'"

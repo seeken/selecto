@@ -212,6 +212,8 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, assignments} <- root_tenant_assignment(assignments, operation, contract, context),
          {:ok, assignments} <-
            apply_foreign_key_sources(assignments, operation, contract, context, opts),
+         {:ok, operation, assignments} <-
+           known_choices(operation, contract, assignments, opts),
          :ok <- required_assignment_fields(assignments, operation, contract),
          :ok <- validate_upsert_required_mask(operation, contract, assignments),
          :ok <- validate_upsert_field_mask(operation, contract, assignments),
@@ -3790,7 +3792,7 @@ defmodule SelectoUpdato.PortableCommand do
        )
        when type in [:insert, :update, :upsert] do
     written = Enum.map(command.assignments, &field_id(&1.field))
-    keys = written_foreign_keys(command, contract, opts)
+    keys = given_keys(type, command.assignments, contract, opts)
 
     contract
     |> conditional_keys(operation)
@@ -3823,20 +3825,151 @@ defmodule SelectoUpdato.PortableCommand do
   defp put_reference_conditions(command, _operation, _contract, _context, _opts),
     do: {:ok, command}
 
-  # The declared foreign keys to which the write gives a value of its own. The guard of such
-  # a key asks for a row of its own table only, and the conditions may take the same value
-  # to another table. Any other key that is given has a guard for its one table, or none.
-  defp written_foreign_keys(command, contract, opts) do
+  # The keys whose row the write names. A new row below a parent takes its key from there.
+  # A declared foreign key may be given a value of its own: its guard asks for a row of its
+  # own table only, and the conditions may take the same value to another table. Any other
+  # key that is given has a guard for its one table, or none.
+  defp given_keys(type, assignments, contract, opts) do
     foreign_keys = WriteContract.foreign_keys(contract)
-    ownership = opts[:record_state_ownership]
-    taken = if is_map(ownership), do: [field_id(ownership.child_key)], else: []
+    taken = parent_key(opts)
+    from_above = if type in [:insert, :upsert], do: taken, else: []
 
-    for %{field: field, value: value} <- command.assignments,
-        value != {:literal, nil},
-        field = field_id(field),
-        Map.has_key?(foreign_keys, field),
-        field not in taken and field not in root_primary_keys(contract),
-        do: field
+    given =
+      for %{field: field, value: value} <- assignments,
+          value != {:literal, nil},
+          field = field_id(field),
+          Map.has_key?(foreign_keys, field),
+          field not in taken and field not in root_primary_keys(contract),
+          do: field
+
+    from_above ++ given
+  end
+
+  defp parent_key(opts) do
+    case opts[:record_state_ownership] do
+      %{child_key: key} -> [field_id(key)]
+      _none -> []
+    end
+  end
+
+  # A write that is held to a tenant says to which table a key leads: each field that the
+  # conditions compare is given as a value, or an update leaves it as it is stored. A new
+  # row that leaves it out takes its declared constant default; an upsert does not write
+  # that to the row that it finds. A key of NULL names no row. The new row of a primary key
+  # that the tables share is held to the guard of each table.
+  defp known_choices(%Operation{type: type} = operation, contract, assignments, opts)
+       when type in [:insert, :update, :upsert] do
+    choices =
+      for {field, associations} <- conditional_keys(contract, operation),
+          held_choice?(field, associations, operation, contract, opts),
+          do: {field, choice_fields(associations, contract)}
+
+    updated =
+      if choices != [] and type == :upsert,
+        do: operation.upsert_update_fields || upsert_update_fields(contract, assignments)
+
+    defaults =
+      for {field, compared} <- choices,
+          new_row?(field, type, contract, assignments, opts),
+          left <- compared,
+          is_nil(assignment_for(assignments, left)),
+          value = spec_value(WriteContract.field_spec(contract, left) || %{}, :default),
+          is_binary(value) or is_number(value) or is_boolean(value),
+          uniq: true,
+          do: %{field: left, value: {:literal, value}}
+
+    assignments = assignments ++ defaults
+
+    Enum.find_value(choices, fn {field, compared} ->
+      missing = unknown_choice({field, compared}, type, updated, contract, assignments, opts)
+      if missing, do: unknown_choice_error(contract, field, missing)
+    end) ||
+      {:ok,
+       if(defaults == [] or type == :insert,
+         do: operation,
+         else: %{operation | upsert_update_fields: updated}
+       ), assignments}
+  end
+
+  defp known_choices(operation, _contract, assignments, _opts),
+    do: {:ok, operation, assignments}
+
+  defp unknown_choice({field, compared}, type, updated, contract, assignments, opts) do
+    new? = new_row?(field, type, contract, assignments, opts)
+    bound = opts |> Keyword.get(:graph_bound_fields, []) |> Enum.map(&field_id/1)
+    stored = Enum.map(updated || [], &field_id/1)
+
+    compared =
+      if type != :update and own_key?(field, contract, opts),
+        do: Enum.filter(compared, &(&1 in stored)),
+        else: compared
+
+    unless match?(%{value: {:literal, nil}}, assignment_for(assignments, field)) do
+      Enum.find(compared, fn left ->
+        case assignment_for(assignments, left) do
+          nil -> new? or left in bound
+          %{value: {kind, _value}} -> kind not in [:literal, :context]
+          _unknown -> true
+        end
+      end)
+    end
+  end
+
+  # Whether the write makes a row that names another one by the key.
+  defp new_row?(field, type, contract, assignments, opts) do
+    type != :update and not own_key?(field, contract, opts) and
+      (field in parent_key(opts) or
+         match?(%{value: value} when value != {:literal, nil}, assignment_for(assignments, field)))
+  end
+
+  defp own_key?(field, contract, opts),
+    do: field in root_primary_keys(contract) and field not in parent_key(opts)
+
+  # Whether the conditions choose the row of a key in a write that is held to a tenant. An
+  # association without any that names the parent takes the row by its key alone.
+  defp held_choice?(field, associations, operation, contract, opts) do
+    references = Enum.map(associations, fn {_association, reference, _c} -> reference end)
+
+    tenant_reference?(references, operation, contract) and
+      (field not in parent_key(opts) or
+         parent_associations(field, associations, opts[:record_state_ownership]) != [])
+  end
+
+  defp parent_associations(field, associations, ownership) do
+    parent = {to_string(ownership.parent_command.relation), field_id(ownership.parent_key)}
+
+    named =
+      Enum.filter(associations, fn {_association, reference, _conditions} ->
+        reference.field == field and {reference.relation, reference.target_field} == parent
+      end)
+
+    if Enum.any?(named, fn {_a, _reference, conditions} -> conditions == [] end),
+      do: [],
+      else: named
+  end
+
+  # The fields that the conditions compare. A tenant column has its value from the tenant.
+  defp choice_fields(associations, contract) do
+    fields =
+      for {_a, _reference, conditions} <- associations, %{left: left} <- conditions, do: left
+
+    Enum.uniq(fields) -- tenant_columns(contract)
+  end
+
+  defp unknown_choice_error(contract, field, missing) do
+    {:ok, relation} = relation(contract)
+
+    {:error,
+     Error.new(
+       :invalid_domain,
+       "give #{missing} as a value: it says which table #{field} refers to",
+       details: %{
+         code: :foreign_key_condition_unknown,
+         relation: relation,
+         field: field,
+         missing: missing
+       }
+     )}
   end
 
   # A child that a graph writes through an association is one that the association takes,
@@ -3969,8 +4102,7 @@ defmodule SelectoUpdato.PortableCommand do
     ownership = opts[:record_state_ownership]
 
     if is_map(ownership) and field_id(ownership.child_key) == field do
-      parent = {to_string(ownership.parent_command.relation), field_id(ownership.parent_key)}
-      parent_condition(field, associations, parent, operation, contract, context)
+      parent_condition(field, associations, ownership, operation, contract, context)
     else
       with :ok <- one_target_by_type(field, associations, operation, contract),
            true <- conditions?(associations) || {:ok, nil},
@@ -3996,24 +4128,12 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # An association without `conditions` that names the parent is met by its key alone.
-  defp parent_condition(field, associations, parent, operation, contract, context) do
-    named = fn reference ->
-      reference.field == field and {reference.relation, reference.target_field} == parent
-    end
+  defp parent_condition(field, associations, ownership, operation, contract, context) do
+    case parent_associations(field, associations, ownership) do
+      [] ->
+        {:ok, nil}
 
-    schemas = domain_schemas(operation.domain)
-    root = reference_root(operation, contract)
-
-    plain? =
-      contract.source
-      |> Core.map_value(:associations)
-      |> Enum.any?(fn {_name, association} ->
-        reference = named_row(association, schemas, root)
-        reference != nil and join_conditions(association) == [] and named.(reference)
-      end)
-
-    case Enum.filter(associations, fn {_a, reference, _c} -> named.(reference) end) do
-      [_ | _] = associations when not plain? ->
+      associations ->
         # The write has just held this row to its tenant. Limits that name none here
         # are no reason to refuse it.
         case condition_targets(associations, operation, contract, context) do
@@ -4024,9 +4144,6 @@ defmodule SelectoUpdato.PortableCommand do
             named = Enum.map(associations, &condition_target(&1, contract, nil))
             {:ok, reference_check(:parent, field, named, contract)}
         end
-
-      _other ->
-        {:ok, nil}
     end
   end
 
