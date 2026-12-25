@@ -8,12 +8,14 @@ defmodule Selecto.Write.Graph.Materializer do
   adapter.
   """
 
-  alias Selecto.Write.{Command, Error, Graph, Result}
+  alias Selecto.Write.{Command, Error, Graph, ParentTenants, Result}
   alias Selecto.Write.Graph.{Binding, Node, Row}
 
   @spec materialize_node(Node.t(), map()) :: {:ok, Node.t()} | {:error, Error.t()}
   def materialize_node(%Node{} = node, results) when is_map(results) do
     with {:ok, sync_predicate} <- resolve_generated(node.sync_predicate, results),
+         {:ok, tenants} <- parent_tenants(node.metadata, results),
+         {:ok, sync_predicate} <- narrow_sync(sync_predicate, tenants, node),
          {:ok, rows} <- materialize_rows(node.rows, results) do
       {:ok, %{node | sync_predicate: sync_predicate, rows: rows}}
     end
@@ -149,9 +151,29 @@ defmodule Selecto.Write.Graph.Materializer do
       end
     end)
     |> case do
-      {:ok, command} -> {:ok, %{row | command: command}}
-      error -> error
+      {:ok, command} ->
+        with {:ok, tenants} <- parent_tenants(row.metadata, results),
+             {:ok, command} <- ParentTenants.bind(command, tenants),
+             do: {:ok, %{row | command: command}}
+
+      error ->
+        error
     end
+  end
+
+  # Only the cleanup of a full set has a predicate of its own.
+  defp narrow_sync(nil, _tenants, _node), do: {:ok, nil}
+
+  defp narrow_sync(predicate, tenants, node),
+    do: ParentTenants.narrow(predicate, tenants, node.relation)
+
+  defp parent_tenants(metadata, results) do
+    Enum.reduce_while(ParentTenants.of(metadata), {:ok, []}, fn source, {:ok, values} ->
+      case resolve_generated(source.from, results) do
+        {:ok, {:literal, value}} -> {:cont, {:ok, values ++ [{source.field, value}]}}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   defp binding_value(%Binding{} = binding, results) do

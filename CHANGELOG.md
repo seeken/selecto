@@ -39,6 +39,17 @@
 - Breaking: an update that only the guard of a reference keeps from its rows is a
   `:cardinality_mismatch`, also with `expected_cardinality: :many`. Before, it was a success
   with no rows. Needs the matching adapter.
+- Breaking, security: the nested rows of a stored row have its tenant. Where both tables have a
+  tenant column, a changed, deleted or saved child, a full set with `delete_missing` and the
+  stored rows that a rule reads are compared with the value in the parent's row. Before, only
+  the host's limit held them. A host that writes without an engine tenant, or for a list of
+  tenants, could delete or change another tenant's rows that hold the same key. A child that
+  names another tenant is refused with `:tenant_mismatch`, and one of another tenant that is
+  stored is not found (`:cardinality_mismatch`). A parent whose row has no tenant is refused
+  with `:missing_tenant_scope`, and so is a new child that names none where the engine has no
+  tenant: before, the column took null or its default. Such a host names the tenant in each new
+  child. Where both tables declare tenants and no column of the two pairs, the write is refused
+  with `:invalid_domain`. See [the children of a stored row](docs/nested_composition_contract.md#the-children-of-a-stored-row).
 - Added `possible_tenant_field` to the domain check for columns that may need a tenant declaration.
 - Fixed: a required data rule on an update was refused with `:record_state_unavailable` or
   `:candidate_state_load_failed` if the table has a computed column, such as a count of its

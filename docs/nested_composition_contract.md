@@ -78,6 +78,27 @@ survive under `extensions`; an executable consumer projection rejects them
 unless the target explicitly declares support. `preserve_only: true` permits a
 non-executable archival projection without flattening the authored meaning.
 
+## The children of a stored row
+
+The children of a stored row are those of that row's own tenant, with a tenant of the
+engine, a limit of the host to one tenant or to several, or no limit at all. Two tenants may
+use one id, so the key of the parent does not say whose child a row is. A nested write takes
+the tenant from the parent row that it has found or written. This holds for each child that
+it writes, for the rows that a full set removes, and for the stored rows that `max_items`,
+`unique_by` and the rules read. With one tenant column on each side the two may have different
+names. With two, each is held by its own name. Where neither helps, for example `org` above
+`tenant_id` and `site_id`, the write is refused with `:invalid_domain`, unless the tenant of
+the engine holds both: name one of the columns alike.
+
+A child that names another tenant is refused with `:tenant_mismatch`. A parent whose row has
+no tenant, and a new child that names none where the engine has no tenant, are refused with
+`:missing_tenant_scope`. A stored child of another tenant is not found
+(`:cardinality_mismatch`, or `:ambiguous_candidate_identity` where a rule reads the
+collection first). A child table without a tenant column is held by the parent's key only, so
+that key must be unique by itself.
+
+The result of the write does not show the tenant that it read from the parent.
+
 ## Mutation representations
 
 The five representations are deliberately non-interchangeable:

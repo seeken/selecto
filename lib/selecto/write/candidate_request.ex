@@ -10,6 +10,9 @@ defmodule Selecto.Write.CandidateRequest do
   a `where` or by `conditions`: the collection is these. A loader reads them by the
   predicate `{:associated, association}` and returns the association in the `revision` of
   its state. Without that the write is refused.
+
+  `ownership` says how the parent is found (`:parent_command`, `:parent_key`, `:child_key`),
+  as in `Selecto.Write.RecordRequest`. Selecto uses it itself; a loader need not.
   """
 
   alias Selecto.Write.Command
@@ -43,6 +46,7 @@ defmodule Selecto.Write.CandidateRequest do
             field_types: %{},
             scope_predicate: nil,
             association: nil,
+            ownership: nil,
             max_rows: 1_000
 
   @type t :: %__MODULE__{
@@ -62,6 +66,7 @@ defmodule Selecto.Write.CandidateRequest do
           field_types: map(),
           scope_predicate: term(),
           association: map() | nil,
+          ownership: map() | nil,
           max_rows: pos_integer()
         }
 end

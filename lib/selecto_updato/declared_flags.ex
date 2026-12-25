@@ -194,6 +194,7 @@ defmodule SelectoUpdato.DeclaredFlags do
           field_types: Keyword.get(opts, :collection_field_types, %{}),
           scope_predicate: Keyword.get(opts, :collection_scope_predicate),
           association: Keyword.get(opts, :collection_association),
+          ownership: Keyword.get(opts, :collection_ownership),
           max_rows: 1000
         }
 

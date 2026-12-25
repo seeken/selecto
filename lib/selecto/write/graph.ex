@@ -8,7 +8,7 @@ defmodule Selecto.Write.Graph do
   ownership, cardinality, and generated-key contract.
   """
 
-  alias Selecto.Write.{Command, Error}
+  alias Selecto.Write.{Command, Error, ParentTenants}
   alias Selecto.Write.Graph.{Binding, Node, Row}
 
   @type t :: %__MODULE__{
@@ -294,7 +294,13 @@ defmodule Selecto.Write.Graph do
           do: {binding.from_node, binding.from_row, binding.from_field}
 
     predicate_sources = generated_references(node.sync_predicate)
-    sources = binding_sources ++ predicate_sources
+
+    tenant_sources =
+      [node.metadata | Enum.map(node.rows, & &1.metadata)]
+      |> Enum.flat_map(&ParentTenants.of/1)
+      |> generated_references()
+
+    sources = binding_sources ++ predicate_sources ++ tenant_sources
 
     if Enum.all?(sources, &valid_source_reference?(seen, &1)) do
       :ok

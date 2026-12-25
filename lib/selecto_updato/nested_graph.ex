@@ -14,7 +14,7 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Rule.Evaluator
   alias Selecto.Rule.Legacy
-  alias Selecto.Write.{AssociationRows, Command, Graph, RecordRequest, RecordState}
+  alias Selecto.Write.{AssociationRows, Command, Graph, ParentTenants, RecordRequest, RecordState}
   alias Selecto.Write.Graph.{Binding, Node, Row}
   alias SelectoUpdato.{DomainInput, Error, Limits, Operation, PortableCommand, QueryEnforcement}
 
@@ -93,6 +93,8 @@ defmodule SelectoUpdato.NestedGraph do
          root_filters = PortableCommand.graph_tenant_filters(root_operation, contract),
          graph_opts =
            opts
+           |> Keyword.replace_lazy(:candidate_state_provider, &ParentTenants.loader/1)
+           |> Keyword.replace_lazy(:record_state_provider, &ParentTenants.loader/1)
            |> Keyword.put(:context, context)
            |> Keyword.put(:candidate_parent_command, root_command)
            |> Keyword.put(:collection_rule_operation, operation.type)
@@ -123,6 +125,7 @@ defmodule SelectoUpdato.NestedGraph do
              1
            ),
          child_nodes = Enum.map(child_nodes, &after_parents/1),
+         [root_node | child_nodes] = return_tenants([root_node | child_nodes]),
          child_nodes = propagate_bound_scope(root_node, child_nodes, operation, graph_opts),
          {:ok, graph} <-
            Graph.new([root_node | child_nodes], {"root", "root"},
@@ -290,6 +293,7 @@ defmodule SelectoUpdato.NestedGraph do
                child = %Operation{domain: domain, filters: [], limits: limits},
                {:ok, relation} <- relation([], child_contract, path),
                {:ok, key} <- child_key(spec, path),
+               {:ok, tenants} <- parent_tenants(contract, child_contract, opts, path),
                {:ok, identity} <- identity_fields(spec, domain, operation, path),
                {:ok, trusted} <- trusted_scope(false, child, opts, path),
                {:ok, scope} <-
@@ -312,6 +316,10 @@ defmodule SelectoUpdato.NestedGraph do
               |> Keyword.put(:collection_path, path ++ [normalize_path_segment(name)])
               |> Keyword.put(:collection_scope_predicate, scope)
               |> Keyword.put(:collection_association, association)
+              |> Keyword.put(
+                :collection_ownership,
+                ownership(opts, parent_key, key, tenants)
+              )
               |> Keyword.put(
                 :collection_scope_columns,
                 QueryEnforcement.candidate_columns(child, opts)
@@ -400,6 +408,7 @@ defmodule SelectoUpdato.NestedGraph do
          :ok <- shared_child(written?, child_contract, opts, path),
          {:ok, child_required} <- QueryEnforcement.compile(child, child_contract),
          {:ok, child_key} <- child_key(spec, path),
+         {:ok, tenants} <- parent_tenants(parent_contract, child_contract, opts, path),
          {:ok, child_relation} <- relation([], child_contract, path),
          {:ok, identity_fields} <- identity_fields(spec, child_domain, parent_operation, path),
          {:ok, predicate_fields} <- predicate_fields(spec, identity_fields, path),
@@ -427,6 +436,7 @@ defmodule SelectoUpdato.NestedGraph do
            )
            |> Keyword.put(:collection_scope_predicate, collection_scope)
            |> Keyword.put(:collection_association, association)
+           |> Keyword.put(:collection_ownership, ownership(opts, parent_key, child_key, tenants))
            |> Keyword.put(
              :collection_scope_columns,
              QueryEnforcement.candidate_columns(child, opts)
@@ -471,7 +481,8 @@ defmodule SelectoUpdato.NestedGraph do
              cardinality,
              identity_fields,
              predicate_fields,
-             Keyword.put(opts, :association, association)
+             Keyword.put(opts, :association, association),
+             tenants
            ),
          {rows, nested_by_row} = Enum.unzip(rows_and_nested),
          :ok <-
@@ -534,6 +545,7 @@ defmodule SelectoUpdato.NestedGraph do
                mutation_mode: representation,
                identity_mapping?: identity_mapping?(spec)
              }
+             |> put_tenants(tenants, parent_node, parent_row)
              |> put_scope_fields(
                PortableCommand.scope_fields(
                  scope,
@@ -554,7 +566,7 @@ defmodule SelectoUpdato.NestedGraph do
                child_contract,
                SelectoUpdato.WriteContract.relation_name(child_contract.source)
              )
-             |> put_ownership(parent_key, child_key),
+             |> put_ownership(parent_key, child_key, tenants),
              depth
            ) do
       {:ok, [node | descendant_nodes]}
@@ -724,6 +736,87 @@ defmodule SelectoUpdato.NestedGraph do
          do: {:ok, AssociationRows.before(association, parent)}
   end
 
+  # The tenant columns that a child shares with its parent: those of the same name, or
+  # the only one of each. Where the engine's own tenant binds both, no row of another
+  # tenant can be the parent. Where both declare tenants and none is shared, nothing says
+  # whose the child is, and it is refused.
+  defp parent_tenants(parent, child, opts, path) do
+    above = PortableCommand.tenant_columns(parent)
+    own = PortableCommand.tenant_columns(child)
+    fields = child.source |> ContractCore.relation_fields() |> Enum.map(&to_string/1)
+    named = if length(above) > 1, do: own ++ fields, else: own
+    bound? = not is_nil(opts |> Keyword.get(:context, %{}) |> context_value(:tenant_id))
+
+    two? = opts |> graph_limits() |> Map.get(:root) |> two_tenant_columns?()
+
+    case {above, own, Enum.filter(above, &(&1 in named))} do
+      {[], _own, _shared} ->
+        {:ok, []}
+
+      {_above, [], _shared} ->
+        {:ok, []}
+
+      # Below a root with two, the one is the tenant and the other the site.
+      {[one], [other], []} when not bound? and not two? ->
+        {:ok, [{one, other}]}
+
+      {_above, _own, []} when bound? ->
+        {:ok, []}
+
+      {_above, _own, []} ->
+        {:error,
+         graph_error(
+           "a nested domain has to name one of its tenant columns like one of its parent",
+           path,
+           %{code: :invalid_domain, fields: own, parent_fields: above},
+           :invalid_domain
+         )}
+
+      {_above, _own, shared} ->
+        pairs = Enum.map(shared, &{&1, &1})
+        {:ok, Enum.reject(pairs, &(bound? and &1 == {hd(above), hd(own)}))}
+    end
+  end
+
+  defp two_tenant_columns?(nil), do: false
+
+  defp two_tenant_columns?(root) do
+    tenant = root |> value(:source, %{}) |> value(:tenant_field)
+
+    scope =
+      root |> value(:writes) |> value(:scope) |> value(:tenant) |> value(:field)
+
+    tenant != nil and scope != nil and to_string(tenant) != to_string(scope)
+  end
+
+  defp put_tenants(metadata, [], _node, _row), do: metadata
+
+  defp put_tenants(metadata, tenants, node, row),
+    do: Map.put(metadata, :parent_tenants, ParentTenants.sources(tenants, node, row))
+
+  # A row returns the tenant that its children take from it. The result of the write has
+  # only what the caller asked for (`root_returning`).
+  defp return_tenants(nodes) do
+    sources =
+      for node <- nodes,
+          metadata <- [node.metadata | Enum.map(node.rows, & &1.metadata)],
+          %{from: {:generated, from, row, field}} <- ParentTenants.of(metadata),
+          uniq: true,
+          do: {{from, row}, field}
+
+    fields = Enum.group_by(sources, &elem(&1, 0), &elem(&1, 1))
+
+    for node <- nodes do
+      rows =
+        for row <- node.rows do
+          command = ensure_returning(row.command, Map.get(fields, {node.id, row.id}, []))
+          %{row | command: command}
+        end
+
+      %{node | rows: rows}
+    end
+  end
+
   # Each row is written after its parent.
   defp after_parents(%Node{} = node) do
     rows =
@@ -795,7 +888,8 @@ defmodule SelectoUpdato.NestedGraph do
          cardinality,
          identity_fields,
          predicate_fields,
-         opts
+         opts,
+         tenants
        ) do
     entries
     |> Enum.with_index()
@@ -833,7 +927,7 @@ defmodule SelectoUpdato.NestedGraph do
            child_opts =
              opts
              |> Keyword.put(:graph_bound_fields, [child_key])
-             |> put_ownership(parent_key, child_key),
+             |> put_ownership(parent_key, child_key, tenants),
            {:ok, command, _context} <-
              PortableCommand.compile_flat_internal(
                child_operation,
@@ -856,15 +950,21 @@ defmodule SelectoUpdato.NestedGraph do
           path: row_path,
           command: command,
           bindings: [binding],
-          metadata: %{
-            identity: identity_values(attrs, identity_fields),
-            client_identity: Map.get(entry, :client_identity),
-            semantic_operation:
-              if(semantic_operation == :upsert,
-                do: :upsert,
-                else: effective_semantic_operation(semantic_operation, command.operation)
-              )
-          }
+          metadata:
+            put_tenants(
+              %{
+                identity: identity_values(attrs, identity_fields),
+                client_identity: Map.get(entry, :client_identity),
+                semantic_operation:
+                  if(semantic_operation == :upsert,
+                    do: :upsert,
+                    else: effective_semantic_operation(semantic_operation, command.operation)
+                  )
+              },
+              tenants,
+              parent_node,
+              parent_row
+            )
         }
 
         held? =
@@ -918,12 +1018,19 @@ defmodule SelectoUpdato.NestedGraph do
     end)
   end
 
-  defp put_ownership(opts, parent_key, child_key) do
-    Keyword.put(opts, :record_state_ownership, %{
+  defp put_ownership(opts, parent_key, child_key, tenants) do
+    ownership = ownership(opts, parent_key, child_key, tenants)
+    Keyword.put(opts, :record_state_ownership, ownership)
+  end
+
+  defp ownership(opts, parent_key, child_key, tenants) do
+    %{
       parent_command: Keyword.fetch!(opts, :candidate_parent_command),
       parent_key: parent_key,
-      child_key: child_key
-    })
+      child_key: child_key,
+      tenants: tenants,
+      above: Keyword.get(opts, :record_state_ownership)
+    }
   end
 
   # The rows below a stored child are found through its key. The child must first
