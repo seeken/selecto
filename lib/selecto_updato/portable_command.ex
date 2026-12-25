@@ -2784,6 +2784,171 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
+  # The tenants of each tenant column of a referenced table, a list with one entry
+  # for each. With one tenant column that is `reference_tenant/6`.
+  #
+  # With two, a referenced table that lists both is held to both, each by its own name
+  # and with its own values, whichever of them the domain names as its tenant column. A
+  # table that lists one of them is held to that one. A column without a value refuses
+  # the write: the row that it refers to may be another tenant's.
+  defp reference_tenants(operation, contract, reference, tenant_field, context, pair \\ nil) do
+    relation = reference.relation
+    column = field_id(tenant_field)
+
+    case contract.scope[:held] do
+      nil ->
+        with {:ok, tenant} <-
+               reference_tenant(operation, contract, relation, column, context, pair),
+             do: {:ok, List.wrap(tenant)}
+
+      held ->
+        with {:ok, pairs, tenants} <-
+               named_pairs(operation, contract, relation, column, held, context, pair),
+             {:ok, tenants} <-
+               held_tenants(pairs, tenants, operation, contract, relation, held),
+             do: one_referenced_row(tenants, operation, contract, reference)
+    end
+  end
+
+  # The columns of the referenced table with the tenant column of the write that each
+  # one is compared with, and the limit by a column of the row that is none of these.
+  defp named_pairs(operation, contract, relation, column, held, context, pair) do
+    names = Enum.map(held, &elem(&1, 0))
+
+    fields =
+      operation.domain
+      |> referenced_relations(contract, to_string(relation), &SqlName.same_table?/2)
+      |> Enum.flat_map(fn {source, _tenant_field} -> Core.relation_fields(source) end)
+      |> Enum.map(&field_id/1)
+
+    listed = Enum.filter(names, &(&1 == column or &1 in fields))
+    by_name = Enum.map(listed, &{&1, &1})
+
+    source = pair && elem(pair, 0)
+
+    cond do
+      is_nil(pair) and column in names ->
+        {:ok, by_name, []}
+
+      is_nil(pair) ->
+        unpaired_tenant_column(relation, column)
+
+      source in names and listed == names ->
+        {:ok, Enum.uniq([{column, source} | by_name]), []}
+
+      source in names ->
+        {:ok, [{column, source}], []}
+
+      true ->
+        with {:ok, tenant} <-
+               reference_tenant(operation, contract, relation, column, context, pair),
+             do: {:ok, by_name, List.wrap(tenant)}
+    end
+  end
+
+  defp held_tenants(pairs, tenants, operation, contract, relation, held) do
+    values =
+      Enum.map(pairs, fn {column, name} ->
+        {column, held_ids(operation, contract, name, List.keyfind(held, name, 0), held)}
+      end)
+
+    # Host code without any tenant is not limited, as with one tenant column.
+    if tenants == [] and Enum.all?(held, fn {_name, ids} -> is_nil(ids) end) and
+         Enum.all?(values, fn {_column, ids} -> ids == {:ok, nil} end) do
+      {:ok, []}
+    else
+      Enum.reduce_while(values, {:ok, tenants}, fn
+        {column, {:ok, [_ | _] = ids}}, {:ok, tenants} ->
+          case reference_guard(operation, relation, column, ids) do
+            {:ok, tenant} -> {:cont, {:ok, tenants ++ [tenant]}}
+            error -> {:halt, error}
+          end
+
+        {column, {:ok, nil}}, _tenants ->
+          {:halt, unbound_reference(relation, column, :missing_tenant_scope)}
+
+        {column, _none}, _tenants ->
+          {:halt, unbound_reference(relation, column)}
+      end)
+    end
+  end
+
+  # The values of one tenant column: those that it is held to, within the conditions of
+  # the host and the domain on it, also those of the rows above.
+  defp held_ids(operation, contract, name, {name, ids}, held) do
+    names = Enum.map(held, &elem(&1, 0))
+    first? = name == hd(names)
+
+    host =
+      Limits.host(Limits.guards(operation)) ++
+        Limits.host(operation.limits) ++ Limits.at(operation.limits, :store)
+
+    limits = List.wrap(Limits.required(operation.domain, operation.limits)) ++ host
+
+    {sets, others} =
+      [{tenant_columns(contract), Enum.flat_map(limits, &conjuncts/1)} | operation.limits.above]
+      |> Enum.flat_map(fn {declared, filters} ->
+        own = List.first(declared)
+        role = if first? and own not in names, do: own
+
+        for column <- Enum.uniq([name, role]),
+            not is_nil(column),
+            do: Selecto.Tenant.column_conditions(filters, column)
+      end)
+      |> Enum.unzip()
+
+    case {List.wrap(ids && [ids]) ++ Enum.concat(sets), Enum.concat(others)} do
+      {[], []} -> {:ok, nil}
+      {sets, []} -> {:ok, common_ids(sets)}
+      # A bound row lies within these conditions, so its tenant does as well.
+      {_sets, _others} when first? and not is_nil(ids) -> {:ok, ids}
+      _other -> :error
+    end
+  end
+
+  # Each limit is a guard of its own. They speak of one row where the key names one.
+  defp one_referenced_row([_, _ | _] = tenants, operation, contract, reference) do
+    primary_key? =
+      operation.domain
+      |> referenced_relations(contract, to_string(reference.relation), &SqlName.same_table?/2)
+      |> Enum.any?(fn {source, _tenant_field} ->
+        primary_key?(reference.target_field, source, nil)
+      end)
+
+    if primary_key? do
+      {:ok, tenants}
+    else
+      {:error,
+       Error.new(
+         :invalid_domain,
+         "a reference to a table with two tenant columns must name its primary key",
+         details: %{
+           code: :foreign_key_tenant_scope_undeclared,
+           reason: :not_the_primary_key,
+           relation: reference.relation,
+           target_field: reference.target_field
+         }
+       )}
+    end
+  end
+
+  defp one_referenced_row(tenants, _operation, _contract, _reference), do: {:ok, tenants}
+
+  defp unpaired_tenant_column(relation, column) do
+    {:error,
+     Error.new(
+       :invalid_domain,
+       "the tenant column of #{relation} is neither of the two that this write is held to; " <>
+         "pair it by source_scope_key and target_scope_key",
+       details: %{
+         code: :foreign_key_tenant_scope_undeclared,
+         reason: :unpaired_tenant_column,
+         relation: relation,
+         tenant_field: column
+       }
+     )}
+  end
+
   # A bound row is its tenant's and lies within these limits, so its own tenant
   # column is settled.
   defp conditions_on({declared, filters}, names, bound) do
@@ -2851,13 +3016,13 @@ defmodule SelectoUpdato.PortableCommand do
      )}
   end
 
-  defp unbound_reference(relation, column) do
+  defp unbound_reference(relation, column, code \\ :unbound_reference_tenant) do
     {:error,
      Error.new(
        :missing_tenant_scope,
        "the limits of this write name no tenant whose #{relation} rows it may refer to; " <>
          "limit #{column} by a value or an :in list, or bind the tenant",
-       details: %{code: :unbound_reference_tenant, relation: relation, tenant_field: column}
+       details: %{code: code, relation: relation, tenant_field: column}
      )}
   end
 
@@ -3168,7 +3333,7 @@ defmodule SelectoUpdato.PortableCommand do
      )}
   end
 
-  defp foreign_key_guard_scope(operation, contract, spec, references, context) do
+  defp foreign_key_guard_scope(operation, contract, spec, references, context, guard) do
     relation = spec_value(references, :relation)
 
     case referenced_tenant_field(operation.domain, contract, references) do
@@ -3183,11 +3348,12 @@ defmodule SelectoUpdato.PortableCommand do
              )}
 
           _tenant_id ->
-            reference_tenant(operation, contract, relation, tenant_field, context)
+            reference = %{guard | relation: relation}
+            reference_tenants(operation, contract, reference, tenant_field, context)
         end
 
       :shared ->
-        {:ok, nil}
+        {:ok, []}
 
       :undeclared ->
         if tenant_scoped_write?(contract, context) and foreign_key_source(spec) == :input do
@@ -3202,7 +3368,7 @@ defmodule SelectoUpdato.PortableCommand do
              }
            )}
         else
-          {:ok, nil}
+          {:ok, []}
         end
 
       {:error, code} ->
@@ -3214,8 +3380,8 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # Resolution order: an explicit `references.tenant_field` (a field, or
-  # `false` for a relation shared by every tenant, which the domain may not
-  # contradict; `nil` declares nothing), then the root relation for
+  # `false` for a relation shared by every tenant; neither may contradict what
+  # the domain declares; `nil` declares nothing), then the root relation for
   # a self-reference, then every domain schema backed by the referenced
   # relation that declares `tenant_field`.
   defp referenced_tenant_field(domain, contract, references) do
@@ -3244,7 +3410,9 @@ defmodule SelectoUpdato.PortableCommand do
         end
 
       field when is_atom(field) or is_binary(field) ->
-        validate_referenced_tenant_field(field_id(field), candidates)
+        if declared == [] or field_id(field) in declared,
+          do: validate_referenced_tenant_field(field_id(field), candidates),
+          else: {:error, :foreign_key_tenant_field_conflict}
 
       _value ->
         {:error, :invalid_foreign_key_tenant_field}
@@ -3903,12 +4071,11 @@ defmodule SelectoUpdato.PortableCommand do
          contract,
          context
        ) do
-    %{relation: relation, pair: pair} = reference
+    guard = Map.drop(reference, [:tenancy, :relation_name, :pair])
 
-    with {:ok, %{} = tenant} <-
-           reference_tenant(operation, contract, relation, tenant_field, context, pair) do
-      {:ok, reference |> Map.drop([:tenancy, :relation_name, :pair]) |> Map.merge(tenant)}
-    end
+    with {:ok, tenants} <-
+           reference_tenants(operation, contract, guard, tenant_field, context, reference.pair),
+         do: {:ok, Enum.map(tenants, &Map.merge(guard, &1))}
   end
 
   defp association_reference_guard(%{tenancy: :undeclared_relation} = reference, _d, _c, _ctx),
@@ -3933,7 +4100,7 @@ defmodule SelectoUpdato.PortableCommand do
          }
        )}
     else
-      {:ok, nil}
+      {:ok, []}
     end
   end
 
@@ -4070,9 +4237,37 @@ defmodule SelectoUpdato.PortableCommand do
   #     pinned site set, or the write is refused.
   @spec effective_tenant_contract(map(), Operation.t(), map(), keyword()) :: map()
   def effective_tenant_contract(contract, %Operation{} = operation, context, opts \\ []) do
+    root = Keyword.get(opts, :graph_root_tenant)
+
     contract
     |> base_tenant_contract(operation, context, opts)
-    |> graph_child_tenant_columns(Keyword.get(opts, :graph_root_tenant), context)
+    |> graph_child_tenant_columns(root, context)
+    |> held_tenant_columns(root, context)
+  end
+
+  # Where a write has more than one tenant column, each with the values that it is held
+  # to, nil for none: those of its own table and, below a root, those of the root. What
+  # the write refers to is held to all of them (reference_tenants/6).
+  defp held_tenant_columns(contract, root, context) do
+    pin = contract.scope[:site_pin] || %{}
+    root = root || %{}
+    bound = context[:tenant_id]
+
+    held =
+      [
+        {get_in(contract.scope, [:tenant, :field]), bound && [bound]},
+        {contract.scope[:root_tenant_column], bound && [bound]},
+        {pin[:field], pin[:values]},
+        {root[:field], bound && [bound]},
+        {root[:site_field], root[:site_set]}
+      ]
+      |> Enum.filter(fn {field, _values} -> field_name?(field) end)
+      |> Enum.map(fn {field, values} -> {field_id(field), values} end)
+      |> Enum.uniq_by(&elem(&1, 0))
+
+    if match?([_, _ | _], held),
+      do: %{contract | scope: Map.put(contract.scope, :held, held)},
+      else: contract
   end
 
   # A graph child is checked on every column that names one of the root's
@@ -4641,19 +4836,24 @@ defmodule SelectoUpdato.PortableCommand do
            relation: relation,
            target_field: field_id(spec_value(references, :field))
          },
-         {:ok, scope} <-
-           foreign_key_guard_scope(operation, contract, spec, references, context) do
-      {:cont, {:ok, [Map.merge(guard, scope || %{}) | guards]}}
+         {:ok, tenants} <-
+           foreign_key_guard_scope(operation, contract, spec, references, context, guard) do
+      {:cont, {:ok, tenant_guards(guard, tenants) ++ guards}}
     else
       true -> {:cont, {:ok, guards}}
       {:error, error} -> {:halt, {:error, error}}
     end
   end
 
+  # One guard for each tenant column of the referenced table.
+  defp tenant_guards(guard, []), do: [guard]
+
+  defp tenant_guards(guard, tenants),
+    do: tenants |> Enum.map(&Map.merge(guard, &1)) |> Enum.reverse()
+
   defp association_guard_step(reference, operation, contract, context, guards) do
     case association_reference_guard(reference, operation, contract, context) do
-      {:ok, nil} -> {:cont, {:ok, guards}}
-      {:ok, guard} -> {:cont, {:ok, [guard | guards]}}
+      {:ok, own} -> {:cont, {:ok, Enum.reverse(own) ++ guards}}
       {:error, error} -> {:halt, {:error, error}}
     end
   end

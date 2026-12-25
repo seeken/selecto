@@ -1702,6 +1702,10 @@ referenced relation:
   `:invalid_domain` (`foreign_key_tenant_field_conflict`);
 - `nil`: the same as leaving it out.
 
+A field name that is not the tenant field that the domain declares for that relation
+contradicts it: a write that gives the key a value is `:invalid_domain`
+(`foreign_key_tenant_field_conflict`).
+
 Core validation rejects any other value (`invalid_foreign_key_tenant_field`)
 and a field name missing from a domain relation backed by the referenced table
 (the source or a schema whose `source_table` matches;
@@ -1710,6 +1714,16 @@ the consumer. When `tenant_field` is omitted, Selecto Updato derives it from
 the domain relations backed by the referenced table that declare
 `tenant_field`, and requires it to be declared for an input foreign key on a
 tenant-scoped write that it cannot resolve.
+
+Where the source has two tenant columns, its `tenant_field` and another
+`writes.scope.tenant.field`, a referenced relation that lists both in its `fields`
+is held to both, whichever of them `tenant_field` names: each column to the value
+of the column with the same name. A relation that lists one of them is held to that
+one. If one of the values is missing, the write is `:missing_tenant_scope`. The
+reference must name the primary key alone, and a relation whose tenant column has
+another name needs an association that pairs it, with `source_scope_key` and
+`target_scope_key`; otherwise the write is `:invalid_domain`
+(`foreign_key_tenant_scope_undeclared`).
 
 Selecto Updato guards the owner key of a direct to-one association in the same
 way, unless `constraints.foreign_keys` declares that field. The association's

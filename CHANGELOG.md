@@ -10,6 +10,21 @@
   refused with the reason `:unsupported_feature`. Before, the server refused it with error 1235.
 - Fixed: the category `:fulltext_index_missing` of an adapter reaches the caller. Before, it
   became `:database_error`.
+- Security, breaking: on a table with two tenant columns (`source.tenant_field` and another
+  one in `writes.scope.tenant.field`, such as a tenant and a site), a reference was checked
+  on one of them only. With `tenant_field: :site_id` and a scope on `tenant_id`, an order of
+  tenant 7 could name a customer of tenant 8 at the same site. This held for single writes,
+  batches, nested rows, actions and published writes, and where the foreign key named either
+  column. Now a referenced table that lists both columns is held to both, each with its own
+  value; one that lists a single one is held to that one. Where one of the values is missing,
+  the write is `:missing_tenant_scope`. Newly refused with `:invalid_domain`
+  (`foreign_key_tenant_scope_undeclared`): a reference by another key than the primary key of
+  such a table, and one whose tenant column is neither of the two. A right reference that
+  names the second column is accepted; it was refused. See
+  [constraints](docs/domain_schema_v1.md#constraints).
+- Breaking: a write is refused with `:foreign_key_tenant_field_conflict` where
+  `references.tenant_field` names another column than the tenant column that the domain
+  declares for the referenced table.
 - Added, breaking: an action with `confirmation: %{required: true}` is refused with
   `:action_needs_confirmation` until the host passes `confirmed: %{by: name, token: token}`
   with the token of a preview, and carried out only if its rows are still what the preview
