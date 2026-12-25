@@ -16,7 +16,12 @@ defmodule SelectoUpdato.Executor do
 
   def execute(%Operation{} = operation, %Selecto{} = selecto, opts) do
     with :ok <- SelectoUpdato.Confirmation.for_action(opts),
-         do: Selecto.Rule.Budget.with_scope(fn -> execute_scoped(operation, selecto, opts) end)
+         do:
+           Selecto.Rule.Budget.with_scope(fn ->
+             Selecto.Executor.with_call_limit(opts, fn ->
+               execute_scoped(operation, selecto, opts)
+             end)
+           end)
   end
 
   def execute(%Operation{}, _target, _opts) do
@@ -651,6 +656,12 @@ defmodule SelectoUpdato.Executor do
           opts |> Keyword.delete(:candidate_state_provider) |> Keyword.put(:context, context)
 
         GovernedWrite.execute(selecto, command, write_opts)
+      else
+        # The columns that the check needs may be missing for that reason.
+        error ->
+          if Selecto.Executor.out_of_time?(),
+            do: {:error, Selecto.Executor.call_timeout(opts)},
+            else: error
       end
     end
   end

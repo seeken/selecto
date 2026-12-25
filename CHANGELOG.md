@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: a caller's `:timeout` limits the whole call, for reads and for writes. Before, it did
+  not hold for the statement that an adapter sends first for the columns of a table. An
+  adapter gives such a statement `Selecto.Executor.call_limit_options/0`; those for MySQL and
+  MariaDB do.
 - Breaking, security: a write adapter names the kinds of reference checks that it makes in
   `reference_conditions`, such as `[insert: :stored, update: :stored]`. A write that needs
   another kind is refused with `:write_capability_missing`. Before, an adapter that reported

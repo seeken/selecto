@@ -80,6 +80,10 @@ defmodule Selecto.DB.Adapter do
     `:timeout` and the time is Selecto's default, the options also carry
     `selecto_default_timeout: true`, so an adapter can tell a deadline that was
     asked for from one that was not.
+  - A caller's `:timeout` limits the whole call. A statement that an adapter sends for
+    itself before the read or write, such as one for the columns of a table, takes
+    `Selecto.Executor.call_limit_options/0`: what is left of that time as `:timeout`,
+    or `[]` when the caller gave none.
   """
 
   @contract_version 1

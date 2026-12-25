@@ -25,7 +25,9 @@ defmodule SelectoUpdato.Multi do
   def run(multi, selecto, opts \\ [])
 
   def run(%__MODULE__{} = multi, %Selecto{} = selecto, opts) do
-    Selecto.Rule.Budget.with_scope(fn -> run_scoped(multi, selecto, opts) end)
+    Selecto.Rule.Budget.with_scope(fn ->
+      Selecto.Executor.with_call_limit(opts, fn -> run_scoped(multi, selecto, opts) end)
+    end)
   end
 
   def run(%__MODULE__{}, _target, _opts),
@@ -178,6 +180,11 @@ defmodule SelectoUpdato.Multi do
                compile_operations(members, selecto, compile_opts, false),
              {:ok, batch} <- Batch.new(commands) do
           GovernedWrite.execute(selecto, batch, Keyword.put(opts, :context, context))
+        else
+          error ->
+            if Selecto.Executor.out_of_time?(),
+              do: {:error, Selecto.Executor.call_timeout(opts)},
+              else: error
         end
     end
   end

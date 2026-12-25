@@ -50,7 +50,7 @@ defmodule Selecto.Write do
            :ok <- Authorization.check(command, opts),
            :ok <- preflight(adapter, connection, command, :execute_write, opts) do
         Selecto.Telemetry.write_dispatch(fn ->
-          adapter.execute_write(connection, command, opts)
+          Selecto.Executor.with_time_left(opts, &adapter.execute_write(connection, command, &1))
         end)
       end
     end)
@@ -111,7 +111,10 @@ defmodule Selecto.Write do
 
         Authorization.dispatch_prepared(prepare_fun, fn checked ->
           Selecto.Telemetry.write_dispatch(fn ->
-            adapter.execute_prepared_write(connection, checked, opts)
+            Selecto.Executor.with_time_left(
+              opts,
+              &adapter.execute_prepared_write(connection, checked, &1)
+            )
           end)
         end)
       end

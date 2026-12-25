@@ -1601,10 +1601,7 @@ defmodule Selecto.Executor do
 
   # The complexity check and task timeout of execute/2, for the other
   # execution entry points (metadata, count and projection sum).
-  defp guarded(selecto, opts, work),
-    do: within_public_limit(selecto, opts, &do_guarded(selecto, &1, work))
-
-  defp do_guarded(selecto, opts, work) do
+  defp guarded(selecto, opts, work) do
     start_time = System.monotonic_time(:millisecond)
     query_id = query_id()
 
@@ -1759,18 +1756,109 @@ defmodule Selecto.Executor do
     end
   end
 
+  # Default 30 seconds, at most 5 minutes.
+  @default_timeout 30_000
+  @max_timeout 300_000
+  @task_deadline :selecto_executor_task_deadline
+
   # A read for a public caller ends at the time limit that the host, or else the adapter,
   # sets for them. A `:timeout` of the read itself counts instead. Whichever ends it, the
   # caller gets one code.
   defp within_public_limit(selecto, opts, read) do
     case public_read_timeout(selecto) do
       0 ->
-        read.(opts)
+        within_timeout(opts, read)
 
       timeout ->
         opts = if is_nil(opts[:timeout]), do: Keyword.put(opts, :timeout, timeout), else: opts
-        opts |> read.() |> public_timeout()
+        opts |> within_timeout(read) |> public_timeout()
     end
+  end
+
+  # A caller's `:timeout` is the limit of the whole call, so it starts before the
+  # statements that an adapter sends to prepare the read.
+  defp within_timeout(opts, read) do
+    start_time = System.monotonic_time(:millisecond)
+
+    with_call_limit(opts, fn ->
+      case typed(fn -> read.(opts) end) do
+        {:error, %Selecto.Error{type: :timeout_error}} = error ->
+          error
+
+        {:error, _reason} = error ->
+          if out_of_time?(),
+            do: timeout_result(effective_timeout(opts), nil, start_time),
+            else: error
+
+        result ->
+          result
+      end
+    end)
+  end
+
+  @doc false
+  # Runs one call of a caller whose `:timeout` limits all of it. Without a `:timeout`
+  # each statement has the limit of its own.
+  def with_call_limit(opts, work) do
+    if is_integer(opts[:timeout]) do
+      deadline = {System.monotonic_time(:millisecond) + effective_timeout(opts), :caller}
+
+      case Process.get(@task_deadline) do
+        {outer, _source} when outer <= elem(deadline, 0) -> work.()
+        _ -> with_execution_deadline(deadline, work)
+      end
+    else
+      work.()
+    end
+  end
+
+  @doc false
+  # The options of a statement that Selecto or an adapter sends for itself: what is left
+  # of the caller's `:timeout`, or nothing, and then the driver's default holds.
+  def call_limit_options do
+    case Process.get(@task_deadline) do
+      {_deadline, :caller} = deadline -> deadline_options(deadline)
+      _default_or_none -> []
+    end
+  end
+
+  @doc false
+  def out_of_time? do
+    case Process.get(@task_deadline) do
+      {deadline, :caller} -> System.monotonic_time(:millisecond) >= deadline
+      _default_or_none -> false
+    end
+  end
+
+  @doc false
+  # Hands a write what is left of the call. The adapter enforces it from there.
+  def with_time_left(opts, write) do
+    cond do
+      not is_integer(opts[:timeout]) ->
+        write.(opts)
+
+      out_of_time?() ->
+        {:error, call_timeout(opts)}
+
+      true ->
+        opts = Keyword.merge(opts, call_limit_options())
+        previous = Process.delete(@task_deadline)
+
+        try do
+          write.(opts)
+        after
+          if previous, do: Process.put(@task_deadline, previous)
+        end
+    end
+  end
+
+  @doc false
+  def call_timeout(opts) do
+    timeout = effective_timeout(opts)
+
+    Selecto.Error.timeout_error("The call exceeded its timeout of #{timeout}ms", %{
+      timeout: timeout
+    })
   end
 
   defp public_read_timeout(%{public_read: true} = selecto) do
@@ -1804,10 +1892,6 @@ defmodule Selecto.Executor do
 
   defp timed_out(error), do: error
 
-  # Default 30 seconds, at most 5 minutes.
-  @default_timeout 30_000
-  @max_timeout 300_000
-
   defp effective_timeout(opts), do: min(opts[:timeout] || @default_timeout, @max_timeout)
 
   # Whether the caller asked for this deadline (`:timeout`) or it is the
@@ -1819,7 +1903,6 @@ defmodule Selecto.Executor do
   # Time an adapter that enforces the deadline itself has to end a read and undo
   # it before its task is shut down.
   @adapter_grace 5_000
-  @task_deadline :selecto_executor_task_deadline
 
   # Run the execution work with timeout protection: in a supervised task that
   # is abandoned (shut down) when the timeout elapses. A task killed in a read
@@ -2232,7 +2315,7 @@ defmodule Selecto.Executor do
     Selecto.Telemetry.operation(:count, selecto, fn ->
       typed(fn ->
         Selecto.ReadClock.with_query_read(selecto, opts, fn prepared ->
-          do_execute_count_with_metadata(prepared, opts)
+          within_public_limit(prepared, opts, &do_execute_count_with_metadata(prepared, &1))
         end)
       end)
     end)
@@ -2263,7 +2346,11 @@ defmodule Selecto.Executor do
     Selecto.Telemetry.operation(:projection_sum, selecto, fn ->
       typed(fn ->
         Selecto.ReadClock.with_query_read(selecto, opts, fn prepared ->
-          do_execute_projection_sum_with_metadata(prepared, column, opts)
+          within_public_limit(
+            prepared,
+            opts,
+            &do_execute_projection_sum_with_metadata(prepared, column, &1)
+          )
         end)
       end)
     end)
@@ -2861,7 +2948,8 @@ defmodule Selecto.Executor do
     # any other stream are bounded by its stream options.
     opts =
       if public_read_timeout(selecto) > 0,
-        do: Keyword.put(opts, :selecto_public_read, true),
+        do:
+          opts |> Keyword.merge(call_limit_options()) |> Keyword.put(:selecto_public_read, true),
         else: opts
 
     execute_with_adapter_stream(

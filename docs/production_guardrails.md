@@ -131,6 +131,16 @@ A query that passed `Selecto.Tenant.require_read_boundary/2` can have a limit of
 `Selecto.configure!(domain, connection, public_read_timeout: 5_000)`. On MySQL and MariaDB that
 is the default, `0` switches it off, and running out of time is `:query_timeout`.
 
+These limits also end the wait for a server that does not answer, whose connection can be gone
+without an error. The pool then closes that connection and makes another one. On PostgreSQL
+`Selecto.execute/2` waits five seconds longer than its `timeout:`, which is 30 seconds by default,
+and returns `:timeout_error`. On MySQL and MariaDB it waits one second longer than its `timeout:`
+and returns the same error. Without a `timeout:` it returns `:connection_error` after 16 seconds
+there, under the driver's own 15 seconds.
+
+There a `timeout:` limits the whole call, also the statement that first asks for the columns of a
+table, and also a write: `SelectoUpdato.execute(operation, selecto, timeout: 5_000)`.
+
 The first call returns heuristic analysis or a complexity refusal; it does not
 install that particular `max_joins` policy on later calls. Enforce the host's
 chosen analysis result before dispatch or configure the core analyzer policy.
