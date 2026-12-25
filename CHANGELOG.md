@@ -36,8 +36,16 @@
 - Changed: a tenant is taken by a domain that reaches only tables shared by all tenants. It
   changes no row there, and still limits a nested query of a tenant's table. Before,
   `with_tenant(engine, 7)` raised, and a tenant given as a map was refused with
-  `:missing_tenant_scope`. A domain with a table that declares a tenant, or that has a field
-  of that name, is refused as before.
+  `:missing_tenant_scope`. It is refused as before unless the domain describes every table
+  that it names, join tables too, and nothing in it declares a tenant or a scope key or is
+  called like the tenant's column. The same holds for what the host adds to such a query.
+  Writes are refused as before without `writes.scope.shared`. See
+  [tenant scope](docs/tenant_scope.md#a-domain-of-shared-tables-only).
+- Security, breaking: a related filter on a shared root, with a tenant, is refused with
+  `:missing_tenant_scope` where it goes through a table that the domain does not describe, or
+  that has a field called like the tenant's and declares no `tenant_field`. Before, it matched
+  the rows of every tenant in such a join table. Add a schema for the table, with its
+  `tenant_field` if it has one.
 - Fixed: a date that is compared with an instant starts at the first of two midnights, where
   a clock change repeats that. In Havana, `{"ended", {:gte, "2025-11-02"}}` left out the first
   hour of the day. A value with a time of day is the later one, as before.

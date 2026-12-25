@@ -45,6 +45,7 @@ defmodule Selecto.Tenant.Scope do
     tenantless?: false,
     tenant_table?: false,
     unbindable?: false,
+    shared_only?: false,
     paired?: false
   ]
 
@@ -89,7 +90,8 @@ defmodule Selecto.Tenant.Scope do
       tenantless?:
         columns == [] and not explicit? and (is_nil(origin) or origin.tenantless?) and
           Tenant.tenantless?(query),
-      unbindable?: explicit? and Tenant.unbindable_tenant?(query)
+      unbindable?: explicit? and Tenant.unbindable_tenant?(query),
+      shared_only?: explicit? and Tenant.shared_tables_only?(query, elem(context, 0))
     }
 
     own = for {column, role} <- scope.columns, limit = limit(scope, column, role), do: limit

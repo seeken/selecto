@@ -13,6 +13,7 @@ defmodule Selecto.RelatedRowFilter do
   alias Selecto.Builder.{Association, ExactCompare, OwnerKey, Provenance, Sql}
   alias Selecto.Domain.Contract.Shared.Core, as: M
   alias Selecto.Domain.Redaction
+  alias Selecto.Domain.SharedTables
 
   @path ~r/\A[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\z/
 
@@ -538,7 +539,52 @@ defmodule Selecto.RelatedRowFilter do
       Enum.all?(
         [:dynamic_joins, :ctes, :lateral_joins, :unnest, :subselected],
         &(set[&1] in [nil, [], %{}])
+      ) and
+      Enum.all?(
+        filters,
+        &known_owners?(query.domain, &1, Selecto.Tenant.guarded_fields(query))
       )
+  end
+
+  # The tenant is carried to the relations that declare one. A table of the path that the
+  # domain does not describe, or that has a field called like the tenant's, may hold rows
+  # of any.
+  defp known_owners?(domain, {:related_exists, path}, tenant_fields),
+    do: known_path(domain, path!(path), tenant_fields) != :unknown
+
+  defp known_owners?(domain, {:related_exists, path, condition}, tenant_fields) do
+    case known_path(domain, path!(path), tenant_fields) do
+      :unknown -> false
+      target -> known_owners?(%{domain | source: target}, condition, tenant_fields)
+    end
+  end
+
+  defp known_owners?(domain, {op, filters}, tenant_fields)
+       when op in [:and, :or] and is_list(filters),
+       do: Enum.all?(filters, &known_owners?(domain, &1, tenant_fields))
+
+  defp known_owners?(domain, {:not, filter}, tenant_fields),
+    do: known_owners?(domain, filter, tenant_fields)
+
+  defp known_owners?(domain, {field, operand}, tenant_fields) do
+    [field | operand_references(operand, "")]
+    |> Enum.map(&(&1 |> path!() |> Enum.drop(-1)))
+    |> Enum.all?(&(known_path(domain, &1, tenant_fields) != :unknown))
+  end
+
+  defp known_owners?(_domain, _filter, _tenant_fields), do: false
+
+  # An unknown association is refused by name when the query is compiled.
+  defp known_path(domain, names, tenant_fields) do
+    Enum.reduce_while(names, M.map_value(domain, :source), fn name, relation ->
+      {_key, association, target} = hop!(domain, relation, name)
+
+      if SharedTables.known_owner?(domain, association, target, tenant_fields),
+        do: {:cont, target},
+        else: {:halt, :unknown}
+    end)
+  rescue
+    _unknown in Selecto.Error -> M.map_value(domain, :source)
   end
 
   defp closed_root_filter?({:related_exists, _}), do: true

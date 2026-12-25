@@ -255,12 +255,33 @@ Selecto.configure!(regions_domain, connection)
 |> Selecto.select(["account_id"])
 ```
 
+The domain has to describe every table on the way, join tables too. One that it does not
+describe, or that has a field called like the tenant's and declares no `tenant_field`, may
+hold the rows of any tenant, so the query is refused with `:missing_tenant_scope`.
+
 ### A domain of shared tables only
 
-`with_tenant/2` takes a tenant there too, so a host can treat every engine alike. It adds no
-condition, since there is nothing to limit, and a nested query of a tenant's table still needs
-that tenant. As soon as the domain has a table with a `tenant_field`, or with a field of the
-tenant's name that declares nothing, the tenant is refused: that table would be read without it.
+`with_tenant/2` takes a tenant there too, so a host can treat every engine alike. A read gets
+no condition, since there is nothing to limit, and every tenant sees the same rows. The domain
+has to show that its tables are shared. The tenant is refused with `:missing_tenant_scope`
+(`with_tenant(engine, id)` raises an `ArgumentError`) where the domain, one nested in its
+writes, or the one that the query was retargeted from
+
+- names a table that it does not describe: a join table, the table of a join with
+  `non_assoc: true`, or the schema of an association. Add a schema for each of them, with
+  its `tenant_field` if it belongs to a tenant;
+- declares a `tenant_field`, a tenant for its writes, a scope key on an association, or
+  `tenant_required`;
+- has a table with a field called `tenant_id` or like the tenant field of the context, in
+  small or capital letters.
+
+What the host adds to such a query is held to the same. It may join a table by name only if the
+domain describes it, and may not add a CTE written as SQL or a lateral join on a function. A
+nested query needs its tenant for a tenant's table, and its domain must describe every
+table that it names. A `raw_sql_filter`, a computed column or a function in an expression is
+the host's or the domain's own SQL, and is not looked into.
+
+A write with a tenant still needs `writes.scope.shared` on the domain.
 
 ### A root without a tenant field
 

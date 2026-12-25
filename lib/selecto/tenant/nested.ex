@@ -662,10 +662,20 @@ defmodule Selecto.Tenant.Nested do
   defp check!(_query, []), do: nil
 
   defp check!(query, limits) do
-    scopes = query |> operands() |> Enum.map(&Scope.of(&1, :all))
+    operands = operands(query)
+    scopes = Enum.map(operands, &Scope.of(&1, :all))
 
     for scope <- scopes, limit <- limits do
       with reason when reason != :ok <- Scope.verdict(scope, limit), do: refuse!(scope, reason)
+    end
+
+    # Around a query without a tenant column nothing else tells whose rows an unknown
+    # table holds.
+    if limit = Enum.find(limits, & &1.shared_only?) do
+      for {operand, scope} <- Enum.zip(operands, scopes),
+          scope.columns == [],
+          not Tenant.described?(operand),
+          do: refuse!(scope, {:undescribed, limit})
     end
 
     if match?([_one], scopes), do: hd(scopes)
@@ -814,6 +824,14 @@ defmodule Selecto.Tenant.Nested do
         {:missing_tenant_scope,
          "#{query} has no tenant, but it reads a relation that belongs to one " <>
            "(#{inspect(tenant_field)}); #{shared_root_advice(tenant_field)}"}
+
+      {:undescribed, limit} ->
+        [{column, _role} | _] = limit.columns
+
+        {:missing_tenant_scope,
+         "#{query} can read a table that its domain does not describe, or limits one by a scope " <>
+           "key, and #{around} has a tenant; add a schema for each table and join table, with " <>
+           "its tenant_field if it belongs to a tenant (#{inspect(column)})"}
 
       :unbindable ->
         [{column, _role} | _] = scope.columns

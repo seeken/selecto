@@ -49,6 +49,160 @@ defmodule Selecto.Domain.SharedTables do
     end
   end
 
+  @doc false
+  # Whether all tenants share every table that the domain, or one nested in it, names. A
+  # tenant or a scope key declared anywhere, a table that nothing describes, and a field
+  # called as one of `tenant_fields` each say that it may not be so.
+  @spec only?(term(), [String.t()]) :: boolean()
+  def only?(domain, tenant_fields) do
+    tenant_fields = Enum.map(tenant_fields, &String.downcase/1)
+
+    is_map(domain) and
+      Enum.all?(nested(domain, []), fn {domain, _path} ->
+        is_nil(declared_tenant(domain)) and all_known?(domain) and
+          Enum.all?(relations(domain), &(not named_as?(&1, tenant_fields)))
+      end)
+  end
+
+  @doc false
+  # Whether the domain describes every table that it names: the ones of its associations,
+  # with their join tables, and the ones of its joins. A scope key limits a table by a
+  # column that nothing declares to be its tenant, so its table counts as not described.
+  @spec described?(term()) :: boolean()
+  def described?(domain) do
+    is_map(domain) and
+      Enum.all?(nested(domain, []), fn {domain, _path} -> all_known?(domain) end)
+  end
+
+  @doc false
+  # Whether `table`, as a query writes it, is one that the domain describes. The join of an
+  # association takes the database schema from its relation; any other name is read in the
+  # one of the root (`own_name?`).
+  @spec describes?(term(), term(), boolean()) :: boolean()
+  def describes?(domain, table, own_name? \\ true) do
+    source = map(Core.map_value(domain, :source))
+    table = name(table)
+
+    not is_nil(table) and
+      Enum.any?(relations(domain), fn relation ->
+        table(relation, source) == table(%{source_table: table}, source) or
+          (not own_name? and name(bare(relation)) == table)
+      end)
+  end
+
+  @doc false
+  # Whether it is known of each table that `association` reads, its `target` and a join
+  # table, whose rows it has: a tenant's, or everyone's.
+  @spec known_owner?(term(), map(), map(), [String.t()]) :: boolean()
+  def known_owner?(domain, association, target, tenant_fields) do
+    source = map(Core.map_value(domain, :source))
+    through = Core.map_value(association, :through)
+    tenant_fields = Enum.map(tenant_fields, &String.downcase/1)
+
+    bridges =
+      if is_map(through) do
+        bridge = table(%{source_table: Core.map_value(through, :table)}, source)
+        Enum.filter(relations(domain), &(not is_nil(bridge) and table(&1, source) == bridge))
+      end
+
+    owned? = &(not is_nil(name(Core.map_value(&1, :tenant_field))))
+
+    bridges != [] and
+      Enum.all?([target | bridges || []], &(owned?.(&1) or not named_as?(&1, tenant_fields))) and
+      (owned?.(target) or not scope_key?(association))
+  end
+
+  defp declared_tenant(domain) do
+    asked = fn key -> Core.map_value(domain, key) not in [nil, false, 0] end
+
+    cond do
+      Enum.any?([:tenant_required, :require_tenant], asked) ->
+        :required
+
+      Enum.any?(scopes(domain), fn {_section, scope} ->
+        Core.map_value(scope, :tenant) not in [nil, false]
+      end) ->
+        :writes
+
+      true ->
+        Enum.find_value(tenant_columns(domain), fn {_table, field, _place} -> name(field) end)
+    end
+  end
+
+  defp relations(domain) do
+    [
+      map(Core.map_value(domain, :source))
+      | for({_id, schema} <- entries(domain, :schemas), do: map(schema))
+    ]
+  end
+
+  defp named_as?(relation, tenant_fields) do
+    columns = for {column, _spec} <- entries(relation, :columns), do: column
+
+    Enum.any?(
+      List.wrap(Core.map_value(relation, :fields)) ++ columns,
+      &(String.downcase(to_string(&1)) in tenant_fields)
+    )
+  end
+
+  defp all_known?(domain) do
+    schemas = for {id, _schema} <- entries(domain, :schemas), do: to_string(id)
+    relations = relations(domain)
+
+    Enum.all?(relations, &(not is_nil(name(WriteContract.relation_name(&1))))) and
+      Enum.all?(relations, fn relation ->
+        relation
+        |> entries(:associations)
+        |> Enum.all?(fn {_name, association} -> known?(association, domain, schemas) end)
+      end) and joins_known?(domain, domain)
+  end
+
+  defp known?(association, domain, schemas) when is_map(association) do
+    through = Core.map_value(association, :through)
+
+    tables =
+      [
+        Core.map_value(association, :join_through),
+        Core.map_value(association, :table),
+        if(is_map(through), do: Core.map_value(through, :table) || :none)
+      ]
+
+    not scope_key?(association) and
+      (is_list(through) or to_string(Core.map_value(association, :queryable)) in schemas) and
+      Enum.all?(tables, &(is_nil(&1) or describes?(domain, ecto_table(&1))))
+  end
+
+  defp known?(_association, _domain, _schemas), do: false
+
+  defp scope_key?(association) do
+    through = map(Core.map_value(association, :through))
+
+    Enum.any?(
+      [:source_scope_key, :through_scope_key, :target_scope_key],
+      &(not is_nil(Core.map_value(association, &1)) or not is_nil(Core.map_value(through, &1)))
+    )
+  end
+
+  # An Ecto association may name its join table by the schema module.
+  defp ecto_table(table) do
+    if is_atom(table) and Code.ensure_loaded?(table) and
+         function_exported?(table, :__schema__, 1),
+       do: table.__schema__(:source),
+       else: table
+  end
+
+  # A join without an association names its table itself, at any depth.
+  defp joins_known?(joined, domain) do
+    joined
+    |> entries(:joins)
+    |> Enum.all?(fn {id, join} ->
+      not is_map(join) or
+        ((Core.map_value(join, :non_assoc) != true or
+            describes?(domain, Core.map_value(join, :source) || id)) and
+           joins_known?(join, domain))
+    end)
+  end
+
   defp mark(marks, table) do
     marks[table] ||
       Enum.find_value(marks, fn {marked, mark} ->

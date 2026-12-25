@@ -38,6 +38,8 @@ defmodule Selecto.Tenant do
   positive-tenant-conjunct rule.
   """
 
+  alias Selecto.Domain.SharedTables
+
   @default_tenant_field "tenant_id"
   @default_namespace "tenant"
   @max_decimal_exponent 1_000
@@ -59,9 +61,10 @@ defmodule Selecto.Tenant do
   structured prefix/advanced context while preserving existing obligations. A domain
   with `writes.scope.shared` has no such field: its tenant is that of `tenant_id`
   columns in nested rows. For another column give `%{tenant_id: id, tenant_field: field}`.
-  A domain that declares no tenant column on any of its tables takes a tenant too. Its
-  reads are the same with it as without. It is refused if one of the tables has a field
-  with the name of the tenant column, for only the domain can say what that field is.
+  A domain of shared tables only takes a tenant too. Its reads are the same with it as
+  without. The tenant is refused where the domain names a table that it does not
+  describe, declares a tenant or a scope key anywhere, or has a field called like the
+  tenant column, for only the domain can say whose rows those are.
   """
   @spec with_tenant(
           Selecto.Types.t(),
@@ -630,6 +633,11 @@ defmodule Selecto.Tenant do
   def context_field(selecto), do: tenant_field(selecto, [])
 
   @doc false
+  # The names that a tenant's column may have for the query.
+  @spec guarded_fields(Selecto.Types.t()) :: [String.t()]
+  def guarded_fields(selecto), do: Enum.uniq([@default_tenant_field, context_field(selecto)])
+
+  @doc false
   # The tenant id attached to the query, whether or not its root can bind it.
   @spec attached_tenant_id(Selecto.Types.t()) :: term() | nil
   def attached_tenant_id(selecto) do
@@ -782,25 +790,74 @@ defmodule Selecto.Tenant do
   # root), or a context naming another column.
   @spec unbindable_tenant?(Selecto.Types.t()) :: boolean()
   def unbindable_tenant?(selecto) do
+    tenant_without_column?(selecto) and
+      not shared_tables_only?(selecto, tenant_field(selecto, []))
+  end
+
+  # What a read of shared tables may leave out, a write may not: only the mark
+  # `writes.scope.shared` says that a tenant writes for all of them.
+  defp unbindable_tenant?(selecto, :write),
+    do: tenant_without_column?(selecto) and not shared_table?(selecto.domain)
+
+  defp unbindable_tenant?(selecto, _access), do: unbindable_tenant?(selecto)
+
+  defp tenant_without_column?(selecto) do
     context = tenant(selecto) || %{}
 
     defined_scalar?(Map.get(context, :tenant_id)) and engine_filters(selecto) == [] and
-      not shared_tables_only?(selecto, tenant_field(selecto, [])) and
       not Selecto.RelatedRowFilter.shared_root_bound?(selecto)
   end
 
-  # Whether a tenant has nothing to limit: all tables of the domain, and of the one it
-  # was retargeted from, are shared. A table with a field that is named as the tenant's
-  # column may be a tenant's table that does not say so.
-  defp shared_tables_only?(selecto, field) do
+  @doc false
+  # Whether a tenant has nothing to limit: every table that the domain, or the one it was
+  # retargeted from, can reach is described there and shared by all tenants. A table with a
+  # field called as the tenant's column may be a tenant's that does not say so. What the
+  # host added by the name of a table or as SQL has to be known as well.
+  @spec shared_tables_only?(Selecto.Types.t(), String.t()) :: boolean()
+  def shared_tables_only?(selecto, field) do
     origin = retarget_origin(selecto)
-    domain = Selecto.domain(selecto)
-    schemas = lenient_get(domain, :schemas) || %{}
 
-    tenantless?(selecto) and not declares?(lenient_get(domain, :source), field) and
-      not Enum.any?(schemas, fn {_name, schema} -> declares?(schema, field) end) and
+    tenantless?(selecto) and
+      SharedTables.only?(Selecto.domain(selecto), Enum.uniq([@default_tenant_field, field])) and
+      known_additions?(selecto) and
       (is_nil(origin) or shared_tables_only?(origin, field))
   end
+
+  @doc false
+  # Whether everything that the query can read is described by its domain, or is a query
+  # that is held to the tenant by itself (Selecto.Tenant.Nested).
+  @spec described?(Selecto.Types.t()) :: boolean()
+  def described?(selecto) do
+    origin = retarget_origin(selecto)
+
+    SharedTables.described?(Selecto.domain(selecto)) and known_additions?(selecto) and
+      (is_nil(origin) or described?(origin))
+  end
+
+  defp known_additions?(selecto) do
+    set = Map.get(selecto, :set) || %{}
+    ctes = List.wrap(set[:ctes])
+
+    Enum.all?(ctes, &is_map/1) and
+      Enum.all?(set[:dynamic_joins] || %{}, &known_join?(&1, selecto, ctes)) and
+      Enum.all?(List.wrap(set[:lateral_joins]), &known_lateral?/1)
+  end
+
+  defp known_join?({_id, %{join_type: :subquery}}, _selecto, _ctes), do: true
+
+  defp known_join?({_id, %{source: source} = join}, selecto, ctes) do
+    Enum.any?(ctes, &(to_string(Map.get(&1, :name)) == to_string(source))) or
+      SharedTables.describes?(Selecto.domain(selecto), source, join[:is_custom] == true)
+  end
+
+  defp known_join?(_join, _selecto, _ctes), do: false
+
+  # A function may read any table. The others take a value of the row apart.
+  defp known_lateral?(%{table_function: {kind, _name, _args}})
+       when kind in [:function, :udf_table],
+       do: false
+
+  defp known_lateral?(_lateral), do: true
 
   defp shared_table?(domain), do: Selecto.Domain.WriteScope.shared(domain) == {:ok, true}
 
@@ -1420,8 +1477,7 @@ defmodule Selecto.Tenant do
     tenant_id = map_get(tenant_context, :tenant_id)
 
     cond do
-      not is_nil(tenant_id) and unbindable_tenant?(selecto) and
-          not (opts[:access] == :write and shared_table?(selecto.domain)) ->
+      not is_nil(tenant_id) and unbindable_tenant?(selecto, opts[:access]) ->
         {:invalid, "not bindable to the query root", %{code: :missing_tenant_scope}}
 
       has_prefix and is_nil(tenant_id) and required_values == [] ->
