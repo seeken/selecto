@@ -335,14 +335,18 @@ defmodule SelectoUpdato.RuleValidation do
   end
 
   defp storage_options(operation, contract, opts) do
-    fields =
-      StorageDependencies.fields(
-        rules_for_fields(contract),
-        operation,
-        Map.keys(Keyword.get(opts, :rule_candidate_types, %{}))
+    rules = rules_for_fields(contract)
+    all_fields = Map.keys(Keyword.get(opts, :rule_candidate_types, %{}))
+    fields = StorageDependencies.fields(rules, operation, all_fields)
+
+    opts =
+      opts
+      |> Keyword.put(:rule_candidate_dependency_fields, fields)
+      |> Keyword.put(
+        :rule_candidate_required_fields,
+        StorageDependencies.fields(required_rules(rules), operation, all_fields)
       )
 
-    opts = Keyword.put(opts, :rule_candidate_dependency_fields, fields)
     if fields == [], do: Keyword.put(opts, :native_rule_candidate?, false), else: opts
   end
 
@@ -453,6 +457,32 @@ defmodule SelectoUpdato.RuleValidation do
     |> Enum.map(fn {id, binding} -> %{binding_id: id, stage: binding.stage} end)
   end
 
+  # A sync that deletes the missing children finds them in the database, in the
+  # statement that deletes them: no rule sees their rows.
+  @doc false
+  @spec ensure_unread_deletes(WriteContract.t(), [term()]) :: :ok | {:error, Error.t()}
+  def ensure_unread_deletes(%WriteContract{} = contract, path) do
+    required =
+      for {id, %{enforcement: "required"} = binding} <- contract.rules.bindings,
+          binding.stage != "action_input" and Selection.applies?(binding, :delete),
+          do: id
+
+    if required == [] do
+      :ok
+    else
+      {:error,
+       Error.new(
+         :validation,
+         "a required data rule for deletes cannot read the children that a sync deletes",
+         details: %{
+           code: :required_data_rule_pending,
+           bindings: Enum.sort(required),
+           path: path
+         }
+       )}
+    end
+  end
+
   defp bulk_selection?(%SelectoUpdato.Operation{expected_cardinality: {:exactly, 1}}), do: false
   defp bulk_selection?(%SelectoUpdato.Operation{expected_cardinality: nil}), do: false
   defp bulk_selection?(%SelectoUpdato.Operation{}), do: true
@@ -548,17 +578,19 @@ defmodule SelectoUpdato.RuleValidation do
     # insert or to update it still follows the rules of an upsert.
     rule_operation = Keyword.fetch!(opts, :collection_rule_operation)
 
-    opts =
-      Keyword.put(
-        opts,
-        :rule_candidate_dependency_fields,
-        StorageDependencies.collection_fields(
-          rules,
-          rule_operation,
-          relationship,
-          Map.keys(Keyword.get(opts, :collection_field_types, %{}))
-        )
+    dependencies = fn rules ->
+      StorageDependencies.collection_fields(
+        rules,
+        rule_operation,
+        relationship,
+        Map.keys(Keyword.get(opts, :collection_field_types, %{}))
       )
+    end
+
+    opts =
+      opts
+      |> Keyword.put(:rule_candidate_dependency_fields, dependencies.(rules))
+      |> Keyword.put(:rule_candidate_required_fields, dependencies.(required_rules(rules)))
 
     opts =
       if StorageDependencies.storage?(rules, rule_operation),
@@ -574,6 +606,7 @@ defmodule SelectoUpdato.RuleValidation do
 
       with input <- Evaluator.evaluate(rules, :input, input_values, operation: rule_operation),
            {:ok, input_values} <- accept_nested(input, path),
+           :ok <- require_children_only(Keyword.fetch!(opts, :rule_candidate_required_fields)),
            {:ok, candidate_rows, source} <-
              complete_candidate(
                rules,
@@ -774,8 +807,32 @@ defmodule SelectoUpdato.RuleValidation do
          )}
 
       _ ->
-        {:ok, values}
+        require_known_values(values, Keyword.get(opts, :rule_candidate_required_fields, []))
     end
+  end
+
+  # The adapter does not give the row as it will be stored. The stored row of an
+  # update has values that the write does not name, and an insert may get defaults, so
+  # a required rule that reads such a field cannot be judged.
+  defp require_known_values(values, required) do
+    case required -- Enum.map(Map.keys(values), &to_string/1) do
+      [] -> {:ok, values}
+      unknown -> unknown_values(unknown)
+    end
+  end
+
+  # A collection rule sees the children only, not the fields of their parent.
+  defp require_children_only(:unavailable), do: unknown_values([])
+  defp require_children_only(_fields), do: :ok
+
+  defp unknown_values(fields) do
+    {:error,
+     Error.new(
+       :validation,
+       "a required data rule reads a field that the write does not give, " <>
+         "and the adapter cannot read it",
+       details: %{code: :required_data_rule_pending, fields: fields}
+     )}
   end
 
   defp raw_candidate_values(operation, submitted, opts) when operation in [:update, :upsert] do
@@ -877,6 +934,9 @@ defmodule SelectoUpdato.RuleValidation do
         compiled: nil
     }
   end
+
+  defp required_rules(%Contract{} = rules),
+    do: select_rule_bindings(rules, &(&1.enforcement == "required"))
 
   defp first_subject_segment(%{subject: %{path: [segment | _]}}), do: to_string(segment)
   defp first_subject_segment(_binding), do: nil

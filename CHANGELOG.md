@@ -8,6 +8,24 @@
   and MariaDB cannot convert between zones and refuse such a date in a zone other than
   UTC with `:unsupported_feature`. Whole `days_between` and durations between two instants
   or two local times are as before.
+- Security, breaking: a write is refused with `:required_data_rule_pending` when a required
+  data rule or its condition reads a field that the write does not give and that the adapter
+  cannot read. Before, the rule was left out, or judged without the value, and the write
+  could be stored: with a rule `quantity > 0` that holds while `note` is `"open"`, an update
+  of the quantity alone stored -1 in an open row.
+
+  | write | where | before | now |
+  | --- | --- | --- | --- |
+  | an insert, also nested, that leaves out a field that a rule reads | DuckDB, MySQL, MariaDB, and compiling without a database | judged without the value | refused, as on PostgreSQL and SQLite if the field has a default |
+  | a nested update that leaves out such a field | DuckDB | judged without the stored value | refused |
+  | a sync that deletes missing children (`delete_missing`) under a rule for deletes | all databases | the rule was left out | refused |
+  | a write under a rule about a collection with a condition on the parent | DuckDB; all databases when no children remain | the rule was left out | refused |
+  | a single update under a rule for updates | DuckDB, MySQL, MariaDB | refused with `:upsert_rule_strategy_unsupported` | refused with `:required_data_rule_pending` |
+
+  To migrate, give each field that the rules read, also as `nil`. For such a sync, take
+  `delete` out of the operations of the rule. Advisory rules and rules for other operations
+  hold up none of these writes. See
+  [the domain schema](docs/domain_schema_v1.md#rules-that-read-other-fields).
 - Fixed: `Selecto.Error.known_codes/0` lists all runtime error codes, so
   `Selecto.Error.normalize/1` keeps them as atoms instead of turning them into strings.
 - Fixed: equal queries with a related-row filter (`Selecto.Expr.related_exists/2`) have

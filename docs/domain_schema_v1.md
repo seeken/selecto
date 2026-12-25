@@ -1285,6 +1285,26 @@ checked; it is never left out. This includes, with `required_data_rule_pending`:
 - an `input` normalizer that changes the conflict target of a nested upsert, when a
   stored child has the submitted key. Submit such a key in its normalized form.
 
+### Rules that read other fields
+
+A `candidate` rule applies to the row as it is stored, so it and its condition may read a
+field that the write does not name. A write is refused with `required_data_rule_pending`
+when a required rule reads a field whose value is not known. PostgreSQL and SQLite read
+the stored row of an update in the transaction of the write. DuckDB, MySQL and MariaDB do
+not:
+
+| write | PostgreSQL, SQLite | DuckDB, MySQL, MariaDB |
+| --- | --- | --- |
+| insert | give each field that the rules read, unless it has no default: then it is null | give each field that the rules read, also as null |
+| single update | checked | refused when a rule for updates applies |
+| nested update | checked | give each field that the rules read, as a value (DuckDB; the others have no nested writes) |
+| delete | refused with `delete_rule_strategy_unsupported` when a rule for deletes applies | the same |
+| sync that deletes missing children | refused when a required rule for deletes applies to them | the same |
+
+A rule about a collection reads the children only. With a condition on a field of the
+parent it is refused in the same way. Rules of the `input` stage read the submitted
+values only.
+
 ### Candidate rules for nested writes
 
 A `candidate` binding whose subject begins with a writable relationship path

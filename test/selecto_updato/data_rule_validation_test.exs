@@ -380,12 +380,21 @@ defmodule SelectoUpdato.DataRuleValidationTest do
       |> SelectoUpdato.new()
       |> SelectoUpdato.insert(%{quantity: 2, reference: "AB12", kind: "coupon"})
 
+    # The database may have a default for the field that is not given.
+    assert {:error,
+            %SelectoUpdato.Error{
+              details: %{code: :required_data_rule_pending, fields: ["discount_code"]}
+            }} = PortableCommand.compile_internal(invalid)
+
+    given = put_in(domain, [:rules, :definitions, :discount_code, :test, :op], "text.nonblank")
+    blank = %{quantity: 2, reference: "AB12", kind: "coupon", discount_code: " "}
+
     assert {:error, %SelectoUpdato.Error{details: %{code: :data_rule_failed, outcomes: outcomes}}} =
-             PortableCommand.compile_internal(invalid)
+             PortableCommand.compile_internal(%Operation{invalid | domain: given, attrs: blank})
 
-    assert Enum.any?(outcomes, &(&1.code == :required and &1.path == ["discount_code"]))
+    assert Enum.any?(outcomes, &(&1.path == ["discount_code"]))
 
-    standard = %Operation{invalid | attrs: %{quantity: 2, reference: "AB12", kind: "standard"}}
+    standard = %Operation{invalid | domain: given, attrs: %{blank | kind: "standard"}}
     assert {:ok, %Command{}, _context} = PortableCommand.compile_internal(standard)
   end
 

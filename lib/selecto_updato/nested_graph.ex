@@ -502,6 +502,7 @@ defmodule SelectoUpdato.NestedGraph do
            ),
          :ok <- validate_child_operations(spec, rows, path),
          :ok <- validate_delete_missing_policy(spec, delete_missing?, path),
+         :ok <- unread_deletes(child_contract, delete_missing?, path),
          {:ok, deleted_scope} <-
            PortableCommand.bind_filter_times(collection_scope, scope, opts),
          {:ok, sync_predicate} <-
@@ -1381,6 +1382,11 @@ defmodule SelectoUpdato.NestedGraph do
        )}
     end
   end
+
+  defp unread_deletes(_child_contract, false, _path), do: :ok
+
+  defp unread_deletes(child_contract, true, path),
+    do: SelectoUpdato.RuleValidation.ensure_unread_deletes(child_contract, path)
 
   # A read-only child source is refused before its rows are read, compiled or
   # cleaned up; the relationship policy has already answered first.

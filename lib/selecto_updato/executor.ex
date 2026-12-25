@@ -622,12 +622,7 @@ defmodule SelectoUpdato.Executor do
 
   defp execute_unprepared(operation, known, selecto, compile_opts, opts) do
     if PortableCommand.requires_prepared_record_state?(operation, known) do
-      {:error,
-       Error.new(
-         :unsupported_operation,
-         "required upsert data rules need an adapter-owned protected branch strategy",
-         details: %{code: :upsert_rule_strategy_unsupported}
-       )}
+      unread_row(operation)
     else
       with {:ok, command, context} <-
              PortableCommand.compile_internal(operation, compile_opts, known) do
@@ -637,6 +632,25 @@ defmodule SelectoUpdato.Executor do
         GovernedWrite.execute(selecto, command, write_opts)
       end
     end
+  end
+
+  # The adapter cannot read the stored row that this write has to be checked against.
+  defp unread_row(%Operation{type: :update, row_revision: nil}) do
+    {:error,
+     Error.new(
+       :unsupported_operation,
+       "a data rule applies to the stored row, and the adapter cannot read it",
+       details: %{code: :required_data_rule_pending}
+     )}
+  end
+
+  defp unread_row(_operation) do
+    {:error,
+     Error.new(
+       :unsupported_operation,
+       "required upsert data rules need an adapter-owned protected branch strategy",
+       details: %{code: :upsert_rule_strategy_unsupported}
+     )}
   end
 
   # The tenants and trusted filters that bind a write's root, for `tenant_required`.
