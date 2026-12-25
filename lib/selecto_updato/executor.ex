@@ -15,6 +15,8 @@ defmodule SelectoUpdato.Executor do
   def execute(operation, selecto, opts \\ [])
 
   def execute(%Operation{} = operation, %Selecto{} = selecto, opts) do
+    opts = Operation.with_timeout(opts, [operation])
+
     with :ok <- SelectoUpdato.Confirmation.for_action(opts),
          do:
            Selecto.Rule.Budget.with_scope(fn ->

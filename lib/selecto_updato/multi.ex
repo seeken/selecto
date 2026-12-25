@@ -25,6 +25,8 @@ defmodule SelectoUpdato.Multi do
   def run(multi, selecto, opts \\ [])
 
   def run(%__MODULE__{} = multi, %Selecto{} = selecto, opts) do
+    opts = Operation.with_timeout(opts, Enum.map(multi.operations, &elem(&1, 1)))
+
     Selecto.Rule.Budget.with_scope(fn ->
       Selecto.Executor.with_call_limit(opts, fn -> run_scoped(multi, selecto, opts) end)
     end)

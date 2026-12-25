@@ -78,6 +78,15 @@ defmodule SelectoUpdato.Operation do
     }
   end
 
+  @doc false
+  # The `:timeout` that the operations were made with, where the call gives none. The
+  # shortest counts for several, which are written in one transaction.
+  def with_timeout(opts, operations) do
+    timeouts = for %__MODULE__{opts: own} <- operations, timeout = own[:timeout], do: timeout
+
+    if timeouts == [], do: opts, else: Keyword.put_new(opts, :timeout, Enum.min(timeouts))
+  end
+
   @doc """
   Add a filter condition to the operation.
   """
