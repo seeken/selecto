@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The JSON Schema of a published domain knows `through` and `conditions` of an association.
 - Fixed, breaking: `hours_between` and `fractional_days_between` count from and to a date
   in the effective zone: that of the query, else the host's, else the session's. The day
   of a clock change has 23 or 25 hours in America/Denver; before, it had 24. SQLite, MySQL

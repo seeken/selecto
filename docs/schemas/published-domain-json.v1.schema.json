@@ -608,6 +608,19 @@
         "target_scope_key": {
           "description": "Target-side scope key paired with `source_scope_key`.",
           "$ref": "#/$defs/nonEmptyString"
+        },
+        "through": {
+          "description": "The join table between this relation and the target. If the target has a tenant_field, this relation needs one too, and the join table names all three scope keys. Not together with `ownership` or `conditions`.",
+          "$ref": "#/$defs/through"
+        },
+        "conditions": {
+          "description": "Further comparisons of the join, all of which must hold.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/condition"
+          }
         }
       },
       "required": [
@@ -616,6 +629,101 @@
         "owner_key",
         "related_key"
       ]
+    },
+    "through": {
+      "description": "A join table: one row links a row of this relation to a row of the target.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "table": {
+          "description": "The join table, spelled like `source_table`.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "not": {
+            "pattern": "^[Pp][Gg]_"
+          }
+        },
+        "owner_key": {
+          "description": "Column of the join table that holds the association's owner_key.",
+          "$ref": "#/$defs/identifier"
+        },
+        "related_key": {
+          "description": "Column of the join table that holds the association's related_key.",
+          "$ref": "#/$defs/identifier"
+        },
+        "source_scope_key": {
+          "description": "Scope column of this relation: its tenant_field.",
+          "$ref": "#/$defs/identifier"
+        },
+        "through_scope_key": {
+          "description": "Scope column of the join table: its tenant column.",
+          "$ref": "#/$defs/identifier"
+        },
+        "target_scope_key": {
+          "description": "Scope column of the target: its tenant_field.",
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "required": [
+        "table",
+        "owner_key",
+        "related_key"
+      ]
+    },
+    "condition": {
+      "description": "One comparison between a column of this relation (`left`) and a column of the target (`right`).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "description": "Column of this relation.",
+          "$ref": "#/$defs/identifier"
+        },
+        "op": {
+          "description": "The comparison.",
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "lte",
+            "gt",
+            "gte"
+          ]
+        },
+        "right": {
+          "description": "Column of the target.",
+          "$ref": "#/$defs/identifier"
+        },
+        "open": {
+          "description": "For lt, lte, gt and gte only: true also matches where the right column is null.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "left",
+        "op",
+        "right"
+      ],
+      "if": {
+        "properties": {
+          "open": true
+        },
+        "required": [
+          "open"
+        ]
+      },
+      "then": {
+        "properties": {
+          "op": {
+            "enum": [
+              "lt",
+              "lte",
+              "gt",
+              "gte"
+            ]
+          }
+        }
+      }
     },
     "fieldInequality": {
       "description": "`[\"ne\", [\"field\", other]]`: differs from a field of the same row. Both are stored columns of the target relation, not computed ones.",
