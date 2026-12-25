@@ -80,6 +80,30 @@ defmodule Selecto.PublicReadTimeoutTest do
     assert_raise NimbleOptions.ValidationError, fn -> engine(Limited, public_read_timeout: -1) end
   end
 
+  test "a retargeted public read keeps the limit" do
+    domain =
+      @domain
+      |> put_in([:source, :associations], %{
+        tags: %{queryable: :tags, field: :tags, owner_key: :id, related_key: :id}
+      })
+      |> put_in([:schemas, :tags], %{@domain.source | source_table: "tags"})
+      |> put_in([:joins, :tags], %{name: "tags", type: :left})
+
+    for {opts, limit} <- [{[], 5_000}, {[public_read_timeout: 200], 200}] do
+      query =
+        domain
+        |> Selecto.configure!(
+          Selecto.Runtime.Context.new(Limited, {self(), @rows}),
+          [adapter: Limited] ++ opts
+        )
+        |> public()
+        |> Selecto.retarget("tags")
+        |> Selecto.select(["id"])
+
+      assert timeout(query) == limit
+    end
+  end
+
   test "a public read that ran out of time has one code" do
     canceled =
       {:error, Selecto.Error.query_error("canceled", nil, [], %{category: :query_canceled})}

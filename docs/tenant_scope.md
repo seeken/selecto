@@ -259,6 +259,17 @@ The domain has to describe every table on the way, join tables too. One that it 
 describe, or that has a field called like the tenant's and declares no `tenant_field`, may
 hold the rows of any tenant, so the query is refused with `:missing_tenant_scope`.
 
+### Join tables
+
+A join table (`through`, `join_through`) that the domain does not describe says nothing about
+whose rows it has. Reached from a row of a tenant, it is read for that row. Reached from a
+table without a `tenant_field`, it could link to the rows of any tenant, so a query with a
+tenant, one nested in it, and a public read (`require_read_boundary/2`) are refused with
+`:missing_tenant_scope`. This holds at any depth, for joins, related filters, collections,
+aggregates and retargets. Add a schema for the join table: with its `tenant_field` it is held
+to the tenant, without one it counts as shared by all tenants. Host code without a tenant
+reads every row, as it does elsewhere.
+
 ### A domain of shared tables only
 
 `with_tenant/2` takes a tenant there too, so a host can treat every engine alike. A read gets

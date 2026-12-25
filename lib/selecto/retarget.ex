@@ -93,9 +93,11 @@ defmodule Selecto.Retarget do
       |> Selecto.configure!(selecto.runtime, configure_options(selecto))
       |> carry_tenant_scope!(selecto, plan)
 
+    # A public read stays one: its limits and its time limit go with it.
     retargeted = %{
       retargeted
-      | set: Map.merge(retargeted.set, Map.take(selecto.set, [:as_of, :as_of_input, :timezone]))
+      | public_read: selecto.public_read,
+        set: Map.merge(retargeted.set, Map.take(selecto.set, [:as_of, :as_of_input, :timezone]))
     }
 
     put_in(retargeted.set[:retarget_state], %{
@@ -757,7 +759,9 @@ defmodule Selecto.Retarget do
 
   defp configure_options(selecto) do
     policy = selecto.policy || %Selecto.Policy{}
-    [adapter: selecto.adapter, mode: policy.mode, domain_sql: policy.domain_sql]
+
+    [adapter: selecto.adapter, mode: policy.mode, domain_sql: policy.domain_sql] ++
+      Keyword.take(Map.to_list(selecto.config), [:public_read_timeout])
   end
 
   ## Tenant scope

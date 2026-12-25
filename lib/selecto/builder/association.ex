@@ -56,8 +56,21 @@ defmodule Selecto.Builder.Association do
         carried(selecto, value(association, :carry_tenant_field), target_alias) ++
         policies(selecto, target_alias, value(association, :where, %{}), relations[:target])
 
+    # After the target's own limits, which say more where they refuse.
+    :ok = described_bridge!(selecto, value(association, :through), relations[:source])
+
     Enum.intersperse(conditions, " AND ")
   end
+
+  defp described_bridge!(selecto, through, source) when is_map(through) do
+    table = value(through, :table)
+
+    if ExactCompare.bridge_relations(selecto.domain, table) == [],
+      do: Nested.ensure_described!(selecto, source, table),
+      else: :ok
+  end
+
+  defp described_bridge!(_selecto, _through, _source), do: :ok
 
   @doc false
   # MySQL turns an IN or EXISTS subquery in the ON of an outer join into a

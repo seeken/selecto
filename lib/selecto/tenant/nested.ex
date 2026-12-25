@@ -60,6 +60,7 @@ defmodule Selecto.Tenant.Nested do
     :root,
     nested?: false,
     shared_only?: false,
+    public?: false,
     enclosing: [],
     outside: []
   ]
@@ -146,7 +147,14 @@ defmodule Selecto.Tenant.Nested do
   defp enter(nil, query, _declared?) do
     shared_only? = Tenant.shared_only?(query)
     if shared_only?, do: ensure_shared_root!(query)
-    %__MODULE__{query: query, reader: query, root: 0, shared_only?: shared_only?}
+
+    %__MODULE__{
+      query: query,
+      reader: query,
+      root: 0,
+      shared_only?: shared_only?,
+      public?: query.public_read
+    }
   end
 
   defp enter(around, query, declared?) do
@@ -174,6 +182,7 @@ defmodule Selecto.Tenant.Nested do
           reader: query,
           scope: scope,
           shared_only?: around.shared_only?,
+          public?: around.public? or query.public_read,
           enclosing: enclosing,
           outside: if(operand?, do: around.outside, else: enclosing)
       }
@@ -435,6 +444,27 @@ defmodule Selecto.Tenant.Nested do
       true ->
         hop = %{source: source, target: target, root?: root?(query, source_alias)}
         reach!(frame, hop, own?)
+    end
+  end
+
+  @doc """
+  Refuses the join table `table`, which no schema of the domain describes, reached by
+  `query` from `source`. Where `source` has a tenant, a row of the join table is reached
+  from a row of that tenant. Where it has none, the join table may link it to the rows of
+  any tenant, so a query with a tenant and a public read are refused. Host code without a
+  tenant reads the rows of all.
+  """
+  @spec ensure_described!(Selecto.t(), map() | nil, String.t()) :: :ok
+  def ensure_described!(query, source, table) do
+    if is_map(source) and not is_nil(Scope.tenant_field(source)) do
+      :ok
+    else
+      frame = Process.get(@frame) || %__MODULE__{reader: query, public?: query.public_read}
+      reader = frame.reader
+
+      if frame.public? or frame.enclosing != [] or Scope.limited?(Scope.of(reader, :host)),
+        do: refuse!(Scope.of(reader, :all), {:undescribed_table, table}),
+        else: :ok
     end
   end
 
@@ -718,8 +748,9 @@ defmodule Selecto.Tenant.Nested do
         tenant_field: with([{column, _role} | _] <- scope.columns, do: column, else: (_ -> nil))
       })
 
-    if around == :statement or match?({:shared_only, _field}, reason),
-      do: Tenant.record_refusal(error)
+    if around == :statement or
+         match?({kind, _} when kind in [:shared_only, :undescribed_table], reason),
+       do: Tenant.record_refusal(error)
 
     ScopeRefusal.unsupported!(error, code)
   end
@@ -824,6 +855,12 @@ defmodule Selecto.Tenant.Nested do
         {:missing_tenant_scope,
          "#{query} has no tenant, but it reads a relation that belongs to one " <>
            "(#{inspect(tenant_field)}); #{shared_root_advice(tenant_field)}"}
+
+      {:undescribed_table, table} ->
+        {:missing_tenant_scope,
+         "#{query} reaches the join table #{inspect(table)} from a table without a tenant, and " <>
+           "the domain does not say whose rows it has; add a schema for #{inspect(table)}, with " <>
+           "its tenant_field if it belongs to a tenant"}
 
       {:undescribed, limit} ->
         [{column, _role} | _] = limit.columns
