@@ -282,7 +282,7 @@ defmodule Selecto.HostComputedPolicyExactTest do
   end
 
   describe "association where policies" do
-    defp policy_domain(site_type, bridge_declared? \\ false) do
+    defp policy_domain(site_type, site_declared? \\ false) do
       acc_columns =
         %{
           id: %{type: :integer},
@@ -302,23 +302,19 @@ defmodule Selecto.HostComputedPolicyExactTest do
         }
       }
 
+      # The bridge has no tenant. The column of its policy may be left out.
+      bridge = %{item_id: %{type: :integer}, acc_id: %{type: :integer}}
+      bridge = if site_declared?, do: Map.put(bridge, :site, %{type: :string}), else: bridge
+
       schemas =
-        if bridge_declared? do
-          Map.put(schemas, :bridge, %{
-            source_table: "wp_bridge",
-            primary_key: :item_id,
-            fields: [:item_id, :acc_id, :site],
-            redact_fields: [],
-            columns: %{
-              item_id: %{type: :integer},
-              acc_id: %{type: :integer},
-              site: %{type: :string}
-            },
-            associations: %{}
-          })
-        else
-          schemas
-        end
+        Map.put(schemas, :bridge, %{
+          source_table: "wp_bridge",
+          primary_key: :item_id,
+          fields: Map.keys(bridge),
+          redact_fields: [],
+          columns: bridge,
+          associations: %{}
+        })
 
       %{
         name: "WP",
@@ -382,7 +378,7 @@ defmodule Selecto.HostComputedPolicyExactTest do
           assert text =~ ~r/\w+\.`active` = \?/
           refute text =~ ~r/CONVERT\(\w+\.`active`/
         else
-          # An undeclared bridge relation is guarded by the column's collation.
+          # An undeclared bridge column is guarded by the column's collation.
           assert text =~
                    "(th_bridge.`site` = ? AND (COLLATION(th_bridge.`site`) = 'binary' OR CAST(CONVERT(th_bridge.`site` USING utf8mb4) AS BINARY) = CAST(? AS BINARY)))"
         end

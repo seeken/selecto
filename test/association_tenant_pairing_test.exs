@@ -553,7 +553,9 @@ defmodule Selecto.AssociationTenantPairingTest do
             [:id, :tenant_id, :region_id, :name, :person_id, :site_id],
             :tenant_id,
             %{}
-          )
+          ),
+        # They have no tenant column.
+        memberships: relation("memberships", [:person_id, :account_id, :region_id], nil, %{})
       },
       joins: %{account: %{type: :left}}
     }
@@ -706,7 +708,9 @@ defmodule Selecto.AssociationTenantPairingTest do
             [:id, :tenant_id, :region_id, :name, :person_id, :site_id],
             :tenant_id,
             %{}
-          )
+          ),
+        # They have no tenant column.
+        memberships: relation("memberships", [:person_id, :account_id, :region_id], nil, %{})
       },
       joins: %{account: %{type: :left}}
     }

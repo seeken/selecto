@@ -262,13 +262,17 @@ hold the rows of any tenant, so the query is refused with `:missing_tenant_scope
 ### Join tables
 
 A join table (`through`, `join_through`) that the domain does not describe says nothing about
-whose rows it has. Reached from a row of a tenant, it is read for that row. Reached from a
-table without a `tenant_field`, it could link to the rows of any tenant, so a query with a
-tenant, one nested in it, and a public read (`require_read_boundary/2`) are refused with
+whose rows it has. It could link to the rows of any tenant, so a query with a tenant, one
+nested in it, and a public read (`require_read_boundary/2`) are refused with
 `:missing_tenant_scope`. This holds at any depth, for joins, related filters, collections,
-aggregates and retargets. Add a schema for the join table: with its `tenant_field` it is held
-to the tenant, without one it counts as shared by all tenants. Host code without a tenant
-reads every row, as it does elsewhere.
+aggregates and retargets. It holds below a row of a tenant too: two tenants may have an order
+1, and a link row of another tenant may name an order of this one.
+
+Add a schema for the join table: with its `tenant_field` it is held to the tenant, without one
+it counts as shared by all tenants. Scope keys do without a schema, if they pair the
+`tenant_field` of the table that the association starts from (`source_scope_key`) with a column
+of the join table (`through_scope_key`). Host code without a tenant reads every row, as it does
+elsewhere.
 
 ### A domain of shared tables only
 

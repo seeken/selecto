@@ -38,6 +38,7 @@ defmodule Selecto.Tenant.Nested do
 
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.SetOperations
+  alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Runtime.Connections
   alias Selecto.Tenant
   alias Selecto.Tenant.Prefix
@@ -448,22 +449,28 @@ defmodule Selecto.Tenant.Nested do
   end
 
   @doc """
-  Refuses the join table `table`, which no schema of the domain describes, reached by
-  `query` from `source`. Where `source` has a tenant, a row of the join table is reached
-  from a row of that tenant. Where it has none, the join table may link it to the rows of
-  any tenant, so a query with a tenant and a public read are refused. Host code without a
+  Refuses the join table of `through`, which no schema of the domain describes, reached by
+  `query` from `source`. Its rows may be those of any tenant, so a query with a tenant and
+  a public read are refused. A row of a tenant in `source` says nothing about them: two
+  tenants may have the same id, and one may link to the id of another. Scope keys that pair
+  the tenant field of `source` with a column of the join table do. Host code without a
   tenant reads the rows of all.
   """
-  @spec ensure_described!(Selecto.t(), map() | nil, String.t()) :: :ok
-  def ensure_described!(query, source, table) do
-    if is_map(source) and not is_nil(Scope.tenant_field(source)) do
+  @spec ensure_described!(Selecto.t(), map() | nil, map()) :: :ok
+  def ensure_described!(query, source, through) do
+    tenant = is_map(source) && Scope.tenant_field(source)
+    paired = Core.map_value(through, :source_scope_key)
+
+    if tenant && paired && to_string(paired) == to_string(tenant) &&
+         Core.map_value(through, :through_scope_key) do
       :ok
     else
       frame = Process.get(@frame) || %__MODULE__{reader: query, public?: query.public_read}
       reader = frame.reader
 
       if frame.public? or frame.enclosing != [] or Scope.limited?(Scope.of(reader, :host)),
-        do: refuse!(Scope.of(reader, :all), {:undescribed_table, table}),
+        do:
+          refuse!(Scope.of(reader, :all), {:undescribed_table, Core.map_value(through, :table)}),
         else: :ok
     end
   end
@@ -858,7 +865,7 @@ defmodule Selecto.Tenant.Nested do
 
       {:undescribed_table, table} ->
         {:missing_tenant_scope,
-         "#{query} reaches the join table #{inspect(table)} from a table without a tenant, and " <>
+         "#{query} reaches the join table #{inspect(table)}, and " <>
            "the domain does not say whose rows it has; add a schema for #{inspect(table)}, with " <>
            "its tenant_field if it belongs to a tenant"}
 

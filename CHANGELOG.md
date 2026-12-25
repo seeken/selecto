@@ -122,11 +122,12 @@
   the rows of every tenant in such a join table. Add a schema for the table, with its
   `tenant_field` if it has one.
 - Security, breaking: a query with a tenant, and a public read, are refused with
-  `:missing_tenant_scope` where they reach a join table that the domain does not describe from
-  a table without a tenant, such as from an order over its product to the tags of the product.
-  Before, they read the rows of every tenant in that join table. Add a schema for it, with its
-  `tenant_field` if it has one. Host code without a tenant reads as before, and so does a
-  join table that is reached from a tenant's row.
+  `:missing_tenant_scope` where they reach a join table that the domain does not describe, such
+  as from an order to its tags, or over its product to those of the product. Before, they read
+  the rows of every tenant in that join table: two tenants may have the same id, and one may
+  link to the id of another. Add a schema for it, with its `tenant_field` if it has one, or
+  scope keys that pair the tenant of the table before it with a column of the join table. Host
+  code without a tenant reads as before.
 - Fixed: a public read that is retargeted keeps the time limit of public reads.
 - Fixed: a date that is compared with an instant starts at the first of two midnights, where
   a clock change repeats that. In Havana, `{"ended", {:gte, "2025-11-02"}}` left out the first

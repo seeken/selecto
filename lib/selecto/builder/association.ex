@@ -66,7 +66,7 @@ defmodule Selecto.Builder.Association do
     table = value(through, :table)
 
     if ExactCompare.bridge_relations(selecto.domain, table) == [],
-      do: Nested.ensure_described!(selecto, source, table),
+      do: Nested.ensure_described!(selecto, source, through),
       else: :ok
   end
 
