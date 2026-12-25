@@ -89,6 +89,16 @@ defmodule SelectoUpdato.WriteContract do
     :after_nested
   ]
 
+  @doc false
+  # The keys that a write setting may have. The domain check advises on others.
+  @spec known_keys(atom()) :: [atom()]
+  def known_keys(:field), do: @known_field_keys
+  def known_keys(:relationship), do: @known_relationship_keys
+  def known_keys(:operation), do: @known_operation_keys
+  def known_keys(:scope), do: @known_scope_keys
+  def known_keys(:tenant), do: @known_tenant_scope_keys
+  def known_keys(_setting), do: []
+
   @spec validate_writes_shape(map()) :: :ok | {:error, SelectoUpdato.Error.t()}
   def validate_writes_shape(domain) when is_map(domain) do
     with {:ok, domain} <- DomainInput.normalize_write_authoring(domain) do

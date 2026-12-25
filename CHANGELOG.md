@@ -36,6 +36,14 @@
   (`:collection_operation_not_allowed_for_target`). To link and unlink, declare the link
   table: `ownership: :join_association` with the domain of its rows. See
   [relationships](docs/domain_schema_v1.md#relationships).
+- Added: `Selecto.Domain.check/2` warns about a domain that may show the rows of one tenant to
+  another: a path from a table that all tenants share to a tenant's table
+  (`shared_to_tenant`), a join table that nothing describes, definitions that disagree about a
+  tenant column, a tenant column that only a foreign key names, and unclear ownership. It
+  also warns about keys on columns and in `writes` that Selecto does not know. The domains
+  load as before, with the same SQL and fingerprints, but the warnings count for
+  `mix selecto.domain.check --strict`. See
+  [tenant paths](docs/domain_check.md#tenant-paths-and-unknown-keys).
 - Fixed: `Selecto.Error.known_codes/0` lists all runtime error codes, so
   `Selecto.Error.normalize/1` keeps them as atoms instead of turning them into strings.
 - Fixed: equal queries with a related-row filter (`Selecto.Expr.related_exists/2`) have

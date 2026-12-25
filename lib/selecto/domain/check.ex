@@ -2,6 +2,8 @@ defmodule Selecto.Domain.Check do
   @moduledoc false
   require Logger
   alias Selecto.Domain
+  alias Selecto.Domain.Check.TenantPaths
+  alias Selecto.Domain.Check.UnknownKeys
   alias Selecto.Domain.JsonAdmission
   alias Selecto.Domain.JsonInput
   alias Selecto.Domain.JsonV1
@@ -15,12 +17,12 @@ defmodule Selecto.Domain.Check do
     invalid_event_enum invalid_event_field_id invalid_event_field_option invalid_event_field_spec invalid_event_id
     invalid_event_schema_version invalid_event_spec invalid_field_order invalid_field_rules invalid_host_bound_field
     invalid_host_bound_fields invalid_identifier invalid_join_conditions invalid_query_library invalid_query_member
-    invalid_query_segment_group invalid_readonly invalid_related_value_rule invalid_row_revision invalid_rule_version
+    invalid_query_segment_group invalid_readonly invalid_related_value_rule invalid_relationship_ownership invalid_row_revision invalid_rule_version
     invalid_schema_version invalid_section_shape invalid_segment_parameter invalid_source_kind invalid_tenant
     invalid_tenant_context invalid_tenant_field invalid_tenant_pin invalid_tenant_pins invalid_tenant_satisfied_by
     invalid_tenant_write_field invalid_text_pattern invalid_unique_key invalid_unique_keys invalid_write_field_operation
     invalid_write_field_option missing_field_description query_definition_not_found query_field_not_found query_projection_cycle
-    query_segment_cycle rule_never_applies tenant_field_removed unknown_association unknown_domain_key
+    query_segment_cycle rule_never_applies shared_to_tenant tenant_field_removed unknown_association unknown_domain_key
     unknown_field unknown_rule_option unknown_tenant_key unresolved_rule_reference unsupported_event_field_type
     unsupported_feature unsupported_rule_operator unused_join unused_schema write_field_not_found
     writes_scope_tenant_removed
@@ -163,7 +165,7 @@ defmodule Selecto.Domain.Check do
       "domain" => domain_name(document),
       "schema_version" => if(is_map(document), do: JsonAdmission.version(document)),
       "errors" => findings(errors, "error"),
-      "warnings" => findings(warnings, "warning")
+      "warnings" => findings(warnings ++ advice(document), "warning")
     }
 
     result =
@@ -180,6 +182,14 @@ defmodule Selecto.Domain.Check do
         ),
       else: result
   end
+
+  # Only the check asks for this advice; a domain loads without it.
+  defp advice(document) when is_map(document) do
+    domains = TenantPaths.domains(document)
+    TenantPaths.warnings(domains) ++ UnknownKeys.warnings(domains)
+  end
+
+  defp advice(_document), do: []
 
   # This is the sole authored-JSON load path. Both callers consume its errors;
   # the check projection changes only diagnostic text, ordering and warnings.
@@ -815,26 +825,32 @@ defmodule Selecto.Domain.Check do
 
         {tokens, cache} = Enum.map_reduce(path, cache, &finding_token/2)
         code = to_string(error.code)
-        row = {Enum.map(tokens, &elem(&1, 0)), code, path, Enum.map(tokens, &elem(&1, 1))}
+
+        row =
+          {Enum.map(tokens, &elem(&1, 0)), code, path, Enum.map(tokens, &elem(&1, 1)), error}
+
         {row, cache}
       end)
 
     rows
-    |> Enum.uniq_by(fn {_, code, path, _} -> {path, code} end)
-    |> Enum.sort_by(fn {key, code, _, _} -> {key, code} end)
-    |> Enum.map(fn {_, code, path, pointer} ->
+    |> Enum.uniq_by(fn {_, code, path, _, _} -> {path, code} end)
+    |> Enum.sort_by(fn {key, code, _, _, _} -> {key, code} end)
+    |> Enum.map(fn {_, code, path, pointer, error} ->
       %{
         "code" => code,
         "severity" => severity,
         "path" => path,
         "pointer" => IO.iodata_to_binary(pointer),
         "message" =>
-          if(severity == "error",
-            do: "Domain validation failed: #{code}.",
-            else: "Domain authoring advice: #{code}."
-          ),
+          Map.get_lazy(error, :advice, fn ->
+            if severity == "error",
+              do: "Domain validation failed: #{code}.",
+              else: "Domain authoring advice: #{code}."
+          end),
         "suggestion" =>
-          Map.get(@diagnostics["suggestions"], code, @diagnostics["default_suggestion"])
+          Map.get_lazy(error, :suggestion, fn ->
+            Map.get(@diagnostics["suggestions"], code, @diagnostics["default_suggestion"])
+          end)
       }
     end)
   end

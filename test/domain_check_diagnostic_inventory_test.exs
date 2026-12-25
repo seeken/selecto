@@ -80,12 +80,12 @@ defmodule Selecto.DomainCheckDiagnosticInventoryTest do
       invalid_event_enum invalid_event_field_id invalid_event_field_option invalid_event_field_spec invalid_event_id
       invalid_event_schema_version invalid_event_spec invalid_field_order invalid_field_rules invalid_host_bound_field
       invalid_host_bound_fields invalid_identifier invalid_join_conditions invalid_query_library invalid_query_member
-      invalid_query_segment_group invalid_readonly invalid_related_value_rule invalid_row_revision invalid_rule_version
+      invalid_query_segment_group invalid_readonly invalid_related_value_rule invalid_relationship_ownership invalid_row_revision invalid_rule_version
       invalid_schema_version invalid_section_shape invalid_segment_parameter invalid_source_kind invalid_tenant
       invalid_tenant_context invalid_tenant_field invalid_tenant_pin invalid_tenant_pins invalid_tenant_satisfied_by
       invalid_tenant_write_field invalid_unique_key invalid_unique_keys invalid_write_field_operation invalid_write_field_option
       missing_field_description query_definition_not_found query_field_not_found query_projection_cycle query_segment_cycle
-      rule_never_applies tenant_field_removed unknown_association unknown_domain_key unknown_field
+      rule_never_applies shared_to_tenant tenant_field_removed unknown_association unknown_domain_key unknown_field
       unknown_rule_option unknown_tenant_key unresolved_rule_reference unsupported_event_field_type unsupported_feature
       unsupported_rule_operator unused_join unused_schema write_field_not_found writes_scope_tenant_removed
     )

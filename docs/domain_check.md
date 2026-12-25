@@ -34,9 +34,11 @@ and `warnings`. Valid schema 2 results carry the loaded RFC 8785 SHA-256
 `fingerprint`; valid schema 1 results carry `fingerprint: null`. Invalid results
 omit it. Supplying `adapter_config` adds a separate `adapter_errors` array;
 `valid` requires both error arrays to be empty. Findings contain `code`,
-`severity`, `path`, RFC 6901 `pointer`, fixed `message`, and fixed `suggestion`.
-They are unique by path/code and ordered by UTF-16 path tokens, numeric indices,
-then code. Messages never interpolate submitted values.
+`severity`, `path`, RFC 6901 `pointer`, `message`, and `suggestion`. The texts are
+fixed, except for the warnings about [tenant paths and unknown
+keys](#tenant-paths-and-unknown-keys), which name tables, columns, associations and keys.
+Findings are unique by path/code and ordered by UTF-16 path tokens, numeric indices,
+then code. Messages never contain other submitted values.
 
 Limits apply before normalization, migration or fingerprinting: 16,777,216
 UTF-8 bytes, depth 64 below the root (including scalar leaves), and 65,536 UTF-8
@@ -47,10 +49,49 @@ atoms; runtime identifier conversion uses `Selecto.Identifier` where required.
 
 Authoring warnings are `missing_field_description`, `unused_schema`,
 `unused_join`, and `domain_schema_deprecated`. Warnings accompany errors and do
-not alter admission or fingerprints. A tenantless lookup can be shared data;
-it is not automatically a tenant leak. Field-local rules keep submitted
+not alter admission or fingerprints. Field-local rules keep submitted
 locations, and related paths use their binding's input/candidate/action-input
 scope. Evidence and transaction values remain host-owned JSON.
+
+## Tenant paths and unknown keys
+
+Read the warnings of a valid result too: a domain with one of these still loads, and may
+show the rows of one tenant to another.
+
+| Warning | Meaning |
+| --- | --- |
+| `shared_to_tenant` | A table that all tenants share leads to a tenant's table, by an association, its join table (`through.table`) or a CTE, lateral or subquery of `query_members`. |
+| `foreign_key_tenant_scope_undeclared` | No schema describes a join table, or its definitions disagree about the tenant column. |
+| `invalid_tenant_field` | Two definitions of one table disagree about its tenant column, or a foreign key names a tenant column that the table does not declare. |
+| `invalid_relationship_ownership` | A table is called owned where it cannot be, or belongs to its parent on one path and is shared on another. |
+| `unknown_domain_key` | Selecto does not know a key of a column or of `writes`. |
+
+The check follows the associations from the source, also those without a join. A table
+is a tenant's if it declares its tenant column: `tenant.field` for the source of a version 2
+document, `tenant_field` elsewhere. Without one it is shared by all tenants, unless an
+association calls it owned.
+
+- Orders may lead to shared products, and products to shared categories.
+- Products may not lead to orders, nor orders by way of products to a tenant's reviews.
+  Declare the reviews on the orders instead.
+- Order lines without a tenant column may lead to a tenant's items if they belong to their
+  order. Say so on the association from the order, or in the relationship that writes it:
+
+```json
+{"queryable": "line", "owner_key": "id", "related_key": "order_id", "cardinality": "many", "ownership": "owned"}
+```
+
+The parent of an owned table is a tenant's table or owned itself, and the association
+matches its [whole primary key](domain_schema_v1.md) without a join table. That a
+relationship is writable says nothing about ownership. The parent may also use its owned
+rows as a join table, by the same columns. A domain that names no tenant gets no advice
+about ownership.
+
+Table names are compared without regard to case, and `orders` may be `sales.orders`;
+`old.orders` and `sales.orders` are two tables. The check reads the document only. It
+cannot find a tenant column that every definition of a table leaves out.
+
+## Command line and MCP
 
 With `selecto_mix` in the host project:
 

@@ -77,9 +77,11 @@ defmodule Selecto.Domain.Ownership do
     Enum.any?([:through, :join_through], &(not is_nil(Core.map_value(association, &1))))
   end
 
+  @doc false
   # Whether the association names one row of the parent: its owner key is a column of the
   # primary key, and the join compares every other column of that key too.
-  defp whole_key?(association, relation, domain) do
+  @spec whole_key?(term(), term(), map()) :: boolean()
+  def whole_key?(association, relation, domain) do
     key = names(Core.map_value(relation, :primary_key))
     owner = names(Core.map_value(association, :owner_key))
 
