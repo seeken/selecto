@@ -214,12 +214,31 @@ defmodule Selecto.Write.ReferenceConditions do
       end)
   end
 
+  @kinds for(op <- ~w(insert update upsert)a, mode <- ~w(stored parent child)a, do: {op, mode}) ++
+           [upsert: :conflict]
+
+  @doc """
+  The kinds of checks: the operation with the mode, or with `:conflict` for the row that
+  an upsert finds. An adapter that makes its checks with `run/5` reports this list as its
+  `reference_conditions`. One that makes them itself writes out those that it makes, so
+  that a kind that is added here is refused until the adapter makes it too.
+  """
+  @spec kinds() :: [{atom(), atom()}]
+  def kinds, do: @kinds
+
+  @doc "The kinds of the checks that the write needs."
+  @spec kinds(Command.t()) :: [{atom(), atom()}]
+  def kinds(%Command{metadata: %{reference_conditions: _}} = command) do
+    written = for check <- checks(command, :written), do: {command.operation, check.mode}
+    conflict = for _check <- checks(command, :conflict), do: {command.operation, :conflict}
+    Enum.uniq(written ++ conflict)
+  end
+
+  def kinds(_command), do: []
+
   @doc "Whether the write needs a check of a row that it writes."
   @spec checks?(Command.t()) :: boolean()
-  def checks?(%Command{metadata: %{reference_conditions: _}} = command),
-    do: Enum.any?([:written, :conflict], &(checks(command, &1) != []))
-
-  def checks?(_command), do: false
+  def checks?(command), do: kinds(command) != []
 
   @doc """
   The check of a written row, for a database that cannot make it in RETURNING: its text

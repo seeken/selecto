@@ -18837,9 +18837,9 @@
      }
     }
    },
-   "expect": "invalid_domain",
+   "expect": "refused",
    "today": "stored",
-   "why": "the database supplies a compared value"
+   "why": "a new row has no column to read"
   },
   {
    "id": "u-weight-arithmetic",

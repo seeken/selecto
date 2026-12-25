@@ -40,9 +40,11 @@ defmodule Selecto.DB.WriteAdapter do
   `preview_write/3` compiles without executing and needs no authorization.
 
   `write_capabilities/1` says what the adapter can preserve; a write that needs more is
-  refused before it is dispatched. An adapter reports `reference_conditions: true` only
-  when it holds every row that a command writes to the checks in its
-  `metadata.reference_conditions`, inside the write's transaction.
+  refused before it is dispatched. An adapter that holds the rows that a command writes to
+  the checks in its `metadata.reference_conditions`, inside the write's transaction, reports
+  the kinds that it makes: `reference_conditions: [insert: :stored, update: :stored, ...]`
+  (`Selecto.Write.ReferenceConditions.kinds/0`). A write that needs another kind is refused.
+  `true` does not cover the check of a new row's declared foreign key.
   """
 
   @type connection :: term()

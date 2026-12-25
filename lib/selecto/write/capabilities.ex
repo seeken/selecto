@@ -50,7 +50,9 @@ defmodule Selecto.Write.Capabilities do
   def require(capabilities, write) do
     with :ok <- validate(capabilities) do
       required = requirements(write)
-      missing = Enum.reject(required, &supported?(capabilities, &1))
+
+      missing =
+        Enum.reject(required, &supported?(capabilities, &1)) ++ unchecked(capabilities, write)
 
       case missing do
         [] ->
@@ -61,6 +63,29 @@ defmodule Selecto.Write.Capabilities do
       end
     end
   end
+
+  # `true` says no more than it did before the adapters named the kinds of their checks:
+  # it holds for none that was added since.
+  @unnamed_kinds ReferenceConditions.kinds() -- [insert: :stored, upsert: :stored]
+
+  defp unchecked(capabilities, write) do
+    known =
+      case Map.get(capabilities, :reference_conditions) do
+        kinds when is_list(kinds) -> kinds
+        true -> @unnamed_kinds
+        _none -> ReferenceConditions.kinds()
+      end
+
+    for command <- commands(write),
+        kind <- ReferenceConditions.kinds(command),
+        kind not in known,
+        uniq: true,
+        do: {:reference_conditions, kind}
+  end
+
+  defp commands(%Command{} = command), do: [command]
+  defp commands(%Batch{commands: commands}), do: commands
+  defp commands(%Graph{nodes: nodes}), do: for(node <- nodes, row <- node.rows, do: row.command)
 
   defp missing(required, missing) do
     {:error,
@@ -80,8 +105,12 @@ defmodule Selecto.Write.Capabilities do
 
       with {:ok, write} <- prepared_write(result),
            true <- :reference_conditions in requirements(write),
-           false <- supported?(capabilities, :reference_conditions) do
-        missing([:reference_conditions], [:reference_conditions])
+           [_ | _] = missing <-
+             if(supported?(capabilities, :reference_conditions),
+               do: unchecked(capabilities, write),
+               else: [:reference_conditions]
+             ) do
+        missing([:reference_conditions], missing)
       else
         _supported -> result
       end

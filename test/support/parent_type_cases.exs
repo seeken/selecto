@@ -29,7 +29,7 @@ defmodule SelectoTest.ParentTypeCases do
           before = Cases.contents(db)
           result = Cases.run(db, @parent_case, @way, @counts)
 
-          expected = if Cases.needs(@parent_case) in [:new_row | @without], do: "refused"
+          expected = if Cases.needs(@parent_case) in @without, do: "refused"
 
           case expected || @parent_case["expect"] do
             "stored" ->
@@ -76,10 +76,8 @@ defmodule SelectoTest.ParentTypeCases do
   def needs(%{"write" => %{"set" => set} = write}) do
     cond do
       write["op"] == "upsert" -> :upserts
-      not Enum.any?(set, fn {_field, value} -> is_map(value) end) -> nil
-      # An insert has no row whose fields an expression could read.
-      write["op"] == "insert" -> :new_row
-      true -> :expressions
+      Enum.any?(set, fn {_field, value} -> is_map(value) end) -> :expressions
+      true -> nil
     end
   end
 

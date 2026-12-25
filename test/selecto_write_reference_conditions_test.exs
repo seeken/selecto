@@ -6,7 +6,18 @@ defmodule Selecto.WriteReferenceConditionsTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Write
-  alias Selecto.Write.{Batch, Capabilities, Command, Error, Graph, Preview, Result}
+
+  alias Selecto.Write.{
+    Batch,
+    Capabilities,
+    Command,
+    Error,
+    Graph,
+    Preview,
+    ReferenceConditions,
+    Result
+  }
+
   alias SelectoTest.ParentTypeCases, as: Cases
   alias SelectoUpdato.PortableCommand
 
@@ -117,6 +128,32 @@ defmodule Selecto.WriteReferenceConditionsTest do
           update(%{"parent_id" => 3}, "choice_fk_customers")
         ],
         do: assert(:reference_conditions in Capabilities.requirements(command(write)))
+  end
+
+  test "a kind of check that the adapter does not name is refused" do
+    write = command(insert(%{"parent_id" => 3, "parent_type" => "vendor"}))
+    update = command(update(%{"parent_type" => "vendor"}))
+
+    for known <- [true, [update: :stored]], kinds = %{reference_conditions: known} do
+      for refused <- [write, %Batch{commands: [update, write]}],
+          run <- [&Write.execute_unsafe/2, &Write.preview/2, &prepared/2] do
+        assert {:error, %Error{type: :write_capability_missing, details: details}} =
+                 run.(engine(kinds), refused)
+
+        assert details.missing == [{:reference_conditions, {:insert, :stored}}]
+        refute_received {:written, _write}
+      end
+
+      assert {:ok, _result} = Write.execute_unsafe(engine(kinds), update)
+      assert_received {:written, ^update}
+    end
+
+    for known <- [[insert: :stored], ReferenceConditions.kinds()] do
+      assert {:ok, _result} =
+               Write.execute_unsafe(engine(%{reference_conditions: known}), write)
+
+      assert_received {:written, ^write}
+    end
   end
 
   test "a write with nothing to check needs no support" do

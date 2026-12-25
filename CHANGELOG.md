@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Breaking, security: a write adapter names the kinds of reference checks that it makes in
+  `reference_conditions`, such as `[insert: :stored, update: :stored]`. A write that needs
+  another kind is refused with `:write_capability_missing`. Before, an adapter that reported
+  `true` could store a row without a check that it did not know. `true` no longer covers the
+  checks of a new row.
 - Breaking, security: a row without a tenant column, below a row that has one, may refer to
   another table only if its own domain says which tenant column that table has, or that all
   tenants share it (`references.tenant_field: false`). An undeclared reference is refused with

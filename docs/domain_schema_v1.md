@@ -1851,7 +1851,8 @@ changes none, as before. DuckDB and SQL Server still answer success with no rows
 A `where` is not
 checked, nor are the conditions of a single association: an order may still name a
 customer that is not active. A write that needs this check is refused with
-`write_capability_missing` by an adapter that does not report `reference_conditions`.
+`write_capability_missing` by an adapter that does not report this kind of check in its
+`reference_conditions`.
 
 A write through a parent is held to its association in the other direction. With
 
