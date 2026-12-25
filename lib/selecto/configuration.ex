@@ -47,6 +47,8 @@ defmodule Selecto.Configuration do
   - `:rollup_sort_fix` - (`true | false | :auto`, default: `:auto`) whether to
     wrap `GROUP BY ROLLUP ... ORDER BY` queries in a compatibility subquery;
     `:auto` delegates version-specific behavior to the configured adapter.
+  - `:public_read_timeout` - milliseconds after which a read for a public caller ends
+    (default: the adapter's); `0` for no limit of its own.
 
   ## Implementation examples
 
@@ -185,6 +187,12 @@ defmodule Selecto.Configuration do
     rollup_sort_fix = resolve_rollup_sort_fix(adapter, connection, opts)
 
     config = Map.put(config, :rollup_sort_fix, rollup_sort_fix)
+
+    config =
+      case Keyword.fetch(opts, :public_read_timeout) do
+        {:ok, timeout} -> Map.put(config, :public_read_timeout, timeout)
+        :error -> config
+      end
 
     %Selecto{
       runtime: runtime,

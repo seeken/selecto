@@ -159,6 +159,8 @@ defmodule SelectoUpdato.ActionPlanner do
          :ok <- enforce_required_filter(operation_spec, filters),
          {:ok, scope} <-
            action_scope(contract, action, operation_id, operation_spec, intent, filters),
+         # The preconditions are the domain's: they do not stand for a target.
+         :ok <- enforce_required_filter(operation_spec, target_filters),
          returning <- action_returning(execution, operation_spec),
          operation_intent <-
            operation_intent(

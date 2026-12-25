@@ -101,7 +101,8 @@ defmodule Selecto.CoDomain do
   when the target lacks the tenant boundary `plan/5` requires, or when a target that all
   tenants share has no tenant and the lookup reads a relation that has one, and an error with
   the code `:invalid_co_domain` when the definition returns or searches a field
-  that the target withholds or does not have.
+  that the target withholds or does not have. A lookup with `rank: true` over a target
+  with a `tenant_field` is `:unsupported_feature` on SQLite.
   """
   def lookup(source, %Selecto{} = target, id, text, opts \\ []) do
     with {:ok, target} <-
@@ -116,7 +117,7 @@ defmodule Selecto.CoDomain do
     end
   rescue
     error in Selecto.Error ->
-      if error.code == :invalid_co_domain,
+      if error.code in [:invalid_co_domain, :unsupported_feature],
         do: {:error, error},
         else: reraise(error, __STACKTRACE__)
   end

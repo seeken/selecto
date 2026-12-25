@@ -247,7 +247,8 @@ defmodule Selecto.Builder.Instant do
         {:ok, instant}
 
       {:local, local} ->
-        {:ok, Temporal.from_local(local, ReadClock.zone(selecto), zones?(selecto))}
+        zone = ReadClock.zone(selecto)
+        {:ok, Temporal.from_local(local, zone, zones?(selecto), Temporal.day?(value))}
 
       :error ->
         :error

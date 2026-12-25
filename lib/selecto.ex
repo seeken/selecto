@@ -19,7 +19,9 @@ defmodule Selecto do
     # A public read without a tenant (Selecto.Tenant.require_read_boundary/2):
     # it is refused where it reaches a relation that has one. `:rehearsal` in
     # Selecto.Tenant.rehearse_read/3, where no statement is sent.
-    shared_only: false
+    shared_only: false,
+    # A read for a public caller (Selecto.Tenant.require_read_boundary/2).
+    public_read: false
   ]
 
   @doc "Bind a validated ISO date, timestamp or symbolic date token to all relative reads in this query."
@@ -205,8 +207,9 @@ defmodule Selecto do
 
   Options include `:adapter`, `:validate` (default true), `:pool` (default false),
   `:pool_options`, `:rollup_sort_fix` (`:auto`, true, false), `:mode`
-  (`:permissive`, `:strict`), `:domain_sql` (`:declared`, `:forbid`), and a trusted
-  `:provider` module. Borrowed connections and supervised pools remain owned by
+  (`:permissive`, `:strict`), `:domain_sql` (`:declared`, `:forbid`),
+  `:public_read_timeout` (milliseconds for a read of a public caller, `0` for no limit of
+  its own; the default is the adapter's), and a trusted `:provider` module. Borrowed connections and supervised pools remain owned by
   the host. Disabling validation does not bypass governance requirements.
 
       {:ok, engine} = Selecto.configure(domain, MyApp.SelectoPool,

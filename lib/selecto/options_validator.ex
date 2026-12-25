@@ -8,7 +8,8 @@ defmodule Selecto.OptionsValidator do
     :adapter,
     :rollup_sort_fix,
     :mode,
-    :domain_sql
+    :domain_sql,
+    :public_read_timeout
   ]
   @configure_schema [
     validate: [type: :boolean],
@@ -17,7 +18,8 @@ defmodule Selecto.OptionsValidator do
     adapter: [type: :atom],
     rollup_sort_fix: [type: {:in, [true, false, :auto]}],
     mode: [type: {:in, [:permissive, :strict]}],
-    domain_sql: [type: {:in, [:declared, :forbid]}]
+    domain_sql: [type: {:in, [:declared, :forbid]}],
+    public_read_timeout: [type: :non_neg_integer]
   ]
 
   @execute_option_keys [

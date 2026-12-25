@@ -812,6 +812,7 @@ defmodule Selecto.Error.Codes do
     mixed_query_policies
     not_found
     query_member_override_forbidden
+    query_timeout
     raw_sql_forbidden
     registry_failed
     retarget_not_allowed

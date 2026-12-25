@@ -542,7 +542,8 @@ defmodule Selecto.Types do
           pool: boolean(),
           pool_options: keyword(),
           adapter: module(),
-          rollup_sort_fix: boolean() | :auto
+          rollup_sort_fix: boolean() | :auto,
+          public_read_timeout: non_neg_integer()
         ]
 
   @type execute_options :: [

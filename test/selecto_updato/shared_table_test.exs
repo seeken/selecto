@@ -100,16 +100,17 @@ defmodule SelectoUpdato.SharedTableTest do
     end
   end
 
-  test "a read of the table is refused as before, and a plain tenant id is taken" do
+  # Reads of a domain that reaches shared tables only have nothing to limit.
+  test "a tenant is taken, by its id alone too" do
     for tenant <- ["T1", %{tenant_id: "T1"}] do
       engine = shared() |> configured() |> Selecto.with_tenant(tenant)
-      assert {:error, error} = Selecto.Tenant.validate_scope(engine)
-      assert error.details.code == :missing_tenant_scope
-      assert {:error, _error} = Selecto.Tenant.require_read_boundary(engine)
+      assert :ok = Selecto.Tenant.validate_scope(engine)
+      assert {:ok, _engine} = Selecto.Tenant.require_read_boundary(engine)
       assert Selecto.Tenant.tenant_boundary(engine, access: :write) == {:ok, {:tenant, "T1"}}
     end
 
-    assert_raise ArgumentError, fn -> domain() |> configured() |> Selecto.with_tenant("T1") end
+    engine = domain() |> configured() |> Selecto.with_tenant("T1")
+    assert {:ok, _engine} = Selecto.Tenant.require_read_boundary(engine)
   end
 
   test "it is no limit of the write" do

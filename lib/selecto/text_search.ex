@@ -33,6 +33,9 @@ defmodule Selecto.TextSearch do
       {:ok, selector} ->
         put_in(selecto.set[:selected], Enum.uniq(selecto.set.selected ++ [selector]))
 
+      {:error, %Selecto.Error{details: %{code: :unsupported_feature}} = error} ->
+        raise Selecto.Error.normalize(error)
+
       {:error, %Selecto.Error{} = error} ->
         raise ArgumentError, error.message
 

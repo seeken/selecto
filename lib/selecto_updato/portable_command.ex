@@ -188,6 +188,7 @@ defmodule SelectoUpdato.PortableCommand do
          :ok <- RuleValidation.ensure_supported_operation_rules(operation, contract),
          {:ok, context} <- trusted_context(operation, opts),
          contract = effective_tenant_contract(contract, operation, context, opts),
+         :ok <- ensure_caller_filter(operation, contract, context),
          :ok <- validate_action_authorization(operation, context, opts),
          :ok <- Confirmation.admitted(operation, Keyword.get(opts, :action_phase)),
          :ok <- validate_authorization_context(operation, context, opts),
@@ -1127,6 +1128,43 @@ defmodule SelectoUpdato.PortableCommand do
       :ok -> :ok
       {:error, error} -> {:error, Error.new(error.type, error.message, details: error.details)}
     end
+  end
+
+  # `require_filter` asks the caller to choose the rows. The tenant, the domain's
+  # required filters and what the host adds limit the write, but choose nothing.
+  defp ensure_caller_filter(%Operation{type: type} = operation, contract, context)
+       when type in [:update, :delete] do
+    spec = Map.get(contract.operations, type) || %{}
+
+    if map_value(spec, :require_filter) == true and
+         caller_filters(operation, contract, context) == [] do
+      {:error,
+       Error.new(
+         :missing_predicate,
+         "the write operation requires a filter from the caller",
+         details: %{code: :missing_predicate, operation: type}
+       )}
+    else
+      :ok
+    end
+  end
+
+  defp ensure_caller_filter(_operation, _contract, _context), do: :ok
+
+  defp caller_filters(operation, contract, context) do
+    tenant =
+      if id = context[:tenant_id], do: Enum.map(tenant_columns(contract), &{&1, id}), else: []
+
+    guards = Limits.guards(operation)
+    read = Limits.from(guards, [:caller]) -- Limits.held(guards)
+
+    ((operation.filters || []) -- operation.limits.added)
+    |> Enum.concat(read)
+    |> Enum.flat_map(&conjuncts/1)
+    |> Enum.reject(fn
+      {field, value} when is_atom(field) or is_binary(field) -> {field_id(field), value} in tenant
+      _filter -> false
+    end)
   end
 
   defp ensure_supported_operation(contract, operation)

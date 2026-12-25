@@ -76,7 +76,10 @@ defmodule Selecto.Executor do
     Provider.invoke(selecto, :execute, [opts])
   end
 
-  defp do_execute(selecto, opts) do
+  defp do_execute(selecto, opts),
+    do: within_public_limit(selecto, opts, &do_execute_limited(selecto, &1))
+
+  defp do_execute_limited(selecto, opts) do
     selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
 
     # Transaction reads must neither consume committed snapshots from the shared
@@ -1598,7 +1601,10 @@ defmodule Selecto.Executor do
 
   # The complexity check and task timeout of execute/2, for the other
   # execution entry points (metadata, count and projection sum).
-  defp guarded(selecto, opts, work) do
+  defp guarded(selecto, opts, work),
+    do: within_public_limit(selecto, opts, &do_guarded(selecto, &1, work))
+
+  defp do_guarded(selecto, opts, work) do
     start_time = System.monotonic_time(:millisecond)
     query_id = query_id()
 
@@ -1752,6 +1758,51 @@ defmodule Selecto.Executor do
          })}
     end
   end
+
+  # A read for a public caller ends at the time limit that the host, or else the adapter,
+  # sets for them. A `:timeout` of the read itself counts instead. Whichever ends it, the
+  # caller gets one code.
+  defp within_public_limit(selecto, opts, read) do
+    case public_read_timeout(selecto) do
+      0 ->
+        read.(opts)
+
+      timeout ->
+        opts = if is_nil(opts[:timeout]), do: Keyword.put(opts, :timeout, timeout), else: opts
+        opts |> read.() |> public_timeout()
+    end
+  end
+
+  defp public_read_timeout(%{public_read: true} = selecto) do
+    adapter = runtime_adapter(selecto)
+
+    case selecto.config do
+      %{public_read_timeout: timeout} ->
+        timeout
+
+      _adapter_decides ->
+        if Selecto.AdapterSupport.callback_available?(adapter, :public_read_timeout, 0),
+          do: adapter.public_read_timeout(),
+          else: 0
+    end
+  end
+
+  defp public_read_timeout(_selecto), do: 0
+
+  defp public_timeout({:error, %Selecto.Error{} = error}), do: {:error, timed_out(error)}
+
+  defp public_timeout(result), do: result
+
+  defp timed_out(%Selecto.Error{type: type, details: details})
+       when type == :timeout_error
+       when :erlang.map_get(:category, details) == :query_canceled,
+       do:
+         Selecto.Error.new(:timeout_error, "Query timed out",
+           code: :query_timeout,
+           details: Map.take(details, [:timeout, :duration])
+         )
+
+  defp timed_out(error), do: error
 
   # Default 30 seconds, at most 5 minutes.
   @default_timeout 30_000
@@ -2016,7 +2067,10 @@ defmodule Selecto.Executor do
     end)
   end
 
-  defp do_execute_with_metadata(selecto, opts) do
+  defp do_execute_with_metadata(selecto, opts),
+    do: within_public_limit(selecto, opts, &do_execute_with_metadata_limited(selecto, &1))
+
+  defp do_execute_with_metadata_limited(selecto, opts) do
     selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
 
     Selecto.RowRevision.read(selecto, opts, &do_execute_with_metadata_without_revisions/2)
@@ -2491,7 +2545,10 @@ defmodule Selecto.Executor do
   # A stream is checked for complexity before it opens. Its rows are read
   # lazily by the caller, so the task timeout of execute/2 cannot bound it;
   # adapters bound row delivery (for example `:receive_timeout`).
-  defp do_execute_stream(selecto, opts) do
+  defp do_execute_stream(selecto, opts),
+    do: within_public_limit(selecto, opts, &do_execute_stream_limited(selecto, &1))
+
+  defp do_execute_stream_limited(selecto, opts) do
     selecto = Selecto.ReadClock.resolve(selecto, opts[:clock])
 
     with {:ok, opts} <- Selecto.DBContext.prepare(selecto, opts),
@@ -2798,6 +2855,13 @@ defmodule Selecto.Executor do
     opts =
       if get_in(selecto.runtime.metadata, [:read_clock_stream_owned]),
         do: Keyword.put(opts, :selecto_read_stream, true),
+        else: opts
+
+    # An adapter takes `:timeout` as the limit of the statement only then: the rows of
+    # any other stream are bounded by its stream options.
+    opts =
+      if public_read_timeout(selecto) > 0,
+        do: Keyword.put(opts, :selecto_public_read, true),
         else: opts
 
     execute_with_adapter_stream(

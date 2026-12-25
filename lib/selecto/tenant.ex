@@ -59,6 +59,9 @@ defmodule Selecto.Tenant do
   structured prefix/advanced context while preserving existing obligations. A domain
   with `writes.scope.shared` has no such field: its tenant is that of `tenant_id`
   columns in nested rows. For another column give `%{tenant_id: id, tenant_field: field}`.
+  A domain that declares no tenant column on any of its tables takes a tenant too. Its
+  reads are the same with it as without. It is refused if one of the tables has a field
+  with the name of the tenant column, for only the domain can say what that field is.
   """
   @spec with_tenant(
           Selecto.Types.t(),
@@ -79,7 +82,7 @@ defmodule Selecto.Tenant do
 
       # The table has no tenant column. Its engine still has a tenant, for the
       # children of a write and for the database context.
-      shared_table?(selecto.domain) ->
+      shared_table?(selecto.domain) or shared_tables_only?(selecto, @default_tenant_field) ->
         with_tenant(selecto, %{tenant_id: tenant_id})
 
       true ->
@@ -263,7 +266,7 @@ defmodule Selecto.Tenant do
         tenant_id = opts |> Keyword.get(:tenant_id, context_id) |> identity!()
         ensure_override_match!(:tenant_id, context_id, tenant_id)
 
-        if is_nil(tenant_id) do
+        if is_nil(tenant_id) or shared_tables_only?(selecto, tenant_field) do
           selecto
         else
           filter = {tenant_field, tenant_id}
@@ -782,7 +785,21 @@ defmodule Selecto.Tenant do
     context = tenant(selecto) || %{}
 
     defined_scalar?(Map.get(context, :tenant_id)) and engine_filters(selecto) == [] and
+      not shared_tables_only?(selecto, tenant_field(selecto, [])) and
       not Selecto.RelatedRowFilter.shared_root_bound?(selecto)
+  end
+
+  # Whether a tenant has nothing to limit: all tables of the domain, and of the one it
+  # was retargeted from, are shared. A table with a field that is named as the tenant's
+  # column may be a tenant's table that does not say so.
+  defp shared_tables_only?(selecto, field) do
+    origin = retarget_origin(selecto)
+    domain = Selecto.domain(selecto)
+    schemas = lenient_get(domain, :schemas) || %{}
+
+    tenantless?(selecto) and not declares?(lenient_get(domain, :source), field) and
+      not Enum.any?(schemas, fn {_name, schema} -> declares?(schema, field) end) and
+      (is_nil(origin) or shared_tables_only?(origin, field))
   end
 
   defp shared_table?(domain), do: Selecto.Domain.WriteScope.shared(domain) == {:ok, true}
@@ -860,7 +877,8 @@ defmodule Selecto.Tenant do
 
   A trusted tenant attached to a read whose root cannot carry its tenant field
   (a shared root with no such field) is refused with `:missing_tenant_scope`
-  rather than read unbounded or failed later as an unknown field.
+  rather than read unbounded or failed later as an unknown field. A domain in which no
+  table has a tenant column has nothing to limit, and is read as without a tenant.
 
   Returns `{:ok, :not_required}` for a write where only `writes.scope.tenant` names the
   column and neither holds: the write itself then asks for its tenant.
@@ -930,17 +948,23 @@ defmodule Selecto.Tenant do
   (`rehearse_read/3`). The domain's `required_filters` can name the tenant of a joined
   relation instead, such as `{"orders.tenant_id", 7}`. A query that did not pass here,
   the host's own, reads everything as before.
+
+  Such a read also has the time limit of public reads, where the adapter or the host sets
+  one (`:public_read_timeout` of `Selecto.configure/3`).
   """
   @spec require_read_boundary(Selecto.Types.t(), keyword()) ::
           {:ok, Selecto.Types.t()} | {:error, Selecto.Error.t()}
   def require_read_boundary(selecto, opts \\ []) do
     case tenant_boundary(selecto, Keyword.put(opts, :access, :read)) do
-      {:ok, {:tenant, _tenant_id}} -> {:ok, selecto |> mark_host_scope() |> apply_tenant_scope()}
-      {:ok, :not_required} -> {:ok, selecto |> shared_only() |> mark_host_scope()}
-      {:ok, _boundary} -> {:ok, mark_host_scope(selecto)}
+      {:ok, {:tenant, _tenant_id}} -> {:ok, selecto |> public_read() |> apply_tenant_scope()}
+      {:ok, :not_required} -> {:ok, selecto |> shared_only() |> public_read()}
+      {:ok, _boundary} -> {:ok, public_read(selecto)}
       {:error, _error} = error -> error
     end
   end
+
+  defp public_read(%Selecto{} = selecto), do: mark_host_scope(%{selecto | public_read: true})
+  defp public_read(source), do: mark_host_scope(source)
 
   # The root is shared and no tenant is known, so the read may reach shared
   # relations only. Which ones it reaches is known when it is compiled

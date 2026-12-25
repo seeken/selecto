@@ -245,6 +245,27 @@ defmodule Selecto.Temporal do
   def utc(%DateTime{} = value), do: DateTime.shift_zone!(value, "Etc/UTC")
 
   @doc """
+  Whether a value is a date without a time. It starts at its first midnight, where a
+  clock change repeats that; a reading with a time of day is the later one.
+  """
+  @spec day?(term()) :: boolean()
+  def day?(%Date{}), do: true
+
+  def day?(value) when is_binary(value),
+    do: match?({:ok, _}, Date.from_iso8601(String.trim(value)))
+
+  def day?(_value), do: false
+
+  @doc "The instant at which a day starts in a zone."
+  @spec day_start(NaiveDateTime.t(), String.t()) :: DateTime.t()
+  def day_start(%NaiveDateTime{} = midnight, zone) do
+    case DateTime.from_naive(midnight, zone, Tzdata.TimeZoneDatabase) do
+      {:ambiguous, first, _second} -> utc(first)
+      _once -> from_local(midnight, zone)
+    end
+  end
+
+  @doc """
   The instant of a local time in a zone, chosen as PostgreSQL and DuckDB do: the
   later of two, and in a gap the one that the clock before it gives.
   """
@@ -269,8 +290,14 @@ defmodule Selecto.Temporal do
   often stands for no end date, so there such a reading west of UTC keeps its digits.
   """
   @spec from_local(NaiveDateTime.t(), String.t() | nil, boolean()) :: DateTime.t()
-  def from_local(local, zone, zones?) do
-    case from_local(local, zone || "Etc/UTC") do
+  def from_local(local, zone, zones?), do: from_local(local, zone, zones?, false)
+
+  @doc "The same for a reading that is a day (`day?/1`)."
+  @spec from_local(NaiveDateTime.t(), String.t() | nil, boolean(), boolean()) :: DateTime.t()
+  def from_local(local, zone, zones?, day?) do
+    zone = zone || "Etc/UTC"
+
+    case if(day?, do: day_start(local, zone), else: from_local(local, zone)) do
       %DateTime{year: 10_000} when not zones? -> DateTime.from_naive!(local, "Etc/UTC")
       instant -> instant
     end

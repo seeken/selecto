@@ -12,12 +12,14 @@ defmodule Selecto.SQL.TypedParam do
     * `:session_instant` - a datetime without a zone, read in the session's. An
       adapter that can ask for that zone binds `instant/2` instead
     * `:session_seconds`, `:session_milliseconds` - the same as an epoch
+
+  `day?` marks a date in one of the last three: it starts at its first midnight.
   """
 
   @enforce_keys [:value, :cast]
-  defstruct [:value, :cast]
+  defstruct [:value, :cast, day?: false]
 
-  @type t :: %__MODULE__{value: term(), cast: cast()}
+  @type t :: %__MODULE__{value: term(), cast: cast(), day?: boolean()}
   @type cast ::
           :uuid | :decimal | :session_instant | :session_seconds | :session_milliseconds
 
@@ -26,8 +28,8 @@ defmodule Selecto.SQL.TypedParam do
   same value, so the two compare alike with a column of any type.
   """
   @spec instant(t(), String.t()) :: DateTime.t()
-  def instant(%__MODULE__{cast: :session_instant, value: value}, zone),
-    do: Selecto.Temporal.from_local(value, Selecto.ReadClock.session_zone_name(zone))
+  def instant(%__MODULE__{cast: :session_instant, value: value, day?: day?}, zone),
+    do: Selecto.Temporal.from_local(value, Selecto.ReadClock.session_zone_name(zone), true, day?)
 
   @doc false
   # The SQL of the parameter, or nil for a cast that the adapter renders.
@@ -37,13 +39,27 @@ defmodule Selecto.SQL.TypedParam do
   def sql(%__MODULE__{cast: :decimal}, placeholder),
     do: ["CAST(", placeholder, " AS DECIMAL(38, 6))"]
 
+  # As Selecto.Builder.Instant.local_start/4 writes it.
+  def sql(%__MODULE__{cast: :session_instant, day?: true} = day, placeholder) do
+    before = [
+      "CAST(CAST(",
+      placeholder,
+      " AS TIMESTAMP) - INTERVAL '1 microsecond' AS TIMESTAMP)"
+    ]
+
+    [
+      ["LEAST(", sql(%{day | day?: false}, placeholder), ", CAST(", before],
+      " AS TIMESTAMPTZ) + INTERVAL '1 microsecond')"
+    ]
+  end
+
   def sql(%__MODULE__{cast: :session_instant}, placeholder),
     do: ["CAST(CAST(", placeholder, " AS TIMESTAMP) AS TIMESTAMPTZ)"]
 
-  def sql(%__MODULE__{cast: cast, value: value}, placeholder)
+  def sql(%__MODULE__{cast: cast, value: value} = typed, placeholder)
       when cast in [:session_seconds, :session_milliseconds] do
     {scale, unit} = if cast == :session_seconds, do: {"", 1_000_000}, else: {" * 1000", 1_000}
-    instant = sql(%__MODULE__{cast: :session_instant, value: value}, placeholder)
+    instant = sql(%{typed | cast: :session_instant}, placeholder)
     epoch = ["EXTRACT(EPOCH FROM ", instant, ")", scale]
 
     # A whole number compares with an integer column through its index.

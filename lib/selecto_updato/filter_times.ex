@@ -202,12 +202,12 @@ defmodule SelectoUpdato.FilterTimes do
   defp in_utc(%DateTime{} = value), do: Temporal.utc(value)
   defp in_utc(value), do: value
 
-  defp instant({:local, local}, _value, conf, {backend, nil}) when backend in @zoned_backends,
-    do: %TypedParam{value: local, cast: session_cast(conf)}
+  defp instant({:local, local}, value, conf, {backend, nil}) when backend in @zoned_backends,
+    do: %TypedParam{value: local, cast: session_cast(conf), day?: Temporal.day?(value)}
 
-  defp instant({:local, local}, _value, conf, {backend, zone}) do
+  defp instant({:local, local}, value, conf, {backend, zone}) do
     local
-    |> Temporal.from_local(zone, backend in @zoned_backends)
+    |> Temporal.from_local(zone, backend in @zoned_backends, Temporal.day?(value))
     |> operand(conf)
   end
 

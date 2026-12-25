@@ -127,6 +127,10 @@ Selecto.explain(query, analyze: false)
 Selecto.execute(query, timeout: 5_000)
 ```
 
+A query that passed `Selecto.Tenant.require_read_boundary/2` can have a limit of its own:
+`Selecto.configure!(domain, connection, public_read_timeout: 5_000)`. On MySQL and MariaDB that
+is the default, `0` switches it off, and running out of time is `:query_timeout`.
+
 The first call returns heuristic analysis or a complexity refusal; it does not
 install that particular `max_joins` policy on later calls. Enforce the host's
 chosen analysis result before dispatch or configure the core analyzer policy.

@@ -166,6 +166,13 @@ defmodule Selecto.DB.Adapter do
   @callback dialect() :: module()
   @callback identifier_policy() :: map()
 
+  @doc """
+  Milliseconds after which a read for a public caller ends
+  (`Selecto.Tenant.require_read_boundary/2`), unless the host sets
+  `:public_read_timeout`. `0`, or no callback, sets no limit of its own.
+  """
+  @callback public_read_timeout() :: non_neg_integer()
+
   @callback execute_pool(term(), query(), params(), execute_options()) ::
               {:ok, term()} | {:error, term()}
 
@@ -288,6 +295,7 @@ defmodule Selecto.DB.Adapter do
 
   @optional_callbacks qualify_tenant_prefix: 2,
                       read_clock_independence: 0,
+                      public_read_timeout: 0,
                       bare_sql_names: 0,
                       adapter_contract_version: 0,
                       execute_query: 4,

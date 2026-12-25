@@ -910,7 +910,8 @@ combined with `segments` or `ordering`; projection form may declare both.
 The `search` and `result` maps are required. Search fields are non-empty governed
 field paths. Modes are `plain`, `phrase`, `websearch`, or `prefix`; `rank` is
 boolean. `configuration` is an optional non-empty text-search configuration
-name and defaults to `"simple"`. Result mappings require value and label fields
+name and defaults to `"simple"`. SQLite refuses `rank: true` in a domain with a tenant,
+since its ranks depend on the rows of all tenants. Result mappings require value and label fields
 and may declare description fields. Parameters are data. Unknown keys, raw SQL,
 invalid identifiers, and ambiguous shapes fail closed.
 
@@ -1482,6 +1483,10 @@ boolean `enabled`, `bulk`, and `require_filter` flags, an optional list of known
 - `{:at_most, non_negative_integer}`
 - `{:at_least, non_negative_integer}`
 - `{:between, minimum, maximum}` where `0 <= minimum <= maximum`
+
+With `require_filter: true` an update or delete needs a filter from the caller, in the
+command or in the query that guards it. The tenant, the domain's required filters and the
+host's conditions do not count. Without one it is `:missing_predicate`.
 
 Where an operation lists `fields`, a write may give a value only to those, beside the
 grant in `writes.fields`; another one is `:write_field_not_writable`. An empty list names
@@ -2542,6 +2547,9 @@ lists. `operators` is accepted as an input spelling for `comparators`, and
 `aggregates` for `aggregate_functions`; projected output always uses the
 canonical names above. Filter summaries likewise include their resolved field,
 type, capability, virtual status, and exact comparator list.
+
+The routes of `selecto_api` keep a caller's request to these settings. Host code may use
+every field in every way.
 
 It does not include write/action/detail-action/component sections, raw authored
 unknown keys, top-level application Operations or Experiences, or function

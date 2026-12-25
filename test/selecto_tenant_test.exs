@@ -649,7 +649,8 @@ defmodule Selecto.TenantTest do
       assert "acme" in params
 
       conjunct = tenant_field_domain([{"tenant_id", "acme"}]) |> selecto()
-      assert {:ok, ^conjunct} = Selecto.Tenant.require_read_boundary(conjunct)
+      assert {:ok, bounded} = Selecto.Tenant.require_read_boundary(conjunct)
+      assert bounded == %{conjunct | public_read: true}
     end
 
     test "direct reads stay permissive" do

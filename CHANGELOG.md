@@ -25,6 +25,25 @@
 - Breaking: a write is refused with `:foreign_key_tenant_field_conflict` where
   `references.tenant_field` names another column than the tenant column that the domain
   declares for the referenced table.
+- Breaking: `require_filter` asks for a filter from the caller. The tenant, the domain's
+  required filters and the host's own conditions limit an update or delete, but do not count:
+  without another filter it is refused with `:missing_predicate`, an action with
+  `:missing_required_filter`. Before, the tenant alone was enough, so one call could change
+  every row of a tenant.
+- Changed: a tenant is taken by a domain that reaches only tables shared by all tenants. It
+  changes no row there, and still limits a nested query of a tenant's table. Before,
+  `with_tenant(engine, 7)` raised, and a tenant given as a map was refused with
+  `:missing_tenant_scope`. A domain with a table that declares a tenant, or that has a field
+  of that name, is refused as before.
+- Fixed: a date that is compared with an instant starts at the first of two midnights, where
+  a clock change repeats that. In Havana, `{"ended", {:gte, "2025-11-02"}}` left out the first
+  hour of the day. A value with a time of day is the later one, as before.
+- Added: `public_read_timeout`, an option of `Selecto.configure!/3` in milliseconds, limits a
+  query that passed `Selecto.Tenant.require_read_boundary/2`. MySQL and MariaDB have 5000 by
+  default; `0` is no limit. Such a query that runs out of time fails with `:query_timeout`,
+  before `:query_error` or no code of its own.
+- Breaking: a lookup with `rank: true` in a domain with a tenant is refused on SQLite with
+  `:unsupported_feature`. Needs the matching `selecto_db_sqlite`.
 - Added, breaking: an action with `confirmation: %{required: true}` is refused with
   `:action_needs_confirmation` until the host passes `confirmed: %{by: name, token: token}`
   with the token of a preview, and carried out only if its rows are still what the preview

@@ -255,6 +255,13 @@ Selecto.configure!(regions_domain, connection)
 |> Selecto.select(["account_id"])
 ```
 
+### A domain of shared tables only
+
+`with_tenant/2` takes a tenant there too, so a host can treat every engine alike. It adds no
+condition, since there is nothing to limit, and a nested query of a tenant's table still needs
+that tenant. As soon as the domain has a table with a `tenant_field`, or with a field of the
+tenant's name that declares nothing, the tenant is refused: that table would be read without it.
+
 ### A root without a tenant field
 
 Declare `source.tenant_field` on every domain whose root holds a tenant column.
