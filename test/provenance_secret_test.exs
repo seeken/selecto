@@ -10,7 +10,8 @@ defmodule Selecto.ProvenanceSecretTest do
     {:selecto_internal, before, :id} = Provenance.internal_selector(:id)
     on_exit(fn -> :persistent_term.put(@key, before) end)
 
-    for _round <- 1..50 do
+    # The lock lets those that wait sleep for a random time, about a second a round.
+    for _round <- 1..10 do
       :persistent_term.erase(@key)
       caller = self()
 
