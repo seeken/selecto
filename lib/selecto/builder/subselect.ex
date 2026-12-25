@@ -133,10 +133,11 @@ defmodule Selecto.Builder.Subselect do
       aggregate_select_clause(selecto, subselect_config, target_alias)
 
     # Build correlation WHERE clause
-    {correlation_where, correlation_params} =
-      build_correlation_condition(
+    {target_table, correlation_where, correlation_params} =
+      correlated_source(
         selecto,
         subselect_config,
+        target_table,
         target_alias,
         source_alias
       )
@@ -380,11 +381,12 @@ defmodule Selecto.Builder.Subselect do
     {child_select, child_params} = build_nested_json_agg(selecto, child_config, child_alias)
     child_table = get_target_table(selecto, child_config.target_schema)
 
-    {correlation_where, correlation_params} =
+    {child_table, correlation_where, correlation_params} =
       build_nested_correlation_condition(
         selecto,
         parent_config,
         child_config,
+        child_table,
         parent_alias,
         child_alias
       )
@@ -697,6 +699,7 @@ defmodule Selecto.Builder.Subselect do
          selecto,
          parent_config,
          child_config,
+         child_table,
          parent_alias,
          child_alias
        ) do
@@ -710,10 +713,10 @@ defmodule Selecto.Builder.Subselect do
              List.last(edges).association.queryable,
              child_config.target_schema
            ) do
-      condition =
+      {child_table, condition} =
         case edges do
           [edge] ->
-            edge_correlation(selecto, edge, child_alias, parent_alias)
+            joined_edge(selecto, edge, child_table, child_alias, parent_alias)
 
           _ ->
             {intermediate_edges, [final_edge]} = Enum.split(edges, -1)
@@ -727,18 +730,19 @@ defmodule Selecto.Builder.Subselect do
                 child_alias
               )
 
-            [
-              "EXISTS (SELECT 1 FROM ",
-              join_clauses,
-              " WHERE ",
-              start_correlation,
-              " AND ",
-              end_correlation,
-              ")"
-            ]
+            {child_table,
+             [
+               "EXISTS (SELECT 1 FROM ",
+               join_clauses,
+               " WHERE ",
+               start_correlation,
+               " AND ",
+               end_correlation,
+               ")"
+             ]}
         end
 
-      {condition, []}
+      {child_table, condition, []}
     else
       {:error, reason} -> raise ArgumentError, reason
     end
@@ -833,8 +837,8 @@ defmodule Selecto.Builder.Subselect do
   end
 
   defp build_dialect_collection_query(selecto, config, source_alias, table, target_alias) do
-    {correlation, correlation_params} =
-      build_correlation_condition(selecto, config, target_alias, source_alias)
+    {table, correlation, correlation_params} =
+      correlated_source(selecto, config, table, target_alias, source_alias)
 
     {additional, additional_params} = build_additional_filters(selecto, config, target_alias)
 
@@ -913,10 +917,11 @@ defmodule Selecto.Builder.Subselect do
       build_subquery_select_fields(selecto, subselect_config, target_alias)
 
     # Build correlation WHERE clause
-    {correlation_where, correlation_params} =
-      build_correlation_condition(
+    {target_table, correlation_where, correlation_params} =
+      correlated_source(
         selecto,
         subselect_config,
+        target_table,
         target_alias,
         source_alias
       )
@@ -1144,7 +1149,8 @@ defmodule Selecto.Builder.Subselect do
          source_relation,
          target_relation,
          target_alias,
-         source_alias
+         source_alias,
+         join_table \\ :exists
        ) do
     # Resolve the relation boundary through the schema (scope keys and tenant
     # pair, validated against both relations), then render the shared
@@ -1168,7 +1174,7 @@ defmodule Selecto.Builder.Subselect do
       association,
       target_alias,
       source_alias,
-      %{source: source_relation, target: target_relation}
+      %{source: source_relation, target: target_relation, join_table: join_table}
     )
   end
 
@@ -1321,7 +1327,7 @@ defmodule Selecto.Builder.Subselect do
     end)
   end
 
-  defp edge_correlation(selecto, edge, target_alias, source_alias) do
+  defp edge_correlation(selecto, edge, target_alias, source_alias, join_table \\ :exists) do
     build_association_correlation_condition(
       selecto,
       edge.association_id,
@@ -1329,7 +1335,8 @@ defmodule Selecto.Builder.Subselect do
       edge.source_relation,
       edge.target_relation,
       target_alias,
-      source_alias
+      source_alias,
+      join_table
     )
   end
 
@@ -1401,6 +1408,63 @@ defmodule Selecto.Builder.Subselect do
       end
 
     {select_clause, []}
+  end
+
+  # The table of a list and the condition that ties it to the outer row. When one
+  # association leads there through a join table, that table stands beside the
+  # target, so a row is listed as often as its pair is stored. A longer path stays
+  # an EXISTS: it lists the rows that the path reaches, each of them once.
+  defp correlated_source(selecto, subselect_config, table, target_alias, source_alias) do
+    source = selecto.domain.source
+
+    with [association_id] <- list_path(selecto, subselect_config),
+         %{} = association <- Map.get(source.associations || %{}, association_id),
+         %{through: %{}} = association <- bridge_join_through!(association_id, association) do
+      ensure_correlation_target!(
+        selecto,
+        association.queryable,
+        subselect_config.target_schema
+      )
+
+      edge = %{
+        association_id: association_id,
+        association: association,
+        source_relation: source,
+        target_relation: get_target_schema_config(selecto, association.queryable)
+      }
+
+      {table, condition} = joined_edge(selecto, edge, table, target_alias, source_alias)
+      {table, condition, []}
+    else
+      _direct_or_longer ->
+        {condition, params} =
+          build_correlation_condition(selecto, subselect_config, target_alias, source_alias)
+
+        {table, condition, params}
+    end
+  end
+
+  defp list_path(selecto, %{target_schema: target_schema} = subselect_config) do
+    path =
+      case Map.get(subselect_config, :join_path) do
+        [_ | _] = path -> path
+        _ -> selecto |> Selecto.Subselect.resolve_join_path(target_schema) |> elem(1)
+      end
+
+    if path == [], do: [target_schema], else: path
+  end
+
+  defp joined_edge(selecto, edge, table, target_alias, source_alias) do
+    association = bridge_join_through!(edge.association_id, edge.association)
+
+    case Association.bridge_source(selecto, association, target_alias) do
+      {_table, pair} ->
+        {[Association.bridge_prefix(selecto, association, target_alias), table],
+         [pair, " AND ", edge_correlation(selecto, edge, target_alias, source_alias, :joined)]}
+
+      nil ->
+        {table, edge_correlation(selecto, edge, target_alias, source_alias)}
+    end
   end
 
   defp build_correlation_condition(selecto, subselect_config, _target_alias, source_alias) do

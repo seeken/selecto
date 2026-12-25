@@ -89,15 +89,15 @@ defmodule Selecto.MySQLOuterJoinSubqueryTest do
     {mysql, params} = sql(__MODULE__.MySQL, @bridge)
 
     assert mysql =~
-             "left join lateral (select * from parts parts where EXISTS (SELECT 1 FROM links " <>
-               "parts_bridge WHERE parts_bridge.label_id = selecto_root.id"
+             "left join lateral (select parts.* from (links parts_bridge inner join parts parts " <>
+               "on parts_bridge.part_id = parts.id) where parts_bridge.label_id = selecto_root.id"
 
     assert mysql =~ "AS selecto_kept)) parts on true"
     assert length(Regex.scan(~r/NO_SEMIJOIN/, mysql)) == 2
 
     for adapter <- @others do
       {sql, ^params} = sql(adapter, @bridge)
-      assert sql =~ "left join parts parts on EXISTS (SELECT 1 FROM links parts_bridge"
+      assert sql =~ "left join (links parts_bridge inner join parts parts on"
       refute sql =~ "lateral"
     end
   end

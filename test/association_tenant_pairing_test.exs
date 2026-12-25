@@ -418,7 +418,7 @@ defmodule Selecto.AssociationTenantPairingTest do
         ])
 
       {sql, _params} = Selecto.to_sql(collection)
-      assert sql =~ ~s(EXISTS (SELECT 1 FROM "memberships")
+      assert sql =~ ~s("memberships" sub_account_bridge CROSS JOIN accounts sub_account WHERE)
       assert rows(collection) == [[1, 1]]
     end
 

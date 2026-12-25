@@ -193,10 +193,10 @@ defmodule Selecto.JoinFamiliesTest do
         |> Selecto.to_sql()
 
       assert sql =~
-               ~s[left join tags tags on EXISTS (SELECT 1 FROM "post_tags" tags_bridge ] <>
-                 ~s[WHERE tags_bridge."post_id" = selecto_root."id" AND tags_bridge."tag_id" = tags."id" ] <>
+               ~s[left join ("post_tags" tags_bridge inner join tags tags ] <>
+                 ~s[on tags_bridge."tag_id" = tags."id") on tags_bridge."post_id" = selecto_root."id" ] <>
                  ~s[AND tags_bridge."tenant_id" = selecto_root."tenant_id" ] <>
-                 ~s[AND tags."tenant_id" = selecto_root."tenant_id" AND tags_bridge."kind" = $1) ] <>
+                 ~s[AND tags."tenant_id" = selecto_root."tenant_id" AND tags_bridge."kind" = $1 ] <>
                  ~s[AND tags."tenant_id" = selecto_root."tenant_id" AND tags."visible" = $2]
 
       assert true in params

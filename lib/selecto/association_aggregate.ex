@@ -220,9 +220,26 @@ defmodule Selecto.AssociationAggregate do
         association,
         "selecto_aggregate_target",
         "selecto_aggregate_owner",
-        %{source: source, target: target, source_alias: to_string(owner_alias)}
+        %{
+          source: source,
+          target: target,
+          source_alias: to_string(owner_alias),
+          join_table: :joined
+        }
       )
+      |> then(fn conditions ->
+        case Association.bridge_source(query, association, "selecto_aggregate_target") do
+          {_table, pair} -> [pair, " AND ", conditions]
+          nil -> conditions
+        end
+      end)
       |> OwnerKey.rename("selecto_aggregate_target", "selecto_root")
+
+    inner =
+      put_in(
+        inner.set[:root_join_table],
+        Association.bridge_prefix(query, association, "selecto_aggregate_target")
+      )
 
     inner =
       put_in(

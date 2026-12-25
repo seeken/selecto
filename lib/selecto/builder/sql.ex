@@ -1219,7 +1219,7 @@ defmodule Selecto.Builder.Sql do
     root_table = Selecto.source_table(selecto)
     quoted_table = relation_identifier(selecto, root_table)
     sample = Selecto.Reproducibility.from_clause(selecto)
-    {[[quoted_table, " selecto_root", sample]], [], []}
+    {[[root_join_table(selecto), quoted_table, " selecto_root", sample]], [], []}
   end
 
   defp build_from_with_ctes(selecto, joins) do
@@ -1231,6 +1231,10 @@ defmodule Selecto.Builder.Sql do
     end
   end
 
+  # An aggregate over an association reads its join table beside its root
+  # (Selecto.AssociationAggregate).
+  defp root_join_table(selecto), do: Map.get(selecto.set, :root_join_table, [])
+
   defp build_from_with_ctes_generic(selecto, joins, joins_config) do
     Enum.reduce(joins, {[], [], []}, fn
       :selecto_root, {fc, p, ctes} ->
@@ -1239,7 +1243,7 @@ defmodule Selecto.Builder.Sql do
         quoted_table = relation_identifier(selecto, root_table)
         root_alias = build_join_string(selecto, "selecto_root")
         sample = Selecto.Reproducibility.from_clause(selecto)
-        {fc ++ [[quoted_table, " ", root_alias, sample]], p, ctes}
+        {fc ++ [[root_join_table(selecto), quoted_table, " ", root_alias, sample]], p, ctes}
 
       join, {fc, p, ctes} ->
         build_generic_join(selecto, join, joins_config, fc, p, ctes)
@@ -1255,7 +1259,7 @@ defmodule Selecto.Builder.Sql do
         root_alias = build_join_string(selecto, "selecto_root")
         # A governed TABLESAMPLE follows the root relation and its alias.
         sample = Selecto.Reproducibility.from_clause(selecto)
-        {:cont, [[quoted_table, " ", root_alias, sample] | acc]}
+        {:cont, [[root_join_table(selecto), quoted_table, " ", root_alias, sample] | acc]}
 
       join, acc ->
         build_basic_join(selecto, join, joins_config, acc)
@@ -1281,12 +1285,12 @@ defmodule Selecto.Builder.Sql do
       nil ->
         if lateral_bridge?(selecto, config) do
           [
-            " left join lateral (select * from ",
-            relation_identifier(selecto, config.source),
-            " ",
+            " left join lateral (select ",
             build_join_string(selecto, join),
+            ".* from ",
+            joined_through(selecto, join, config),
             " where ",
-            build_join_on_clause(selecto, join, config),
+            build_join_on_clause(selecto, join, config, :joined),
             ") ",
             build_join_string(selecto, join),
             " on true"
@@ -1294,11 +1298,9 @@ defmodule Selecto.Builder.Sql do
         else
           [
             sql_join_keyword(config),
-            relation_identifier(selecto, config.source),
-            " ",
-            build_join_string(selecto, join),
+            joined_through(selecto, join, config),
             " on ",
-            build_join_on_clause(selecto, join, config)
+            build_join_on_clause(selecto, join, config, :joined)
           ]
         end
 
@@ -1334,10 +1336,29 @@ defmodule Selecto.Builder.Sql do
     end
   end
 
+  # The relation that a LEFT or INNER join adds. A target behind a join table
+  # stands beside it, as one operand of the join: a row of the join table then
+  # counts as often as it is stored, and a row without a target adds none.
+  defp joined_through(selecto, join, config) do
+    target = [
+      relation_identifier(selecto, config.source),
+      " ",
+      build_join_string(selecto, join)
+    ]
+
+    case Association.bridge_source(
+           selecto,
+           Map.get(config, :portable_association) || %{},
+           to_string(join)
+         ) do
+      {table, pair} -> ["(", table, " inner join ", target, " on ", pair, ")"]
+      nil -> target
+    end
+  end
+
   # On MySQL a left join through a bridge table filters the target in a lateral
-  # derived table. The bridge's EXISTS in ON could lose its conditions there (see
-  # Association.mark_outer_join/1), and without a semijoin it would run once for
-  # every pair of rows.
+  # derived table, so that no condition of the join stands in the ON of an outer
+  # join (see Association.mark_outer_join/1).
   defp lateral_bridge?(selecto, config) do
     Association.unsafe_outer_subquery?(selecto) and sql_join_keyword(config) == " left join " and
       is_map(ContractCore.map_value(Map.get(config, :portable_association) || %{}, :through))
@@ -1561,7 +1582,7 @@ defmodule Selecto.Builder.Sql do
   # joins its CTE on them).
   def association_on(selecto, join, config), do: build_join_on_clause(selecto, join, config)
 
-  defp build_join_on_clause(selecto, join, config) do
+  defp build_join_on_clause(selecto, join, config, join_table \\ :exists) do
     selecto =
       if sql_join_keyword(config) == " inner join ",
         do: selecto,
@@ -1575,7 +1596,7 @@ defmodule Selecto.Builder.Sql do
             association,
             to_string(join),
             to_string(config.requires_join),
-            join_relations(selecto, config)
+            selecto |> join_relations(config) |> Map.put(:join_table, join_table)
           )
 
         nil ->

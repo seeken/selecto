@@ -2,10 +2,18 @@
 
 ## Unreleased
 
+- Breaking: a read through a join table counts its rows as SQL does. A pair that the table
+  holds twice gives the target twice, in a join, a list, a count, a group and a computed
+  aggregate; before, it gave it once, so a computed sum could be too small. A related filter
+  (`:related_exists`) still finds an owner once, and a list over more than one association still
+  holds each row that the path reaches once. A unique key on the pair keeps both the same.
 - Fixed: a caller's `:timeout` limits the whole call, for reads and for writes. Before, it did
   not hold for the statement that an adapter sends first for the columns of a table. An
-  adapter gives such a statement `Selecto.Executor.call_limit_options/0`; those for MySQL and
-  MariaDB do.
+  adapter gives such a statement `Selecto.Executor.call_limit_options/0`; those for PostgreSQL,
+  MySQL and MariaDB do.
+- Fixed: `SelectoUpdato.new(engine, timeout: 5_000)` limits the write. Before, the option was
+  accepted and did nothing. A `timeout:` of `execute` or `run` counts instead. A batch has the
+  shortest `timeout:` of its operations.
 - Breaking, security: a write adapter names the kinds of reference checks that it makes in
   `reference_conditions`, such as `[insert: :stored, update: :stored]`. A write that needs
   another kind is refused with `:write_capability_missing`. Before, an adapter that reported

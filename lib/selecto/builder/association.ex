@@ -18,6 +18,12 @@ defmodule Selecto.Builder.Association do
   # so that scope-key pairs are compared by each column's declared type
   # (Selecto.Builder.ExactCompare.pair?/3); a missing relation counts as
   # undeclared, i.e. text.
+  #
+  # Through a join table the predicate is an EXISTS: a filter asks whether a
+  # target row is linked. A read that shows or counts the target rows joins the
+  # table instead, so that a pair stored twice counts twice, as in any SQL join.
+  # It puts bridge_source/3 into its FROM and asks here with `join_table: :joined`
+  # for the conditions of the joined table, without the target's key.
   def predicate(selecto, association, target_alias, source_alias, relations \\ %{}) do
     relations =
       Map.put_new_lazy(relations, :target, fn ->
@@ -62,6 +68,64 @@ defmodule Selecto.Builder.Association do
     Enum.intersperse(conditions, " AND ")
   end
 
+  @doc false
+  # The join table of `association` as it stands beside its target in a FROM, and
+  # the condition that pairs the two; nil for a direct association.
+  def bridge_source(selecto, association, target_alias) do
+    case value(association, :through) do
+      through when is_map(through) ->
+        table = [
+          Selecto.SqlName.name(selecto.adapter, bridge_table!(through)),
+          " ",
+          bridge_alias(target_alias)
+        ]
+
+        {table, target_pair(selecto, association, through, target_alias)}
+
+      _ ->
+        nil
+    end
+  end
+
+  @doc false
+  # The same as one text before the target's table, in a query that puts all
+  # conditions in its WHERE.
+  def bridge_prefix(selecto, association, target_alias) do
+    case bridge_source(selecto, association, target_alias) do
+      {table, _pair} -> [table, " CROSS JOIN "]
+      nil -> []
+    end
+  end
+
+  defp bridge_alias(target_alias), do: target_alias <> "_bridge"
+
+  defp bridge_table!(through) do
+    table = value(through, :table)
+
+    unless is_binary(table) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, table),
+      do: raise(ArgumentError, "association through table must be a declared relation name")
+
+    table
+  end
+
+  defp target_pair(selecto, association, through, target_alias) do
+    target_key = column(selecto, target_alias, value(association, :related_key))
+
+    target_key =
+      case value(through, :target_key_cast) do
+        nil -> target_key
+        type when type in [:string, "string"] -> key_cast(selecto, target_key, "string")
+        type when type in [:integer, "integer"] -> key_cast(selecto, target_key, "integer")
+        other -> raise ArgumentError, "unsupported association target key cast: #{inspect(other)}"
+      end
+
+    ExactCompare.eq(
+      column(selecto, bridge_alias(target_alias), value(through, :related_key)),
+      target_key,
+      false
+    )
+  end
+
   defp described_bridge!(selecto, through, source) when is_map(through) do
     table = value(through, :table)
 
@@ -98,21 +162,8 @@ defmodule Selecto.Builder.Association do
   end
 
   defp bridge(selecto, association, through, target_alias, source_alias, relations) do
-    bridge_alias = target_alias <> "_bridge"
-    target_key = column(selecto, target_alias, value(association, :related_key))
-
-    target_key =
-      case value(through, :target_key_cast) do
-        nil -> target_key
-        type when type in [:string, "string"] -> key_cast(selecto, target_key, "string")
-        type when type in [:integer, "integer"] -> key_cast(selecto, target_key, "integer")
-        other -> raise ArgumentError, "unsupported association target key cast: #{inspect(other)}"
-      end
-
-    table = value(through, :table)
-
-    unless is_binary(table) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, table),
-      do: raise(ArgumentError, "association through table must be a declared relation name")
+    bridge_alias = bridge_alias(target_alias)
+    table = bridge_table!(through)
 
     bridge_relations = ExactCompare.bridge_relations(selecto.domain, table)
     bridge_relation = List.first(bridge_relations)
@@ -160,13 +211,10 @@ defmodule Selecto.Builder.Association do
 
     conditions =
       [correlation | exclude] ++
-        [
-          ExactCompare.eq(
-            column(selecto, bridge_alias, value(through, :related_key)),
-            target_key,
-            false
-          )
-        ] ++
+        if(relations[:join_table] == :joined,
+          do: [],
+          else: [target_pair(selecto, association, through, target_alias)]
+        ) ++
         bridge_scope(
           selecto,
           through,
@@ -189,15 +237,19 @@ defmodule Selecto.Builder.Association do
           bridge_relation || %{source_table: table}
         )
 
-    [
-      "EXISTS (SELECT 1 FROM ",
-      Selecto.SqlName.name(selecto.adapter, table),
-      " ",
-      bridge_alias,
-      " WHERE ",
-      Enum.intersperse(conditions, " AND "),
-      ")"
-    ]
+    if relations[:join_table] == :joined do
+      Enum.intersperse(conditions, " AND ")
+    else
+      [
+        "EXISTS (SELECT 1 FROM ",
+        Selecto.SqlName.name(selecto.adapter, table),
+        " ",
+        bridge_alias,
+        " WHERE ",
+        Enum.intersperse(conditions, " AND "),
+        ")"
+      ]
+    end
   end
 
   # A bridge table the domain declares as a tenant relation carries the query's
