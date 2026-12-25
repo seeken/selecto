@@ -38,10 +38,12 @@ Every relationship declares one ownership kind:
 
 - `composition`: the child has an aggregate-owned lifecycle and may support
   nested create, update, delete, reorder, and explicit omission behavior;
-- `shared_association`: the target has an independent lifecycle; a parent may
-  link/unlink it but cannot mutate or delete it as an owned child;
-- `join_association`: link rows and join metadata are distinct from either
-  endpoint;
+- `shared_association`: the rows are shared with other parents. A write of a
+  parent never changes them, link and unlink included;
+- `join_association`: the rows are links between the parent and a shared row. A
+  parent may link and unlink, which adds and removes link rows. It never updates
+  one, and never touches the two rows that a link joins. The child domain is
+  that of the link table, not that of the shared rows;
 - `derived`: the relationship is a read projection unless a named Operation
   supplies separate write meaning;
 - `deferred`: attachment/submission authority and eventual lifecycle live
@@ -68,8 +70,8 @@ required consumer features and block a target that has not declared support.
 
 Nested reads require explicit depth and row bounds. Writable collections
 require item/mutation bounds. Full-set must declare what omission means. Offline
-mutation requires stable identity, conflict, and idempotency controls. Shared
-or join relationships reject owned-target create/update/delete semantics.
+mutation requires stable identity, conflict, and idempotency controls. Join
+relationships reject create, update and delete, and shared ones every write.
 
 Known policy is normalized deterministically. Unknown relationship concepts
 survive under `extensions`; an executable consumer projection rejects them
@@ -84,7 +86,7 @@ The five representations are deliberately non-interchangeable:
 - `delta`: explicit create/update/delete groups; omissions are unchanged;
 - `full_set`: complete desired collection plus explicit omission policy;
 - `replace_one`: one explicit create/update/delete intent for a to-one path;
-- `link_delta`: explicit link/unlink of shared or join identities.
+- `link_delta`: explicit link/unlink of the rows of a link table.
 
 Consumers select one declared representation for an Operation. A submitted
 mode that differs from the Operation contract is rejected; it is never guessed

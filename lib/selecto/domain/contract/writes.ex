@@ -993,7 +993,7 @@ defmodule Selecto.Domain.Contract.Writes do
         Core.error(
           :shared_relationship_target_mutation,
           path ++ [:write],
-          "shared and join associations may only link or unlink existing targets",
+          "a shared association permits no write, and a join association may only link and unlink",
           relationship: relationship,
           ownership: ownership,
           operations: operations
@@ -1028,7 +1028,7 @@ defmodule Selecto.Domain.Contract.Writes do
           Core.error(
             :invalid_link_delta_ownership,
             path ++ [:write, :modes],
-            "link_delta is only valid for shared or join associations",
+            "link_delta is only valid for join associations",
             relationship: relationship,
             ownership: ownership
           )
@@ -1041,7 +1041,7 @@ defmodule Selecto.Domain.Contract.Writes do
           Core.error(
             :invalid_association_mutation_mode,
             path ++ [:write, :modes],
-            "shared and join associations only accept link_delta",
+            "join associations only accept link_delta, and shared associations no write",
             relationship: relationship,
             ownership: ownership,
             modes: modes

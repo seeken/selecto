@@ -1509,6 +1509,12 @@ The input aliases `:owned`, `:shared_reference`, and `:join_only` normalize to
 `:composition`, `:shared_association`, and `:join_association`. Consumer release
 artifacts always use the canonical names.
 
+A write changes the rows of the domain's root and of the tables that the root owns
+(`:composition`). A `:join_association` leads to a link table: its rows may be linked
+(inserted) and unlinked (deleted), and the two rows that a link joins never change. A
+`:shared_association` permits no write, link and unlink included; one is refused with
+`:write_operation_not_enabled` before any statement.
+
 A relationship may declare a stable non-empty `path_id`, `target`,
 `parent_key`, `child_key`, `foreign_key`, `physical_provenance`, non-empty
 `identity_fields`, `child_identity`, `client_identity`, a nested `domain`, and
@@ -1554,12 +1560,11 @@ The mutation representations have distinct meanings:
   omission policy;
 - `replace_one` carries one explicit create, update, or delete intent for a
   to-one relationship;
-- `link_delta` links and unlinks identities for shared or join associations.
+- `link_delta` adds and removes the rows of a join association's link table.
 
 `append_only` and `full_set` are invalid for `cardinality: :one`;
-`replace_one` is invalid for `cardinality: :many`. Shared and join associations
-may use only `link_delta` and may not create, update, or delete the independently
-owned target. Derived relationships are read-only unless a separate named
+`replace_one` is invalid for `cardinality: :many`. Join associations may use only
+`link_delta`, and shared associations permit no write. Derived relationships are read-only unless a separate named
 Operation supplies write meaning. Delta, full-set, replacement, update, delete,
 link, and unlink semantics require stable `identity_fields`.
 

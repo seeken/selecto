@@ -19,7 +19,7 @@ defmodule SelectoUpdato.ReadOnlySource do
   # Wrapper keys a nested relationship value may carry around its rows (mode
   # payloads, delta operations and upsert entries). Rows are found under them
   # unless the child domain names a relationship the same way.
-  @wrapper_keys ~w(value items set create update delete upsert values)
+  @wrapper_keys ~w(value items set create update delete upsert link unlink values)
 
   @spec readonly?(term()) :: boolean()
   def readonly?(%WriteContract{source: source}), do: readonly?(source)
@@ -139,7 +139,8 @@ defmodule SelectoUpdato.ReadOnlySource do
 
   defp walk_row(_domain, _row, _type, _path, _depth, visits), do: {:ok, visits}
 
-  # A name declared both under `writes.relationships` and beside its
+  # A relationship whose rows are shared is refused here, before the parent is
+  # read. A name declared both under `writes.relationships` and beside its
   # association is refused when either child is read-only; rows are walked
   # once, under the first child, so the walk stays linear. A read-only child
   # the compiler answers otherwise (no write contract, an edge that admits no
@@ -148,13 +149,18 @@ defmodule SelectoUpdato.ReadOnlySource do
   defp walk_relationship(specs, key, value, type, path, depth, visits) do
     children = for spec <- specs, child = child_domain(spec), not is_nil(child), do: {spec, child}
 
-    case Enum.find(children, fn {_spec, child} -> flagged?(child) end) do
-      {spec, child} ->
-        if refusable?(spec, child, value),
+    cond do
+      Enum.any?(specs, &(NestedGraph.shared_relationship?(&1) and written?(&1, value))) ->
+        {:error, NestedGraph.shared_relationship_error(key, path)}
+
+      found = Enum.find(children, fn {_spec, child} -> flagged?(child) end) ->
+        {spec, child} = found
+
+        if written?(spec, value) and raw_operations(child) != %{},
           do: {:error, error(source(child), type, %{relationship: key, path: path})},
           else: {:stop, visits}
 
-      nil ->
+      true ->
         case children do
           [{_spec, child} | _rest] -> walk_rows(child, value, type, path, depth, visits)
           [] -> {:ok, visits}
@@ -175,12 +181,12 @@ defmodule SelectoUpdato.ReadOnlySource do
     end)
   end
 
-  # Refused only where the compiler would reach the read-only check: the
-  # relationship declares writes, the child has a write contract and the
-  # value is a collection. Otherwise the compiler's own answer stands.
-  defp refusable?(spec, child, value) do
-    (is_list(value) or is_map(value)) and NestedGraph.relationship_admits_writes?(spec) and
-      raw_operations(child) != %{}
+  # Refused only where the compiler would reach the same check: the
+  # relationship declares writes and the value is a collection, and, for a
+  # read-only child, the child has a write contract. Otherwise the compiler's
+  # own answer stands.
+  defp written?(spec, value) do
+    (is_list(value) or is_map(value)) and NestedGraph.relationship_admits_writes?(spec)
   end
 
   # The rows of a relationship value: list elements and maps, plus rows under

@@ -192,7 +192,9 @@ defmodule SelectoUpdato.CollectionPatch do
          )}
 
       relationship_spec ->
-        if map_get(relationship_spec, :writable) == false do
+        ownership = map_get(relationship_spec, :ownership)
+
+        if map_get(relationship_spec, :writable) == false or not written?(ownership) do
           {:error,
            error(
              :collection_patch_target_not_writable,
@@ -205,7 +207,7 @@ defmodule SelectoUpdato.CollectionPatch do
              kind: :relationship,
              relationship: relationship,
              allowed_ops: Enum.map(list_value(relationship_spec, :allowed_ops), &id/1),
-             ownership: map_get(relationship_spec, :ownership)
+             ownership: ownership
            }}
         end
     end
@@ -246,6 +248,14 @@ defmodule SelectoUpdato.CollectionPatch do
      )}
   end
 
+  # A patch writes the rows that belong to the parent, and adds or removes link rows.
+  # A relationship that states no ownership is left to the host.
+  defp written?(ownership),
+    do: is_nil(ownership) or owned?(ownership) or link_table?(ownership)
+
+  defp owned?(ownership), do: id(ownership) in ["owned", "composition"]
+  defp link_table?(ownership), do: id(ownership) in ["join_only", "join_association"]
+
   defp entry_operations(target, patch_id, patch) do
     patch
     |> map_get(:entries, [])
@@ -283,8 +293,9 @@ defmodule SelectoUpdato.CollectionPatch do
   defp validate_target_action(target, patch_id, source_op, action, index) do
     allowed_ops = Map.get(target, :allowed_ops, [])
     action_id = id(action)
+    link_update? = action == :update and link_table?(Map.get(target, :ownership))
 
-    if allowed_ops == [] or action_id in allowed_ops do
+    if not link_update? and (allowed_ops == [] or action_id in allowed_ops) do
       :ok
     else
       {:error,

@@ -1291,9 +1291,12 @@ defmodule SelectoUpdato.NestedGraph do
           type: :write_relation_mismatch
         )
 
-      invalid_link_ownership?(representation, ownership) ->
+      ownership == :shared_association ->
+        {:error, shared_relationship_error(relationship, path)}
+
+      representation == :link_delta and ownership != :join_association ->
         relationship_error(
-          "link_delta requires shared or join association policy",
+          "link_delta requires join association policy",
           relationship,
           path
         )
@@ -2613,6 +2616,26 @@ defmodule SelectoUpdato.NestedGraph do
 
   def relationship_admits_writes?(_spec), do: false
 
+  @doc false
+  # Whether the rows of a relationship are shared, so that no write through the
+  # parent may touch them.
+  @spec shared_relationship?(term()) :: boolean()
+  def shared_relationship?(spec) when is_map(spec),
+    do: canonical_ownership(value(spec, :ownership)) == :shared_association
+
+  def shared_relationship?(_spec), do: false
+
+  @doc false
+  @spec shared_relationship_error(term(), [term()]) :: Error.t()
+  def shared_relationship_error(relationship, path) do
+    Error.new(
+      :write_operation_not_enabled,
+      "a shared association permits no write: its rows do not belong to the parent; " <>
+        "link and unlink need a link table with ownership join_association",
+      details: %{relationship: relationship, path: path, ownership: :shared_association}
+    )
+  end
+
   # An edge's operations come from its explicit `write` policy or its
   # `allowed_ops`; an edge that declares neither has no write policy.
   defp relationship_operations_declared?(spec) do
@@ -2885,11 +2908,6 @@ defmodule SelectoUpdato.NestedGraph do
       attrs = Map.new(entry.attrs, fn {field, value} -> {to_string(field), value} end)
       %{entry | attrs: Map.merge(attrs, values)}
     end)
-  end
-
-  defp invalid_link_ownership?(representation, ownership) do
-    representation == :link_delta and
-      ownership not in [:shared_association, :join_association]
   end
 
   defp invalid_composition_ownership?(representation, ownership) do

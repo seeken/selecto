@@ -287,6 +287,39 @@ defmodule SelectoUpdato.NestedCompositionTest do
     assert Enum.all?(tags.rows, &(&1.command.relation == "order_tags"))
   end
 
+  test "a shared association permits no write, link and unlink included" do
+    for ownership <- [:shared_association, "shared_reference"],
+        type <- [:insert, :update],
+        tags <- [
+          %{mode: :link_delta, unlink: [%{tag_id: 9}]},
+          %{mode: :link_delta, link: [%{tag_id: 8}]},
+          %{link: [%{tag_id: 8}]}
+        ] do
+      operation =
+        link_delta_domain()
+        |> put_in([:writes, :relationships, "tags", :ownership], ownership)
+        |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+
+      operation =
+        case type do
+          :insert ->
+            SelectoUpdato.insert(operation, %{status: "submitted", tags: tags})
+
+          :update ->
+            operation
+            |> SelectoUpdato.filter({:id, 42})
+            |> SelectoUpdato.update(%{status: "submitted", tags: tags})
+        end
+
+      assert {:error, %{type: :write_operation_not_enabled, details: details}} =
+               compile_with_prior(operation)
+
+      assert %{ownership: :shared_association, path: [:tags]} = details
+      assert {:error, early} = SelectoUpdato.ReadOnlySource.check_operation(operation)
+      assert early.type == :write_operation_not_enabled
+    end
+  end
+
   test "unknown and undeclared mutation modes fail instead of being reinterpreted" do
     operation =
       CompositionFixtures.order_document()

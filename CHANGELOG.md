@@ -26,6 +26,16 @@
   `delete` out of the operations of the rule. Advisory rules and rules for other operations
   hold up none of these writes. See
   [the domain schema](docs/domain_schema_v1.md#rules-that-read-other-fields).
+- Security, breaking: a `:shared_association` (`:shared_reference`) permits no write. Before,
+  `link_delta` accepted it, and `unlink` deleted the shared row itself: with tags shared by
+  all tenants, one tenant could delete a tag that another one uses, and `link` inserted one.
+  A nested write is now refused with `:write_operation_not_enabled` before any statement,
+  and an action's collection patch with `:collection_patch_target_not_writable`, which also
+  goes for `:derived` and `:deferred`. A collection patch adds and removes the rows of a
+  `:join_association`, and no longer updates them
+  (`:collection_operation_not_allowed_for_target`). To link and unlink, declare the link
+  table: `ownership: :join_association` with the domain of its rows. See
+  [relationships](docs/domain_schema_v1.md#relationships).
 - Fixed: `Selecto.Error.known_codes/0` lists all runtime error codes, so
   `Selecto.Error.normalize/1` keeps them as atoms instead of turning them into strings.
 - Fixed: equal queries with a related-row filter (`Selecto.Expr.related_exists/2`) have

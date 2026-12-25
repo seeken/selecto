@@ -618,6 +618,43 @@ defmodule SelectoUpdato.ActionPlannerTest do
     assert error.target_operation == "update"
   end
 
+  test "a collection patch writes owned rows, and adds and removes link rows only" do
+    for {ownership, op, code} <- [
+          {:composition, "add", nil},
+          {:composition, "update", nil},
+          {:composition, "remove", nil},
+          {:join_association, "add", nil},
+          {:join_association, "remove", nil},
+          {:join_association, "update", :collection_operation_not_allowed_for_target},
+          {:join_only, "reorder", :collection_operation_not_allowed_for_target},
+          {:shared_association, "add", :collection_patch_target_not_writable},
+          {:shared_association, "update", :collection_patch_target_not_writable},
+          {:shared_reference, "remove", :collection_patch_target_not_writable},
+          {:derived, "add", :collection_patch_target_not_writable}
+        ] do
+      relationship = [:writes, :relationships, :registration_missing_documents]
+      row = if op == "add", do: %{client_id: "new", document_type: "waiver"}, else: %{id: 17}
+
+      result =
+        check_in_domain()
+        |> put_in(relationship ++ [:ownership], ownership)
+        |> put_in(relationship ++ [:allowed_ops], [:insert, :update, :delete])
+        |> SelectoUpdato.plan_domain_action(%{
+          action: :check_in_camper,
+          target: %{id: 42},
+          inputs: %{
+            documents_complete: false,
+            follow_up_note: "Note",
+            missing_documents: [Map.merge(row, %{op: op, position: 1})]
+          }
+        })
+
+      if code,
+        do: assert({_, _, {:error, %{code: ^code}}} = {ownership, op, result}),
+        else: assert({_, _, {:ok, _plan}} = {ownership, op, result})
+    end
+  end
+
   test "rejects missing selected variant inputs" do
     assert {:error, error} =
              SelectoUpdato.plan_domain_action(check_in_domain(), %{
