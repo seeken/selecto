@@ -193,6 +193,7 @@ defmodule SelectoUpdato.PortableCommand do
          :ok <- Confirmation.admitted(operation, Keyword.get(opts, :action_phase)),
          :ok <- validate_authorization_context(operation, context, opts),
          :ok <- consume_action_authorization(operation, context, opts),
+         :ok <- refuse_host_references(operation, contract, opts),
          {:ok, operation, contract} <- Selecto.HostBindings.prepare(operation, contract, context),
          :ok <- validate_operation_identifiers(operation, contract),
          {:ok, operation} <- normalize_input_operation(operation, contract),
@@ -3209,9 +3210,36 @@ defmodule SelectoUpdato.PortableCommand do
     end)
   end
 
-  defp ensure_required_foreign_key(assignments, field, spec, operation)
-       when operation in [:insert, :upsert] do
-    if spec_value(spec, :required) == true and is_nil(assignment_for(assignments, field)) do
+  # The host fills a reference with a context source, so a caller gives it no value,
+  # not even the host's own.
+  defp refuse_host_references(%Operation{attrs: attrs, changes: changes}, contract, opts) do
+    bound = opts |> Keyword.get(:graph_bound_fields, []) |> Enum.map(&field_id/1)
+
+    given =
+      for row <- List.wrap(attrs || changes),
+          is_map(row),
+          {field, _value} <- row,
+          do: field_id(field)
+
+    contract
+    |> WriteContract.foreign_keys()
+    |> Enum.find_value(:ok, fn {field, spec} ->
+      with {:context, key} <- foreign_key_source(spec),
+           true <- field_id(field) in given and field_id(field) not in bound,
+           do: foreign_key_source_mismatch(field, key),
+           else: (_none -> nil)
+    end)
+  end
+
+  defp ensure_required_foreign_key(assignments, field, spec, operation) do
+    assignment = assignment_for(assignments, field)
+
+    missing? =
+      if is_nil(assignment),
+        do: operation in [:insert, :upsert],
+        else: null_assignment?(assignment)
+
+    if spec_value(spec, :required) == true and missing? do
       {:error,
        Error.new(:missing_foreign_key, "required foreign-key value is missing",
          details: %{field: field}
@@ -3221,12 +3249,12 @@ defmodule SelectoUpdato.PortableCommand do
     end
   end
 
-  defp ensure_required_foreign_key(assignments, _field, _spec, _operation), do: {:ok, assignments}
-
   defp apply_context_foreign_key(assignments, field, key, spec, operation, context)
        when operation in [:insert, :upsert] do
+    required? = spec_value(spec, :required) == true
+
     case Core.fetch_key(context, key) do
-      {:ok, value} ->
+      {:ok, value} when not (required? and is_nil(value)) ->
         case assignment_for(assignments, field) do
           nil ->
             {:ok, assignments ++ [%{field: field, value: {:literal, value}}]}
@@ -3238,9 +3266,9 @@ defmodule SelectoUpdato.PortableCommand do
             foreign_key_source_mismatch(field, key)
         end
 
-      :error ->
+      _none ->
         cond do
-          spec_value(spec, :required) == true ->
+          required? ->
             {:error,
              Error.new(:missing_foreign_key_context, "required foreign-key context is missing",
                details: %{field: field, context_key: key}
@@ -3275,7 +3303,9 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp foreign_key_source_mismatch(field, key) do
     {:error,
-     Error.new(:foreign_key_source_mismatch, "foreign-key value must match trusted context",
+     Error.new(
+       :foreign_key_source_mismatch,
+       "the host fills this reference; a write gives it no value",
        details: %{field: field, context_key: key}
      )}
   end
@@ -3435,11 +3465,10 @@ defmodule SelectoUpdato.PortableCommand do
       |> Enum.uniq()
 
     case Core.map_value(references, :tenant_field) do
-      false when declared == [] ->
-        :shared
-
       false ->
-        {:error, :foreign_key_tenant_field_conflict}
+        if declared == [] and not paired_tenant?(domain, contract, relation),
+          do: :shared,
+          else: {:error, :foreign_key_tenant_field_conflict}
 
       nil ->
         case declared do
@@ -3456,6 +3485,35 @@ defmodule SelectoUpdato.PortableCommand do
       _value ->
         {:error, :invalid_foreign_key_tenant_field}
     end
+  end
+
+  # An association that pairs the tenant column of the row that is written with a column of
+  # the referenced table says that this table has tenants.
+  defp paired_tenant?(domain, contract, relation) do
+    schemas = domain_schemas(domain)
+
+    tenants =
+      for field <- [
+            get_in(contract.scope, [:tenant, :field]),
+            Core.map_value(contract.source, :tenant_field)
+          ],
+          not is_nil(field),
+          do: field_id(field)
+
+    contract.source
+    |> Core.map_value(:associations)
+    |> then(&if(is_map(&1), do: Map.values(&1), else: []))
+    |> Enum.any?(fn association ->
+      own = Core.map_value(association, :source_scope_key)
+      theirs = Core.map_value(association, :target_scope_key)
+      key = Core.map_value(association, :queryable)
+
+      not is_nil(own) and not is_nil(theirs) and field_id(own) in tenants and
+        Enum.any?(schemas, fn {id, schema} ->
+          to_string(id) == to_string(key) and
+            relation_name?(schema, id, relation, &SqlName.same_table?/2)
+        end)
+    end)
   end
 
   defp validate_referenced_tenant_field(field, candidates) do

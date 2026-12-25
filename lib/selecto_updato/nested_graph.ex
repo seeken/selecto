@@ -1874,7 +1874,14 @@ defmodule SelectoUpdato.NestedGraph do
       value(
         write,
         :min_items,
-        value(spec, :min_items, if(truthy?(value(spec, :required, false)), do: 1, else: 0))
+        value(
+          spec,
+          :min_items,
+          if(truthy?(value(spec, :required, false)) or truthy?(value(write, :required, false)),
+            do: 1,
+            else: 0
+          )
+        )
       )
 
     max = value(write, :max_items, value(spec, :max_items, cardinality_max))

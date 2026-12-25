@@ -38,7 +38,8 @@ defmodule SelectoUpdato.NativeAction do
                target: action.target,
                inputs: action.inputs
              },
-             trusted_context: context
+             trusted_context: context,
+             host_scope: :engine
            ) do
       adapter = Keyword.get(opts, :action_execution_adapter, __MODULE__)
       apply(ActionExecutionAdapter, phase, [adapter, plan, context, opts])

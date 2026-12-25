@@ -594,9 +594,12 @@ defmodule Selecto.Domain.WriteContract do
   end
 
   defp normalize_foreign_key_spec(spec) when is_map(spec) do
-    spec
-    |> normalize_map_keys()
-    |> Map.update(:references, nil, &normalize_map_keys_if_map/1)
+    spec = normalize_map_keys(spec)
+
+    # Beside a string key, an atom key without a value would hide it.
+    if Map.has_key?(spec, "references"),
+      do: spec,
+      else: Map.update(spec, :references, nil, &normalize_map_keys_if_map/1)
   end
 
   defp normalize_foreign_key_spec(spec), do: spec

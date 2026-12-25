@@ -1606,6 +1606,12 @@ child `relationships`. A nested `domain` MUST itself be a map. Physical keys and
 database foreign keys provide provenance only; they never grant ownership,
 write authority, tenant inheritance, or delete authority.
 
+`required: true` says that a row has at least one row of the relationship: an insert or
+upsert that gives none is refused with `:invalid_graph`. State it beside `cardinality`. In
+the `write` map it counts too; where both are there and differ, an insert, an upsert and a
+nested write of the relationship are refused with `:invalid_domain`
+(`relationship_required_conflict`).
+
 A nested write binds the rows of a relationship to the primary key of their parent. It is
 refused with `:invalid_domain` when the relationship names another `parent_key`. A full set
 that deletes missing rows needs `delete` in the relationship and in `writes.operations` of
@@ -1692,10 +1698,11 @@ release and certification workflow.
 - `references: %{relation: relation_id, field: field_id}`, where `relation` is
   the referenced physical table;
 - optional boolean `required`: an insert or upsert that leaves the field out is
-  `:missing_foreign_key`, unless a parent in the same write fills it.
+  `:missing_foreign_key`, unless a parent in the same write fills it. So is any write
+  that sets it to NULL.
 
 With `source: {:context, key}` the value is the host's. A value of the caller is refused with
-`:foreign_key_source_mismatch` unless it equals the host's. `where`, on the foreign key or in
+`:foreign_key_source_mismatch`, also if it equals the host's. `where`, on the foreign key or in
 `references`, is not supported: a write that gives such a field a value is `:invalid_domain`.
 
 `references` MAY also declare `tenant_field`, the tenant field of the
@@ -1708,8 +1715,9 @@ referenced relation:
   a trusted tenant the write fails with `missing_tenant_scope`;
 - `false`: the referenced relation is shared by every tenant (for example a
   country list), and the guard is not tenant-scoped. If the domain declares a
-  tenant field for that relation, a write that gives the key a value is
-  `:invalid_domain` (`foreign_key_tenant_field_conflict`);
+  tenant field for that relation, or an association pairs the source's tenant column
+  with a column of it (`source_scope_key`, `target_scope_key`), a write that gives the
+  key a value is `:invalid_domain` (`foreign_key_tenant_field_conflict`);
 - `nil`: the same as leaving it out.
 
 A field name that is not the tenant field that the domain declares for that relation

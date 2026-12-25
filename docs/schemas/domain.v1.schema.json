@@ -1242,6 +1242,7 @@
             "link": {"description": "Link flag.", "type": "boolean"},
             "unlink": {"description": "Unlink flag.", "type": "boolean"},
             "omission": {"description": "Omission policy.", "enum": ["unchanged", "delete_missing", "reject_missing", "retain_missing"]},
+            "required": {"description": "The same as required beside write; the two may not differ.", "type": "boolean"},
             "min_items": {"description": "Non-negative minimum items.", "type": "integer", "minimum": 0},
             "max_items": {"description": "Positive maximum items (>= min_items).", "type": "integer", "minimum": 1},
             "max_mutations": {"description": "Positive maximum mutations.", "type": "integer", "minimum": 1}
@@ -1265,7 +1266,7 @@
         "allowed_ops": {"description": "Flat shorthand using the four writes.operations ids.", "type": "array", "items": {"$ref": "#/$defs/writeOperationId"}},
         "strategy": {"description": "Flat shorthand strategy.", "const": "sync"},
         "delete_missing": {"description": "Flat shorthand delete-missing flag.", "type": "boolean"},
-        "required": {"description": "Whether the relationship is required.", "type": "boolean"},
+        "required": {"description": "Whether a row must have at least one row of the relationship.", "type": "boolean"},
         "min_items": {"description": "Flat shorthand minimum items.", "type": "integer", "minimum": 0},
         "max_items": {"description": "Flat shorthand maximum items.", "type": "integer", "minimum": 1},
         "unique_by": {"description": "Uniqueness key lists for child items.", "type": "array"},

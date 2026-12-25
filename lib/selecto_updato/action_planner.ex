@@ -185,7 +185,8 @@ defmodule SelectoUpdato.ActionPlanner do
              filters,
              returning,
              expected_cardinality,
-             execution
+             execution,
+             opts
            ) do
       plan = %ActionPlan{
         action: id(map_get(action, :id)),
@@ -1607,7 +1608,8 @@ defmodule SelectoUpdato.ActionPlanner do
          filters,
          returning,
          expected_cardinality,
-         execution
+         execution,
+         opts
        ) do
     case operation_domain(input) do
       :contract_only ->
@@ -1618,7 +1620,7 @@ defmodule SelectoUpdato.ActionPlanner do
           domain
           |> SelectoUpdato.new()
           |> apply_filters(filters)
-          |> enforce_input_query(input)
+          |> enforce_input_query(input, Keyword.take(opts, [:host_scope]))
 
         with {:ok, operation} <- apply_operation(base_operation, operation_id, changes),
              {:ok, operation} <-
@@ -1647,14 +1649,16 @@ defmodule SelectoUpdato.ActionPlanner do
 
   # A scoped Selecto is host-owned eligibility evidence, just as it is for
   # enforce_query/2 on ordinary writes. Capture it before the plan is sealed
-  # so the single-use action grant binds the same predicate that executes.
-  defp enforce_input_query(operation, %Selecto{} = input) do
-    if SelectoUpdato.QueryEnforcement.limits_rows?(input),
-      do: SelectoUpdato.enforce_query(operation, input),
+  # so the single-use action grant binds the same predicate that executes. With
+  # `host_scope` the query is an engine without the caller's filters, whose limits
+  # may name the site of a domain with two tenant columns.
+  defp enforce_input_query(operation, %Selecto{} = input, opts) do
+    if SelectoUpdato.QueryEnforcement.limits_rows?(input, opts),
+      do: SelectoUpdato.enforce_query(operation, input, opts),
       else: operation
   end
 
-  defp enforce_input_query(operation, _input), do: operation
+  defp enforce_input_query(operation, _input, _opts), do: operation
 
   defp maybe_conflict_target(%Operation{type: :upsert} = operation, target) when is_list(target),
     do: SelectoUpdato.conflict_target(operation, target)

@@ -8,6 +8,19 @@
 - Fixed: a JSON domain can declare `expected_cardinality` as `["exactly", 2]`, `["at_most", 5]`,
   `["at_least", 1]` or `["between", 1, 5]`. Before, only `"many"` was accepted and the others
   refused the domain with `:invalid_write_cardinality`.
+- Breaking: a write that sets a required reference to NULL is refused with
+  `:missing_foreign_key`, an update too. Before, the database decided.
+- Breaking: a write that gives a value to a reference that the host fills
+  (`source: {:context, key}`) is refused with `:foreign_key_source_mismatch`, also if it is
+  the host's own value. Before, an equal value was taken.
+- Breaking: a write is refused with `:invalid_domain` when a foreign key says with
+  `references.tenant_field: false` that all tenants share a table, and an association pairs
+  the tenant column of the source with a column of that table.
+- Breaking: `required: true` in the `write` map of a relationship counts as it does beside
+  it: an insert or upsert of the parent without a row of the relationship is refused with
+  `:invalid_graph`. Two values that differ refuse the write with `:invalid_domain`.
+- Fixed: an action on a table with two tenant columns takes the value of the second one from a
+  limit of the host, as other writes do. It was refused with `:missing_tenant_scope`.
 - Fixed: on MySQL, a CTE that no part of the statement reads is left out. Before, a value in it,
   such as the tenant, closed the connection with "Adapter execution failed".
 - Fixed: on MariaDB, a set operation takes an operand that has a CTE. Before, it was a syntax

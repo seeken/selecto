@@ -73,7 +73,7 @@ defmodule SelectoUpdato.Verification.PortableCommandSafety do
   end
 
   defp required_insert_fields_are_enforced(
-         %{operation: operation, required_field?: false} = state
+         %{operation: operation, required_field?: false, foreign_key_input: :absent} = state
        )
        when operation in [:insert, :upsert] do
     case state.result do
@@ -88,9 +88,9 @@ defmodule SelectoUpdato.Verification.PortableCommandSafety do
   defp required_insert_fields_are_enforced(_state), do: :ok
 
   defp trusted_foreign_keys_cannot_be_overridden(
-         %{operation: operation, trusted_context?: true, foreign_key_input: :mismatched} = state
+         %{operation: operation, foreign_key_input: input} = state
        )
-       when operation in [:insert, :update, :upsert] do
+       when operation in [:insert, :update, :upsert] and input != :absent do
     if operation in [:insert, :upsert] and not state.required_field? do
       :ok
     else
@@ -179,7 +179,7 @@ defmodule SelectoUpdato.Verification.PortableCommandSafety do
 
   defp valid_state?(state) do
     required_valid? = state.operation not in [:insert, :upsert] or state.required_field?
-    foreign_key_valid? = state.operation == :delete or state.foreign_key_input != :mismatched
+    foreign_key_valid? = state.operation == :delete or state.foreign_key_input == :absent
 
     state.trusted_context? and required_valid? and foreign_key_valid?
   end

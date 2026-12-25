@@ -7,8 +7,19 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   @moments ~w(datetime naive_datetime utc_datetime timestamp timestamptz)
 
+  # `required` stands beside `write` or in it. Two values that differ are `:conflict`,
+  # and a write that would have to follow one of them is refused.
+  @spec required(term()) :: boolean() | :conflict
+  def required(spec) do
+    case {Core.map_value(spec, :required),
+          Core.map_value(Core.map_value(spec, :write), :required)} do
+      {one, other} when is_boolean(one) and is_boolean(other) and one != other -> :conflict
+      {one, other} -> one == true or other == true
+    end
+  end
+
   def collection?(spec) do
-    Core.map_value(spec, :required) == true or
+    required(spec) != false or
       Enum.any?([:min_items, :max_items, :unique_by], &(not is_nil(option(spec, &1))))
   end
 
@@ -19,12 +30,25 @@ defmodule SelectoUpdato.DeclaredFlags do
     do: Enum.any?(contract.relationships, fn {_, s} -> collection?(s) end)
 
   def flat(contract, operation) when operation in [:insert, :upsert] do
-    if Enum.any?(contract.relationships, fn {_, spec} ->
-         Core.map_value(spec, :required) == true or (option(spec, :min_items) || 0) > 0
-       end), do: invalid("Creation requires its declared child collection"), else: :ok
+    specs = Map.values(contract.relationships)
+
+    cond do
+      Enum.any?(specs, &(required(&1) == :conflict)) -> conflict()
+      Enum.any?(specs, &(required(&1) or (option(&1, :min_items) || 0) > 0)) -> none_given()
+      true -> :ok
+    end
   end
 
   def flat(_, _), do: :ok
+
+  defp none_given, do: invalid("Creation requires its declared child collection")
+
+  defp conflict do
+    {:error,
+     Error.new(:invalid_domain, "A relationship states required twice, with two values",
+       details: %{code: :relationship_required_conflict}
+     )}
+  end
 
   def bound_contract(contract, opts) do
     case Keyword.get(opts, :graph_bound_fields, []) do
@@ -62,7 +86,7 @@ defmodule SelectoUpdato.DeclaredFlags do
         opts
       ) do
     result =
-      if collection?(spec) do
+      if collection?(spec) and required(spec) != :conflict do
         parent = Keyword.fetch!(opts, :candidate_parent_command)
 
         # A full_set describes submitted membership, not deletion authority.
@@ -128,7 +152,7 @@ defmodule SelectoUpdato.DeclaredFlags do
           :ok
         end
       else
-        :ok
+        if required(spec) == :conflict, do: conflict(), else: :ok
       end
 
     case result do
@@ -402,7 +426,7 @@ defmodule SelectoUpdato.DeclaredFlags do
 
   defp bounds(spec, rows) do
     min = option(spec, :min_items) || 0
-    min = if Core.map_value(spec, :required) == true, do: max(1, min), else: min
+    min = if required(spec), do: max(1, min), else: min
     max = option(spec, :max_items)
 
     if length(rows) < min or (not is_nil(max) and length(rows) > max),
