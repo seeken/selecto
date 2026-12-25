@@ -1010,7 +1010,11 @@ defmodule Selecto.Builder.Sql do
     regular_filters =
       (Enum.uniq(scoped) ++ Enum.reject(set_filters, &(&1 in scoped)))
       |> Enum.map(fn filter ->
-        if filter in scoped or filter in host_filtered, do: scope.(filter), else: filter
+        cond do
+          filter in scoped -> scope.(filter)
+          filter in host_filtered -> {:selecto_host_filter, filter}
+          true -> filter
+        end
       end)
 
     # Add JSON filters if they exist

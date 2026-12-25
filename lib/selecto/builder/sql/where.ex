@@ -114,7 +114,7 @@ defmodule Selecto.Builder.Sql.Where do
     unless storage in [nil, :naive_utc, "naive_utc"],
       do: raise(ArgumentError, "Unsupported instant storage")
 
-    {selector, joins, params} = Select.prep_selector(selecto, field)
+    {selector, joins, params} = prep_selector(selecto, field)
 
     fragment = %Selecto.Dialect.Instant.Comparison{
       operation: operation,
@@ -137,7 +137,11 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp do_build(selecto, {:case, when_clauses, else_clause}) when is_list(when_clauses) do
-    {case_iodata, joins, params} = build_case_expression(selecto, when_clauses, else_clause)
+    {case_iodata, joins, params} =
+      ExactCompare.in_value(fn ->
+        build_case_expression(selecto, when_clauses, else_clause)
+      end)
+
     {joins, [" ", case_iodata, " "], params}
   end
 
@@ -181,7 +185,7 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {field, {:subquery, :in, %Selecto{} = query_selecto}}) do
     conf = field_conf(selecto, field)
     :ok = ensure_no_limit!(selecto, conf, field, query_selecto, :in)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     clause =
       case TimeText.align_query(
@@ -210,7 +214,7 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {field, {:subquery, :in, query, params}}) do
     Provenance.mark()
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     query_iodata = Params.rebind_finalized(query, params, selecto.adapter)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
@@ -222,7 +226,7 @@ defmodule Selecto.Builder.Sql.Where do
     Provenance.mark()
     query = verbatim_fragment(selecto, query)
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
      in_subquery_clause(selecto, conf, field, sel, in_subquery_fragment(query), nil), param}
@@ -233,7 +237,7 @@ defmodule Selecto.Builder.Sql.Where do
     :ok = ensure_quantified_comparison!(selecto, agg)
     conf = field_conf(selecto, field)
     :ok = ensure_no_limit!(selecto, conf, field, query_selecto, {comp, agg})
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     sel = Instant.align_query(selecto, field, sel, query_selecto)
     query_iodata = quantified_subquery_to_iodata(query_selecto, agg)
 
@@ -256,7 +260,7 @@ defmodule Selecto.Builder.Sql.Where do
     :ok = ensure_quantified_comparison!(selecto, agg)
     Provenance.mark()
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     query_iodata = Params.rebind_finalized(query, params, selecto.adapter)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
@@ -269,7 +273,7 @@ defmodule Selecto.Builder.Sql.Where do
     Provenance.mark()
     query = verbatim_fragment(selecto, query)
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
      quantified_clause(selecto, conf, field, sel, {comp, agg}, ["(", query, ")"], nil), param}
@@ -297,8 +301,13 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {:selecto_scope, filter}),
     do: ExactCompare.in_scope(fn -> build(selecto, filter) end)
 
+  defp do_build(selecto, {:selecto_host_filter, filter}),
+    do: ExactCompare.in_host_filter(fn -> build(selecto, filter) end)
+
   defp do_build(selecto, {:not, filter}) do
-    {j, c, p} = TimeText.unguarded(fn -> build(selecto, filter) end)
+    {j, c, p} =
+      ExactCompare.turned(fn -> TimeText.unguarded(fn -> build(selecto, filter) end) end)
+
     {j, ["not ( ", c, " ) "], p}
   end
 
@@ -363,7 +372,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {:text_normalized, options, predicate}}) when is_map(options) do
     conf = field_conf(selecto, field)
-    {expression, joins, params} = Select.prep_selector(selecto, field)
+    {expression, joins, params} = prep_selector(selecto, field)
 
     fragment = %TextNormalization{
       expression: expression,
@@ -431,7 +440,7 @@ defmodule Selecto.Builder.Sql.Where do
         :ends_with_ci -> "%" <> escaped
       end
 
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     {List.wrap(join), [" LOWER(", sel, ") LIKE ", {:param, pattern}, " ESCAPE '!' "], param}
   end
 
@@ -458,7 +467,7 @@ defmodule Selecto.Builder.Sql.Where do
           :ends_with -> "*" <> glob
         end
 
-      {sel, join, param} = Select.prep_selector(selecto, field)
+      {sel, join, param} = prep_selector(selecto, field)
       {List.wrap(join), [" ", sel, " GLOB ", {:param, pattern}, " "], param}
     else
       do_build(selecto, {field, {plain, value}})
@@ -467,21 +476,21 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {:starts_with, value}}) when is_binary(value) do
     pattern = escape_like_literal(value) <> "%"
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {List.wrap(join), like_clause(selecto, field, sel, "LIKE", pattern, " ESCAPE '!'"), param}
   end
 
   defp do_build(selecto, {field, {:text_contains, value}}) when is_binary(value) do
     pattern = "%" <> escape_like_literal(value) <> "%"
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {List.wrap(join), like_clause(selecto, field, sel, "LIKE", pattern, " ESCAPE '!'"), param}
   end
 
   defp do_build(selecto, {field, {:ends_with, value}}) when is_binary(value) do
     pattern = "%" <> escape_like_literal(value)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {List.wrap(join), like_clause(selecto, field, sel, "LIKE", pattern, " ESCAPE '!'"), param}
   end
@@ -505,14 +514,14 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {:like, value}}) do
     # ### Value must have a % in it to work!
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     {List.wrap(join), like_clause(selecto, field, sel, "LIKE", value, ""), param}
   end
 
   defp do_build(selecto, {field, {comp, value}})
        when comp in [:case_insensitive_like, :case_insensitive_not_like] do
     refuse_timestamp_operator(selecto, field, "a case-insensitive pattern")
-    {sel, join, params} = Select.prep_selector(selecto, field)
+    {sel, join, params} = prep_selector(selecto, field)
 
     operation =
       if comp == :case_insensitive_not_like,
@@ -530,8 +539,8 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {field, {comp, {:ref, ref_field}}})
        when comp in [:=, :!=, :<, :>, :<=, :>=, :gt, :lt, :gte, :lte, :eq, :ne] do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
-    {ref_sel, ref_join, ref_params} = Select.prep_selector(selecto, {:ref, ref_field})
+    {sel, join, param} = prep_selector(selecto, field)
+    {ref_sel, ref_join, ref_params} = prep_selector(selecto, {:ref, ref_field})
 
     sql_op =
       case comp do
@@ -551,8 +560,8 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {comp, {:ref, ref_field}}}) when comp in ~w[= != < > <= >=] do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
-    {ref_sel, ref_join, ref_params} = Select.prep_selector(selecto, {:ref, ref_field})
+    {sel, join, param} = prep_selector(selecto, field)
+    {ref_sel, ref_join, ref_params} = prep_selector(selecto, {:ref, ref_field})
 
     {List.wrap(conf.requires_join) ++ List.wrap(join) ++ List.wrap(ref_join),
      ref_comparison_clause(selecto, {conf, field, sel}, comp, {ref_field, ref_sel}),
@@ -561,7 +570,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {:not_like, value}}) do
     # NOT LIKE filter - value should already have % wildcards
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     {List.wrap(join), like_clause(selecto, field, sel, "NOT LIKE", value, ""), param}
   end
 
@@ -585,7 +594,7 @@ defmodule Selecto.Builder.Sql.Where do
   defp do_build(selecto, {field, {comp, value}})
        when comp in [:=, :!=, :<, :>, :<=, :>=, :gt, :lt, :gte, :lte, :eq, :ne] do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     # Convert alternative operator names to SQL operators
     sql_op =
@@ -612,7 +621,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {comp, value}}) when comp in ~w[= != < > <= >=] do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
      comparison_clause(
@@ -645,7 +654,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {:in, list}}) when is_list(list) do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
@@ -669,7 +678,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, {:not_in, list}}) when is_list(list) do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
@@ -681,7 +690,7 @@ defmodule Selecto.Builder.Sql.Where do
           sel,
           typed_values,
           true,
-          exact?(selecto, conf, field)
+          exact?(selecto, conf, field, true)
         )
 
     {List.wrap(conf.requires_join) ++ List.wrap(join), not_in_clause, param}
@@ -692,7 +701,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, list}) when is_list(list) do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
@@ -717,20 +726,20 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, :not_null}) do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     {List.wrap(conf.requires_join) ++ List.wrap(join), [" ", sel, " is not null "], param}
   end
 
   defp do_build(selecto, {field, value}) when is_nil(value) do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
     {List.wrap(conf.requires_join) ++ List.wrap(join), [" ", sel, " is null "], param}
   end
 
   defp do_build(selecto, {field, {:ref, ref_field}}) do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
-    {ref_sel, ref_join, ref_params} = Select.prep_selector(selecto, {:ref, ref_field})
+    {sel, join, param} = prep_selector(selecto, field)
+    {ref_sel, ref_join, ref_params} = prep_selector(selecto, {:ref, ref_field})
 
     {List.wrap(conf.requires_join) ++ List.wrap(join) ++ List.wrap(ref_join),
      ref_comparison_clause(selecto, {conf, field, sel}, "=", {ref_field, ref_sel}),
@@ -745,7 +754,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   # Array contains - checks if array contains all specified elements
   defp do_build(selecto, {:array_contains, field, values}) when is_list(values) do
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {sql, array_params} =
       Selecto.Builder.ArrayOperations.build_filter_sql(:array_contains, sel, values, selecto)
@@ -755,7 +764,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   # Array contained - checks if array is contained by specified elements
   defp do_build(selecto, {:array_contained, field, values}) when is_list(values) do
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {sql, array_params} =
       Selecto.Builder.ArrayOperations.build_filter_sql(:array_contained, sel, values, selecto)
@@ -765,7 +774,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   # Array overlap - checks if arrays have any common elements
   defp do_build(selecto, {:array_overlap, field, values}) when is_list(values) do
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {sql, array_params} =
       Selecto.Builder.ArrayOperations.build_filter_sql(:array_overlap, sel, values, selecto)
@@ -775,7 +784,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   # Array equality - checks if arrays are equal
   defp do_build(selecto, {:array_eq, field, values}) when is_list(values) do
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {sql, array_params} =
       Selecto.Builder.ArrayOperations.build_filter_sql(:array_eq, sel, values, selecto)
@@ -903,7 +912,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp do_build(selecto, {field, value}) do
     conf = field_conf(selecto, field)
-    {sel, join, param} = Select.prep_selector(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
 
     {List.wrap(conf.requires_join) ++ List.wrap(join),
      comparison_clause(
@@ -954,7 +963,7 @@ defmodule Selecto.Builder.Sql.Where do
   # (Selecto.Builder.ExactCompare).
   defp build_expression_list(selecto, expression, list, negate?) do
     conf = field_conf(selecto, expression)
-    {sel, join, params} = Select.prep_selector(selecto, expression)
+    {sel, join, params} = prep_selector(selecto, expression)
     {List.wrap(join), expression_list_clause(selecto, conf, sel, list, negate?), params}
   end
 
@@ -975,7 +984,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp build_list_clause(_selecto, selector, typed_values, negate?, mode)
-       when mode in [true, :bytes, :server, :sqlite, :mssql, :mssql_guarded] do
+       when mode not in [false, nil] do
     placeholders = Enum.map(typed_values, fn value -> {:param, plain_value(value)} end)
     clause = ExactCompare.in_list(selector, placeholders, mode)
 
@@ -1136,7 +1145,7 @@ defmodule Selecto.Builder.Sql.Where do
     else
       _ ->
         conf = field_conf(selecto, field)
-        {sel, join, param} = Select.prep_selector(selecto, field)
+        {sel, join, param} = prep_selector(selecto, field)
         {conf, sel, List.wrap(conf.requires_join) ++ List.wrap(join), param}
     end
   end
@@ -1207,7 +1216,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp build_regular_between(selecto, expression, min, max) when is_tuple(expression) do
     conf = field_conf(selecto, expression)
-    {sel, join, params} = Select.prep_selector(selecto, expression)
+    {sel, join, params} = prep_selector(selecto, expression)
     {_join, clause, []} = between_clause(selecto, conf, sel, min, max)
     {List.wrap(join), clause, params}
   end
@@ -1222,7 +1231,7 @@ defmodule Selecto.Builder.Sql.Where do
   end
 
   defp build_computed_between(selecto, conf, field, min, max) do
-    {sel, join, params} = Select.prep_selector(selecto, field)
+    {sel, join, params} = prep_selector(selecto, field)
     {requires_join, clause, []} = between_clause(selecto, conf, sel, min, max)
     {List.wrap(requires_join) ++ List.wrap(join), clause, params}
   end
@@ -1560,7 +1569,7 @@ defmodule Selecto.Builder.Sql.Where do
     Selecto.ReadClock.require_clock!()
     refuse_timestamp_operator(selecto, field, "a date part or format")
     conf = field_conf(selecto, field)
-    {expression, joins, params} = Select.prep_selector(selecto, field)
+    {expression, joins, params} = prep_selector(selecto, field)
 
     fragment = %DateTimeOperation{
       operation: operation,
@@ -1926,7 +1935,7 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp plain_comparison_clause(selecto, conf, field, sel, operator, right)
        when operator in ["=", "!="] do
-    if mode = exact?(selecto, conf, field) do
+    if mode = exact?(selecto, conf, field, operator == "!=") do
       exact = ExactCompare.eq(sel, right, mode)
       if operator == "=", do: [" ", exact, " "], else: [" NOT ", exact, " "]
     else
@@ -1973,7 +1982,7 @@ defmodule Selecto.Builder.Sql.Where do
           ])
         )
 
-    if mode do
+    if mode = ExactCompare.narrowing(mode, operator == "!=") do
       exact = ExactCompare.eq(sel, ref_sel, mode)
       if operator == "=", do: [" ", exact, " "], else: [" NOT ", exact, " "]
     else
@@ -2013,6 +2022,9 @@ defmodule Selecto.Builder.Sql.Where do
     end
   end
 
+  defp prep_selector(selecto, field),
+    do: ExactCompare.in_value(fn -> Select.prep_selector(selecto, field) end)
+
   defp quantified_clause(selecto, conf, field, sel, {comparison, agg}, fragment, bytes_fun) do
     operator = subquery_operator!(comparison)
     mode = exact_quantified?(selecto, conf, field, comparison)
@@ -2025,8 +2037,10 @@ defmodule Selecto.Builder.Sql.Where do
     [" ", sel, " ", operator, " ", to_string(agg), " ", fragment, " "]
   end
 
-  defp exact_quantified?(selecto, conf, field, comparison),
-    do: subquery_operator!(comparison) in ["=", "!="] and exact?(selecto, conf, field)
+  defp exact_quantified?(selecto, conf, field, comparison) do
+    operator = subquery_operator!(comparison)
+    operator in ["=", "!="] and exact?(selecto, conf, field, operator == "!=")
+  end
 
   # The exact mode of a tenant/site column: by the field's own declared type
   # when it has one, else by the name's declarations across the domain.
@@ -2036,7 +2050,7 @@ defmodule Selecto.Builder.Sql.Where do
   # exactly; the mode comes from the field's own declared type.
   # Exact equality is for scope comparisons only (provenance); the caller's
   # own =, != and IN keep native semantics like its ranges.
-  defp exact?(selecto, conf, field) do
+  defp exact?(selecto, conf, field, negated? \\ false) do
     with true <- ExactCompare.enabled?(selecto),
          true <- ExactCompare.in_scope?(),
          true <-
@@ -2053,7 +2067,7 @@ defmodule Selecto.Builder.Sql.Where do
               :server
         end
 
-      ExactCompare.dialect_mode(selecto, mode)
+      selecto |> ExactCompare.dialect_mode(mode) |> ExactCompare.narrowing(negated?)
     end
   end
 

@@ -8,7 +8,9 @@ defmodule Selecto.Builder.ExactCompare do
   # collations it ignores trailing spaces, so tenant 't1' would read and pair
   # rows of 'T1' and 't1 '. SQL Server does the same under its default
   # collations, and SQLite does it for a column declared COLLATE NOCASE or
-  # RTRIM. PostgreSQL compares exactly under its deterministic collations.
+  # RTRIM. PostgreSQL compares exactly, except for citext and a column whose
+  # collation is not deterministic. DuckDB ignores case under COLLATE NOCASE and
+  # accents under NOACCENT, on the column or as default_collation.
   #
   # Adapters declaring `:exact_tenant_compare` (MySQL, MariaDB) get every
   # tenant/site comparison as
@@ -45,6 +47,14 @@ defmodule Selecto.Builder.ExactCompare do
   #   VARBINARY values; the sentinel makes every length significant.
   # - :mssql_guarded (undeclared, uuid and custom types) also accepts a native
   #   UNIQUEIDENTIFIER, whose text form is upper case.
+  # - :postgresql adds same_bytes/3, a comparison under COLLATE "C" in a form that
+  #   the planner takes for true: a second equality of one column would make it
+  #   expect a single row and choose a slow plan. Under NULL it is true or NULL,
+  #   so that a negated limit admits no row without a tenant.
+  # - :postgresql_guarded (undeclared and custom types) also accepts equal numbers.
+  # - :duckdb compares encode(CAST(x AS VARCHAR)), unless the server says that
+  #   both sides are of a type without a collation.
+  #   A column declared as a uuid compares plainly in both: it has their own type.
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.Provenance
@@ -93,12 +103,19 @@ defmodule Selecto.Builder.ExactCompare do
 
   @scope_key {__MODULE__, :scope}
   @nested_key {__MODULE__, :nested_scope}
+  @sense_key {__MODULE__, :sense}
   @storage_context {__MODULE__, :storage}
 
   @doc false
   # Compiles `fun` as scope (a required, trusted, engine, evidence or member
   # filter, by provenance).
-  def in_scope(fun), do: with_key(@scope_key, fun)
+  def in_scope(fun),
+    do: with_key(@scope_key, fn -> with_key(@sense_key, :admits, fun) end)
+
+  @doc false
+  # As in_scope/1, for a filter that is scope because the filter around its query is: it
+  # keeps the sense of that filter.
+  def in_host_filter(fun), do: if(in_scope?(), do: fun.(), else: in_scope(fun))
 
   @doc false
   def in_scope?, do: Process.get(@scope_key) == true
@@ -111,9 +128,24 @@ defmodule Selecto.Builder.ExactCompare do
   @doc false
   def in_scope_query?, do: Process.get(@nested_key) == true
 
-  defp with_key(key, fun) do
+  @doc false
+  # What a comparison that holds does for its row: it admits it, or under an odd number of
+  # :not it refuses it (narrowing/2).
+  def turned(fun) do
+    case Process.get(@sense_key, :admits) do
+      :admits -> with_key(@sense_key, :refuses, fun)
+      :refuses -> with_key(@sense_key, :admits, fun)
+      :either -> fun.()
+    end
+  end
+
+  @doc false
+  # A condition inside a value of a scope filter (a CASE, an aggregate) may do either.
+  def in_value(fun), do: if(in_scope?(), do: with_key(@sense_key, :either, fun), else: fun.())
+
+  defp with_key(key, value \\ true, fun) do
     previous = Process.get(key)
-    Process.put(key, true)
+    Process.put(key, value)
 
     try do
       fun.()
@@ -606,16 +638,40 @@ defmodule Selecto.Builder.ExactCompare do
   # module comment). Every mode passed to eq/3, in_list/3, in_subquery/4 and
   # bytes/2 for a query goes through here. It is idempotent, and on MySQL and
   # MariaDB returns the mode unchanged.
-  def dialect_mode(_selecto, mode) when mode in [false, :sqlite, :mssql, :mssql_guarded],
-    do: mode
+  def dialect_mode(_selecto, mode)
+      when mode in [
+             false,
+             :sqlite,
+             :mssql,
+             :mssql_guarded,
+             :postgresql,
+             :postgresql_guarded,
+             :duckdb
+           ],
+      do: mode
 
   def dialect_mode(selecto, mode) when mode in [true, :bytes, :server] do
     case AdapterSupport.adapter_name(Map.get(selecto, :adapter)) do
       :sqlite -> :sqlite
       :mssql -> if mode == true, do: :mssql, else: :mssql_guarded
+      native when native in [:postgresql, :duckdb] and mode == :bytes -> false
+      :postgresql -> if mode == true, do: :postgresql, else: :postgresql_guarded
+      :duckdb -> :duckdb
       _ -> mode
     end
   end
+
+  @doc false
+  # The mode of a predicate's comparison (!= and :not_in with `negated?`). On PostgreSQL
+  # and DuckDB these once followed the collation, and a negation still does: there the
+  # exact form would admit the rows that only the collation finds equal, and a limit of
+  # the host may only get narrower.
+  def narrowing(mode, negated?) when mode in [:postgresql, :postgresql_guarded, :duckdb] do
+    sense = Process.get(@sense_key, :admits)
+    if sense == if(negated?, do: :refuses, else: :admits), do: mode, else: false
+  end
+
+  def narrowing(mode, _negated?), do: mode
 
   @doc false
   # The mode a column named `name` takes on this query (false when plain).
@@ -928,6 +984,9 @@ defmodule Selecto.Builder.ExactCompare do
     cond do
       Enum.any?(modes, &(&1 == true)) -> true
       Enum.any?(modes, &(&1 == :sqlite)) -> :sqlite
+      Enum.any?(modes, &(&1 == :postgresql_guarded)) -> :postgresql_guarded
+      Enum.any?(modes, &(&1 == :postgresql)) -> :postgresql
+      Enum.any?(modes, &(&1 == :duckdb)) -> :duckdb
       Enum.any?(modes, &(&1 == :mssql)) -> :mssql
       Enum.any?(modes, &(&1 == :mssql_guarded)) -> :mssql_guarded
       Enum.any?(modes, &(&1 == :server)) -> :server
@@ -986,7 +1045,103 @@ defmodule Selecto.Builder.ExactCompare do
       else: ["(", left, " = ", right, " AND ", mssql_guarded(left, right), ")"]
   end
 
+  def eq(left, right, mode) when mode in [:postgresql, :postgresql_guarded, :duckdb],
+    do: ["(", left, " = ", right, " AND ", same_bytes(left, again(left, right), mode), ")"]
+
   def eq(left, right, _exact?), do: [left, " = ", right]
+
+  @doc false
+  # That `left` and `right`, which compare as equal, have the same bytes, in SQL of
+  # PostgreSQL or DuckDB. The adapters' writes use it too.
+  def same_bytes(left, right, :postgresql) do
+    [
+      "CASE WHEN pg_catalog.textne(",
+      bytes(left, :postgresql),
+      ", (",
+      right,
+      ")::pg_catalog.text) THEN NULL ELSE 1 END IS NOT NULL"
+    ]
+  end
+
+  def same_bytes(left, right, :postgresql_guarded),
+    do: ["(", same_number(left), " OR ", same_bytes(left, right, :postgresql), ")"]
+
+  def same_bytes(left, right, :duckdb) do
+    [
+      "((",
+      no_collation(left),
+      " AND ",
+      no_collation(right),
+      ") OR ",
+      bytes(left, :duckdb),
+      " = ",
+      bytes(right, :duckdb),
+      ")"
+    ]
+  end
+
+  # Equal values of these types may have different texts, such as 1 and 1.0.
+  defp same_number(expression) do
+    [
+      "pg_catalog.pg_typeof(",
+      expression,
+      ") = ANY ('{smallint,integer,bigint,numeric,real,double precision,interval}'::pg_catalog.regtype[])"
+    ]
+  end
+
+  @doc false
+  # same_bytes/3 for one member of a list, where `value` is the member. On PostgreSQL it is
+  # true for NULL. Beside other members that would accept a value that the list finds under
+  # the column's collation only, so a NULL is unknown here, as in SQL.
+  def same_member(left, right, {:param, value}, mode), do: same_member(left, right, value, mode)
+
+  def same_member(_left, _right, nil, mode) when mode in [:postgresql, :postgresql_guarded],
+    do: "NULL"
+
+  def same_member(left, right, value, mode)
+      when mode in [:postgresql, :postgresql_guarded] and
+             (is_struct(value) or is_tuple(value) or is_list(value)) do
+    ["(", same_bytes(left, right, mode), " AND (", right, " IS NOT NULL OR NULL))"]
+  end
+
+  def same_member(left, right, _value, mode), do: same_bytes(left, right, mode)
+
+  @doc false
+  # `column = value` with the same bytes, as text, for the writes of PostgreSQL and
+  # DuckDB. A numbered placeholder may stand in it twice.
+  def write_equality(column, value, dialect) do
+    IO.iodata_to_binary(["(#{column} = #{value} AND ", same_bytes(column, value, dialect), ")"])
+  end
+
+  @doc false
+  # The tenant and site columns of a write command that a collation may decide
+  # (`metadata.tenant_fields`), by their declared types.
+  def write_fields(metadata) do
+    types = Map.new(Map.get(metadata, :field_types) || %{}, fn {k, v} -> {to_string(k), v} end)
+
+    for field <- List.wrap(Map.get(metadata, :tenant_fields)),
+        type_mode(Map.get(types, to_string(field))) in [true, :server],
+        do: to_string(field)
+  end
+
+  # DuckDB's types without a collation. Everything else, an enum included, is compared
+  # as text.
+  @no_collation "^((|U)(|TINY|SMALL|BIG|HUGE)INT(|EGER)|DECIMAL.*|FLOAT|DOUBLE|UUID|BOOLEAN|" <>
+                  "DATE|TIME.*|INTERVAL|BLOB)$"
+  defp no_collation({:param, _value}), do: "true"
+  defp no_collation("$" <> _index), do: "true"
+  defp no_collation("?"), do: "true"
+
+  defp no_collation(expression),
+    do: ["regexp_matches(typeof(", expression, "), '", @no_collation, "')"]
+
+  # A bound value that a statement binds a second time takes the type of its column
+  # again: PostgreSQL would take it for text, and the driver would send, for example,
+  # the 16 bytes of a uuid.
+  defp again(left, {:param, value} = param) when not is_struct(value, Selecto.SQL.TypedParam),
+    do: ["CASE WHEN false THEN ", left, " ELSE ", param, " END"]
+
+  defp again(_left, right), do: right
 
   # A bound integer compares as a number with a number and by its digits with
   # text, so an integer tenant id still finds a TEXT column's '7' (never '7 ').
@@ -1104,8 +1259,25 @@ defmodule Selecto.Builder.ExactCompare do
   def in_list(left, values, mode) when mode in [:sqlite, :mssql, :mssql_guarded],
     do: ["(", values |> Enum.map(&eq(left, &1, mode)) |> Enum.intersperse(" OR "), ")"]
 
+  def in_list(left, values, mode) when mode in [:postgresql, :postgresql_guarded, :duckdb],
+    do: native_list(left, values, mode)
+
   def in_list(left, values, _exact?),
     do: [left, " IN (", Enum.intersperse(values, ", "), ")"]
+
+  defp native_list(left, values, mode) do
+    same = Enum.map(values, &same_member(left, again(left, &1), &1, mode))
+
+    [
+      "(",
+      left,
+      " IN (",
+      Enum.intersperse(values, ", "),
+      ") AND (",
+      Enum.intersperse(same, " OR "),
+      "))"
+    ]
+  end
 
   @doc false
   # `left IN <subquery>` (fragments include their parentheses), exact when
@@ -1181,12 +1353,45 @@ defmodule Selecto.Builder.ExactCompare do
     ["(", left, " IN ", plain, " AND ", exact, ")"]
   end
 
+  def in_subquery(left, plain, _bytes_subquery, mode)
+      when mode in [:postgresql, :postgresql_guarded, :duckdb],
+      do: native_subquery(left, plain, mode)
+
   def in_subquery(left, plain, _bytes_subquery, _exact?), do: [left, " IN ", plain]
+
+  defp native_subquery(left, plain, mode) do
+    [
+      "(",
+      left,
+      " IN ",
+      plain,
+      " AND (",
+      if(mode == :postgresql_guarded, do: [same_number(left), " OR "], else: []),
+      bytes(left, mode),
+      " IN (SELECT ",
+      bytes("selecto_exact.value", mode),
+      " FROM ",
+      plain,
+      " AS selecto_exact(value))))"
+    ]
+  end
 
   @doc false
   # A subquery fragment selecting the utf8mb4 bytes of `column` of the derived
   # table built from `subquery` (iodata with its own parentheses).
-  def bytes_subquery(subquery, column, mode \\ true),
+  def bytes_subquery(subquery, column, mode \\ true)
+
+  def bytes_subquery(subquery, _column, mode)
+      when mode in [:postgresql, :postgresql_guarded, :duckdb],
+      do: [
+        "(SELECT ",
+        bytes("selecto_exact.value", mode),
+        " FROM ",
+        subquery,
+        " AS selecto_exact(value))"
+      ]
+
+  def bytes_subquery(subquery, column, mode),
     do: [
       "(SELECT ",
       bytes(["`selecto_exact`.`", column, "`"], mode),
@@ -1235,6 +1440,11 @@ defmodule Selecto.Builder.ExactCompare do
 
   def bytes(expression, mode) when mode in [:mssql, :mssql_guarded],
     do: mssql_bytes(expression)
+
+  def bytes(expression, mode) when mode in [:postgresql, :postgresql_guarded],
+    do: ["(", expression, ")::pg_catalog.text COLLATE pg_catalog.\"C\""]
+
+  def bytes(expression, :duckdb), do: ["encode(CAST(", expression, " AS VARCHAR))"]
 
   def bytes({:param, _value} = param, _mode), do: ["CAST(", param, " AS BINARY)"]
   def bytes("?", _mode), do: "CAST(? AS BINARY)"

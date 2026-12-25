@@ -25,13 +25,32 @@ scope configuration; their obligations are retained on later calls.
 Shared tables, schemas per tenant and dedicated databases are covered in
 [multi-tenant usage patterns](updato/multi_tenant_usage_patterns.md).
 
-## Host scope on MySQL and MariaDB
+## Host scope is compared exactly
 
-MySQL and MariaDB compare text under the column's collation, so under the
-default collations `'t1'` also matches `'T1'` and `'t1 '`. Selecto compares
-host-scope text by its `utf8mb4` bytes there, so it matches exactly, as on
-PostgreSQL and SQLite; integer, decimal, binary, boolean and temporal columns
-already compare exactly. Host scope is the declared tenant columns plus
+A database compares text under the column's collation. Under the default collations of
+MySQL and MariaDB `'t1'` also matches `'T1'` and `'t1 '`. So it does in a `citext` column or
+under a nondeterministic collation of PostgreSQL, under `NOCASE`, `NOACCENT` or such a
+`default_collation` in DuckDB, and under `NOCASE` or `RTRIM` in SQLite. Tenants `t1` and `T1`
+are two tenants, so Selecto also compares the bytes of host-scope text, on every one of these
+databases, in reads and in writes. Integer, decimal, binary, boolean and temporal columns
+already compare exactly.
+
+A tenant id that is written in several ways counts as several tenants: store and bind one
+spelling. A `uuid` column of PostgreSQL or DuckDB compares the value, whichever way it is
+written, if the domain declares it as `uuid`; declared as another type it is compared as the
+text that the database writes. A `char(n)` column of PostgreSQL stores no trailing blanks, so
+`t1` and `t1 ` are one tenant there.
+
+On PostgreSQL, counts and joins over very large tenants take about 25 to 65 % longer with a
+text tenant. A column declared as an integer or a uuid keeps its SQL and costs nothing more,
+so declare the type.
+
+On PostgreSQL and DuckDB a host's filter takes the stricter side. With `status = 'open'` a row `Open` is
+left out, whatever the collation. With `!=`, `:not_in` or `:not` around the filter the
+collation decides, as before: a row that it finds equal is left out. So name the tenants that a
+host may see, not the ones that it may not.
+
+Host scope is the declared tenant columns plus
 filters installed through one of:
 
 - domain or query `required_filters`, or `Selecto.Tenant.require_tenant_filter/2,3`
@@ -55,9 +74,7 @@ A write compares the same way: the ordinary filters of `SelectoUpdato.filter/2`
 and of the query given to `SelectoUpdato.enforce_query/2` use the column's
 collation, and only host scope is exact. This also decides whether an insert is
 inside its query. Where the caller and the host name the same condition, the
-host's stays exact. SQLite columns with a
-`COLLATE` clause behave the same.
-PostgreSQL columns with a nondeterministic collation are not compared exactly.
+host's stays exact.
 
 ## Ad-hoc joins and tenant scope
 

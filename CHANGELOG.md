@@ -18,6 +18,15 @@
 - Fixed: `SelectoUpdato.new(engine, timeout: 5_000)` limits the write. Before, the option was
   accepted and did nothing. A `timeout:` of `execute` or `run` counts instead. A batch has the
   shortest `timeout:` of its operations.
+- Breaking, security: tenants are compared exactly on PostgreSQL and DuckDB too. In a tenant
+  column of type `citext`, or with a nondeterministic collation, on PostgreSQL, and under
+  `NOCASE`, `NOACCENT` or such a `default_collation` on DuckDB, tenants `a` and `A` were one:
+  each could read, change and delete the rows of the other. Now the bytes are compared, as on
+  MySQL, MariaDB and SQLite. Store and bind one spelling of a tenant id. A host's `!=`,
+  `:not_in` and `:not` still follow the collation on these two, so no limit admits more rows
+  than before. The SQL of a text tenant is longer, and counts and joins over very large tenants
+  take about 25 to 65 % longer on PostgreSQL; a tenant declared as an integer or a uuid keeps its SQL. Needs the matching
+  adapter. See [host scope](docs/tenant_scope.md#host-scope-is-compared-exactly).
 - Breaking, security: a write adapter names the kinds of reference checks that it makes in
   `reference_conditions`, such as `[insert: :stored, update: :stored]`. A write that needs
   another kind is refused with `:write_capability_missing`. Before, an adapter that reported

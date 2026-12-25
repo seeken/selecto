@@ -1,0 +1,75 @@
+{
+  "about": "Tenants 'a', 'A' and 'a ' are three tenants, whatever the collation of the column. Order 4 of tenant 'a' names customer 12 of tenant 'A', and order 5 names customer 13 of tenant 'a '. Order 6 has no tenant. Lines 21 and 22 hang on order 1 of tenant 'a' and are of the two others.",
+  "tables": [
+    "CREATE TABLE tb_orders (id INTEGER PRIMARY KEY, tenant_id {tenant}, customer_id INTEGER, code VARCHAR(20), qty INTEGER)",
+    "CREATE TABLE tb_customers (id INTEGER PRIMARY KEY, tenant_id {tenant}, name VARCHAR(20))",
+    "CREATE TABLE tb_lines (id INTEGER PRIMARY KEY, tenant_id {tenant}, order_id INTEGER, qty INTEGER)",
+    "INSERT INTO tb_orders VALUES (1, {a}, 11, 'x', 1), (2, {b}, 12, 'y', 2), (3, {c}, 13, 'z', 3), (4, {a}, 12, 'u', 4), (5, {a}, 13, 'v', 5), (6, NULL, 11, 'w', 6)",
+    "INSERT INTO tb_customers VALUES (11, {a}, 'mine'), (12, {b}, 'upper'), (13, {c}, 'space')",
+    "INSERT INTO tb_lines VALUES (20, {a}, 1, 1), (21, {b}, 1, 2), (22, {c}, 1, 3)"
+  ],
+  "drop": ["DROP TABLE IF EXISTS tb_lines", "DROP TABLE IF EXISTS tb_customers", "DROP TABLE IF EXISTS tb_orders"],
+  "tenants": {"a": "a", "b": "A", "c": "a "},
+  "columns": {
+    "postgresql": [
+      {"name": "text", "type": "VARCHAR(20)"},
+      {"name": "citext", "setup": ["CREATE EXTENSION IF NOT EXISTS citext SCHEMA public"], "type": "citext"},
+      {"name": "collation without case", "setup": ["CREATE COLLATION IF NOT EXISTS public.tb_any_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false)"], "type": "VARCHAR(20) COLLATE public.tb_any_case"},
+      {"name": "collation without case and punctuation", "setup": ["CREATE COLLATION IF NOT EXISTS public.tb_any_space (provider = icu, locale = 'und-u-ka-shifted-ks-level1', deterministic = false)"], "type": "TEXT COLLATE public.tb_any_space"},
+      {"name": "domain over citext", "setup": ["CREATE EXTENSION IF NOT EXISTS citext SCHEMA public", "DROP DOMAIN IF EXISTS tb_tenant", "CREATE DOMAIN tb_tenant AS citext"], "type": "tb_tenant"},
+      {"name": "enum", "setup": ["DROP TYPE IF EXISTS tb_enum", "CREATE TYPE tb_enum AS ENUM ('a', 'A', 'a ', 'b')"], "type": "tb_enum"}
+    ],
+    "duckdb": [
+      {"name": "text", "type": "VARCHAR"},
+      {"name": "NOCASE", "type": "VARCHAR COLLATE NOCASE"},
+      {"name": "NOCASE.NOACCENT", "type": "VARCHAR COLLATE NOCASE.NOACCENT", "tenants": {"a": "a", "b": "A", "c": "\u00e4"}},
+      {"name": "default_collation nocase", "setup": ["SET default_collation = 'nocase'"], "reset": ["RESET default_collation"], "type": "VARCHAR"},
+      {"name": "enum, default_collation nocase", "setup": ["DROP TYPE IF EXISTS tb_enum", "CREATE TYPE tb_enum AS ENUM ('a', 'A', 'a ', 'b')", "SET default_collation = 'nocase'"], "reset": ["RESET default_collation"], "type": "tb_enum"}
+    ],
+    "sqlite": [
+      {"name": "text", "type": "TEXT"},
+      {"name": "NOCASE", "type": "TEXT COLLATE NOCASE"},
+      {"name": "RTRIM", "type": "TEXT COLLATE RTRIM"}
+    ],
+    "mysql": [
+      {"name": "general_ci", "type": "VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"},
+      {"name": "0900_ai_ci", "type": "VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"},
+      {"name": "bin", "type": "VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"}
+    ],
+    "mariadb": [
+      {"name": "general_ci", "type": "VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"},
+      {"name": "uca1400_ai_ci", "type": "VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci"},
+      {"name": "bin", "type": "VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"}
+    ]
+  },
+  "uuid": {
+    "about": "One tenant, whichever way its id is written.",
+    "types": {"postgresql": "UUID", "duckdb": "UUID"},
+    "declared": ["string", "uuid"],
+    "stored": "0b1c2d3e-0000-4000-8000-00000000000a",
+    "given": ["0b1c2d3e-0000-4000-8000-00000000000a", "0B1C2D3E-0000-4000-8000-00000000000A"]
+  },
+  "lists": {
+    "about": "Lists of the host with a NULL. In SQL a NULL in a list equals nothing, and no value is outside such a list. A plain list goes before them, so that a remembered statement is tried too. A runtime may refuse a list with a NULL.",
+    "limits": [
+      {"name": "a list", "in": ["{a}", "{b}"], "rows": [1, 2, 4, 5]},
+      {"name": "a list with null", "in": ["{a}", null], "rows": [1, 4, 5]},
+      {"name": "null and a value", "in": [null, "{a}"], "rows": [1, 4, 5]},
+      {"name": "null only", "in": [null], "rows": []},
+      {"name": "not in a list", "not": true, "in": ["{b}", "{c}"], "rows": [1, 4, 5]},
+      {"name": "not in a list with null", "not": true, "in": ["{b}", null], "rows": []}
+    ]
+  },
+  "reads": {
+    "orders": [1, 4, 5],
+    "order of its own id": [1],
+    "order 2": [],
+    "count": [3],
+    "customer of each order": [[1, "mine"], [4, null], [5, null]],
+    "orders with a customer": [1],
+    "orders whose customer is upper": [],
+    "orders without a customer": [4, 5],
+    "lines of order 1": [20],
+    "customers of the orders": [11]
+  }
+}
