@@ -47,7 +47,9 @@ defmodule Selecto.Domain.JsonRuntime do
   end
 
   defp domain(document) do
-    Map.new(document, fn
+    document
+    |> function_declarations()
+    |> Map.new(fn
       {"source", value} ->
         {:source, relation(value)}
 
@@ -74,6 +76,55 @@ defmodule Selecto.Domain.JsonRuntime do
     end)
     |> Map.put_new(:schemas, %{})
   end
+
+  # Convert only the syntax of a declaration. Names and default values are data.
+  @doc false
+  def function_declarations(%{"functions" => specs} = document),
+    do: %{document | "functions" => identifiers(specs, &function_spec/1)}
+
+  def function_declarations(document), do: document
+
+  defp function_spec(spec) when is_map(spec) do
+    Map.new(spec, fn
+      {"kind", kind} ->
+        {:kind, enum(kind, Selecto.UDF.allowed_kinds())}
+
+      {"allowed_in", sites} when is_list(sites) ->
+        {:allowed_in, Enum.map(sites, &enum(&1, Selecto.UDF.allowed_call_sites()))}
+
+      {"args", args} when is_list(args) ->
+        {:args, Enum.map(args, &argument/1)}
+
+      {"overloads", entries} when is_list(entries) ->
+        {:overloads, Enum.map(entries, &function_spec/1)}
+
+      {"returns", %{"columns" => columns}} ->
+        {:returns, %{columns: identifiers(columns, &argument/1)}}
+
+      {"returns", type} ->
+        {:returns, function_type(type)}
+
+      {name, value} ->
+        {enum(name, [:sql_name, :database, :capability]), value}
+    end)
+  end
+
+  defp function_spec(spec), do: spec
+
+  defp argument(spec) when is_map(spec) do
+    Map.new(spec, fn
+      {"source", source} -> {:source, enum(source, Selecto.UDF.allowed_arg_sources())}
+      {"type", type} -> {:type, function_type(type)}
+      {name, value} -> {enum(name, [:name, :required, :default, :null?, :nullable]), value}
+    end)
+  end
+
+  defp argument(spec), do: spec
+
+  defp enum(value, choices), do: Enum.find(choices, value, &(Atom.to_string(&1) == value))
+
+  defp function_type(["array", type]), do: {:array, function_type(type)}
+  defp function_type(type), do: Selecto.TypeSystem.declared_type(type)
 
   # The domains of nested rows stay as authored but for their filters, which a
   # write reads as the root's.

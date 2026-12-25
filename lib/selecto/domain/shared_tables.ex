@@ -6,6 +6,7 @@ defmodule Selecto.Domain.SharedTables do
   # database schema that its relation declares, or else the root relation above it. A name
   # without one is that of the table in any schema.
 
+  alias Selecto.Builder.ExactCompare
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.SqlName
   alias SelectoUpdato.WriteContract
@@ -88,6 +89,46 @@ defmodule Selecto.Domain.SharedTables do
         table(relation, source) == table(%{source_table: table}, source) or
           (not own_name? and name(bare(relation)) == table)
       end)
+  end
+
+  @doc false
+  # Whether a relation that the domain has for `table` withholds `column`.
+  @spec withholds?(term(), term(), String.t()) :: boolean()
+  def withholds?(domain, table, column) do
+    source = map(Core.map_value(domain, :source))
+    table = name(table)
+
+    not is_nil(table) and
+      Enum.any?(relations(domain), fn relation ->
+        own = table(relation, source)
+
+        not is_nil(own) and SqlName.same_table?(own, table) and
+          Enum.any?(
+            Selecto.Domain.redacted_fields(relation),
+            &(String.downcase(to_string(&1)) == column)
+          )
+      end)
+  end
+
+  @doc false
+  # Whether the domain describes `table`, names no tenant column of it anywhere, and gives it
+  # no field called like one.
+  @spec shared?(term(), term()) :: boolean()
+  def shared?(domain, table) do
+    domain = SelectoUpdato.DomainInput.canonical_domain(domain)
+    table = name(table)
+
+    owned =
+      for {owner, field, _place} <- tenant_columns(domain),
+          field = name(field),
+          not is_nil(owner),
+          do: {owner, field}
+
+    fields = ["tenant_id" | Enum.map(owned, fn {_owner, field} -> String.downcase(field) end)]
+
+    describes?(domain, table, false) and
+      not Enum.any?(owned, fn {owner, _field} -> SqlName.same_table?(owner, table) end) and
+      not Enum.any?(ExactCompare.bridge_relations(domain, table), &named_as?(&1, fields))
   end
 
   @doc false

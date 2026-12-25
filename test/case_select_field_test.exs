@@ -3,6 +3,8 @@ defmodule Selecto.CaseSelectFieldTest do
   # qualified and checked as a selected field is, never written as given.
   use ExUnit.Case, async: false
 
+  alias Selecto.Expr
+
   @statements [
     ~s|CREATE TABLE case_accounts (id INTEGER, tenant_id INTEGER, "user" TEXT, active INTEGER, secret TEXT)|,
     ~s|CREATE TABLE case_orders (id INTEGER, tenant_id INTEGER, account_id INTEGER, "user" TEXT, "current_date" TEXT, "Mixed Name" TEXT, amount NUMERIC(10,2), day DATE, secret TEXT, undeclared TEXT, hidden_doc TEXT)|,
@@ -132,6 +134,25 @@ defmodule Selecto.CaseSelectFieldTest do
     end
   end
 
+  # A database gives no type to a parameter that is a result of a CASE.
+  defp check_plain_values(adapter, db) do
+    query = domain() |> Selecto.configure!(db, adapter: adapter) |> Selecto.with_tenant(7)
+    first = {"id", 1}
+
+    results = fn selector ->
+      assert {:ok, {rows, _, _}} =
+               query |> Selecto.select([Expr.as(selector, "e")]) |> Selecto.execute()
+
+      List.flatten(rows)
+    end
+
+    assert Enum.sort(results.(Expr.case_when([{first, 1}], 0))) |> Enum.uniq() == [0, 1]
+    assert results.({:sum, Expr.case_when([{first, 1}], 0)}) == [1]
+    assert 1 in results.(Expr.case_when([{first, 1}]))
+    assert nil in results.(Expr.case_when([{first, 1}]))
+    assert Enum.any?(results.(Expr.case_when([{first, true}], false)), &(&1 in [true, 1]))
+  end
+
   describe "on SQLite" do
     setup do
       {:ok, db} = SelectoDBSQLite.Adapter.connect(database: ":memory:")
@@ -142,6 +163,10 @@ defmodule Selecto.CaseSelectFieldTest do
 
     test("tests root, joined and computed fields", %{db: db},
       do: check_fields(SelectoDBSQLite.Adapter, db)
+    )
+
+    test("gives a CASE of plain values a type", %{db: db},
+      do: check_plain_values(SelectoDBSQLite.Adapter, db)
     )
 
     test("refuses withheld fields and names that are not fields", %{db: db},
@@ -170,6 +195,10 @@ defmodule Selecto.CaseSelectFieldTest do
         {"day", [~D[2026-01-01], ~D[2026-02-01]], ["A", "B", "other"]}
       ])
     end
+
+    test("gives a CASE of plain values a type", %{db: db},
+      do: check_plain_values(SelectoDBPostgreSQL.Adapter, db)
+    )
 
     test("refuses withheld fields and names that are not fields", %{db: db},
       do: check_refusals(SelectoDBPostgreSQL.Adapter, db)

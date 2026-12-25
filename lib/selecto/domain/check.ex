@@ -274,6 +274,8 @@ defmodule Selecto.Domain.Check do
       # its existing required-section diagnostics.
       execution = Map.put_new(execution, "schemas", %{})
 
+      execution = Selecto.Domain.JsonRuntime.function_declarations(execution)
+
       case Domain.validate_json_contract(validation_form(execution, version)) do
         {:ok, normalized, diagnostics} ->
           errors = errors ++ contract_errors(diagnostics.errors, document, key_errors)
@@ -392,8 +394,11 @@ defmodule Selecto.Domain.Check do
   defp query_library_field_path(path), do: path
 
   defp runtime_errors(document) do
-    Selecto.Domain.JsonRuntime.from_document(document)
-    []
+    domain = Selecto.Domain.JsonRuntime.from_document(document)
+
+    for {:functions_invalid, {id, message}} <-
+          Selecto.DomainValidator.validate_functions([], domain),
+        do: %{code: :invalid_function_spec, path: [:functions, id], message: message}
   rescue
     error in Selecto.Error ->
       [%{code: :invalid_domain, path: Map.get(error.details || %{}, :path, [])}]

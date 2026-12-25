@@ -114,7 +114,7 @@ domain = %{
     scope: %{tenant: %{required: true, field: :tenant_id}},
     operations: %{
       insert: %{enabled: true, expected_cardinality: {:exactly, 1}},
-      update: %{enabled: true, expected_cardinality: {:exactly, 1}}
+      update: %{enabled: true, returning: :all, expected_cardinality: {:exactly, 1}}
     },
     fields: %{
       id: %{insertable: false, updatable: false},

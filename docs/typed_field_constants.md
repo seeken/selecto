@@ -128,21 +128,21 @@ export interface OrdersRow {
 export type OrdersProjection<K extends OrdersField> = Pick<OrdersRow, K>;
 ```
 
-Static caller usage (compile-time checked projection + filter keys):
+Bind the engine to the authenticated tenant. Use the generated projection keys:
 
 ```ts
-import { Expr, Query } from "@selecto/typescript";
+import { Expr } from "@selecto/typescript";
 import { OrdersFields as F, type OrdersProjection } from "./generated/orders.fields.js";
 
 const cols = [F.id, F.totalCents, F.customerName] as const;
 type SummaryRow = OrdersProjection<(typeof cols)[number]>;
 
-const query = new Query(engine)
-  .select([...cols])
-  .filter(Expr.eq(F.status, "paid"))
-  .filter(Expr.gt(F.totalCents, 10_000))
+const query = engine.query()
+  .select(...cols)
+  .where(Expr.eq(F.status, "paid"))
+  .where(Expr.gt(F.totalCents, 10_000))
   .orderBy(F.createdAt, "desc");
-// Passing F.internalCost or "customer.tax_id" is a TypeScript compile error.
+// OrdersProjection accepts only values from OrdersFields.
 ```
 
 ### Go (`selecto-go`)
@@ -176,14 +176,14 @@ type OrdersSummaryDTO struct {
 }
 ```
 
-Static caller usage:
+Use a tenant-bound engine and import `github.com/seeken/selecto-go/expr` and the generated `domains` package.
 
 ```go
 query := engine.Query().
 	Select(string(domains.OrdersID), string(domains.OrdersTotalCents), string(domains.OrdersCustomerName)).
-	FilterEq(string(domains.OrdersStatus), "paid").
-	FilterGt(string(domains.OrdersTotalCents), 10000).
-	OrderByDesc(string(domains.OrdersCreatedAt))
+	Where(expr.Eq(string(domains.OrdersStatus), "paid"),
+		expr.GT(string(domains.OrdersTotalCents), 10000)).
+	OrderBy(string(domains.OrdersCreatedAt), "desc")
 ```
 
 ### JVM — Java / Kotlin (`selecto-jvm`)

@@ -90,7 +90,9 @@ filter_ast = ~SELECTO"total >= ^min_total and starts_with(customer.name, ^prefix
   `stddev_pop/1`, `var_samp/1`, `var_pop/1`
 - `date_trunc/2,3`
 - `cast/2`, `add/2`, `subtract/2`, `multiply/2`, `divide/2`
-- `coalesce/1`, `case_when/2`
+- `coalesce/1`, `case_when/2` (results are selectors or plain text, numbers, `true` and `false`;
+  a field needs `{:field, name}`; without a second argument, a row that meets no condition has
+  `NULL`)
 - `window/3`, `frame/3`
 - `json_extract/3`, `json_extract_text/3`, `json_agg/2`, `json_object_agg/3`
 - wrapper selectors like `greatest`, `least`, `nullif`, and `concat`

@@ -270,8 +270,9 @@ relation maps. A relation map uses this shape:
 %{
   source_table: "orders",
   primary_key: :id,
-  fields: [:id, :status, :total],
+  fields: [:id, :status, :total, :customer_id],
   columns: %{
+    customer_id: %{type: :integer},
     id: %{type: :integer},
     status: %{type: :string},
     total: %{type: :decimal}
@@ -496,6 +497,13 @@ types. Join `type`, display fields, cardinality, and advanced dimension or
 hierarchy options are runtime query configuration; they do not confer write or
 authorization rights.
 
+### Conditions of a join
+
+The entry under `joins` for an association may repeat the association's key as
+`on: [%{left: owner_key, right: related_key}]`. Any other `on` refuses the domain:
+further conditions belong in the association's `where` or `conditions`. A custom join
+(`non_assoc: true`) has no association and takes its conditions from `on`.
+
 ## Projection And Host Metadata
 
 The projection-category sections separate consumer presentation and advanced
@@ -559,7 +567,13 @@ domain, and the reader loses those lookups instead of the domain.
 A computed or custom column that reads a withheld column stays a field, which is
 how a masked value is published, and so does an `association_aggregate` over one
 or a measure in `ratio_measures`: the author of the domain decides what they show.
-An aggregate that a query writes over a withheld column is refused. An entry, or a marked name in `columns`, that names no field refuses the
+An aggregate that a query writes over a withheld column is refused.
+
+The joins that a domain declares may use a withheld column as a key, and so may its
+query members. A join that a query adds or changes may not: with `on`, `owner_key` or
+`related_key`, on either side, it is refused with `:invalid_domain`.
+
+An entry, or a marked name in `columns`, that names no field refuses the
 domain, whatever `validate:` says. Without a mark such a name in `columns` is ignored. A schema id is no path: `customers.email` is
 refused, unless `customers` is an association of the source and so a path of its
 own.
@@ -823,7 +837,9 @@ Current member checks:
 - Subquery members require `query` or `query_builder` as a function with arity
   `0` or `1`; optional `kind` must be `:join`, optional `on` must be a list,
   optional `type` must be `:left`, `:inner`, `:right`, or `:full`, and optional
-  `join_id` must be a non-empty atom or string.
+  `join_id` must be a non-empty atom or string. `Selecto.configure/3` refuses a
+  path in `on`, such as `customer.region.id`, that names no declared join or no
+  column of its table, or leads from a shared table to a tenant's.
 - LATERAL members require `query`, `source`, or `lateral_source` as a tuple or
   function with arity `0`, `1`, or `2`; optional `join_type` or `type` must be
   `:left`, `:inner`, `:right`, or `:full`.
@@ -1721,9 +1737,13 @@ referenced relation:
   key a value is `:invalid_domain` (`foreign_key_tenant_field_conflict`);
 - `nil`: the same as leaving it out.
 
-A field name that is not the tenant field that the domain declares for that relation
-contradicts it: a write that gives the key a value is `:invalid_domain`
-(`foreign_key_tenant_field_conflict`).
+A field name that is not the tenant field that the domain declares for that relation, or
+pairs with its own, contradicts it: a write that gives the key a value is `:invalid_domain`
+(`foreign_key_tenant_field_conflict`). Where the domain itself says nothing of the relation,
+what the domains of its relationships declare or pair counts too. An association pairs the
+two by its scope keys or by an `eq` condition. A `where` on a column that has the name of a
+tenant field of one of these domains, such as `where: %{tenant_id: 10}`, says the same. A
+constant in a column with any other name is not taken for a tenant.
 
 Core validation rejects any other value (`invalid_foreign_key_tenant_field`)
 and a field name missing from a domain relation backed by the referenced table
@@ -1741,7 +1761,7 @@ table that it refers to which tenant field that has, or `false` for a shared one
 does not, a write of the reference is `:invalid_domain`
 (`foreign_key_tenant_scope_undeclared`). `false` or another name is refused too
 (`foreign_key_tenant_field_conflict`) if the root's domain or another relationship below
-it declares a tenant field for the table.
+it declares a tenant field for the table, or pairs its own tenant with a column of it.
 
 Where the source has two tenant columns, its `tenant_field` and another
 `writes.scope.tenant.field`, a referenced relation that lists both in its `fields`
@@ -1938,10 +1958,17 @@ definitions. This is authoring shorthand; normalization still produces the
 canonical `writes.fields` and `writes.relationships` registries consumed by
 Updato and database adapters.
 
+Here `item_domain` is the child domain. Its source declares `id`, `order_id`
+and `tenant_id`, with `tenant_field: :tenant_id`.
+
 ```elixir
 %{
+  name: "Orders",
+  schemas: %{items: item_domain.source},
+  joins: %{},
   source: %{
-    tenant_field: :tenant_id,
+    source_table: "orders", primary_key: :id, tenant_field: :tenant_id,
+    fields: [:id, :tenant_id, :status],
     columns: %{
       id: %{type: :integer, write: %{server_managed: true}},
       tenant_id: %{
@@ -2968,7 +2995,7 @@ domain = %{
     customer: %{}
   },
   filters: %{
-    "customer_name" => %{field: "customers.name"}
+    "customer_name" => %{field: "customer.name"}
   },
   query_library: %{
     segments: %{
@@ -3022,7 +3049,7 @@ domain = %{
   },
   capabilities: %{
     "order.view" => %{operations: [:select, :detail]},
-    "order.approve" => %{operations: [:action], action: :approve_order},
+    "order.approve" => %{operations: [:action], action: :complete_order},
     "customer.choose" => %{operations: [:choice_source]}
   },
   writes: %{
@@ -3113,13 +3140,13 @@ passing JSON-derived maps to the current query runtime:
   },
   "query_library": {
     "segments": {
-      "active_orders": {"filters": [["status", "active"]]}
+      "active_orders": {"filters": [["eq", "status", "active"]]}
     },
     "projections": {
       "order_summary": {"fields": ["id", "status", "customer_id"]}
     },
     "orderings": {
-      "orders_by_id": {"order_by": [["id", "asc"]]}
+      "orders_by_id": {"order_by": ["id"]}
     },
     "views": {
       "active_order_summaries": {
@@ -3163,7 +3190,7 @@ passing JSON-derived maps to the current query runtime:
   },
   "capabilities": {
     "order.view": {"operations": ["select", "detail"]},
-    "order.approve": {"operations": ["action"], "action": "approve_order"},
+    "order.approve": {"operations": ["action"], "action": "complete_order"},
     "customer.choose": {"operations": ["choice_source"]}
   },
   "writes": {

@@ -6,6 +6,8 @@ defmodule Selecto.Builder.Join do
   computes a stable join order that respects parent join dependencies.
   """
 
+  alias Selecto.Domain.OnPaths
+
   # get a map of joins to list of selected
   def from_selects(fields, selected) do
     selected
@@ -35,12 +37,9 @@ defmodule Selecto.Builder.Join do
   def get_join_order(joins, requested_joins) do
     requested_joins
     |> Enum.map(fn j ->
-      case Map.get(joins, j, %{}) |> Map.get(:requires_join, nil) do
-        nil ->
-          j
-
-        req ->
-          [get_join_order(joins, [req]), req, j]
+      case joins |> Map.get(j, %{}) |> OnPaths.needed() do
+        [] -> j
+        needed -> [get_join_order(joins, needed), needed, j]
       end
     end)
     |> List.flatten()

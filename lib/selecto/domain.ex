@@ -502,9 +502,14 @@ defmodule Selecto.Domain do
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
 
-  # Which line to add for a tenant column that only the write settings name.
+  # Which line to add for a tenant column that only the write settings name, and which path
+  # in the `on` of a join is not read.
   defp json_load_message(errors) do
-    lines = for %{code: :invalid_tenant_field, message: message} <- errors, do: message
+    lines =
+      for %{code: code, message: message} <- errors,
+          code in [:invalid_tenant_field, :invalid_join_conditions],
+          do: message
+
     Enum.join(["Invalid domain document" | Enum.uniq(lines)], ": ")
   end
 

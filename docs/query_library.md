@@ -32,6 +32,10 @@ defmodule MyApp.Catalog do
     all_of([:active_products, :priced_at_least])
   end
 
+  defsegment preorder_products do
+    where(:status, eq: "preorder")
+  end
+
   defsegment visible_products do
     any_of([:active_products, :preorder_products])
   end

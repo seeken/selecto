@@ -863,6 +863,7 @@ defmodule Selecto do
       default_options
       |> Keyword.merge(override_options)
       |> Selecto.Policy.put_member_origin(:subqueries, member_name)
+      |> Selecto.Policy.put_domain_keys(not Keyword.has_key?(override_options, :on))
 
     selecto
     |> Selecto.Policy.record_named_member(:subqueries, member_name)
@@ -2684,7 +2685,8 @@ defmodule Selecto do
     |> Selecto.Policy.record_named_member(:values, member_name)
     |> apply_values_clause(rows, values_opts,
       upsert: true,
-      policy_origin: Selecto.Policy.member_origin(:values, member_name)
+      policy_origin: Selecto.Policy.member_origin(:values, member_name),
+      domain_keys: QueryMembers.domain_keys?(spec, normalized_overrides, join_opts)
     )
   end
 
@@ -2724,7 +2726,8 @@ defmodule Selecto do
       selecto,
       values_spec,
       Keyword.get(opts, :join),
-      Keyword.get(apply_opts, :policy_origin)
+      Keyword.get(apply_opts, :policy_origin),
+      Keyword.get(apply_opts, :domain_keys, false)
     )
   end
 
@@ -2745,11 +2748,11 @@ defmodule Selecto do
     put_in(selecto, [Access.key(:set), :values_clauses], updated_values_clauses)
   end
 
-  defp maybe_join_values_clause(selecto, _values_spec, join_opts, _origin)
+  defp maybe_join_values_clause(selecto, _values_spec, join_opts, _origin, _domain_keys?)
        when join_opts in [nil, false],
        do: selecto
 
-  defp maybe_join_values_clause(selecto, values_spec, join_opts, origin) do
+  defp maybe_join_values_clause(selecto, values_spec, join_opts, origin, domain_keys?) do
     {join_id, join_options} = build_values_join_options(values_spec, join_opts)
 
     join_options =
@@ -2761,7 +2764,7 @@ defmodule Selecto do
           join_options
       end
 
-    Selecto.join(selecto, join_id, join_options)
+    Selecto.join(selecto, join_id, Selecto.Policy.put_domain_keys(join_options, domain_keys?))
   end
 
   defp build_values_join_options(values_spec, true),

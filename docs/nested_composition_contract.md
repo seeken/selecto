@@ -97,6 +97,12 @@ no tenant, and a new child that names none where the engine has no tenant, are r
 collection first). A child table without a tenant column is held by the parent's key only, so
 that key must be unique by itself.
 
+On PostgreSQL a child table whose tenant column has a nondeterministic collation, one that
+ignores case for example, cannot be saved by a nested `upsert` in a delta where the host
+limits the tenant: it is refused with `:required_data_rule_pending`. A new child of a
+collection with `max_items` or `unique_by` can be refused alike. A full set, updates and
+deletes work.
+
 The result of the write does not show the tenant that it read from the parent.
 
 ## Mutation representations

@@ -956,7 +956,11 @@ defmodule Selecto.Expr do
 
   defp normalize_case_pair(other), do: other
 
-  defp normalize_case_result(result) when is_binary(result), do: lit(result)
+  # A bare parameter has no type that a database could give to the whole CASE.
+  defp normalize_case_result(result)
+       when is_binary(result) or is_number(result) or is_boolean(result),
+       do: lit(result)
+
   defp normalize_case_result(result) when is_tuple(result), do: normalize(result)
   defp normalize_case_result(result) when is_list(result), do: normalize(result)
   defp normalize_case_result(result), do: result

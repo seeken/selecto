@@ -1401,12 +1401,15 @@ defmodule Selecto.Builder.ExactCompare do
     ]
 
   @doc false
-  # Text that keeps each spelling of `expression` apart and has an order of its
-  # own, whatever the collation of the column.
-  def spelling(expression, :sqlite), do: ["hex(", expression, ")"]
+  # `expression` in the order of its bytes, whatever the collation of the column.
+  def spelling(expression, :sqlite), do: ["(", expression, " COLLATE BINARY)"]
 
-  def spelling(expression, name) when name in [:mysql, :mariadb],
-    do: ["HEX(CONVERT(", expression, " USING utf8mb4))"]
+  def spelling(expression, :mysql),
+    do: ["CAST(CONVERT(", expression, " USING utf8mb4) AS BINARY)"]
+
+  # Beside a COUNT(DISTINCT), the window over a MIN of binary or HEX text is NULL.
+  def spelling(expression, :mariadb),
+    do: ["CONVERT(", expression, " USING utf8mb4) COLLATE utf8mb4_nopad_bin"]
 
   def spelling(expression, :postgresql), do: ["(CAST(", expression, ~s| AS TEXT) COLLATE "C")|]
 
@@ -1414,6 +1417,13 @@ defmodule Selecto.Builder.ExactCompare do
     do: ["(CAST(", expression, " AS VARCHAR) COLLATE posix)"]
 
   def spelling(expression, _name), do: expression
+
+  @doc false
+  # The text of a value that `spelling/2` gave.
+  def spelled(expression, :mysql),
+    do: ["CONVERT(", expression, " USING utf8mb4)"]
+
+  def spelled(expression, _name), do: expression
 
   @doc false
   # The utf8mb4 bytes of a column expression or a bound value.

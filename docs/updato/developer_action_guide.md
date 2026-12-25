@@ -25,32 +25,52 @@ plain maps and returns plans, decisions, errors, and execution results.
 
 ## Write Contract
 
-The `writes` section declares operation-level and field-level write rules:
+Bind the authenticated tenant with `Selecto.with_tenant/2`. The source
+declares the tenant column and the choice on `customer_id`. The domain
+names the choice source and grants writes separately.
 
 ```elixir
-writes: %{
-  operations: %{
-    insert: %{enabled: true, returning: :record},
-    update: %{enabled: true, require_filter: true, returning: :record},
-    delete: %{enabled: false}
+domain = %{
+  name: "Orders",
+  source: %{
+    source_table: "orders", primary_key: :id, tenant_field: :tenant_id,
+    fields: [:id, :tenant_id, :status, :customer_id, :updated_at, :approved_at,
+             :balance_cents, :fraud_hold],
+    columns: %{
+      id: %{type: :integer}, tenant_id: %{type: :integer},
+      status: %{type: :string},
+      customer_id: %{type: :integer, choice_source: :customer_choices},
+      updated_at: %{type: :utc_datetime}, approved_at: %{type: :utc_datetime},
+      balance_cents: %{type: :integer}, fraud_hold: %{type: :boolean}
+    },
+    associations: %{}
   },
-  fields: %{
-    id: %{insertable: false, updatable: false, server_managed: true},
-    status: %{insertable: true, updatable: true, required_on: [:insert]},
-    customer_id: %{insertable: true, updatable: false, choice_source: :customer_choices},
-    updated_at: %{insertable: false, updatable: false, server_managed: true}
+  schemas: %{}, joins: %{},
+  choice_sources: %{
+    customer_choices: %{domain: :customers, value_field: :id, label_field: :name}
   },
-  transitions: %{
-    status: %{"pending" => ["approved", "cancelled"], "approved" => []}
-  },
-  scope: %{
-    tenant: %{required: true, field: :tenant_id, sources: [:context, :actor]}
+  writes: %{
+    operations: %{
+      insert: %{enabled: true, returning: :record},
+      update: %{enabled: true, require_filter: true, returning: :record},
+      delete: %{enabled: false}
+    },
+    fields: %{
+      id: %{insertable: false, updatable: false, server_managed: true},
+      status: %{insertable: true, updatable: true, required_on: [:insert]},
+      customer_id: %{insertable: true, updatable: false},
+      approved_at: %{insertable: true, updatable: true},
+      updated_at: %{insertable: false, updatable: false, server_managed: true}
+    },
+    transitions: %{
+      status: %{"pending" => ["approved", "cancelled"], "approved" => []}
+    },
+    scope: %{
+      tenant: %{required: true, field: :tenant_id, satisfied_by: [:trusted_context]}
+    }
   }
 }
 ```
-
-The source declares the tenant column of `scope` as its `tenant_field`; otherwise the domain
-does not load.
 
 Validate it before exposing endpoints:
 
@@ -67,7 +87,7 @@ caller is authorized to write.
 Actions are named plans over the write contract:
 
 ```elixir
-actions: %{
+actions = %{
   approve: %{
     type: :transition,
     scope: :row,
@@ -89,6 +109,12 @@ actions: %{
     }
   }
 }
+domain =
+  domain
+  |> Map.put(:actions, actions)
+  |> Map.put(:capabilities, %{
+    "orders.approve" => %{operations: [:action], action: :approve}
+  })
 ```
 
 Plan an action from a Components/API intent:

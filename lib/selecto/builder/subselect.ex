@@ -98,7 +98,7 @@ defmodule Selecto.Builder.Subselect do
 
     if Map.get(subselect_config, :limit) && adapter_name not in [:postgresql, :sqlite] &&
          not dialect_collection_limit?(selecto, subselect_config) do
-      raise ArgumentError, "per-parent collection limits require PostgreSQL or SQLite"
+      unsupported_collection!("this database cannot limit the rows of a collection per parent")
     end
 
     if subselect_config.format in [:json_agg, :array_agg] and
@@ -209,6 +209,13 @@ defmodule Selecto.Builder.Subselect do
     {subselect_iodata, all_params}
   end
 
+  # The query is right; only this database cannot run it. An API answers 501.
+  defp unsupported_collection!(message) do
+    message
+    |> Selecto.Error.validation_error(%{unsupported_feature: :collection_limit})
+    |> ScopeRefusal.unsupported!()
+  end
+
   # Materialize only cap+1 scalar rows. Count and byte checks precede every JSON
   # constructor/aggregate in the CASE's selected branch. The native correlation
   # renderer supplies association policy, tenant pairing and fixed predicates.
@@ -216,7 +223,7 @@ defmodule Selecto.Builder.Subselect do
     adapter = AdapterSupport.adapter_name(Map.get(selecto, :adapter))
 
     unless adapter in [:postgresql, :sqlite],
-      do: raise(ArgumentError, "guarded collections require PostgreSQL or SQLite")
+      do: unsupported_collection!("this database cannot limit the size of a collection")
 
     q = &adapter_quote_identifier(selecto, to_string(&1))
 
@@ -1923,7 +1930,7 @@ defmodule Selecto.Builder.Subselect do
         [table, " ", target_alias, " WHERE ", where_clause]
 
       true ->
-        raise ArgumentError, "per-parent collection limits require PostgreSQL or SQLite"
+        unsupported_collection!("this database cannot limit the rows of a collection per parent")
     end
   end
 

@@ -60,13 +60,22 @@ authority. New contracts use the general vocabulary below; the compiler also
 normalizes the delivered `:owned`, `:shared_reference`, and `:join_only`
 aliases.
 
+`order_columns` defines integer fields `id` and `tenant_id` and a string
+field `status`. The child domain `item_domain` declares `tenant_id` as its
+tenant field and `order_id` as the link to the parent.
+
 ```elixir
 %{
+  name: "Orders",
+  schemas: %{},
+  joins: %{},
   source: %{
     source_table: "orders",
     primary_key: :id,
     tenant_field: :tenant_id,
-    columns: order_columns
+    fields: [:id, :tenant_id, :status],
+    columns: order_columns,
+    associations: %{}
   },
   writes: %{
     operations: %{

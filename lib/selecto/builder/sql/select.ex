@@ -1294,7 +1294,7 @@ defmodule Selecto.Builder.Sql.Select do
     {["CASE WHEN COUNT(*) = 0 THEN NULL ELSE COUNT(", value, ") END"], joins, params}
   end
 
-  # Names a group by the least of its spellings, in every query over the same
+  # The least of the spellings of a group, by its bytes: a name for it in every query over the same
   # rows, also where the collation of the column takes several as equal. A bound
   # value is not recognized as the one in GROUP BY, but MIN gives a value of the
   # same group. SQLite's MIN has no collation and needs none.
@@ -1305,8 +1305,8 @@ defmodule Selecto.Builder.Sql.Select do
     group =
       if params == [] or name == :sqlite, do: value, else: ["MIN(", value, ")"]
 
-    {["MIN(MIN(", ExactCompare.spelling(value, name), ")) OVER (PARTITION BY ", group, ")"],
-     joins, params ++ params}
+    least = ["MIN(MIN(", ExactCompare.spelling(value, name), ")) OVER (PARTITION BY ", group, ")"]
+    {ExactCompare.spelled(least, name), joins, params ++ params}
   end
 
   defp prep_internal_selector(_, _, _), do: raise(ArgumentError, "unknown internal selector")

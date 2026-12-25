@@ -99,9 +99,33 @@ defmodule Selecto.CoreGovernanceFixesTest do
 
     assert Enum.sort(rows) ==
              Enum.sort(
-               [[1, ""], [1, Base.encode16("cup")]] ++
-                 for(n <- 1..2, do: [n, Base.encode16("PEN")])
+               [[1, nil], [1, "cup"]] ++
+                 for(n <- 1..2, do: [n, "PEN"])
              )
+  end
+
+  # MariaDB answers NULL for a window over a MIN of HEX or binary text beside a
+  # COUNT(DISTINCT), only for some plans. So the SQL itself is looked at.
+  test "MariaDB gets no window over HEX or binary text" do
+    name = Selecto.Builder.Provenance.internal_selector({:group_spelling, "note"})
+    context = RuntimeContext.new(SelectoDBMariaDB.Adapter, :no_connection)
+
+    {sql, _params} =
+      %{
+        name: "Notes",
+        source: relation("notes", %{id: %{type: :integer}, note: %{type: :string}}),
+        schemas: %{},
+        joins: %{}
+      }
+      |> Selecto.configure!(context, adapter: SelectoDBMariaDB.Adapter)
+      |> Selecto.select([{:count_distinct, "id"}, {:field, name, "name"}])
+      |> Selecto.group_by(["note"])
+      |> Selecto.to_sql()
+
+    assert sql =~
+             ~r/MIN\(MIN\(CONVERT\(.+? USING utf8mb4\) COLLATE utf8mb4_nopad_bin\)\) OVER/
+
+    refute sql =~ ~r/HEX\(|BINARY/i
   end
 
   test "aggregate compiler revalidates specs even for direct internal calls" do

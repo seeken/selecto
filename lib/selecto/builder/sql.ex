@@ -1518,7 +1518,8 @@ defmodule Selecto.Builder.Sql do
     on_conditions = Map.get(config, :on, [])
     requires_join = Map.get(config, :requires_join, :selecto_root)
 
-    on_iodata = build_on_conditions(selecto, join, requires_join, on_conditions)
+    paths = Map.get(config, :on_paths, %{})
+    on_iodata = build_on_conditions(selecto, join, requires_join, on_conditions, paths)
 
     join_iodata = [
       sql_join_keyword(config),
@@ -1533,19 +1534,16 @@ defmodule Selecto.Builder.Sql do
     {fc ++ [join_iodata], p ++ subquery_params, ctes}
   end
 
-  defp build_on_conditions(_selecto, _join, _requires_join, []),
+  defp build_on_conditions(_selecto, _join, _requires_join, [], _paths),
     do: raise(ArgumentError, "Subquery join requires at least one :on condition")
 
-  defp build_on_conditions(selecto, join, requires_join, on_conditions)
+  defp build_on_conditions(selecto, join, requires_join, on_conditions, paths)
        when is_list(on_conditions) do
     on_conditions
     |> Enum.map(fn
       %{left: left, right: right} = condition ->
-        left =
-          {on_side_kind(selecto, requires_join, left),
-           resolve_on_side(selecto, requires_join, left)}
-
-        right = {on_side_kind(selecto, join, right), resolve_on_side(selecto, join, right)}
+        left = on_side(selecto, requires_join, left, paths)
+        right = on_side(selecto, join, right, paths)
         {left_sql, right_sql} = Instant.align_columns(selecto, left, right)
 
         operator = condition |> Map.get(:operator, "=") |> Provenance.operator() |> to_string()
@@ -1620,7 +1618,8 @@ defmodule Selecto.Builder.Sql do
       case Map.get(config, :on, []) do
         on_conditions when is_list(on_conditions) and on_conditions != [] ->
           requires_join = Map.get(config, :requires_join, :selecto_root)
-          build_on_conditions(selecto, join, requires_join, on_conditions)
+          paths = Map.get(config, :on_paths, %{})
+          build_on_conditions(selecto, join, requires_join, on_conditions, paths)
 
         _ ->
           relation =
@@ -1935,6 +1934,12 @@ defmodule Selecto.Builder.Sql do
     if mode == false,
       do: TypedOperator.compare(selecto, selector, "=", {:param, value}),
       else: ExactCompare.eq(selector, {:param, value}, mode)
+  end
+
+  # A path names a column of the join that Selecto.Domain.OnPaths found for it.
+  defp on_side(selecto, default_join, field_ref, paths) do
+    {join, field_ref} = Map.get(paths, field_ref, {default_join, field_ref})
+    {on_side_kind(selecto, join, field_ref), resolve_on_side(selecto, join, field_ref)}
   end
 
   defp on_side_kind(selecto, default_join, field_ref)

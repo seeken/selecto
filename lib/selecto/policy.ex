@@ -41,6 +41,7 @@ defmodule Selecto.Policy do
   ]
   @member_groups [:ctes, :laterals, :subqueries, :values, :unnests]
   @internal_origin_key :__selecto_policy_origin__
+  @internal_author_key :__selecto_domain_keys__
 
   defstruct mode: :permissive,
             domain_sql: :declared
@@ -266,7 +267,17 @@ defmodule Selecto.Policy do
   def origin_from_options(options), do: Keyword.get(options, @internal_origin_key)
 
   @spec strip_internal_options(keyword()) :: keyword()
-  def strip_internal_options(options), do: Keyword.delete(options, @internal_origin_key)
+  def strip_internal_options(options),
+    do: Keyword.drop(options, [@internal_origin_key, @internal_author_key])
+
+  # The keys of this join are the ones that the domain declares for a named member, so
+  # they may name a column that it withholds.
+  @spec put_domain_keys(keyword(), boolean()) :: keyword()
+  def put_domain_keys(options, domain_keys?),
+    do: Keyword.put(options, @internal_author_key, domain_keys?)
+
+  @spec domain_keys?(keyword()) :: boolean()
+  def domain_keys?(options), do: Keyword.get(options, @internal_author_key) == true
 
   @spec annotate_origin(map(), keyword()) :: map()
   def annotate_origin(config, options) do

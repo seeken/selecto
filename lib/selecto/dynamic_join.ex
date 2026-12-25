@@ -29,7 +29,12 @@ defmodule Selecto.DynamicJoin do
   """
 
   alias Selecto.Builder.Instant
+  alias Selecto.Builder.Provenance
+  alias Selecto.Domain.OnPaths
+  alias Selecto.Domain.SharedTables
   alias Selecto.PathAliases.Names
+
+  @way_out "declare a computed column for it in the domain, or use a domain that does not withhold it"
 
   @doc """
   Enable a join from the domain configuration or add a custom join.
@@ -44,12 +49,15 @@ defmodule Selecto.DynamicJoin do
 
   - `:type` - Join type (:left, :inner, :right, :full). Default: :left
   - `:source` - Source table name (required for custom joins)
-  - `:on` - Join conditions as list of maps with :left and :right keys
+  - `:on` - Join conditions as list of maps with :left and :right keys. `left` may be
+    the path of a column of a declared join (`"customer.region.id"`), which is then
+    joined first; the table of `:source` has to be one that the domain describes and
+    that all tenants share
   - `:owner_key` - The key on the parent table
   - `:related_key` - The key on the joined table
   - `:fields` - Map of field configurations to expose from the joined table.
-    A `select` there reads what the query may read, and a field of a declared
-    join cannot name a column that the domain withholds. Declare the column in the
+    A `select` there reads what the query may read, and no field may name a
+    column that the domain withholds, also when `:source` names its table. Declare the column in the
     domain, as a computed or custom column, to show such a value.
 
   ## Tenant scope
@@ -114,7 +122,7 @@ defmodule Selecto.DynamicJoin do
     selecto
     |> put_in([Access.key(:set), :active_joins], updated_joins)
     |> put_in([Access.key(:set), :dynamic_joins], updated_dynamic)
-    |> register_dynamic_join_fields(join_id, join_config)
+    |> register_dynamic_join_fields(join_id, join_config, Selecto.Policy.domain_keys?(options))
   end
 
   @doc """
@@ -280,7 +288,11 @@ defmodule Selecto.DynamicJoin do
     selecto
     |> put_in([Access.key(:set), :active_joins], updated_joins)
     |> put_in([Access.key(:set), :dynamic_joins], updated_dynamic)
-    |> register_dynamic_join_fields(join_id, subquery_config)
+    |> register_dynamic_join_fields(
+      join_id,
+      subquery_config,
+      Selecto.Policy.domain_keys?(options)
+    )
   end
 
   @doc false
@@ -528,31 +540,124 @@ defmodule Selecto.DynamicJoin do
 
   defp query_fields(fields), do: fields
 
-  # Nor may they give a column that the domain withholds another name.
-  defp refuse_withheld_fields!(%{config: %{withheld: %{} = withheld}}, join_id, join, fields) do
-    for {name, %{defined_by_query: true} = field} <- fields,
-        is_nil(Map.get(field, :select)) do
-      owner = Map.get(field, :requires_join) || :selecto_root
-      owner = if owner == join_id, do: Map.get(join, :base_join, join_id), else: owner
-      column = to_string(Map.get(field, :field) || Map.get(field, :name) || name)
+  # Nor may they name a column that the domain withholds, on a declared join or on a table
+  # that the join names itself. The domain's own columns may, unless the query reads them
+  # from another table.
+  defp refuse_withheld_fields!(selecto, join_id, join, declared) do
+    joins = Map.put(Map.get(selecto.config, :joins, %{}), join_id, join)
+    moved? = Map.has_key?(declared, :source) and declared.source != Map.get(join, :source)
 
-      columns =
-        if owner == :selecto_root, do: withheld.columns, else: Map.get(withheld.joins, owner, %{})
-
-      if Enum.any?(columns, fn {_id, conf} ->
-           Map.get(conf, :requires_join, :selecto_root) in [owner, nil] and
-             to_string(Map.get(conf, :field) || Map.get(conf, :name)) == column
-         end) do
-        raise ArgumentError,
-              "Field #{inspect(to_string(name))} of join #{inspect(join_id)} " <>
-                "names a column that the domain withholds; declare a computed or custom column in the domain instead"
-      end
+    for {name, %{} = field} <- Map.get(join, :fields, %{}),
+        moved? or Map.get(field, :defined_by_query) == true,
+        parent = Map.get(field, :requires_join) || :selecto_root,
+        column <- columns_read(field, name),
+        {owner, column} = key_owner(to_string(column), parent, {join_id, join}, %{}),
+        key_withheld?(selecto, joins, owner, column) do
+      raise ArgumentError,
+            "Field #{inspect(to_string(name))} of join #{inspect(join_id)} " <>
+              "names a column that the domain withholds; " <> @way_out
     end
 
     :ok
   end
 
-  defp refuse_withheld_fields!(_selecto, _join_id, _join, _fields), do: :ok
+  # The columns that a field reads by name. A `select` checks the declared fields that it
+  # reads by itself, but not a column that it names on a table of the query's own.
+  defp columns_read(%{select: select}, _name) when is_binary(select),
+    do: if(Provenance.name?(select), do: [select], else: [])
+
+  defp columns_read(%{select: select}, _name) when not is_nil(select), do: refs(select)
+  defp columns_read(field, name), do: [Map.get(field, :field) || Map.get(field, :name) || name]
+
+  defp refs({:ref, name}) when is_binary(name) or is_atom(name), do: [name]
+  defp refs(%_{}), do: []
+  defp refs(term) when is_map(term), do: term |> Map.values() |> refs()
+  defp refs(term) when is_tuple(term), do: term |> Tuple.to_list() |> refs()
+  defp refs([head | tail]), do: refs(head) ++ refs(tail)
+  defp refs(_term), do: []
+
+  defp withheld_column?(withheld, owner, column) do
+    columns =
+      if owner == :selecto_root, do: withheld.columns, else: Map.get(withheld.joins, owner, %{})
+
+    Enum.any?(columns, fn {_id, conf} ->
+      Map.get(conf, :requires_join, :selecto_root) in [owner, nil] and
+        String.downcase(to_string(Map.get(conf, :field) || Map.get(conf, :name))) == column
+    end)
+  end
+
+  # Nor may they join on a column that the domain withholds. The keys and conditions that
+  # the domain itself declares may name one, and so may SQL that the host wrote.
+  defp refuse_withheld_keys!(selecto, join_id, join, declared) do
+    joins = Map.get(selecto.config, :joins, %{})
+
+    for {owner, name} <- query_keys(join_id, join, declared),
+        key_withheld?(selecto, joins, owner, name) do
+      OnPaths.invalid!(
+        join_id,
+        "#{inspect(to_string(name))} is a column that the domain withholds; " <> @way_out
+      )
+    end
+
+    :ok
+  end
+
+  # What the query, not the domain, names for this join, as `{join, column}`.
+  defp query_keys(join_id, join, declared) do
+    same? = &(Map.get(declared, &1) == Map.get(join, &1))
+    parent = Map.get(join, :requires_join) || :selecto_root
+    own = {join_id, join}
+
+    case Map.get(join, :on) do
+      on when on in [nil, []] ->
+        if(same?.(:owner_key), do: [], else: [{parent, Map.get(join, :owner_key)}]) ++
+          if(same?.(:my_key) and same?.(:source), do: [], else: [{own, Map.get(join, :my_key)}])
+
+      on when is_list(on) ->
+        if same?.(:on) and same?.(:source) do
+          []
+        else
+          for %{} = condition <- on,
+              {side, owner} <- [left: parent, right: own],
+              name = Map.get(condition, side),
+              Provenance.name?(name),
+              do: key_owner(to_string(name), owner, own, Map.get(join, :on_paths, %{}))
+        end
+
+      _other ->
+        []
+    end
+  end
+
+  defp key_owner(name, owner, {join_id, _join} = own, paths) do
+    case {paths[name], String.split(name, ".", parts: 2)} do
+      {{_join, _field} = named, _parts} -> named
+      {nil, ["selecto_root", field]} -> {:selecto_root, field}
+      {nil, [join, field]} -> {if(join == to_string(join_id), do: own, else: join), field}
+      {nil, [_field]} -> {owner, name}
+    end
+  end
+
+  defp key_withheld?(_selecto, _joins, _owner, nil), do: false
+
+  defp key_withheld?(selecto, joins, owner, name) do
+    column = name |> to_string() |> String.trim("\"") |> String.downcase()
+    withheld = Map.get(selecto.config, :withheld)
+
+    {id, join} =
+      case owner do
+        {id, join} -> {id, join}
+        id -> Enum.find(joins, {id, %{}}, fn {other, _} -> to_string(other) == to_string(id) end)
+      end
+
+    # A custom join only names its table. So does an association's whose table the query changed.
+    declared = Map.get(join, :base_join, id)
+    table = if Map.get(join, :source_kind) != :cte, do: Map.get(join, :source)
+    known = join |> Map.get(:relation, %{}) |> Map.get(:source_table)
+
+    (is_map(withheld) and withheld_column?(withheld, declared, column)) or
+      (table != known and SharedTables.withholds?(selecto.domain, table, column))
+  end
 
   defp split_filter_options(options, join_config) do
     filter_names =
@@ -677,17 +782,21 @@ defmodule Selecto.DynamicJoin do
     |> List.last()
   end
 
-  defp register_dynamic_join_fields(selecto, join_id, join_config) do
+  defp register_dynamic_join_fields(selecto, join_id, join_config, domain_keys? \\ false) do
+    joins = Map.get(selecto.config, :joins, %{})
+    declared = Map.get(joins, Map.get(join_config, :base_join, join_id), %{})
+    join_config = OnPaths.resolve!(join_config, joins, selecto.domain)
+    unless domain_keys?, do: refuse_withheld_keys!(selecto, join_id, join_config, declared)
+
     # Add the join's fields to the selecto config columns
     new_fields = Map.get(join_config, :fields, %{})
-    :ok = refuse_withheld_fields!(selecto, join_id, join_config, new_fields)
+    :ok = refuse_withheld_fields!(selecto, join_id, join_config, declared)
 
     current_columns = Map.get(selecto.config, :columns, %{})
     updated_columns = Map.merge(current_columns, new_fields)
 
     # Also register the join in config.joins for SQL builder
-    current_joins = Map.get(selecto.config, :joins, %{})
-    updated_joins = Map.put(current_joins, join_id, join_config)
+    updated_joins = Map.put(joins, join_id, join_config)
 
     selecto
     |> put_in([Access.key(:config), :columns], updated_columns)

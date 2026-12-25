@@ -79,20 +79,44 @@ bridge and the target with the owner, and `through_where` confines the
 bridge rows. The association's `where` confines the target.
 
 ```elixir
-associations: %{
-  tags: %{
-    queryable: :tags, field: :tags, cardinality: :many,
-    join_through: "post_tags",
-    join_keys: [{:post_id, :id}, {:tag_id, :id}],
-    source_scope_key: :tenant_id, through_scope_key: :tenant_id,
-    target_scope_key: :tenant_id,
-    through_where: %{kind: "topic"},
-    where: %{visible: true}
-  }
+domain = %{
+  name: "Posts",
+  source: %{
+    source_table: "posts", primary_key: :id, tenant_field: :tenant_id,
+    fields: [:id, :tenant_id],
+    columns: %{id: %{type: :integer}, tenant_id: %{type: :integer}},
+    associations: %{
+      tags: %{
+        queryable: :tags, field: :tags, cardinality: :many,
+        join_through: "post_tags",
+        join_keys: [{:post_id, :id}, {:tag_id, :id}],
+        through_where: %{kind: "topic"},
+        where: %{visible: true}
+      }
+    }
+  },
+  schemas: %{
+    post_tags: %{
+      source_table: "post_tags", primary_key: :id, tenant_field: :tenant_id,
+      fields: [:id, :tenant_id, :post_id, :tag_id, :kind],
+      columns: %{
+        id: %{type: :integer}, tenant_id: %{type: :integer},
+        post_id: %{type: :integer}, tag_id: %{type: :integer}, kind: %{type: :string}
+      },
+      associations: %{}
+    },
+    tags: %{
+      source_table: "tags", primary_key: :id,
+      fields: [:id, :name, :visible],
+      columns: %{id: %{type: :integer}, name: %{type: :string}, visible: %{type: :boolean}},
+      associations: %{}
+    }
+  },
+  joins: %{tags: %{type: :tagging, tag_field: :name}}
 }
-
-joins: %{tags: %{type: :tagging, tag_field: :name}}
 ```
+
+Posts and post tags belong to a tenant. Tags are shared.
 
 Ecto-style `through` lists (`through: [:customer, :region]`) expand into one
 join per segment; an unknown or nested-through segment refuses.

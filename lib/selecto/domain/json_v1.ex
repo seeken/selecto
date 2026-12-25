@@ -64,10 +64,51 @@ defmodule Selecto.Domain.JsonV1 do
       end)
     end)
     |> joins(value(domain, "joins"), [:joins])
+    |> functions(value(domain, "functions"))
     |> Enum.reverse()
   end
 
   def errors(_domain, _version), do: []
+
+  defp functions(errors, specs) when is_map(specs) do
+    Enum.reduce(sorted(specs), errors, fn {id, spec}, acc ->
+      path = [:functions, id]
+      acc = signature(acc, spec, path, ~w(kind allowed_in capability overloads))
+      entries = if is_map(spec), do: value(spec, "overloads")
+
+      Enum.reduce(indexed(entries), acc, fn {entry, i}, acc ->
+        signature(acc, entry, path ++ [:overloads, i], [])
+      end)
+    end)
+  end
+
+  defp functions(errors, _), do: errors
+
+  defp signature(errors, spec, path, extra) when is_map(spec) do
+    errors = unknown(errors, spec, ~w(sql_name args returns database) ++ extra, path)
+
+    errors =
+      Enum.reduce(indexed(value(spec, "args")), errors, fn {arg, i}, acc ->
+        unknown(acc, arg, ~w(name type source required default null?), path ++ [:args, i])
+      end)
+
+    case value(spec, "returns") do
+      %{} = result ->
+        errors = unknown(errors, result, ["columns"], path ++ [:returns])
+        columns = value(result, "columns") |> Selecto.Domain.JsonAdmission.object()
+
+        Enum.reduce(sorted(columns), errors, fn {id, column}, acc ->
+          unknown(acc, column, ~w(type nullable), path ++ [:returns, :columns, id])
+        end)
+
+      _ ->
+        errors
+    end
+  end
+
+  defp signature(errors, _, _, _), do: errors
+  defp indexed(list) when is_list(list), do: Enum.with_index(list)
+  defp indexed(_), do: []
 
   defp associations(errors, relation, path) when is_map(relation) do
     case value(relation, "associations") do

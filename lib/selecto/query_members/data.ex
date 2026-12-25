@@ -130,12 +130,18 @@ defmodule Selecto.QueryMembers.Data do
         recursive_query: fn _cte_ref ->
           selecto
           |> member_selecto(source)
-          |> Selecto.join(Selecto.Identifier.to_atom!(cte_name),
-            source: cte_name,
-            type: :inner,
-            owner_key: atom(get(step_join, :owner_key)),
-            related_key: atom(get(step_join, :related_key)),
-            fields: previous_fields
+          |> Selecto.join(
+            Selecto.Identifier.to_atom!(cte_name),
+            Selecto.Policy.put_domain_keys(
+              [
+                source: cte_name,
+                type: :inner,
+                owner_key: atom(get(step_join, :owner_key)),
+                related_key: atom(get(step_join, :related_key)),
+                fields: previous_fields
+              ],
+              true
+            )
           )
           |> apply_query(step, cte_name)
         end

@@ -4,6 +4,28 @@
 
 - Breaking: omit `writes.scope.tenant.required` or set it to `true`. Any other value
   is `:invalid_domain`. Every write needs a trusted value for each tenant column.
+- Fixed: a custom join (`non_assoc: true`, or `Selecto.join/3` with `:source`) and
+  `Selecto.join_subquery/4` take the path of a joined column in `on`, such as
+  `%{left: "customer.region.id", right: "id"}`. The join at that path comes first in the SQL.
+  Before, nothing joined it, and the database answered with an error unless another field
+  of the query used it.
+- Breaking: such a path has to name a join that the domain declares under `joins`; an alias or a
+  part of a path is refused with `:invalid_domain`. It may not lead from a table that all
+  tenants share to a tenant's. A table joined on it has to be described in the domain and shared
+  by all tenants. A path in a declared query, CTE or VALUES is checked when the domain loads.
+- Breaking: the `on` of an association's join may only repeat the association's key, as in the
+  other runtimes. A domain with any other `on`, which was ignored, is refused with
+  `:invalid_domain`. So is `Selecto.join/3` with one, which replaced the key and left out the
+  association's `conditions`, or was ignored if the association had a `where`.
+- Breaking: a query may not join on a column that the domain withholds, with `on`, `owner_key` or
+  `related_key`, on either side. The keys that the domain declares for its joins and its named
+  queries may still name one, and SQL text in `on` stays as written. Nor may a join that a query
+  adds by the name of a table read or use a column that the domain withholds on that table:
+  declare a computed column for it, or use a domain that does not withhold it. A table that the
+  domain does not describe is read as before.
+- Fixed: a function that a JSON domain declares works as one declared in Elixir. Before, its
+  kind, types and call sites stayed text and its calls were refused. An unknown key, type,
+  source or call site, and an unsafe `sql_name`, also in an overload, refuse the domain.
 - Breaking: a read through a join table counts its rows as SQL does. A pair that the table
   holds twice gives the target twice, in a join, a list, a count, a group and a computed
   aggregate; before, it gave it once, so a computed sum could be too small. A related filter
@@ -11,10 +33,26 @@
   holds each row that the path reaches once. A unique key on the pair keeps both the same.
 - Fixed: a caller's `:timeout` limits the whole call, for reads and for writes. Before, it did
   not hold for the statement that an adapter sends first for the columns of a table. An
+- Breaking, security: an association that pairs its own tenant with a column of a table
+  (`source_scope_key`, `target_scope_key`) says that this table has tenants, in every domain of
+  a write: the row's own, the root's and those of all relationships. A foreign key to the table
+  with `references.tenant_field: false`, or with another column, is refused with
+  `:invalid_domain` (`:foreign_key_tenant_field_conflict`), also in a single write, a batch, a
+  `Multi` and an upsert. Before, only the row's own domain counted, and only for `false`: an
+  order could refer to another tenant's vendor. An `eq` condition of an association that
+  matches the two, and a `where` on a column with the name of a tenant field, count as well.
+- Changed: a collection of rows with a limit or a guard, on a database that cannot limit it, is
+  refused as an unsupported feature (`unsupported_feature: :collection_limit`), so that an API
+  can answer 501. Before, it raised an `ArgumentError`.
+- Fixed: numbers, `true` and `false` can be results of `Selecto.Expr.case_when/2`, and its
+  second argument can be left out. Before, a CASE with only such results had no type, and
+  PostgreSQL and DuckDB refused the query; without a second argument the query was refused as
+  one with an unknown field.
   adapter gives such a statement `Selecto.Executor.call_limit_options/0`; those for PostgreSQL,
   MySQL and MariaDB do.
 - Added, for the Explorer of `selecto_api`: an internal selector that names a group of texts
-  which the column takes as equal, the same in every query over the same rows.
+  which the column takes as equal by the least of them, the same in every query over the
+  same rows.
 - Fixed: `SelectoUpdato.new(engine, timeout: 5_000)` limits the write. Before, the option was
   accepted and did nothing. A `timeout:` of `execute` or `run` counts instead. A batch has the
   shortest `timeout:` of its operations.

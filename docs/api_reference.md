@@ -325,24 +325,13 @@ a tree is a recursive query member (`query_members.ctes` with
 types were removed.
 
 ### Many-to-Many Tagging
-A tagging join reads a `join_through` association; `join_keys` are required.
+A tagging join can use a direct association or a join table.
+If you use `join_through`, supply `join_keys`. Declare the join table
+under `schemas` and set `tenant_field` on every tenant table. See the
+[complete posts, post_tags and tags domain](join_families.md#many-to-many-join_through-and-join_keys).
 
 ```elixir
-associations: %{
-  tags: %{
-    queryable: :tags, field: :tags, cardinality: :many,
-    join_through: "post_tags",
-    join_keys: [{:post_id, :id}, {:tag_id, :id}],
-    # bridge scope: all three keys or none
-    source_scope_key: :tenant_id,
-    through_scope_key: :tenant_id,
-    target_scope_key: :tenant_id
-  }
-}
-
-joins: %{
-  tags: %{type: :tagging, tag_field: :name}
-}
+joins: %{tags: %{type: :tagging, tag_field: :name}}
 ```
 
 **Generated Fields:**
@@ -440,34 +429,38 @@ parameterized_query = ["SELECT * FROM users WHERE id = ", {:param, 123}]
 domain = %{
   # Required: Domain identification
   name: "Domain Display Name",
-  
+
   # Required: Primary source table configuration
   source: %{
     source_table: "primary_table_name",
     primary_key: :id,
-    fields: [:id, :field1, :field2, :field3],
+    fields: [:id, :field1, :field2, :field3, :foreign_key_field, :active, :sensitive_field],
     redact_fields: [:sensitive_field],  # Optional: fields to exclude
     columns: %{
       id: %{type: :integer},
       field1: %{type: :string},
-      field2: %{type: :decimal}, 
-      field3: %{type: :utc_datetime}
+      field2: %{type: :decimal},
+      field3: %{type: :utc_datetime},
+      foreign_key_field: %{type: :integer},
+      active: %{type: :boolean},
+      sensitive_field: %{type: :string}
     },
     associations: %{
       related_table: %{
         queryable: :schema_key,         # Key in schemas map
-        field: :association_name,       # Field name for selection
+        field: :related_table,       # Field name for selection
         owner_key: :foreign_key_field,  # FK field in source table
         related_key: :id               # PK field in related table
       }
     }
   },
-  
+
   # Required: Related table schema definitions
   schemas: %{
     schema_key: %{
       name: "Human Readable Name",
       source_table: "actual_table_name",
+      primary_key: :id,
       fields: [:id, :name, :other_field],
       redact_fields: [],              # Optional
       columns: %{
@@ -475,18 +468,10 @@ domain = %{
         name: %{type: :string},
         other_field: %{type: :boolean}
       },
-      associations: %{
-        # Nested associations for chained joins
-        nested_relation: %{
-          queryable: :another_schema,
-          field: :nested_field,
-          owner_key: :nested_id,
-          related_key: :id
-        }
-      }
+      associations: %{}
     }
   },
-  
+
   # Required: Join configuration
   joins: %{
     related_table: %{
@@ -495,9 +480,9 @@ domain = %{
       # Additional type-specific options...
     }
   },
-  
+
   # Optional: Default query configuration
-  default_selected: ["id", "name"],           # Always selected fields
+  default_selected: ["id", "field1"],           # Always selected fields
   required_filters: [{"active", true}]       # Always applied filters
 }
 ```

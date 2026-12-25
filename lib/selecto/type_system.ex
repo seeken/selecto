@@ -807,17 +807,21 @@ defmodule Selecto.TypeSystem do
              ((is_atom(type) and not is_nil(type)) or (is_binary(type) and type != "")),
       do: true
 
-  def valid_type?(type) when is_atom(type),
-    do:
-      normalize_type(type) in (@numeric_types ++
-                                 @string_types ++
-                                 @datetime_types ++
-                                 @json_types ++
-                                 @binary_types ++
-                                 @uuid_types ++
-                                 @spatial_types ++ [:unknown, :boolean, :interval, :record])
-
+  @types @numeric_types ++
+           @string_types ++
+           @datetime_types ++
+           @json_types ++
+           @binary_types ++
+           @uuid_types ++ @spatial_types ++ [:unknown, :boolean, :interval, :record]
+  def valid_type?(type) when is_atom(type), do: normalize_type(type) in @types
   def valid_type?(_type), do: false
+
+  @type_names Map.new(
+                @types ++ [:id, :utc_datetime_usec, :naive_datetime_usec],
+                &{Atom.to_string(&1), &1}
+              )
+  @doc false
+  def declared_type(name), do: Map.get(@type_names, name, name)
 
   @doc """
   Parse a SQL type string into an atom type.

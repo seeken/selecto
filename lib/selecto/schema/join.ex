@@ -49,6 +49,7 @@ defmodule Selecto.Schema.Join do
 
   alias Selecto.Domain.JoinConditions
   alias Selecto.Domain.JoinRules
+  alias Selecto.Domain.OnPaths
   alias Selecto.Domain.Redaction
   alias Selecto.Schema.Column
   alias Selecto.Schema.JoinNamespaces
@@ -64,10 +65,13 @@ defmodule Selecto.Schema.Join do
     joins = Map.get(domain, :joins, %{})
     validate_join_aliases!(joins)
 
-    normalize_joins(source, joins, :selecto_root, [], domain)
-    |> List.flatten()
-    |> JoinNamespaces.normalize()
-    |> Enum.reduce(%{}, fn j, acc -> Map.put(acc, j.id, j) end)
+    joins =
+      normalize_joins(source, joins, :selecto_root, [], domain)
+      |> List.flatten()
+      |> JoinNamespaces.normalize()
+      |> Enum.reduce(%{}, fn j, acc -> Map.put(acc, j.id, j) end)
+
+    OnPaths.declared!(joins, domain)
   end
 
   # joins.*.alias (Selecto.Domain.JoinRules): an identifier outside

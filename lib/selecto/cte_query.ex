@@ -114,7 +114,8 @@ defmodule Selecto.CteQuery do
     |> maybe_join_cte_spec(
       cte_spec,
       join_opts,
-      Selecto.Policy.member_origin(:ctes, member_name)
+      Selecto.Policy.member_origin(:ctes, member_name),
+      QueryMembers.domain_keys?(spec, normalized_overrides, join_opts)
     )
   end
 
@@ -316,11 +317,13 @@ defmodule Selecto.CteQuery do
     put_in(selecto.set[:ctes], updated_ctes)
   end
 
-  defp maybe_join_cte_spec(selecto, _cte_spec, join_opts, _origin)
+  defp maybe_join_cte_spec(selecto, cte_spec, join_opts, origin, domain_keys? \\ false)
+
+  defp maybe_join_cte_spec(selecto, _cte_spec, join_opts, _origin, _domain_keys?)
        when join_opts in [nil, false],
        do: selecto
 
-  defp maybe_join_cte_spec(selecto, cte_spec, join_opts, origin) do
+  defp maybe_join_cte_spec(selecto, cte_spec, join_opts, origin, domain_keys?) do
     {join_id, join_options} = build_cte_join_options(cte_spec, join_opts)
 
     join_options =
@@ -332,7 +335,7 @@ defmodule Selecto.CteQuery do
           join_options
       end
 
-    Selecto.join(selecto, join_id, join_options)
+    Selecto.join(selecto, join_id, Selecto.Policy.put_domain_keys(join_options, domain_keys?))
   end
 
   defp build_cte_join_options(cte_spec, true), do: build_cte_join_options(cte_spec, [])

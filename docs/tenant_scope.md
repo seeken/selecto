@@ -64,7 +64,7 @@ filters installed through one of:
 - `Selecto.Tenant.mark_host_scope/1`.
 
 A bare `Selecto.filter/2` on direct engine use still counts as host scope for
-permission decisions (a tenant boundary, carried tenants across shared hops,
+permission decisions (a tenant boundary,
 retarget scope), but on a column that is not a declared tenant column it
 compiles with the server's collated comparison. A host that pins a site or
 scopes a tenantless domain with `Selecto.filter/2` and needs exact matching
@@ -119,16 +119,14 @@ The rule covers `IN`, `NOT IN`, `ANY`, `ALL` and `EXISTS` filters,
 | reading only relations without a `tenant_field` | accepted as shared tables, except for the next row |
 | on a table, or reaching a relation, that declares no tenant but has a field called like a tenant column of the outer query | refused, `:missing_tenant_scope`, unless the field is its primary key |
 | on a table that its domain declares with a `tenant_field` under `schemas` only | refused, `:missing_tenant_scope` |
-| on a shared root that reaches a tenant relation, not bound to a tenant | refused, `:missing_tenant_scope` |
+| unbounded public read that reaches a declared tenant relation | refused, `:missing_tenant_scope` |
 
 It is checked when the nested query is added and again when the SQL is built, so
 the order of `with_tenant/2` and the nesting does not matter. The refusal raises
 `Selecto.Builder.ScopeRefusal`; `Selecto.execute/2` answers it as a
 `%Selecto.Error{type: :validation_error}`. A query is limited to a tenant by
 `with_tenant/2`, or by any filter on its tenant column: required, recorded as host
-scope, or ordinary. A required filter or host scope on the tenant column of a
-joined relation, such as `"invoices.org_id"`, limits it too. On a root that
-declares no `tenant_field`, a tenant attached together with its field does.
+scope, or ordinary. Declare `tenant_field` on the root and every joined tenant table.
 
 ### The whole statement
 
@@ -143,7 +141,8 @@ one = Selecto.with_tenant(invoices, 1) |> Selecto.select(["account_id"])
 all = Selecto.select(invoices, ["account_id"])
 
 # Refused, `:missing_tenant_scope`: `all` reads the invoices of every tenant.
-regions
+accounts
+|> Selecto.with_tenant(1)
 |> Selecto.filter(Expr.subquery_in("id", one))
 |> Selecto.filter(Expr.subquery_in("id", all))
 ```
@@ -247,49 +246,29 @@ Without a tenant, host code reads the rows of all tenants, and each row has the 
 rows of its own tenant: a declared tenant column of a relation or of a join table is
 compared with that of the row that leads to it.
 
-A retargeted query is judged by its target and by the root it came from. A limit
-before the retarget holds for the rows reached from that root. A limit on the
-target alone is enough where the root is a shared table and the path crosses no
-other tenant relation, or where the root and every relation on the path declare a
-`tenant_field`. Limits before and after a retarget of one query intersect.
-
-A nested query that reads no relation with a declared tenant, and no field called
-like the limited column, is outside the rule, also when its table does hold
-tenants: Selecto cannot know. Declare the field.
-
-A shared table stops being one when the nested query reaches a tenant relation
-from it: through a join, `related_exists`, a related collection, an association
-aggregate, a bridge table or a retarget, at any depth. `with_tenant/2` with an
-id alone needs a root that declares the tenant field, so root the nested query
-on the tenant relation, or name the field and read the relation only through
-`related_exists`, which then binds each relation and bridge table that declares a
-`tenant_field`:
-
-```elixir
-Selecto.configure!(regions_domain, connection)
-|> Selecto.with_tenant(%{tenant_id: tenant_id, tenant_field: "org_id"})
-|> Selecto.filter(Expr.related_exists("invoices"))
-|> Selecto.select(["account_id"])
-```
-
-The domain has to describe every table on the way, join tables too. One that it does not
-describe, or that has a field called like the tenant's and declares no `tenant_field`, may
-hold the rows of any tenant, so the query is refused with `:missing_tenant_scope`.
+A retargeted query keeps the limit on its original root. Start on a tenant
+table and bind the tenant before retargeting. For example, read invoices
+and join shared regions through `region_id`. Never start at regions and
+join invoices, even in a nested query or through a join table.
 
 ### Join tables
 
-A join table (`through`, `join_through`) that the domain does not describe says nothing about
-whose rows it has. It could link to the rows of any tenant, so a query with a tenant, one
-nested in it, and a public read (`require_read_boundary/2`) are refused with
-`:missing_tenant_scope`. This holds at any depth, for joins, related filters, collections,
-aggregates and retargets. It holds below a row of a tenant too: two tenants may have an order
-1, and a link row of another tenant may name an order of this one.
+Two tenants may both have an order 1. An order ID alone cannot tell you
+which tenant owns a row in a join table (`through` or `join_through`).
 
-Add a schema for the join table: with its `tenant_field` it is held to the tenant, without one
-it counts as shared by all tenants. Scope keys do without a schema, if they pair the
-`tenant_field` of the table that the association starts from (`source_scope_key`) with a column
-of the join table (`through_scope_key`). Host code without a tenant reads every row, as it does
-elsewhere.
+Declare the join table in `schemas`. Set `tenant_field` if its rows belong to
+tenants. Omit it only if all tenants share the rows. In your domain,
+keep every path from a shared table on shared tables.
+
+To omit the schema, set all three scope keys on the association.
+Use the starting table's `tenant_field` for `source_scope_key`, the join
+table's tenant column for `through_scope_key` and the target's for
+`target_scope_key`. Both columns must match the starting row's tenant.
+
+Without either declaration, a tenant query, a query nested in it and a
+public read (`require_read_boundary/2`) fail with `:missing_tenant_scope`.
+This applies to joins, related filters, collections, aggregates and
+retargets at any depth. Host code without a tenant can read all rows.
 
 ### A domain of shared tables only
 
@@ -338,53 +317,26 @@ accepts it, as an API engine does before it applies a request. The query is refu
 The same holds after a retarget to a relation without a `tenant_field`, whether
 the filter was added before or after it.
 
-Filters that the domain itself declares in `required_filters`, and ordinary
-filters, do not limit such a query: they restrict its root and nothing else. One in
-`required_filters` on the declared tenant column of a joined relation, such as
-`{"invoices.org_id", 1}`, does limit what is nested in the query and beside it. It
-also holds for every other relation with a tenant that the query reaches, in a join,
-a related collection, an association aggregate or a `related_exists`, which reads
-only rows of the ids that it names. A condition that names no ids, such as
-`{"invoices.org_id", {:!=, 1}}`, holds in its own join, and any other read of a
-tenant's relation is refused with `:missing_tenant_scope`. Set
-operands whose domain filters name `tenant_id` must still name the same value.
+An ordinary filter on a shared root's own columns supplies no tenant limit. To read tenant rows, start
+on their table and bind the tenant. Refuse the request if a tenant limit
+cannot be determined.
 
 A bridge table that the domain declares with a `tenant_field` is bound like any
 other tenant relation. A `through` names the table without a database schema, and the
-relation may name one. Declare every bridge table that has a tenant column: without a
-relation for it Selecto cannot limit it.
+relation may name one. Use a schema or [all three scope keys](#join-tables) to identify the tenant.
 
 ### Public reads of a shared table
 
-A route for callers accepts the host's query with
-`Selecto.Tenant.require_read_boundary/2`. A root without a tenant column, such as
-`products`, passes without a tenant, but may then read shared relations only:
+A shared products domain can read shared rows without a tenant.
+For a tenant's orders and their product names, start at orders.
+Declare `source.tenant_field` on orders and join shared products by
+`product_id`. Bind the authenticated tenant before taking the public query.
 
 ```elixir
-engine = Selecto.configure!(products_domain, connection)
+engine = Selecto.with_tenant(orders, 7)
 {:ok, query} = Selecto.Tenant.require_read_boundary(engine)
-
-query |> Selecto.select(["id", "brand.name"]) |> Selecto.execute()
-# {:ok, _}: brands are shared too
-
-query |> Selecto.select(["id", "orders.total"]) |> Selecto.execute()
-# {:error, %{code: :missing_tenant_scope}}: orders declares a tenant_field
+{:ok, result} = query |> Selecto.select(["id", "product.name"]) |> Selecto.execute()
 ```
-
-It does not matter where the query reaches the relation. The domain's
-`required_filters` and the host's filters count as well as what the caller asks for.
-
-To give callers rows of such a relation, root the domain on it (`orders`, with
-`product.name` joined) and attach the tenant. Or name the tenant in the domain's
-`required_filters`, `{"orders.tenant_id", 7}`: it then holds for each relation with a
-tenant that the query reaches.
-
-The refusal comes when the statement is compiled. A route that samples the clock first,
-or that sends more than one statement, calls `Selecto.Tenant.rehearse_read/3` before
-them, so that a refused request sends nothing.
-
-A query that the host builds for itself and does not pass through
-`require_read_boundary/2` reads what it names, of every tenant.
 
 ### Two tenant columns in a query of its own
 
@@ -404,23 +356,12 @@ second one is held to both instead; a schema of the root's own table declares th
 
 A filter such as `tenant_id IN (subquery)` does not say which tenants it admits.
 A nested query on a tenant relation, that subquery included, is therefore
-refused. Use one of these instead:
+refused. Use a list of authorized tenant ids. Refuse the request if the
+host cannot establish the list.
 
 ```elixir
-# A list of ids; nested queries may be bound to any of them.
 Selecto.filter(accounts, {"tenant_id", {:in, tenant_ids}})
-
-# A subquery whose domain declares no tenant_field.
-visible =
-  Selecto.configure!(memberships_domain, connection)
-  |> Selecto.filter({"user_id", user_id})
-  |> Selecto.select(["tenant_id"])
-
-Selecto.filter(accounts, Expr.subquery_in("tenant_id", visible))
 ```
-
-With the subquery, the outer query cannot also hold a nested query on a tenant
-relation; with the list it can.
 
 ### What Selecto cannot check
 
@@ -433,6 +374,11 @@ Filter them yourself:
 - `VALUES` lists
 - table functions
 - raw SQL
+
+A join by name on the path of another join, such as
+`on: [%{left: "customer.region.id", right: "id"}]`, is held to more: its table has to be one that
+the domain describes and that all tenants share, and the path may not lead from a shared table to
+a tenant's.
 
 ### Builders and set operations
 
@@ -650,9 +596,10 @@ Two schemas over one table are one table. A table is known by its name and its
 schema the connection gives to a name without any isn't known here, so `rates` and
 `rates` with `source_schema: "app"` count as two tables.
 
-In a nested write each child follows its own domain. Below a shared root, a child
-with a tenant field is limited to the engine's tenant. A child without one is refused
-with `:missing_tenant_scope` unless its own domain has the mark too. Below a parent that is limited
+In a nested write each child follows its own domain. For a shared root,
+design the graph with shared children only. When writing a child without a
+tenant field under a shared parent, set `writes.scope.shared` in the child
+domain or the write fails with `:missing_tenant_scope`. Below a parent that is limited
 to the tenant, its key holds the children, marked or not.
 
 **A table that has a tenant column declares it as `tenant_field`**, also when only a
@@ -681,13 +628,11 @@ engine
 |> SelectoUpdato.execute(
   db_context: [role: "app_user", settings: %{"app.tenant_id" => "customer-a"}]
 )
-# The domain names no tenant column: {:error, %{type: :missing_tenant_scope}}
-# With source: %{tenant_field: :tenant_id, ...}: {:ok, _}
+# With source.tenant_field set to :tenant_id, the write is scoped to customer-a.
 ```
 
 Add `:tenant_id` to the source's `fields` and `columns` and name it as its
-`tenant_field`. The mark would let the write through as well, but then the policy
-alone keeps the tenants apart.
+`tenant_field`. Never mark a table with a tenant column as shared.
 
 ### References to other relations
 

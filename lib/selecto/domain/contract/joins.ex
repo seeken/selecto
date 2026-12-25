@@ -3,6 +3,7 @@ defmodule Selecto.Domain.Contract.Joins do
 
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.JoinRules
+  alias Selecto.Domain.OnPaths
 
   def validate(errors, joins, source, schemas) do
     errors
@@ -125,6 +126,7 @@ defmodule Selecto.Domain.Contract.Joins do
 
       {{:ok, association}, {:ok, join_config}} ->
         errors
+        |> validate_on(join_config, association, path)
         |> validate_outer_join(join_config, association, path)
         |> validate_display_fallback(join_config, association, parent_relation, schemas, path)
         |> validate_join_target(join_id, join_config, association, schemas, path)
@@ -140,6 +142,21 @@ defmodule Selecto.Domain.Contract.Joins do
           )
           | errors
         ]
+    end
+  end
+
+  # Only a custom join has conditions of its own.
+  defp validate_on(errors, join_config, association, path) do
+    on = Core.map_value(join_config, :on)
+    owner_key = Core.map_value(association, :owner_key)
+    related_key = Core.map_value(association, :related_key)
+
+    if on in [nil, []] or Core.map_value(join_config, :non_assoc) == true or
+         OnPaths.repeats?(on, owner_key, related_key) do
+      errors
+    else
+      message = OnPaths.association_message()
+      [Core.error(:invalid_join_conditions, path ++ [:on], message) | errors]
     end
   end
 

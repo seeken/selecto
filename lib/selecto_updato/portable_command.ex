@@ -3480,14 +3480,17 @@ defmodule SelectoUpdato.PortableCommand do
       |> Enum.map(&field_id/1)
       |> Enum.uniq()
 
-    # What the others say only contradicts: it fills nothing in.
+    # What the associations and the other domains say only contradicts: it fills nothing in.
     recorded = fn ->
-      if declared == [], do: graph_tenant_fields(operation.limits.graph, relation), else: declared
+      case declared ++ associated_tenant_fields(domain, relation, []) do
+        [] -> graph_tenant_fields(operation.limits.graph || domain, relation)
+        fields -> fields
+      end
     end
 
     case Core.map_value(references, :tenant_field) do
       false ->
-        if recorded.() == [] and not paired_tenant?(domain, contract, relation),
+        if recorded.() == [],
           do: :shared,
           else: {:error, :foreign_key_tenant_field_conflict}
 
@@ -3499,7 +3502,9 @@ defmodule SelectoUpdato.PortableCommand do
         end
 
       field when is_atom(field) or is_binary(field) ->
-        if recorded.() == [] or field_id(field) in recorded.(),
+        fields = recorded.()
+
+        if fields == [] or field_id(field) in fields,
           do: validate_referenced_tenant_field(field_id(field), candidates),
           else: {:error, :foreign_key_tenant_field_conflict}
 
@@ -3509,65 +3514,118 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # The tenant columns that the root's domain of a nested write and the domains of the
-  # relationships below it declare for a table.
-  defp graph_tenant_fields(nil, _relation), do: []
-
+  # relationships below it declare for a table, or treat as a tenant.
   defp graph_tenant_fields(domain, relation) do
-    source = Core.map_value(domain, :source) || %{}
+    domains = graph_domains(domain)
+
+    # A domain that says nothing of the table needs no contract.
+    names =
+      if Enum.any?(domains, &(related_associations(&1, relation) != [])),
+        do: domains |> Enum.map(&tenants_of/1) |> Enum.concat() |> Enum.uniq(),
+        else: []
+
+    domains
+    |> Enum.flat_map(fn domain ->
+      own = if own_table?(domain, relation), do: tenants_of(domain), else: []
+
+      schemas =
+        for {key, schema} <- domain_schemas(domain),
+            is_map(schema),
+            relation_name?(schema, key, relation, &SqlName.same_table?/2),
+            field = Core.map_value(schema, :tenant_field),
+            field_name?(field),
+            do: field_id(field)
+
+      own ++ schemas ++ associated_tenant_fields(domain, relation, names)
+    end)
+    |> Enum.uniq()
+  end
+
+  defp graph_domains(domain) do
     writes = Core.map_value(domain, :writes) || %{}
-
-    own =
-      with true <- relation_name?(source, nil, relation, &SqlName.same_table?/2),
-           {:ok, contract} <- compile_contract(domain),
-           do: tenant_columns(contract),
-           else: (_other -> [])
-
-    schemas =
-      for {key, schema} <- domain_schemas(domain),
-          is_map(schema),
-          relation_name?(schema, key, relation, &SqlName.same_table?/2),
-          field = Core.map_value(schema, :tenant_field),
-          field_name?(field),
-          do: field_id(field)
 
     below =
       for {_name, spec} <- Core.map_value(writes, :relationships) || %{},
           is_map(spec),
           child = Core.map_value(spec, :domain),
           is_map(child),
-          field <- graph_tenant_fields(child, relation),
-          do: field
+          do: child
 
-    Enum.uniq(own ++ schemas ++ below)
+    [domain | Enum.flat_map(below, &graph_domains/1)]
   end
 
-  # An association that pairs the tenant column of the row that is written with a column of
-  # the referenced table says that this table has tenants.
-  defp paired_tenant?(domain, contract, relation) do
-    schemas = domain_schemas(domain)
+  defp own_table?(domain, relation),
+    do:
+      relation_name?(
+        Core.map_value(domain, :source) || %{},
+        nil,
+        relation,
+        &SqlName.same_table?/2
+      )
 
-    tenants =
-      for field <- [
-            get_in(contract.scope, [:tenant, :field]),
-            Core.map_value(contract.source, :tenant_field)
-          ],
-          not is_nil(field),
-          do: field_id(field)
+  defp tenants_of(domain) do
+    case compile_contract(domain) do
+      {:ok, contract} -> tenant_columns(contract)
+      _other -> []
+    end
+  end
 
-    contract.source
-    |> Core.map_value(:associations)
-    |> then(&if(is_map(&1), do: Map.values(&1), else: []))
-    |> Enum.any?(fn association ->
-      own = Core.map_value(association, :source_scope_key)
-      theirs = Core.map_value(association, :target_scope_key)
-      key = Core.map_value(association, :queryable)
+  # The columns of a table that the associations of a domain treat as a tenant. An
+  # association pairs the column with the domain's own tenant, by its scope keys or by a
+  # condition, or its `where` names a column as this domain or another of the write names
+  # its tenant.
+  defp associated_tenant_fields(domain, relation, names) do
+    case related_associations(domain, relation) do
+      [] ->
+        []
 
-      not is_nil(own) and not is_nil(theirs) and field_id(own) in tenants and
-        Enum.any?(schemas, fn {id, schema} ->
-          to_string(id) == to_string(key) and
-            relation_name?(schema, id, relation, &SqlName.same_table?/2)
-        end)
-    end)
+      associations ->
+        tenants = tenants_of(domain)
+
+        associations
+        |> Enum.flat_map(&association_tenant_fields(&1, tenants, tenants ++ names))
+        |> Enum.uniq()
+    end
+  end
+
+  defp association_tenant_fields(association, tenants, names) do
+    source = Core.map_value(association, :source_scope_key)
+    target = Core.map_value(association, :target_scope_key)
+
+    scoped =
+      if not is_nil(source) and not is_nil(target) and field_id(source) in tenants,
+        do: [field_id(target)],
+        else: []
+
+    matched =
+      for %{left: left, op: "eq", right: right} <-
+            Selecto.Domain.JoinConditions.normalize(Core.map_value(association, :conditions)),
+          left in tenants,
+          do: right
+
+    where = Core.map_value(association, :where)
+
+    filtered =
+      for {column, _value} <- if(is_map(where), do: where, else: %{}),
+          field_id(column) in names,
+          do: field_id(column)
+
+    scoped ++ matched ++ filtered
+  end
+
+  defp related_associations(domain, relation) do
+    names =
+      for {key, schema} <- domain_schemas(domain),
+          is_map(schema),
+          relation_name?(schema, key, relation, &SqlName.same_table?/2),
+          do: to_string(key)
+
+    associations = Core.map_value(Core.map_value(domain, :source) || %{}, :associations)
+
+    for association <- if(is_map(associations), do: Map.values(associations), else: []),
+        is_map(association),
+        to_string(Core.map_value(association, :queryable)) in names,
+        do: association
   end
 
   defp validate_referenced_tenant_field(field, candidates) do

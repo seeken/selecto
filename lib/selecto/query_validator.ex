@@ -965,7 +965,8 @@ defmodule Selecto.QueryValidator do
   defp validate_case_pair!(_selecto, _pair), do: :ok
 
   defp validate_case_result!(selecto, result)
-       when is_tuple(result) or is_binary(result) or is_atom(result) do
+       when is_tuple(result) or is_binary(result) or
+              (is_atom(result) and result not in [nil, true, false]) do
     validate_selector!(selecto, result)
   end
 

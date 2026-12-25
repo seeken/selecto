@@ -811,7 +811,8 @@ defmodule Selecto.DomainValidator do
 
   defp validate_advanced_join_type(errors, _join_name, _config), do: errors
 
-  defp validate_functions(errors, domain) do
+  @doc false
+  def validate_functions(errors, domain) do
     case Map.get(domain, :functions) do
       nil ->
         errors
@@ -867,6 +868,7 @@ defmodule Selecto.DomainValidator do
     overload_id = "#{function_id} overload #{index}"
 
     errors
+    |> validate_function_sql_name(effective, overload_id)
     |> validate_function_args(effective, overload_id)
     |> validate_function_returns(effective, overload_id)
   end

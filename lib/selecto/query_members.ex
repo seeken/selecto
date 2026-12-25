@@ -325,6 +325,22 @@ defmodule Selecto.QueryMembers do
           "Named query member :join must be true, false, nil, a keyword list, or a map. Got: #{inspect(invalid_join_opts)}"
   end
 
+  # Whether a member is joined on the keys that the domain declares for it: a query may
+  # change the rest. Columns of its own change the keys that are taken from them.
+  @spec domain_keys?(map(), keyword(), term()) :: boolean()
+  def domain_keys?(spec, overrides, join_opts) do
+    declared = Map.get(spec, :join)
+    keys = fn options -> options |> join_keys() |> Map.take(~w(on owner_key related_key)) end
+
+    declared not in [nil, false] and not Keyword.has_key?(overrides, :columns) and
+      keys.(declared) == keys.(join_opts)
+  end
+
+  defp join_keys(options) when is_list(options) or is_map(options),
+    do: Map.new(options, fn {key, value} -> {to_string(key), value} end)
+
+  defp join_keys(_options), do: %{}
+
   @spec values_member_alias(map()) :: term()
   def values_member_alias(spec) when is_map(spec) do
     Map.get(spec, :as) || Map.get(spec, :alias) || Map.get(spec, :alias_name)
