@@ -193,6 +193,38 @@
   than before. The SQL of a text tenant is longer, and counts and joins over very large tenants
   take about 25 to 65 % longer on PostgreSQL; a tenant declared as an integer or a uuid keeps its SQL. Needs the matching
   adapter. See [host scope](docs/tenant_scope.md#host-scope-is-compared-exactly).
+- Breaking, security: a write never moves a row to another tenant. A host without
+  an engine tenant could move an order of tenant 7 to tenant 8, and its lines and
+  its product stayed with tenant 7. Such an update now finds no row
+  (`:cardinality_mismatch`). Sending the unchanged tenant back works. An upsert changes
+  only a row that has the tenant already, compared byte by byte: with the tenant in the
+  conflict target and a column that ignores case, `ACME` took over the row of `acme`. An
+  adapter that does not report `stored_tenants` refuses it with `:write_capability_missing`.
+  An expression for the tenant is refused with `:tenant_mismatch`, and a null for a row that
+  has one with `:cardinality_mismatch`. The host moves a row with its own SQL, or with a domain
+  that does not declare the tenant. See [A row keeps its
+  tenant](docs/tenant_scope.md#a-row-keeps-its-tenant).
+- Fixed: a write whose filter names an association aggregate is refused with `:unknown_field`
+  before it reaches the database, where it failed. So is a write that assigns or returns the
+  value of a computed field.
+- Fixed: a host for several tenants can insert rows where the tenant column is a `uuid` or
+  ignores case, on PostgreSQL and DuckDB. Each insert was refused with
+  `:query_rule_not_evaluable`; the tenant is now looked up in the list by its bytes.
+- Breaking, security: each row refers only to rows of its own tenant, also where a host
+  allows several tenants, such as `tenant_id` in 7 and 8, or sets no limit. Before, such a
+  host could store an order of tenant 7 with a product of tenant 8. Such a write is
+  refused with `:cardinality_mismatch`. A write for one tenant is as before.
+- Breaking, security: a write is refused with `:invalid_domain` if an association joins
+  the primary keys of two tables and the domain does not say whose the rows of the other
+  one are. Before, a user could get the key of another tenant's `details` row. Write
+  `"ownership": "owned"` on the association, `tenant_field` on the other table, or a
+  foreign key with `"tenant_field": false`. If the other table declares its tenant, the
+  write is held to it, now also where the association says `"cardinality": "many"`, and a
+  refusal names the way out for tenants that number their own rows: `source_scope_key` and
+  `target_scope_key`.
+- Breaking: a relationship with `enabled: false` refuses writes with
+  `:write_relation_mismatch`, also if it says `writable: true` or lists write modes. The
+  `false` was ignored.
 - Breaking, security: a write adapter names the kinds of reference checks that it makes in
   `reference_conditions`, such as `[insert: :stored, update: :stored]`. A write that needs
   another kind is refused with `:write_capability_missing`. Before, an adapter that reported

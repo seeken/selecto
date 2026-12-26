@@ -33,7 +33,7 @@ defmodule Selecto.Write.Authorization do
   `Selecto.DB.WriteAdapter`.
   """
 
-  alias Selecto.Write.{Batch, Command, Error, Graph}
+  alias Selecto.Write.{Batch, Command, Error, Graph, ReferenceGuards}
 
   # The governed entry point. Like the caller check in selecto-perl's
   # Selecto::Write::Authorization, this keeps a raw caller from minting an
@@ -148,7 +148,7 @@ defmodule Selecto.Write.Authorization do
       case prepare_fun.(loader) do
         {:ok, write, _context, authorization} = result ->
           with :ok <- check(write, authorization) do
-            Process.put({@pending, marker}, authorization)
+            Process.put({@pending, marker}, {authorization, write})
             result
           end
 
@@ -161,9 +161,15 @@ defmodule Selecto.Write.Authorization do
     end
 
     try do
-      dispatch.(checked)
+      result = dispatch.(checked)
+
+      case Process.get({@pending, marker}) do
+        {_authorization, write} -> ReferenceGuards.explain(result, write)
+        nil -> result
+      end
     after
-      revoke(Process.delete({@pending, marker}))
+      with {authorization, _write} <- Process.delete({@pending, marker}),
+           do: revoke(authorization)
     end
   end
 

@@ -3,6 +3,7 @@ defmodule SelectoUpdato.Executor do
 
   alias Selecto.Domain.WriteContract, as: DomainWriteContract
   alias Selecto.Domain.WriteScope
+  alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Write.{RecordRequest, SharedContract}
   alias Selecto.Write.UniqueKeys
   alias SelectoUpdato.{Error, GovernedWrite, Limits, Operation, PortableCommand, QueryEnforcement}
@@ -312,7 +313,8 @@ defmodule SelectoUpdato.Executor do
       {:ok, envelope(result, operation, opts)}
     else
       {:error, %Selecto.Write.Error{} = error} ->
-        {:error, from_write_error(UniqueKeys.normalize(error, operation.domain))}
+        error = from_write_error(UniqueKeys.normalize(error, operation.domain))
+        {:error, named_move(error, operation)}
 
       {:error, %Selecto.Error{} = error} ->
         {:error, error}
@@ -625,6 +627,29 @@ defmodule SelectoUpdato.Executor do
       result
     end
   end
+
+  # A write that gives a stored row a tenant may have found no row for that reason.
+  defp named_move(%Error{type: :cardinality_mismatch} = error, %{type: type} = operation)
+       when type in [:update, :upsert] do
+    source = Core.map_value(operation.domain, :source) || %{}
+    tenant = to_string(Core.map_value(source, :tenant_field))
+    given = Map.keys(operation.changes || operation.attrs || %{})
+
+    if Enum.any?(given, &(to_string(&1) == tenant)) do
+      %{
+        error
+        | message:
+            error.message <>
+              "; one possible reason is that the row belongs to another tenant: a write never " <>
+              "moves a row, the host does that with its own SQL, or with a domain that does not " <>
+              "declare the tenant"
+      }
+    else
+      error
+    end
+  end
+
+  defp named_move(error, _operation), do: error
 
   defp from_write_error(error), do: Error.new(error.type, error.message, details: error.details)
 

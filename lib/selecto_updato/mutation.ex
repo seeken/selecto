@@ -126,8 +126,15 @@ defmodule SelectoUpdato.Mutation do
   # No expression may read a field that the contract's source or `domain` withholds.
   def assignment(value, operation, contract, target, domain \\ nil) do
     if expression?(value) or reserved?(value) do
-      fields = Core.relation_fields(contract.source)
       columns = Core.map_value(contract.source, :columns) || %{}
+
+      # A computed field has no column to read a value from.
+      computed =
+        for {field, spec} <- columns,
+            Core.map_value(spec, :computed) || Core.map_value(spec, :select),
+            do: to_string(field)
+
+      fields = contract.source |> Core.relation_fields() |> Enum.reject(&(&1 in computed))
 
       types =
         Map.new(columns, fn {field, spec} ->
@@ -213,7 +220,7 @@ defmodule SelectoUpdato.Mutation do
 
       to_string(name) not in fields ->
         {:error,
-         Error.new(:unknown_field, "Mutation source field is not declared",
+         Error.new(:unknown_field, "Mutation source field is not a stored field",
            details: %{field: name}
          )}
 

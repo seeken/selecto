@@ -466,6 +466,15 @@ defmodule SelectoUpdato.QueryEnforcement do
           {field, Scalar.column(Map.get(declared, field), trust: :unverified, backend: backend)}
       end
     end)
+    |> mark_tenant(map_value(source, :tenant_field))
+  end
+
+  defp mark_tenant(columns, tenant) do
+    tenant = to_string(tenant || "")
+
+    if is_map_key(columns, tenant),
+      do: Map.update!(columns, tenant, &Map.put(&1, :tenant?, true)),
+      else: columns
   end
 
   defp candidate_backend(operation, opts) do

@@ -684,6 +684,9 @@ A write treats the hidden rows as rows that do not exist:
   every to-one association on the assigned key, also beside a declared foreign key. A
   reference that the row already stores does not hinder a write that leaves it alone. A
   nested domain checks only the references that its own associations declare.
+  An association's `where` says which rows a read shows. It does not keep a write from
+  referring to another row of its own tenant. Where conditions choose between tables by a
+  type, the row has to be in the table of its type.
 - Nested rows are held to the filter of the relation that the association names, before the
   write and after it. A sync leaves hidden rows alone. A nested upsert inserts a row that
   the filter shows or updates one that it shows, and is refused otherwise.
@@ -1685,6 +1688,9 @@ MUST explicitly declare:
 The input aliases `:owned`, `:shared_reference`, and `:join_only` normalize to
 `:composition`, `:shared_association`, and `:join_association`. Consumer release
 artifacts always use the canonical names.
+
+With `enabled: false` a relationship permits no write, also with `writable: true` or
+declared write modes (`:write_relation_mismatch`).
 
 A write changes the rows of the domain's root and of the tables that the root owns
 (`:composition`). A `:join_association` leads to a link table: its rows may be linked

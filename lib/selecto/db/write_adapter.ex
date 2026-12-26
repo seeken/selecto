@@ -45,6 +45,9 @@ defmodule Selecto.DB.WriteAdapter do
   the kinds that it makes: `reference_conditions: [insert: :stored, update: :stored, ...]`
   (`Selecto.Write.ReferenceConditions.kinds/0`). A write that needs another kind is refused.
   `true` does not cover the check of a new row's declared foreign key.
+
+  `stored_tenants: true` says that the update part of an upsert changes only a row that has
+  the values of the command's `metadata.stored_tenants` already.
   """
 
   @type connection :: term()

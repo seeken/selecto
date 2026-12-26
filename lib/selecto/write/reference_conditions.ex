@@ -26,6 +26,9 @@ defmodule Selecto.Write.ReferenceConditions do
   # A fourth, `:hidden`, refuses a new key that names a row which the filters of its table
   # (`required_filters` of the association's target) leave out: to the relation it is not
   # there. A key that is left as it is stored may name one.
+  # A fifth, `:tenant`, checks that the row which a key names has the tenant of the
+  # row that holds the key, where the host admits several. That is its own tenant column
+  # (`pairs`), or that of the nearest row above it (`above`), which the same write holds.
   #
   # A write that is held to a tenant and does not give such a value is refused before it
   # comes here. Without a tenant, a value that is not known before the write (an
@@ -44,6 +47,7 @@ defmodule Selecto.Write.ReferenceConditions do
   @truth "selecto_reference_truth"
   @read "selecto_reference_"
   @parent "selecto_fk_parent"
+  @above "selecto_row_above_"
 
   @typedoc "Compares a tenant column with the bound tenant: `(guard, column, offset) -> {text, params}`."
   @type tenant :: (map(), String.t(), non_neg_integer() -> {String.t(), [term()]})
@@ -111,6 +115,7 @@ defmodule Selecto.Write.ReferenceConditions do
         [association.target_field | tenant] ++
           TableFilters.columns(association[:filtered]) ++
           Enum.map(association.pairs, &elem(&1, 1)) ++
+          if(association.above, do: [association.above.target], else: []) ++
           Enum.map(association.conditions, & &1.right)
 
       own_table?(association, command) and Enum.any?(read, &(to_string(&1) in assigned))
@@ -199,7 +204,7 @@ defmodule Selecto.Write.ReferenceConditions do
   @spec waits?(Command.t()) :: boolean()
   def waits?(%Command{metadata: %{reference_conditions: _}} = command) do
     Enum.any?([:written, :conflict], fn place ->
-      Enum.any?(checks(command, place), &(&1.mode in [:stored, :hidden]))
+      Enum.any?(checks(command, place), &(&1.mode in [:stored, :tenant, :hidden]))
     end)
   end
 
@@ -224,7 +229,7 @@ defmodule Selecto.Write.ReferenceConditions do
 
   @kinds for(
            op <- ~w(insert update upsert)a,
-           mode <- ~w(stored parent child hidden)a,
+           mode <- ~w(stored parent child tenant hidden)a,
            do: {op, mode}
          ) ++
            [upsert: :conflict]
@@ -279,13 +284,29 @@ defmodule Selecto.Write.ReferenceConditions do
   end
 
   defp association_columns(association),
-    do: Enum.map(association.pairs, &elem(&1, 0)) ++ Enum.map(association.conditions, & &1.left)
+    do:
+      Enum.map(association.pairs, &elem(&1, 0)) ++
+        if(association.above, do: [hd(association.above.steps).child_key], else: []) ++
+        Enum.map(association.conditions, & &1.left)
+
+  @doc "Whether an upsert gives `field`, one of `metadata.stored_tenants`, no value."
+  @spec no_tenant?(Command.t(), term()) :: boolean()
+  def no_tenant?(%Command{assignments: assignments}, field) do
+    Enum.any?(
+      assignments,
+      &(to_string(&1.field) == to_string(field) and &1.value == {:literal, nil})
+    )
+  end
 
   @doc "The update that an upsert makes of the row that it found, with the checks of that part."
   @spec update_part(Command.t()) :: Command.t()
   def update_part(%Command{operation: :upsert, metadata: metadata} = command) do
     fields = metadata |> Map.get(:upsert_update_fields, []) |> Enum.map(&to_string/1)
-    stored = metadata |> Map.get(:reference_conditions, []) |> Enum.filter(&(&1.mode == :stored))
+
+    stored =
+      metadata
+      |> Map.get(:reference_conditions, [])
+      |> Enum.filter(&(&1.mode in [:stored, :tenant]))
 
     %{
       command
@@ -360,6 +381,8 @@ defmodule Selecto.Write.ReferenceConditions do
   defp places(%{mode: :stored} = check, %Command{operation: :upsert}),
     do: [:conflict | inserted(check)]
 
+  defp places(%{mode: :tenant}, %Command{operation: :upsert}), do: [:conflict, :written]
+  defp places(%{mode: :tenant}, %Command{operation: type}) when type != :delete, do: [:written]
   defp places(_check, _command), do: []
 
   # A new row has no stored key: only one that the write gives is checked.
@@ -411,6 +434,8 @@ defmodule Selecto.Write.ReferenceConditions do
     needed? =
       cond do
         check.mode == :parent -> touched?
+        check.mode == :tenant and key? -> not null_key?(check, command)
+        check.mode == :tenant -> check.generated? and command.operation != :update
         key? -> check.foreign_key? and not null_key?(check, command)
         true -> touched? and stored?
       end
@@ -492,7 +517,7 @@ defmodule Selecto.Write.ReferenceConditions do
     where =
       [key(association, check, query)] ++
         pairs(association.pairs, association, query) ++
-        tenants ++ conditions(association, query)
+        above(association, query) ++ tenants ++ conditions(association, query)
 
     {exists(association, where, query), {params ++ tenant_params, offset + length(tenant_params)}}
   end
@@ -517,11 +542,8 @@ defmodule Selecto.Write.ReferenceConditions do
     exists(association, where, query)
   end
 
-  defp exists(association, where, %{selecto: selecto, lock: lock}) do
-    relation =
-      association.relation
-      |> String.split(".")
-      |> Enum.map_join(".", &SqlName.name(selecto.adapter, &1))
+  defp exists(association, where, %{lock: lock} = query) do
+    relation = table_name(association.relation, query)
 
     "EXISTS (SELECT 1 FROM #{relation} AS #{@parent} WHERE #{Enum.join(where, " AND ")}#{lock})"
   end
@@ -545,6 +567,42 @@ defmodule Selecto.Write.ReferenceConditions do
       |> IO.iodata_to_binary()
     end
   end
+
+  # The tenant of the row above: read by the key that this row has of it, and on from
+  # there where that row has no tenant column either.
+  defp above(%{above: nil}, _query), do: []
+
+  defp above(%{above: above, relations: relations}, query) do
+    [first | _rest] = above.steps
+    row = column(query, query.row.(first.child_key), first.child_key)
+
+    tenant =
+      above.steps
+      |> Enum.zip(Enum.map(tl(above.steps), & &1.child_key) ++ [above.column])
+      |> Enum.with_index(1)
+      |> Enum.reduce(row, fn {{step, field}, index}, key ->
+        name = "#{@above}#{index}"
+
+        "(SELECT #{column(query, name, field)} FROM #{table_name(step.relation, query)} AS " <>
+          "#{name} WHERE #{column(query, name, step.key)} = #{key})"
+      end)
+
+    exact =
+      ExactCompare.pair?(
+        query.selecto,
+        {relations.target, above.target},
+        {%{columns: %{}}, above.column}
+      )
+
+    [
+      column(query, @parent, above.target)
+      |> ExactCompare.eq(tenant, exact)
+      |> IO.iodata_to_binary()
+    ]
+  end
+
+  defp table_name(relation, %{selecto: selecto}),
+    do: relation |> String.split(".") |> Enum.map_join(".", &SqlName.name(selecto.adapter, &1))
 
   defp column(%{selecto: selecto}, alias_name, field),
     do:

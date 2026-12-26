@@ -119,6 +119,48 @@ defmodule Selecto.WriteReferenceConditionsTest do
            )
   end
 
+  test "an upsert that writes the tenant column needs an adapter that keeps the tenant" do
+    allowed = %{insertable: true, updatable: true}
+
+    orders = %{
+      name: "Orders",
+      source: %{
+        source_table: "orders",
+        primary_key: :id,
+        tenant_field: :tenant_id,
+        fields: [:id, :tenant_id, :body],
+        columns: %{id: %{type: :integer}, tenant_id: %{type: :integer}, body: %{type: :string}},
+        associations: %{}
+      },
+      schemas: %{},
+      writes: %{
+        operations: %{upsert: %{enabled: true, conflict_targets: [[:id]]}},
+        fields: %{id: allowed, tenant_id: allowed, body: allowed}
+      }
+    }
+
+    write =
+      orders
+      |> SelectoUpdato.new()
+      |> SelectoUpdato.upsert(%{"id" => 10, "tenant_id" => 7, "body" => "x"})
+      |> SelectoUpdato.conflict_target([:id])
+
+    {:ok, write, _context} = PortableCommand.compile(write, [])
+
+    assert write.metadata.stored_tenants == ["tenant_id"]
+
+    for run <- [&Write.execute_unsafe/2, &prepared/2] do
+      assert {:error, %Error{type: :write_capability_missing, details: details}} =
+               run.(engine(%{}), write)
+
+      assert details.missing == [:stored_tenants]
+      refute_received {:written, _write}
+
+      assert {:ok, _result} = run.(engine(%{stored_tenants: true}), write)
+      assert_received {:written, ^write}
+    end
+  end
+
   test "a declared foreign key beside conditions needs the check" do
     both = %{"parent_id" => 3, "parent_type" => "vendor"}
 

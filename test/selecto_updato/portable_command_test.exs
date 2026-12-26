@@ -687,6 +687,53 @@ defmodule SelectoUpdato.PortableCommandTest do
             }} = SelectoUpdato.PortableCommand.compile(unknown_returning)
   end
 
+  test "refuses an association aggregate in a filter, a value and a result before it reaches the database" do
+    count = %{kind: "association_aggregate", association: :lines, function: :count, field: :id}
+
+    domain =
+      tenant_domain()
+      |> put_in([:source, :associations, :lines], %{
+        queryable: :lines,
+        owner_key: :id,
+        related_key: :item_id,
+        cardinality: :many
+      })
+      |> put_in([:schemas, :lines], %{
+        source_table: "lines",
+        primary_key: :id,
+        tenant_field: :tenant_id,
+        fields: [:id, :tenant_id, :item_id],
+        columns: Map.new([:id, :tenant_id, :item_id], &{&1, %{type: :integer}}),
+        associations: %{}
+      })
+      |> update_in([:source, :fields], &(&1 ++ [:line_count]))
+      |> put_in([:source, :columns, :line_count], %{type: :integer, computed: count})
+
+    row = &(&1 |> SelectoUpdato.new(tenant: %{tenant_id: 7}) |> SelectoUpdato.filter({:id, 12}))
+
+    filtered =
+      row.(domain)
+      |> SelectoUpdato.filter({:line_count, 2})
+      |> SelectoUpdato.update(%{name: "item"})
+
+    returned =
+      domain
+      |> put_in([:writes, :operations, :update, :returning], [:line_count])
+      |> row.()
+      |> SelectoUpdato.update(%{name: "item"})
+
+    for operation <- [filtered, returned] do
+      assert {:error, %{type: :unknown_field, details: %{fields: ["line_count"]}}} =
+               SelectoUpdato.PortableCommand.compile(operation)
+    end
+
+    assigned =
+      SelectoUpdato.update(row.(domain), %{name: SelectoUpdato.Mutation.field(:line_count)})
+
+    assert {:error, %{type: :unknown_field, details: %{field: :line_count}}} =
+             SelectoUpdato.PortableCommand.compile(assigned)
+  end
+
   test "domain cardinality and returning policy cannot be weakened by raw callers" do
     weakened_cardinality =
       tenant_domain()

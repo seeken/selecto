@@ -104,13 +104,15 @@ defmodule Selecto.Write.Capabilities do
       result = prepare.(state)
 
       with {:ok, write} <- prepared_write(result),
-           true <- :reference_conditions in requirements(write),
+           [_ | _] = checks <-
+             Enum.filter([:reference_conditions, :stored_tenants], &(&1 in requirements(write))),
            [_ | _] = missing <-
-             if(supported?(capabilities, :reference_conditions),
-               do: unchecked(capabilities, write),
-               else: [:reference_conditions]
-             ) do
-        missing([:reference_conditions], missing)
+             Enum.reject(checks, &supported?(capabilities, &1)) ++
+               if(supported?(capabilities, :reference_conditions),
+                 do: unchecked(capabilities, write),
+                 else: []
+               ) do
+        missing(checks, missing)
       else
         _supported -> result
       end
@@ -179,6 +181,7 @@ defmodule Selecto.Write.Capabilities do
     ([command.operation | command.required_capabilities] ++
        reference_only ++
        reference_requirements(command) ++
+       stored_tenant_requirements(command) ++
        native_constraint_requirements(command) ++ document_requirements(command))
     |> maybe_require_returning(command, include_returning?)
     |> Enum.uniq()
@@ -187,6 +190,12 @@ defmodule Selecto.Write.Capabilities do
   # Derived from the checks, so that a write that is taken apart keeps the requirement.
   defp reference_requirements(command),
     do: if(ReferenceConditions.checks?(command), do: [:reference_conditions], else: [])
+
+  # An upsert that writes a tenant updates only a row that has that tenant already.
+  defp stored_tenant_requirements(%Command{metadata: %{stored_tenants: [_ | _]}}),
+    do: [:stored_tenants]
+
+  defp stored_tenant_requirements(_command), do: []
 
   defp document_requirements(%Command{
          metadata: %{document: %Selecto.Write.DocumentMutation{} = document},

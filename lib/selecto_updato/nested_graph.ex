@@ -2857,11 +2857,14 @@ defmodule SelectoUpdato.NestedGraph do
     is_map(value(spec, :write)) or value(spec, :allowed_ops) != nil
   end
 
+  # One that is switched off writes nothing, whatever else it says.
   defp relationship_writable?(spec) do
     write = value(spec, :write, %{})
+    enabled = value(spec, :enabled)
 
-    truthy?(value(spec, :writable, value(spec, :enabled, false))) or
-      (is_map(write) and List.wrap(value(write, :modes, [])) != [])
+    (is_nil(enabled) or truthy?(enabled)) and
+      (truthy?(value(spec, :writable, value(spec, :enabled, false))) or
+         (is_map(write) and List.wrap(value(write, :modes, [])) != []))
   end
 
   # A relationship may use the `write` flags and the short form `allowed_ops`. An

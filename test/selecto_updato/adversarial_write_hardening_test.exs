@@ -386,7 +386,7 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
       assert %{field: "account_id", relation: "accounts", target_field: "id"} in guards
     end
 
-    test "a tenant-scoped reference requires a trusted tenant even on an unscoped write" do
+    test "a tenant-scoped reference takes the tenant that the row has" do
       domain =
         tasks_domain()
         |> Map.update!(:writes, &Map.delete(&1, :scope))
@@ -399,11 +399,14 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
         |> SelectoUpdato.new()
         |> SelectoUpdato.insert(%{id: 3, tenant_id: 7, project_id: 80, title: "t"})
 
-      assert {:error, %Error{type: :missing_tenant_scope, details: %{relation: "projects"}}} =
-               PortableCommand.compile(operation)
+      for context <- [%{}, %{tenant_id: 7}] do
+        assert {:ok, %Command{metadata: %{foreign_key_guards: [%{tenant_value: 7}]}}, _} =
+                 PortableCommand.compile(operation, context: context)
+      end
 
-      assert {:ok, %Command{metadata: %{foreign_key_guards: [%{tenant_value: 7}]}}, _} =
-               PortableCommand.compile(operation, context: %{tenant_id: 7})
+      # Nothing says whose row it is.
+      unnamed = domain |> SelectoUpdato.new() |> SelectoUpdato.insert(%{id: 3, project_id: 80})
+      assert {:error, %Error{type: :missing_tenant_scope}} = PortableCommand.compile(unnamed)
     end
 
     test "a declared tenant field that the referenced schema lacks fails closed" do

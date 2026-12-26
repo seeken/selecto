@@ -194,7 +194,8 @@ defmodule SelectoUpdato.CollectionPatch do
       relationship_spec ->
         ownership = map_get(relationship_spec, :ownership)
 
-        if map_get(relationship_spec, :writable) == false or not written?(ownership) do
+        if false in [map_get(relationship_spec, :enabled), map_get(relationship_spec, :writable)] or
+             not written?(ownership) do
           {:error,
            error(
              :collection_patch_target_not_writable,

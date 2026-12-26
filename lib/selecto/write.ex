@@ -27,7 +27,16 @@ defmodule Selecto.Write do
   governance pipeline as execution.
   """
 
-  alias Selecto.Write.{Authorization, Batch, Capabilities, Command, Error, Graph, Preview}
+  alias Selecto.Write.{
+    Authorization,
+    Batch,
+    Capabilities,
+    Command,
+    Error,
+    Graph,
+    Preview,
+    ReferenceGuards
+  }
 
   @type command :: Command.t() | Selecto.Write.Batch.t() | Selecto.Write.Graph.t()
   @type execution_result :: Selecto.Write.Result.t() | [Selecto.Write.Result.t()]
@@ -52,6 +61,7 @@ defmodule Selecto.Write do
         Selecto.Telemetry.write_dispatch(fn ->
           Selecto.Executor.with_time_left(opts, &adapter.execute_write(connection, command, &1))
         end)
+        |> ReferenceGuards.explain(command)
       end
     end)
   after

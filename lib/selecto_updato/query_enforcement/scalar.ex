@@ -127,6 +127,9 @@ defmodule SelectoUpdato.QueryEnforcement.Scalar do
 
   def compare(column, :neq, actual, expected), do: compare(column, :ne, actual, expected)
 
+  def compare(%{tenant?: true} = column, :eq, actual, expected),
+    do: member(column, actual, [expected])
+
   def compare(_column, _op, nil, _expected), do: :unknown
 
   def compare(column, op, actual, expected) when op in [:eq, :ne, :gt, :gte, :lt, :lte] do
@@ -140,6 +143,12 @@ defmodule SelectoUpdato.QueryEnforcement.Scalar do
   def compare(_column, _op, _actual, _expected), do: :not_evaluable
 
   defp member(_column, nil, _list), do: :unknown
+
+  # A tenant compares by its bytes: what the database makes of the others does not matter.
+  defp member(%{tenant?: true} = column, actual, list) do
+    list = if actual in list, do: [actual], else: list
+    member(Map.delete(column, :tenant?), actual, list)
+  end
 
   defp member(column, actual, list) do
     if admissible?(column, actual) do

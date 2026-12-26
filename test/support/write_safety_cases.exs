@@ -52,7 +52,7 @@ defmodule SelectoTest.WriteSafetyCases do
   @classes %{
     "not_found" => [:cardinality_mismatch, :ambiguous_candidate_identity],
     "reference" => [:cardinality_mismatch],
-    "left_limit" => [:tenant_mismatch, :query_rule_violation],
+    "left_limit" => [:tenant_mismatch, :query_rule_violation, :cardinality_mismatch],
     "missing_limit" => [
       :missing_tenant_scope,
       :tenant_conflict_target_missing,

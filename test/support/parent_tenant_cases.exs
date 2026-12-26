@@ -51,6 +51,9 @@ defmodule SelectoTest.ParentTenantCases do
         true -> :missing_tenant_scope
       end
 
+    # Where the tenant of the line is not known before, its update looks for theirs.
+    moved = if host.tenant, do: :tenant_mismatch, else: :not_found
+
     [
       {"a full set of none", :sync, [], [mark]},
       {"a full set of one", :sync, [%{"id" => 10, "qty" => 9}], [line.(10, 9), mark]},
@@ -60,7 +63,7 @@ defmodule SelectoTest.ParentTenantCases do
       {"a change of the other's line", :delta, %{"update" => [%{"id" => 18, "qty" => 9}]},
        :not_found},
       {"a line given to the other", :delta,
-       %{"update" => [%{"id" => 10, column => theirs, "qty" => 9}]}, :tenant_mismatch},
+       %{"update" => [%{"id" => 10, column => theirs, "qty" => 9}]}, moved},
       {"a delete", :delta, %{"delete" => [%{"id" => 11}]}, [line.(10, 1), mark]},
       {"a delete of the other's line", :delta, %{"delete" => [%{"id" => 18}]}, :not_found},
       # An order has three lines at most. The other's two do not count.

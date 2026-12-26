@@ -772,6 +772,122 @@ engine
 Add `:tenant_id` to the source's `fields` and `columns` and name it as its
 `tenant_field`. Never mark a table with a tenant column as shared.
 
+### A row refers to its own tenant
+
+Each row refers only to rows of its own tenant: a row of tenant 7 never to one of tenant
+8. With one tenant for the write, that follows from the limit. A host may also limit a
+write to several tenants, such as `tenant_id` in 7 and 8, or set no limit. Then the row
+itself says its tenant:
+
+- A new row has the tenant that the write gives it.
+- An update compares the tenant column of the stored row in the statement. One update
+  may change rows of both tenants, each with a reference of its own.
+- A child without a tenant column has the tenant of the nearest row above it that has
+  one. A child with a tenant column must have the tenant of its parent.
+
+A reference to a row of another tenant is refused with `:cardinality_mismatch`, like one to a
+row that does not exist. If nothing says which tenant a row has, the write is refused with
+`:missing_tenant_scope`. A null is no tenant: a new row without one refers to no row of a
+tenant.
+
+A new row may refer to itself, such as an employee who is their own manager: the write gives
+the same key twice, and the row has its own tenant.
+
+A table that all tenants share has no tenant column, so a reference to it is not checked
+for one. Rows of such a table have no tenant either: without a limit of the host, their
+references are not checked.
+
+The rows that a write refers to have to stay as they were until its commit:
+
+- On MySQL and MariaDB the write locks them until then (`FOR SHARE`, on MariaDB `LOCK IN
+  SHARE MODE`). Another transaction that would move or delete such a row waits. The
+  database user needs only the `SELECT` privilege on the other table. Two transactions
+  that wait for each other end with an error of the category `:deadlock_detected` for one of
+  them (`database_deadlock_detected` in the API): repeat that write.
+- SQLite lets one transaction write at a time.
+- On PostgreSQL Selecto takes no lock, as that needs the `UPDATE` privilege on the other
+  table. So another transaction can move or delete the row after the check. The host's own
+  transaction in `REPEATABLE READ` also reads old rows: if plain SQL moved the row after
+  that transaction began, the write is stored although the two never overlapped. A foreign
+  key over tenant and id in the database closes both, also for transactions outside
+  Selecto. A foreign key on the id alone does not:
+
+  ```sql
+  ALTER TABLE items ADD UNIQUE (tenant_id, id);
+  ALTER TABLE orders ADD FOREIGN KEY (tenant_id, item_id) REFERENCES items (tenant_id, id);
+  ```
+
+  The two tenant columns have to compare letter case: to a foreign key on `citext`, or on a
+  collation that ignores case, `acme` and `ACME` are one tenant, so it lets plain SQL move the
+  row from one to the other.
+- DuckDB does not notice that two transactions at once write rows that depend on each
+  other, even with a foreign key. Write from one connection at a time.
+
+### Two tables with one primary key
+
+A user and its profile may have the same primary key, joined by an association between the
+two. A user may be missing, but the key is never that of another tenant's row: such a write
+is refused with `:cardinality_mismatch`. If each tenant numbers its own rows, so that both
+tables are keyed by tenant and id, name the two tenant columns on the association as
+`source_scope_key` and `target_scope_key`, and the check does not apply.
+
+The `cardinality` of the association makes no difference: two primary keys pair single rows,
+also where it says `many`.
+
+If the domain declares no tenant for the other table, its row of that key may be another
+tenant's. A new row, or another key for a stored one, is then refused with
+`:invalid_domain`, unless the domain says whose the rows are:
+
+- `"ownership": "owned"` on the association, or on the write relationship of that name: each
+  row of the other table belongs to the written row. This is for a table without a tenant
+  column. If the table declares its tenant, its rows say whose they are: `owned` changes
+  nothing then, and the key of another tenant's row is refused.
+- `tenant_field` on the schema of the other table: it has a tenant column.
+- A foreign key on the primary key with `"tenant_field": false`: all tenants share the
+  other table. The row that it names must exist before this one.
+
+These writes need no such statement:
+
+- An update that sends the id of its row back, where the filter names that id and the id is a
+  number or a uuid.
+- A child whose key the graph takes from its parent.
+
+An upsert is a new row for this rule, also if it finds a stored one and updates other fields:
+that is known only when it runs.
+
+An association that joins the primary key to another column of the other table, such as a badge
+to its `user_id`, requires no row there unless a foreign key says so. A row with that key must be
+of the same tenant.
+
+### A row keeps its tenant
+
+A write never moves a row to another tenant. The rows that belong to it would stay behind with
+the old tenant. This holds for every host, also for one that gives no tenant or allows several,
+and also if nothing belongs to the row.
+
+- An update that sets the tenant column gets one more condition: `tenant_id = 7` if it writes
+  7. A filter of the caller on the tenant does not replace it. A form may send the tenant back
+  unchanged. A write that names another tenant finds no row and fails with
+  `:cardinality_mismatch`, or skips the row if it may change any number of them.
+- The tenant is compared byte by byte, whatever the collation of the column: `ACME` is not
+  `acme`. In a column of type `uuid`, capitals make no other tenant. In a text column, such as
+  `CHAR(36)` on MySQL, they do.
+- The value has to be a plain one. An expression is refused with `:tenant_mismatch` before
+  anything is written. A null is the same value again for a row whose tenant is null; for any
+  other row it is refused, and so is a tenant for a row without one.
+- An upsert changes the row that it finds only if that has the tenant of the write already.
+  This holds if the upsert updates the tenant column, and if the column is in the conflict
+  target, where a collation may find the row of another tenant. A host with a limit still puts
+  the tenant column into the conflict target, as for every upsert under a limit. An adapter
+  that does not report `stored_tenants` refuses it with `:write_capability_missing`.
+- Only the declared `tenant_field` counts. A second column, such as a site, may change.
+
+There are two ways to move a row on purpose, both for the host's own maintenance only:
+
+- Your own SQL, together with every row that belongs to the row.
+- A domain of its own that does not declare the tenant. There the column is a field like any
+  other. Such a domain has no tenant limit at all, so never use it for a public route.
+
 ### References to other relations
 
 A row that is written may refer to a row of a relation with a `tenant_field`, such as

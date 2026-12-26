@@ -11,7 +11,7 @@ defmodule Selecto.Write.ReferenceGuards do
   # that write them do not see each other. `lock_names/2` names what an adapter that
   # can locks before it checks a guard with `presence: :optional`.
 
-  alias Selecto.Write.{Command, Error}
+  alias Selecto.Write.{Batch, Command, Error, Graph}
 
   @doc "The guards that a statement checks by itself."
   @spec before(map()) :: [map()]
@@ -118,6 +118,42 @@ defmodule Selecto.Write.ReferenceGuards do
      )}
   end
 
+  @doc """
+  Says in the refusal of a write whose key may be that of another tenant's row in a second
+  table what the host can do.
+  """
+  @spec explain(result, term()) :: result when result: term()
+  def explain({:error, %Error{type: :cardinality_mismatch} = error} = result, write) do
+    if write |> commands() |> Enum.any?(&shares_key?/1) do
+      {:error,
+       %{
+         error
+         | message:
+             error.message <>
+               "; a row of another tenant may have this key in another table: if each tenant " <>
+               "numbers its own rows, name the tenant columns of the two tables as " <>
+               "source_scope_key and target_scope_key on the association"
+       }}
+    else
+      result
+    end
+  end
+
+  def explain(result, _write), do: result
+
+  defp commands(%Command{} = command), do: [command]
+  defp commands(%Batch{commands: commands}), do: commands
+
+  defp commands(%Graph{nodes: nodes}),
+    do: for(node <- nodes, row <- node.rows, do: row.command)
+
+  defp commands(_other), do: []
+
+  defp shares_key?(%Command{metadata: metadata}) do
+    Enum.any?(guards(metadata), &(&1[:presence] == :optional)) or
+      Enum.any?(Map.get(metadata || %{}, :reference_conditions) || [], &(&1[:own_key?] == true))
+  end
+
   @doc "One name for each shared key that the command assigns, in one order for all."
   @spec lock_names(Command.t(), keyword()) :: [String.t()]
   def lock_names(command, opts \\ [])
@@ -128,6 +164,7 @@ defmodule Selecto.Write.ReferenceGuards do
 
     names =
       for %{presence: :optional} = guard <- before(command.metadata),
+          not Map.has_key?(guard, :lookup?),
           {:ok, value} <- [assigned(command, guard.field, context)] do
         relations = Enum.sort([to_string(command.relation), to_string(guard.relation)])
         # One spelling of a number or a UUID, whichever type its column has.
