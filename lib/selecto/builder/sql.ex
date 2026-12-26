@@ -1229,10 +1229,13 @@ defmodule Selecto.Builder.Sql do
   defp build_from_with_ctes(selecto, joins) do
     joins_config = Selecto.joins(selecto)
 
-    case build_basic_from_with_ctes(selecto, joins, joins_config) do
-      {:ok, result} -> result
-      :generic -> build_from_with_ctes_generic(selecto, joins, joins_config)
-    end
+    {from, params, ctes} =
+      case build_basic_from_with_ctes(selecto, joins, joins_config) do
+        {:ok, result} -> result
+        :generic -> build_from_with_ctes_generic(selecto, joins, joins_config)
+      end
+
+    {Association.anchor_tenant(selecto, from), params, ctes}
   end
 
   # An aggregate over an association reads its join table beside its root
@@ -1758,6 +1761,16 @@ defmodule Selecto.Builder.Sql do
     |> append_scope_keys_to_on_clause(selecto, join, config)
     |> append_tenant_scope_to_on_clause(selecto, join, config)
     |> append_carried_tenant_to_on_clause(selecto, join, config)
+    |> append_held_tenants_to_on_clause(selecto, join, config)
+  end
+
+  defp append_held_tenants_to_on_clause(base_on, selecto, join, config) do
+    relations = join_relations(selecto, config)
+    source = {to_string(config.requires_join), relations.source}
+
+    selecto
+    |> Association.held(relations.target, to_string(join), source)
+    |> Enum.reduce(base_on, &[&2, " and ", &1])
   end
 
   # A tenant relation reached across an untenanted hop carries the query's

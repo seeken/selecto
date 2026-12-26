@@ -172,6 +172,10 @@ defmodule Selecto.RelatedRowFilter do
     {[alias_name], sql, params}
   end
 
+  # The place of the comparison in the SQL of an EXISTS, see origin_pair/3. No
+  # database runs a statement in which it is left.
+  @pair " AND selecto_rr_unpaired"
+
   @doc false
   def compile(query, node) do
     depth = Process.get({__MODULE__, :depth}, 0)
@@ -262,6 +266,16 @@ defmodule Selecto.RelatedRowFilter do
         do: put_in(inner.set[:host_filtered], inner.set.filtered),
         else: inner
 
+    pair = origin_pair(query, association, condition)
+
+    {inner, association} =
+      if pair,
+        do:
+          {put_in(inner.set[:related_row_paired], true),
+           Map.delete(association, :carry_tenant_field)},
+        else:
+          {put_in(inner.set[:related_row_paired], query.set[:related_row_paired]), association}
+
     # The SELECT is compiler-owned and does not require a unique key on either relation.
     inner = put_in(inner.set.selected, [{:literal, 1}])
 
@@ -270,6 +284,7 @@ defmodule Selecto.RelatedRowFilter do
         source: source,
         target: target
       })
+      |> then(&if(pair, do: [&1, @pair], else: &1))
       |> OwnerKey.rename("selecto_root", "selecto_rr_owner")
       |> OwnerKey.rename("selecto_rr_target", "selecto_root")
 
@@ -288,8 +303,45 @@ defmodule Selecto.RelatedRowFilter do
       |> OwnerKey.rename("selecto_rr_owner", "selecto_root")
       |> restore_tenant_scope(scope_alias)
 
-    {[], [" EXISTS (", sql, ") "], []}
+    if pair do
+      pair =
+        pair
+        |> OwnerKey.rename("selecto_rr_target", alias_name)
+        |> restore_tenant_scope(scope_alias)
+
+      {[],
+       [
+         [" (EXISTS (", put_pair(sql, []), ")"],
+         [" AND EXISTS (", put_pair(sql, [" AND ", pair]), ")) "]
+       ], []}
+    else
+      {[], [" EXISTS (", sql, ") "], []}
+    end
   end
+
+  # A query that no tenant limits compares a related row with the tenant of the row
+  # that it started with, which is not the row around this EXISTS. PostgreSQL cannot
+  # make a join of such an EXISTS, and would read every row around it. A first EXISTS
+  # without the comparison leaves it the join; the second one, with it, decides.
+  # An EXISTS within one of these is written once, so the statement stays small.
+  defp origin_pair(query, association, condition) do
+    field = association[:carry_tenant_field]
+
+    with true <- not is_nil(condition) and not is_nil(field),
+         true <- query.set[:related_row_condition] == true,
+         nil <- query.set[:related_row_paired],
+         {origin, _alias} <- query.set[:related_row_tenant_scope],
+         false <- Selecto.Tenant.scoped?(origin),
+         [_ | _] = pair <- Association.carried_tenant(query, "selecto_rr_target", field) do
+      pair
+    else
+      _ -> nil
+    end
+  end
+
+  defp put_pair(list, pair) when is_list(list), do: Enum.map(list, &put_pair(&1, pair))
+  defp put_pair(@pair, pair), do: pair
+  defp put_pair(other, _pair), do: other
 
   @doc false
   # Counts the relations of a complete statement from 1. Until then each has a
@@ -319,7 +371,8 @@ defmodule Selecto.RelatedRowFilter do
   def inherit_tenant_scope(query, inner) do
     existing = query.set[:related_row_tenant_scope]
 
-    if existing || Selecto.Tenant.scoped?(query) || Selecto.Tenant.unprovable_scope?(query) ||
+    if existing || Selecto.Tenant.domain_tenant_field(query) || Selecto.Tenant.scoped?(query) ||
+         Selecto.Tenant.unprovable_scope?(query) ||
          Selecto.Tenant.tenant_limits(query) != [] || joined_limit?(query) do
       alias_name = "selecto_rr_scope_" <> Integer.to_string(System.unique_integer([:positive]))
       scope = existing || {query, alias_name}

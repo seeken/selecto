@@ -304,20 +304,17 @@ defmodule Selecto.Tenant.Scope do
   @doc """
   Whether the query `reader` is held to its own limits in the relation `target`
   that it reaches from `source`. In a two-column domain a relation may pair by the
-  second tenant column, neither with the first one nor with a row that is not
-  limited itself. `root?` says that `source` is the reader's own table.
+  second tenant column with a row that is not limited on it itself. The other column,
+  where the relation has it, is held by the join (Selecto.Tenant.held_columns/2).
+  `root?` says that `source` is the reader's own table.
   """
   @spec reach_own(t(), %{source: map() | nil, target: map(), root?: boolean()}) ::
           :ok | term()
-  def reach_own(%{family: [tenant, scope]} = reader, %{target: target} = hop) do
-    limited? = fn role -> Enum.any?(reader.limits, &(&1.role == role)) end
-
-    cond do
-      tenant_field(target) != scope -> :ok
-      field?(target, tenant) and limited?.(:tenant) -> {:left_out, target, tenant}
-      not linked?(reader, hop, scope) and limited?.(:scope) -> {:reached, target, scope}
-      true -> :ok
-    end
+  def reach_own(%{family: [_tenant, scope]} = reader, %{target: target} = hop) do
+    if tenant_field(target) == scope and not linked?(reader, hop, scope) and
+         Enum.any?(reader.limits, &(&1.role == :scope)),
+       do: {:reached, target, scope},
+       else: :ok
   end
 
   def reach_own(_reader, _hop), do: :ok

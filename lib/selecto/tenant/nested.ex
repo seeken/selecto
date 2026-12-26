@@ -828,15 +828,6 @@ defmodule Selecto.Tenant.Nested do
            "#{inspect(column)}, without a limit on it there; read that table with a query of its " <>
            "own that is limited on #{inspect(column)}"}
 
-      {:left_out, target, column} ->
-        other = Scope.tenant_field(target)
-
-        {:missing_tenant_scope,
-         "#{query} is limited on its tenant_field #{inspect(column)}, but the relation " <>
-           "#{inspect(target[:source_table])} declares #{inspect(other)}, the " <>
-           "writes.scope.tenant field of that domain, as its tenant_field; declare the column " <>
-           "that is the tenant alike in both"}
-
       :tenant_table ->
         {:missing_tenant_scope,
          "#{query} reads a table that its domain declares with a tenant field under schemas, and " <>

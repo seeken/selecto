@@ -367,7 +367,7 @@ defmodule Selecto.ScopedJoinTest do
     end
   end
 
-  test "flattened tenantless intermediate relation keeps authored visibility only when unscoped" do
+  test "a target past a tenantless intermediate relation is paired with the root" do
     domain =
       update_in(flattened_domain(), [:schemas, :customers], &Map.delete(&1, :tenant_field))
 
@@ -376,9 +376,9 @@ defmodule Selecto.ScopedJoinTest do
     assert sql =~ ~s(sub_child_orders."customer_id" = j_customer."id")
     refute sql =~ ~s(j_customer."organization_id" = selecto_root."tenant_id")
     refute sql =~ ~s(sub_child_orders."child_tenant" = j_customer."organization_id")
-    refute sql =~ ~s(sub_child_orders."child_tenant" = selecto_root."tenant_id")
+    assert sql =~ ~s(sub_child_orders."child_tenant" = selecto_root."tenant_id")
 
-    # A scoped root carries its tenant across the shared hop.
+    # A tenant adds only its own condition on the root.
     {sql, [7]} =
       domain
       |> flattened_query(:json_agg)

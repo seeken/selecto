@@ -105,12 +105,26 @@ defmodule Selecto.Retarget do
       join: plan.join,
       target_schema: plan.target_schema,
       primary_key: plan.primary_key,
-      scope_keys: plan.scope_keys,
+      scope_keys: plan.scope_keys ++ tenant_key(selecto, plan),
       policy: plan.policy,
       tenant_paired?: plan.tenant_paired?,
       strategy: strategy,
       origin: selecto
     })
+  end
+
+  # Ids may repeat for each tenant, so the tenant of a target is part of what names
+  # its rows, unless the query and the target are limited to the same single tenant.
+  defp tenant_key(selecto, plan) do
+    field = Map.get(plan.relation, :tenant_field)
+    columns = Selecto.Tenant.domain_tenant_columns(selecto)
+    keys = [plan.primary_key | plan.scope_keys]
+
+    cond do
+      is_nil(field) or Enum.any?(keys, &(to_string(&1) == to_string(field))) -> []
+      length(columns) < 2 and not is_nil(Selecto.Tenant.attached_tenant_id(selecto)) -> []
+      true -> [field]
+    end
   end
 
   @doc "Reroot existing target-prefixed output intent while preserving the original filters as context."
@@ -386,7 +400,7 @@ defmodule Selecto.Retarget do
   defp scope_keys(config), do: Map.get(config, :scope_keys) || []
 
   # A target reached through scope keys (authored scope keys or a
-  # tenant pair confine the association, the target declares no tenant_field)
+  # tenant pair confine the association), or that has a tenant of its own,
   # is identified by its primary key AND those keys: the same id can belong to
   # several scopes. The outer query matches the whole tuple, at the context's
   # last hop; the context's own joins already pair every earlier hop. On

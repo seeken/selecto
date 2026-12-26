@@ -60,6 +60,7 @@ defmodule Selecto.Builder.Association do
         direct_scope(selecto, association, target_alias, source_alias, relations) ++
         tenant_scope(selecto, association, target_alias, source_alias, relations) ++
         carried(selecto, value(association, :carry_tenant_field), target_alias) ++
+        held(selecto, relations[:target], target_alias, {source_alias, relations[:source]}) ++
         policies(selecto, target_alias, value(association, :where, %{}), relations[:target])
 
     # After the target's own limits, which say more where they refuse.
@@ -230,6 +231,7 @@ defmodule Selecto.Builder.Association do
           bridge_alias,
           {source_alias, relations[:source]}
         ) ++
+        held(selecto, bridge_relation, bridge_alias, {source_alias, relations[:source]}) ++
         policies(
           selecto,
           bridge_alias,
@@ -369,13 +371,37 @@ defmodule Selecto.Builder.Association do
   end
 
   @doc false
+  # The conditions on the tenant columns that a joined relation stores and does not
+  # declare, where the host limits the query on them (Selecto.Tenant.held_columns/2).
+  # Each is compared with the row it joins from, if that one is held in the same way,
+  # else with the query's root: DuckDB cannot join on a column from outside an EXISTS.
+  def held(selecto, relation, target_alias, {source_alias, source}) do
+    near = Selecto.Tenant.held_columns(selecto, source)
+
+    selecto
+    |> Selecto.Tenant.held_columns(relation)
+    |> Enum.flat_map(fn column ->
+      if column in near,
+        do: [
+          scope_equality(
+            selecto,
+            {target_alias, relation, column},
+            {source_alias, source, column}
+          )
+        ],
+        else: carried(selecto, column, target_alias)
+    end)
+  end
+
+  @doc false
   # The condition binding a tenant relation reached across an untenanted hop
-  # to the query's admitted tenants, or [] for an unscoped query. An unscoped
-  # query nested in a tenant-limited one is refused (Selecto.Tenant.Nested).
+  # to the query's admitted tenants. An unscoped query nested in a tenant-limited
+  # one is refused (Selecto.Tenant.Nested).
   #
-  # A scoped root that declares tenant_field pairs the target with the root
-  # row: with the root's tenant_field in a one-column domain, by name in a
-  # two-column domain. A retargeted query of a scoped origin binds the target
+  # A root that declares tenant_field pairs the target with the root row, whether
+  # or not the query has a tenant: with the root's tenant_field in a one-column
+  # domain, by name in a two-column domain. An unscoped query on a root without a
+  # tenant has nothing to pair with ([]). A retargeted query of a scoped origin binds the target
   # to the origin's admitted values of that column. A scoped query that can do
   # neither is refused, and so is one the host limited although its root
   # declares no tenant_field.
@@ -413,15 +439,7 @@ defmodule Selecto.Builder.Association do
         carried_from_join(selecto, target_alias, field)
 
       column = Selecto.Tenant.source_tenant_column(selecto, field) ->
-        ExactCompare.eq(
-          column(selecto, target_alias, field),
-          column(selecto, "selecto_root", column),
-          ExactCompare.strongest([
-            ExactCompare.column?(selecto, field),
-            ExactCompare.column?(selecto, column),
-            ExactCompare.identity_pair(selecto, field, column)
-          ])
-        )
+        root_pair(selecto, target_alias, field, column)
 
       match?({:ok, _}, Selecto.Retarget.origin_column_query(selecto, field)) ->
         {:ok, query} = Selecto.Retarget.origin_column_query(selecto, field)
@@ -444,6 +462,45 @@ defmodule Selecto.Builder.Association do
     end
   end
 
+  @doc false
+  # DuckDB has no outer join that compares with a column of the query around it. In a
+  # subquery whose joins do, the first relation selects the tenant of that row.
+  def anchor_tenant(selecto, from) do
+    with {origin, alias_name} <- selecto.set[:related_row_tenant_scope],
+         :duckdb <- Selecto.AdapterSupport.adapter_name(Map.get(selecto, :adapter)),
+         [_ | _] = columns <- outer_tenants(origin, alias_name, from) do
+      selected =
+        Enum.map_intersperse(columns, ", ", fn {column, name} -> [column, " as ", name] end)
+
+      [first | joins] = OwnerKey.rename(from, alias_name, "selecto_tenant_anchor")
+      [["(select ", selected, ") selecto_tenant_anchor cross join ", first] | joins]
+    else
+      _ -> from
+    end
+  end
+
+  defp outer_tenants(origin, alias_name, from) do
+    text = from |> List.flatten() |> Enum.filter(&is_binary/1) |> Enum.join()
+
+    for field <- Selecto.Tenant.domain_tenant_columns(origin),
+        [_alias, _dot, name] = column = column(origin, alias_name, field),
+        String.contains?(text, IO.iodata_to_binary(column)),
+        do: {column, name}
+  end
+
+  # The same tenant as the root row, whose alias every subquery restores.
+  defp root_pair(selecto, target_alias, field, column) do
+    ExactCompare.eq(
+      column(selecto, target_alias, field),
+      column(selecto, "selecto_root", column),
+      ExactCompare.strongest([
+        ExactCompare.column?(selecto, field),
+        ExactCompare.column?(selecto, column),
+        ExactCompare.identity_pair(selecto, field, column)
+      ])
+    )
+  end
+
   # The domain's filter on the tenant column of one joined relation limits every
   # other relation with a tenant that the query reaches, by value. The join that it
   # names has it already.
@@ -452,7 +509,10 @@ defmodule Selecto.Builder.Association do
 
     cond do
       ids == :none ->
-        []
+        case Selecto.Tenant.source_tenant_column(selecto, field) do
+          nil -> []
+          column -> root_pair(selecto, target_alias, field, column)
+        end
 
       ids == :undecidable or Selecto.Tenant.domain_tenant_field(selecto) != nil ->
         ScopeRefusal.missing_tenant!(

@@ -16,6 +16,12 @@
   `{:error, %Selecto.Error{code: :missing_tenant_scope}}`, as for a query without its
   tenant, and `to_sql` raises `Selecto.Builder.ScopeRefusal`. Before, all of them raised
   `Selecto.PolicyViolation`: code that rescues it has to match the error instead.
+- Breaking, security: in a domain with two tenant columns, such as `tenant_id` and a site in
+  `writes.scope.tenant.field`, a host's limit on either one holds for every joined table and
+  join table that has the column, whichever of them that table declares. Before, only the
+  declared one was paired: a read limited to a tenant and a site showed the joined rows of
+  the tenant's other sites. A read that the host limits to the tenant alone shows every site, as before.
+  See [host scope](docs/tenant_scope.md#two-tenant-columns-in-a-query-of-its-own).
 - Added, for the Explorer of `selecto_api`: a subselect takes fields that its rows lead to
   over left or inner joins of to-one associations. Each joined table keeps its own tenant
   limit. A right or full join is refused.
@@ -32,6 +38,17 @@
   relationship is not read: write it beside `write`. Leave a key out where there is no limit.
 - Fixed: `max_rows` of a write relationship holds. Before, a nested write with it was refused
   as `:invalid_operation`, whatever the number of rows.
+- Security, breaking: a query without a tenant shows the related rows of each root row's own
+  tenant only. Before, an order of tenant 1 showed an item of tenant 2 when one of its lines
+  pointed to it: in joined fields, filters, `related_exists`, collections, nested collections
+  and association aggregates. A table with a tenant that a path reaches through tables without
+  one is now compared with the tenant of the root row, as a query with a tenant did already.
+  A host that lists all tenants gets fewer related rows where stored rows mix tenants. A join
+  or an aggregate over a whole table can take about twice as long; a query with a filter on the
+  root is about as fast as before.
+- Security, breaking: after `retarget` to a table with a tenant, a row counts only if its tenant
+  matches too. Before, where each tenant has its own row 5, a query without a tenant, or with a
+  list of tenants in a filter, returned the row 5 of the other tenant as well.
 - Breaking: omit `writes.scope.tenant.required` or set it to `true`. Any other value
   is `:invalid_domain`. Every write needs a trusted value for each tenant column.
 - Fixed: a custom join (`non_assoc: true`, or `Selecto.join/3` with `:source`) and
@@ -635,7 +652,7 @@
 - Breaking refusal, security: the same holds for a host that limits such a root with a plain filter before `Selecto.Tenant.require_read_boundary/2`, `mark_host_scope/1` or `host_filter/2`. What hosts will notice: an API, Explorer or MCP source built as `Selecto.filter(query, {"tenant_id", id})` on a domain without `source.tenant_field` answers as before for its own columns and shared relations, but a request that selects, filters or counts through a relation with a `tenant_field` is refused, over HTTP with `403 missing_tenant_scope`; before, it returned every tenant's rows of that relation. Such a query no longer combines in a set operation with a query under other filters. Declare `source.tenant_field` and the same source binds those relations to its tenant.
 - Security: `related_exists` across a bridge table that declares a `tenant_field` is bound too when the tenant is attached to a shared root together with its field.
 - Security: a bridge table that the domain declares with a `tenant_field` is bound to the query's tenant, also when the association declares no scope keys for it. A query whose tenant filter names no tenant, such as `{"tenant_id", {:gt, 0}}`, can no longer read through such a bridge and is refused, as it already was for other tenant relations across a shared hop.
-- Breaking refusal, security: in a domain with two tenant columns, a query limited to a tenant no longer reads a relation that has the `tenant_field` column but declares the second one as its own `tenant_field`. Only the second column was paired, so other tenants' rows were returned. Declare the same `tenant_field` on both. Where several relations of a domain have the same table, each join now goes by the one it reads.
+- Security: Where several relations of a domain have the same table, each join now goes by the one it reads.
 - Security: a write can refer only to rows of the tenants that its limits allow. The tenant of the row that an association's key or a declared foreign key names has to be among the ids of every filter of the host and of the domain on that tenant column, and on the root's own `tenant_field`, and it has to be the bound tenant's. Before, without a bound tenant, an order limited to `{"tenant_id", 2}` accepted every tenant's contact through an association; and an order bound to site 1 beside `{"tenant_id", 2}` took the contact of tenant 1. The limits of an order hold for what its lines refer to as well, also where the lines declare no tenant; before, such a line took every tenant's contact. An association with `source_scope_key` and `target_scope_key` pairs the contact's column with that column of the order, also where a declared foreign key without a `tenant_field` names the same key; before, that foreign key hid the pair. A tenant id in text, such as `"2"`, is compared as the integer that the contact's column holds; one that the column cannot hold is refused. A list of ids needs the adapters' releases of this version. Rows at risk: `SELECT o.* FROM orders o JOIN contacts c ON c.id = o.contact_id WHERE c.tenant_id <> o.tenant_id`; where the orders have no tenant column, compare `c.tenant_id` with the tenant that owns the order's site.
 - Breaking refusal, security: such a reference is refused with `:missing_tenant_scope`, code `unbound_reference_tenant`, when those limits name no ids, such as `{"tenant_id", {:!=, 3}}`, or no id in common, such as site 1 beside tenant 2 where the orders declare `site_id` as their `tenant_field` and the contacts `tenant_id`. Such writes ran before. Declare `tenant_id` as the root's `tenant_field` too, and limit it by a value or an `:in` list, or bind it.
 - Security: writes honour a `Selecto.Tenant.host_filter/2` like a required filter. Before, an insert outside it succeeded, and an update could move a row out of it. An upsert under one is refused, as under a required filter.

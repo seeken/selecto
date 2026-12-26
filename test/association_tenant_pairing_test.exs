@@ -228,18 +228,13 @@ defmodule Selecto.AssociationTenantPairingTest do
       assert sql =~ ~s(accounts."tenant_id" = selecto_root."tenant_id")
       assert rows(scoped) == [[1, "own"]]
 
-      # An unscoped trusted read keeps the authored visibility.
+      # Without a tenant, each row still shows the accounts of its own tenant.
       unscoped =
         base
         |> Selecto.select(["id", "region.accounts.name"])
         |> Selecto.order_by(["id", "region.accounts.name"])
 
-      assert rows(unscoped) == [
-               [1, "own"],
-               [1, "tenant-8 secret"],
-               [2, "own"],
-               [2, "tenant-8 secret"]
-             ]
+      assert rows(unscoped) == [[1, "own"], [2, "tenant-8 secret"]]
 
       collection =
         base

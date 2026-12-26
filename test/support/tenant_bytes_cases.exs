@@ -8,6 +8,10 @@ defmodule SelectoTest.TenantBytesCases do
   @external_resource @file_name
   @cases @file_name |> File.read!() |> Jason.decode!()
 
+  @sites_name Path.join(__DIR__, "second_tenant_cases.json")
+  @external_resource @sites_name
+  @sites @sites_name |> File.read!() |> Jason.decode!()
+
   # The module that uses this gives a `connect` for each test. A connection prepares no
   # statement for more than one type of the column.
   defmacro __using__(opts) do
@@ -36,6 +40,10 @@ defmodule SelectoTest.TenantBytesCases do
             Cases.check_text(db, column)
           end
         end
+      end
+
+      test "joined rows keep to the host's site", %{db: db} do
+        Cases.check_sites(db)
       end
 
       if Cases.uuid(unquote(opts[:database])) do
@@ -182,6 +190,94 @@ defmodule SelectoTest.TenantBytesCases do
 
     Enum.each(@cases["drop"] ++ (column["reset"] || []), &sql!(db, &1))
   end
+
+  # A host that limits a read to a tenant and a site shows rows of that site only, from
+  # every joined table that has the column. The cases are the same in every runtime.
+  def check_sites(db) do
+    drop = Enum.map(@sites["tables"], &"DROP TABLE IF EXISTS #{&1}")
+    Enum.each(drop ++ @sites["setup"], &sql!(db, &1))
+
+    # LINES is a word of MySQL's own.
+    domain = put_in(@sites["domain"], ["joins", "lines", "alias"], "order_lines")
+
+    query = &(&1 |> load() |> Selecto.configure!(db.connection, adapter: db.adapter))
+    reads = for {name, rows} <- @sites["reads"], do: {name, name, rows, domain}
+
+    # A row that no order leads to has no order that is limited: it is not shown at all.
+    outer =
+      for {type, rows} <- @sites["outer"],
+          Selecto.AdapterSupport.supports_feature?(db.adapter, String.to_atom(type <> "_join")),
+          do:
+            {type <> " join", "customer", rows,
+             put_in(domain, ["joins", "customer", "type"], type)}
+
+    both = "tenant and site"
+
+    hosts = [
+      {both, both, %{required_filters: [{"tenant_id", 7}, {"site_id", 70}]}},
+      {"the engine's tenant, a site", both, %{tenant_id: 7, required_filters: [{"site_id", 70}]}},
+      {"a list of sites", both, %{tenant_id: 7, required_filters: [{"site_id", {:in, [70]}}]}},
+      {"tenant only", "tenant only", %{required_filters: [{"tenant_id", 7}]}}
+    ]
+
+    for {host, limited, limit} <- hosts,
+        {name, read, rows, domain} <- reads ++ outer do
+      case attempt(fn ->
+             read |> site_read(Selecto.with_tenant(query.(domain), limit)) |> Selecto.execute()
+           end) do
+        # DuckDB has no collections of related rows.
+        {:error, %{message: "DuckDB does not support this JSON operation"}} ->
+          :ok
+
+        {:ok, {found, _columns, _aliases}} ->
+          # PostgreSQL gives NULL for a collection without rows.
+          empty = &if(name == "lines", do: List.replace_at(&1, 1, Enum.at(&1, 1) || []), else: &1)
+          found = found |> Enum.map(&(&1 |> plain_site() |> empty.())) |> Enum.sort()
+          assert {host, name, found} == {host, name, Enum.sort(rows[limited])}
+
+        other ->
+          flunk("#{host}, #{name}: #{inspect(other)}")
+      end
+    end
+
+    Enum.each(drop, &sql!(db, &1))
+  end
+
+  defp plain_site([id, "[" <> _ = lines]), do: plain_site([id, Jason.decode!(lines)])
+
+  defp plain_site([id, lines]) when is_list(lines),
+    do: [id, Enum.map(lines, &%{"id" => &1 |> List.wrap() |> hd()})]
+
+  defp plain_site(row), do: Enum.to_list(row)
+
+  defp site_read("has a customer", query), do: exists(query, {"name", {:neq, ""}})
+  defp site_read("customers", query), do: read("customers of the orders", query)
+
+  defp site_read("customer's name is", query),
+    do: query |> Selecto.filter({"customer.name", "other site"}) |> ids()
+
+  defp site_read("has a customer whose agent is", query),
+    do: exists(query, {"agent.name", "other site"})
+
+  defp site_read("customers and agents", query),
+    do: "customers of the orders" |> read(query) |> Selecto.select(["agent.name"])
+
+  defp site_read("lines", query) do
+    lines = %{
+      target_schema: "lines",
+      join_path: ["lines"],
+      fields: ["id"],
+      format: :json_agg,
+      alias: "lines",
+      filters: []
+    }
+
+    query |> Selecto.filter({"id", 2}) |> Selecto.select(["id"]) |> Selecto.subselect([lines])
+  end
+
+  defp site_read("agent", query), do: Selecto.select(query, ["id", "customer.agent.name"])
+  defp site_read("line", query), do: Selecto.select(query, ["id", "lines.id"])
+  defp site_read(join, query), do: Selecto.select(query, ["id", join <> ".name"])
 
   # A condition of the host admits neither a row that only the collation finds equal, nor
   # under a negation one that it finds equal.

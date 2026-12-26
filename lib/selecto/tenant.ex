@@ -745,6 +745,51 @@ defmodule Selecto.Tenant do
   def domain_tenant_columns(_domain), do: []
 
   @doc false
+  # The tenant columns of a two-column domain that the host or the engine limits the
+  # query on, and that `relation` stores beside its own tenant field: its rows are held
+  # to them all the same. A column that is not limited stays free. A relation without a
+  # tenant field is shared, and one whose own key has the name of a tenant column has no
+  # tenant in it.
+  @spec held_columns(Selecto.Types.t(), map() | nil) :: [String.t()]
+  def held_columns(_selecto, nil), do: []
+
+  def held_columns(selecto, relation) do
+    query =
+      case Map.get(Map.get(selecto, :set) || %{}, :related_row_tenant_scope) do
+        {origin, _alias} -> origin
+        _ -> selecto
+      end
+
+    with [tenant, scope] <- domain_tenant_columns(query),
+         [field | _] = own when not is_nil(field) <-
+           Enum.map([:tenant_field, :primary_key], &normalize_name(relation, &1)) do
+      # Any filter on the tenant counts, only the host's on the second column.
+      for {column, kind} <- [{tenant, :all}, {scope, :host}],
+          column not in own,
+          declares?(relation, column),
+          Enum.any?(all_conditions(query, kind), &mentions_column?(&1, [column])),
+          do: column
+    else
+      _one -> []
+    end
+  end
+
+  defp normalize_name(relation, key) do
+    case lenient_get(relation, key) do
+      nil -> nil
+      name -> normalize_field(name)
+    end
+  end
+
+  # Those of a retargeted query are its origin's too.
+  defp all_conditions(selecto, kind) do
+    case retarget_origin(selecto) do
+      nil -> conditions(selecto, kind)
+      origin -> conditions(selecto, kind) ++ all_conditions(origin, kind)
+    end
+  end
+
+  @doc false
   # The tenant column of a two-column domain, where the query is limited on it and
   # `relation` has it too but declares the domain's other one as its tenant field.
   @spec left_out_column(Selecto.Types.t(), map()) :: String.t() | nil

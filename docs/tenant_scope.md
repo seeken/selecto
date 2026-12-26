@@ -76,6 +76,18 @@ collation, and only host scope is exact. This also decides whether an insert is
 inside its query. Where the caller and the host name the same condition, the
 host's stays exact.
 
+## Tables without a tenant on the way
+
+A table with a tenant that a path reaches through tables without one is compared with the
+tenant of the root row, whether or not the query has a tenant. An order whose line points to
+an item of another tenant shows no item, also to host code that lists the orders of all
+tenants. This holds for joined fields, filters, `related_exists`, collections, association
+aggregates and `retarget`. A root that declares no `tenant_field` has nothing to compare with.
+
+A right or full join also returns the joined rows that no root row leads to. Without a tenant
+these are the rows of all tenants, each as a row of its own and never beside the order of
+another tenant.
+
 ## Ad-hoc joins and tenant scope
 
 An ad-hoc join, `Selecto.join(selecto, id, source: "table", ...)`, carries no
@@ -342,16 +354,16 @@ engine = Selecto.with_tenant(orders, 7)
 ### Two tenant columns in a query of its own
 
 A join or `related_exists` from a domain with two tenant columns pairs the one
-that the relation declares as its `tenant_field`. It does not carry the other: a
-query limited on `tenant_id` and `parent_id` that joins a relation with both
-reads the tenant's rows of every parent there. Filter the relation too where
-that matters. The same holds for each operand of a set operation, as long as the
-operands are limited alike. A relation that has the `tenant_field` column of the
-query's domain, but declares the second one as its own `tenant_field`, is
-refused under a tenant, for nothing would hold it to that. Declare the same
-column in both. A query member that the domain declares as data on a schema with the
-second one is held to both instead; a schema of the root's own table declares the
-`tenant_field` and is held to that.
+that the relation declares as its `tenant_field`. Where the relation has the other
+column too, and the host limits the query on it, that is paired as well: a query
+limited to a tenant and a site shows joined rows of that site only. This holds for
+a join table too, and for a relation that declares the second column and has the
+first. A column that the host does not limit stays free: limited to the tenant
+alone, the query reads the tenant's rows of every site. A relation without the
+other column is held to the one that it declares, and one without a `tenant_field` is
+shared by all tenants. The host's limits are the
+engine's tenant and required filters; a filter added with `Selecto.filter/2` on the
+second column limits the query's own rows only.
 
 ### The tenants a user may see
 

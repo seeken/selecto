@@ -628,28 +628,19 @@ defmodule Selecto.TenantRuleTest do
       ]
     end
 
-    test "is not read as if it carried the tenant of its reader" do
+    test "is held to the tenant of its reader too" do
       for {how, read} <- readings(), limit <- [1, [1, {"parent_id", 10}]] do
-        refute answer(fn -> :two |> sited(limit) |> read.() end) == :ok, "#{how}"
-      end
+        {sql, _params} = :two |> sited(limit) |> read.() |> Selecto.to_sql()
 
-      for {how, read} <- readings(), limit <- [1, [1, {"parent_id", 10}]] do
+        assert {how, sql =~ ~r/\w+\."tenant_id" = \w+\."tenant_id"/} == {how, true}
+        assert {how, sql =~ ~r/"?parent_id"? = \w+\."?parent_id"?/} == {how, true}
+
         nested = fn ->
           Selecto.with_cte(limit(table(:two), limit), "n", fn -> read.(sited(:two, limit)) end)
         end
 
         refute answer(nested) == :ok, "#{how}"
       end
-    end
-
-    test "says which column to declare" do
-      error =
-        assert_raise ScopeRefusal, fn ->
-          :two |> sited(1) |> Selecto.select(["sited.id"]) |> Selecto.to_sql()
-        end
-
-      assert error.message =~ ~s("sited_rows" declares "parent_id")
-      assert error.message =~ "declare the column that is the tenant alike in both"
     end
   end
 

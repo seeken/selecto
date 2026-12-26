@@ -1,0 +1,347 @@
+{
+  "tables": [
+    "st_orders",
+    "st_customers",
+    "st_agents",
+    "st_lines",
+    "st_depots",
+    "st_sites",
+    "st_order_tags",
+    "st_tags"
+  ],
+  "setup": [
+    "CREATE TABLE st_orders (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, customer_id INTEGER, depot_id INTEGER, to_site INTEGER)",
+    "CREATE TABLE st_customers (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, agent_id INTEGER, name VARCHAR(20))",
+    "CREATE TABLE st_agents (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, name VARCHAR(20))",
+    "CREATE TABLE st_lines (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, order_id INTEGER, qty INTEGER)",
+    "CREATE TABLE st_depots (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, name VARCHAR(20))",
+    "CREATE TABLE st_sites (site_id INTEGER PRIMARY KEY, tenant_id INTEGER, name VARCHAR(20))",
+    "CREATE TABLE st_order_tags (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, order_id INTEGER, tag_id INTEGER)",
+    "CREATE TABLE st_tags (id INTEGER PRIMARY KEY, tenant_id INTEGER, site_id INTEGER, name VARCHAR(20))",
+    "INSERT INTO st_orders VALUES (1, 7, 70, 11, 41, 71), (2, 7, 70, 12, 42, 70), (3, 7, 71, 12, 41, 71), (4, 8, 70, 13, 42, 80)",
+    "INSERT INTO st_customers VALUES (11, 7, 70, 32, 'ours'), (12, 7, 71, 31, 'other site'), (13, 8, 70, 33, 'other tenant')",
+    "INSERT INTO st_agents VALUES (31, 7, 70, 'ours'), (32, 7, 71, 'other site'), (33, 8, 70, 'other tenant')",
+    "INSERT INTO st_lines VALUES (21, 7, 70, 1, 1), (22, 7, 71, 1, 2), (23, 8, 70, 1, 4), (24, 7, 71, 2, 8)",
+    "INSERT INTO st_depots VALUES (41, 7, 70, 'ours'), (42, 8, 70, 'other tenant')",
+    "INSERT INTO st_sites VALUES (70, 7, 'here'), (71, 7, 'there'), (80, 8, 'theirs')",
+    "INSERT INTO st_order_tags VALUES (51, 7, 70, 1, 61), (52, 7, 71, 1, 62), (53, 7, 70, 1, 63), (54, 7, 70, 2, 62)",
+    "INSERT INTO st_tags VALUES (61, 7, 70, 'ours'), (62, 7, 70, 'by another site'), (63, 7, 71, 'other site')"
+  ],
+  "domain": {
+    "schema_version": 1,
+    "name": "orders",
+    "source": {
+      "source_table": "st_orders",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": ["id", "tenant_id", "site_id", "customer_id", "depot_id", "to_site"],
+      "columns": {
+        "id": { "type": "integer" },
+        "tenant_id": { "type": "integer" },
+        "site_id": { "type": "integer" },
+        "customer_id": { "type": "integer" },
+        "depot_id": { "type": "integer" },
+        "to_site": { "type": "integer" }
+      },
+      "associations": {
+        "customer": {
+          "queryable": "customers",
+          "owner_key": "customer_id",
+          "related_key": "id",
+          "cardinality": "one"
+        },
+        "lines": {
+          "queryable": "lines",
+          "owner_key": "id",
+          "related_key": "order_id",
+          "cardinality": "many"
+        },
+        "depot": {
+          "queryable": "depots",
+          "owner_key": "depot_id",
+          "related_key": "id",
+          "cardinality": "one"
+        },
+        "destination": {
+          "queryable": "sites",
+          "owner_key": "to_site",
+          "related_key": "site_id",
+          "cardinality": "one"
+        },
+        "tags": {
+          "queryable": "tags",
+          "owner_key": "id",
+          "related_key": "id",
+          "cardinality": "many",
+          "through": {
+            "table": "st_order_tags",
+            "owner_key": "order_id",
+            "related_key": "tag_id"
+          }
+        }
+      }
+    },
+    "schemas": {
+      "customers": {
+        "source_table": "st_customers",
+        "primary_key": "id",
+        "tenant_field": "tenant_id",
+        "fields": ["id", "tenant_id", "site_id", "agent_id", "name"],
+        "columns": {
+          "id": { "type": "integer" },
+          "tenant_id": { "type": "integer" },
+          "site_id": { "type": "integer" },
+          "agent_id": { "type": "integer" },
+          "name": { "type": "string" }
+        },
+        "associations": {
+          "agent": {
+            "queryable": "agents",
+            "owner_key": "agent_id",
+            "related_key": "id",
+            "cardinality": "one"
+          }
+        }
+      },
+      "agents": {
+        "source_table": "st_agents",
+        "primary_key": "id",
+        "tenant_field": "tenant_id",
+        "fields": ["id", "tenant_id", "site_id", "name"],
+        "columns": {
+          "id": { "type": "integer" },
+          "tenant_id": { "type": "integer" },
+          "site_id": { "type": "integer" },
+          "name": { "type": "string" }
+        },
+        "associations": {}
+      },
+      "lines": {
+        "source_table": "st_lines",
+        "primary_key": "id",
+        "tenant_field": "tenant_id",
+        "fields": ["id", "tenant_id", "site_id", "order_id", "qty"],
+        "columns": {
+          "id": { "type": "integer" },
+          "tenant_id": { "type": "integer" },
+          "site_id": { "type": "integer" },
+          "order_id": { "type": "integer" },
+          "qty": { "type": "integer" }
+        },
+        "associations": {}
+      },
+      "depots": {
+        "source_table": "st_depots",
+        "primary_key": "id",
+        "tenant_field": "site_id",
+        "fields": ["id", "tenant_id", "site_id", "name"],
+        "columns": {
+          "id": { "type": "integer" },
+          "tenant_id": { "type": "integer" },
+          "site_id": { "type": "integer" },
+          "name": { "type": "string" }
+        },
+        "associations": {}
+      },
+      "sites": {
+        "source_table": "st_sites",
+        "primary_key": "site_id",
+        "tenant_field": "tenant_id",
+        "fields": ["site_id", "tenant_id", "name"],
+        "columns": {
+          "site_id": { "type": "integer" },
+          "tenant_id": { "type": "integer" },
+          "name": { "type": "string" }
+        },
+        "associations": {}
+      },
+      "order_tags": {
+        "source_table": "st_order_tags",
+        "primary_key": "id",
+        "tenant_field": "tenant_id",
+        "fields": ["id", "tenant_id", "site_id", "order_id", "tag_id"],
+        "columns": {
+          "id": { "type": "integer" },
+          "tenant_id": { "type": "integer" },
+          "site_id": { "type": "integer" },
+          "order_id": { "type": "integer" },
+          "tag_id": { "type": "integer" }
+        },
+        "associations": {}
+      },
+      "tags": {
+        "source_table": "st_tags",
+        "primary_key": "id",
+        "tenant_field": "tenant_id",
+        "fields": ["id", "tenant_id", "site_id", "name"],
+        "columns": {
+          "id": { "type": "integer" },
+          "tenant_id": { "type": "integer" },
+          "site_id": { "type": "integer" },
+          "name": { "type": "string" }
+        },
+        "associations": {}
+      }
+    },
+    "joins": {
+      "customer": {
+        "type": "left",
+        "joins": {
+          "agent": { "type": "left" }
+        }
+      },
+      "lines": { "type": "left" },
+      "depot": { "type": "left" },
+      "destination": { "type": "left" },
+      "tags": { "type": "left" }
+    },
+    "writes": {
+      "scope": {
+        "tenant": {
+          "field": "site_id",
+          "required": true
+        }
+      }
+    }
+  },
+  "outer": {
+    "right": {
+      "tenant and site": [[1, "ours"]],
+      "tenant only": [[1, "ours"], [2, "other site"], [3, "other site"]]
+    },
+    "full": {
+      "tenant and site": [[1, "ours"], [2, null]],
+      "tenant only": [[1, "ours"], [2, "other site"], [3, "other site"]]
+    }
+  },
+  "reads": {
+    "customer": {
+      "tenant and site": [
+        [1, "ours"],
+        [2, null]
+      ],
+      "tenant only": [
+        [1, "ours"],
+        [2, "other site"],
+        [3, "other site"]
+      ]
+    },
+    "has a customer": {
+      "tenant and site": [
+        [1]
+      ],
+      "tenant only": [
+        [1],
+        [2],
+        [3]
+      ]
+    },
+    "customer's name is": {
+      "tenant and site": [],
+      "tenant only": [
+        [2],
+        [3]
+      ]
+    },
+    "line": {
+      "tenant and site": [
+        [1, 21],
+        [2, null]
+      ],
+      "tenant only": [
+        [1, 21],
+        [1, 22],
+        [2, 24],
+        [3, null]
+      ]
+    },
+    "lines": {
+      "tenant and site": [
+        [
+          2,
+          []
+        ]
+      ],
+      "tenant only": [
+        [
+          2,
+          [
+            {
+              "id": 24
+            }
+          ]
+        ]
+      ]
+    },
+    "customers": {
+      "tenant and site": [
+        [11]
+      ],
+      "tenant only": [
+        [11],
+        [12]
+      ]
+    },
+    "agent": {
+      "tenant and site": [
+        [1, null],
+        [2, null]
+      ],
+      "tenant only": [
+        [1, "other site"],
+        [2, "ours"],
+        [3, "ours"]
+      ]
+    },
+    "has a customer whose agent is": {
+      "tenant and site": [],
+      "tenant only": [
+        [1]
+      ]
+    },
+    "customers and agents": {
+      "tenant and site": [
+        [11, null]
+      ],
+      "tenant only": [
+        [11, "other site"],
+        [12, "ours"]
+      ]
+    },
+    "depot": {
+      "tenant and site": [
+        [1, "ours"],
+        [2, null]
+      ],
+      "tenant only": [
+        [1, "ours"],
+        [2, null],
+        [3, null]
+      ]
+    },
+    "destination": {
+      "tenant and site": [
+        [1, "there"],
+        [2, "here"]
+      ],
+      "tenant only": [
+        [1, "there"],
+        [2, "here"],
+        [3, "there"]
+      ]
+    },
+    "tags": {
+      "tenant and site": [
+        [1, "ours"],
+        [2, "by another site"]
+      ],
+      "tenant only": [
+        [1, "by another site"],
+        [1, "other site"],
+        [1, "ours"],
+        [2, "by another site"],
+        [3, null]
+      ]
+    }
+  }
+}
