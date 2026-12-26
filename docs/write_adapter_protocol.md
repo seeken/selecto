@@ -71,6 +71,8 @@ from the concrete write value:
 
 Missing or incompatible capability metadata returns a structured
 `Selecto.Write.Error` before the adapter preview or execution callback runs.
+The code is `:write_capability_missing`, `:write_protocol_mismatch` for another
+protocol version, or `:write_not_supported` for an adapter without the callback.
 `affected_rows` always means logical rows matched and authorized by the
 governed command, not a database's physical changed-byte count.
 

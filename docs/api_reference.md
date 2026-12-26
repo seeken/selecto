@@ -77,6 +77,14 @@ configure!(domain, connection, opts) :: Selecto.t()
 configured engine or raises the same `Selecto.Error`. Invalid programmer options
 raise in both variants. The host owns the supplied connection or pool.
 
+**Options** beside `:adapter`, `:mode`, `:domain_sql` and `:validate`:
+
+- `:pool` - start a connection pool (default `false`)
+- `:pool_options` - keyword list for that pool
+- `:rollup_sort_fix` - `true`, `false` or `:auto` (default): order rollup rows by the
+  workaround that some servers need
+- `:public_read_timeout` - milliseconds for a read of a public caller, `0` for no limit
+
 **Example:**
 ```elixir
 {:ok, selecto} =
@@ -231,6 +239,32 @@ execute(selecto) :: {:ok, [row]} | {:error, term}
 ```
 
 **Returns:** Query results as list of tuples/maps depending on configuration
+
+Options of `execute/2` and `execute_stream/2`:
+
+- `:format`, `:format_options` - the form of the result, and options for that format
+- `:cache`, `:cache_ttl`, `:cache_namespace` - passed on to the host's hooks; Selecto
+  itself stores no result
+- `:receive_timeout` - how long a stream waits for rows (default 60,000 ms)
+- `:queue_timeout` - how long a stream waits for its task to end
+- `:stream_timeout` - the transaction timeout of a stream (default 30,000 ms)
+- `:stream_producer` - a one-argument function for the adapter that opens the stream
+
+### `Selecto.to_sql/2`
+
+Gives the SQL and its parameters, and runs nothing. Options:
+
+- `:pretty` - breaks the SQL into lines, indented with `:indent` (default two spaces)
+- `:highlight` - `:ansi` or `:markdown`
+- `:validate_tenant` - `false` leaves out the check of the tenant scope, to look at the SQL
+  of a query that has no tenant yet. Never run such SQL. `execute/2` checks in any case.
+- `:pretty_print`, `:include_comments` - accepted, and have no effect
+
+### `Selecto.explain/2`
+
+Gives the plan of a query. `:analyze`, `:verbose`, `:buffers`, `:settings`, `:wal`, `:timing`,
+`:costs`, `:summary` and `:format` are the options of PostgreSQL's `EXPLAIN` with the same
+names. `:to_sql_opts` are options for `to_sql/2`.
 
 ## Join Configuration API
 

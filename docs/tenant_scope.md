@@ -242,9 +242,10 @@ column; the other definitions of the table declare the `tenant_field`. Otherwise
 "tenant_field": "tenant_id" to schema "line"`. So is a relationship that names a tenant
 column for a table that nothing describes: no association of its name, and no `domain`.
 
-Without a tenant, host code reads the rows of all tenants, and each row has the related
-rows of its own tenant: a declared tenant column of a relation or of a join table is
-compared with that of the row that leads to it.
+Host code without a tenant is not refused, and its rows are those of all tenants. Each row has
+the related rows of its own tenant: a declared tenant column of a relation or of a join table is
+compared with that of the row that leads to it. Bind the tenant on every engine of a tenant's
+domain, or declare `tenant_required: true`.
 
 A retargeted query keeps the limit on its original root. Start on a tenant
 table and bind the tenant before retargeting. For example, read invoices
@@ -268,7 +269,7 @@ table's tenant column for `through_scope_key` and the target's for
 Without either declaration, a tenant query, a query nested in it and a
 public read (`require_read_boundary/2`) fail with `:missing_tenant_scope`.
 This applies to joins, related filters, collections, aggregates and
-retargets at any depth. Host code without a tenant can read all rows.
+retargets at any depth.
 
 ### A domain of shared tables only
 
@@ -362,6 +363,72 @@ host cannot establish the list.
 ```elixir
 Selecto.filter(accounts, {"tenant_id", {:in, tenant_ids}})
 ```
+
+### A named query beside a tenant's row
+
+A named query that the domain declares as data under `query_members` (a CTE or a lateral) can read a
+tenant's table. Its rows are then shown only beside rows of the same tenant. Where the host limits
+the query to one tenant, both are limited to it, and the declaration needs nothing more. Where the
+host lists several tenants, the join of the named query has to compare the tenants. Otherwise the query
+is refused with `:missing_tenant_scope` before any SQL is sent: `Selecto.execute/2` returns the
+refusal, and `Selecto.to_sql/2` raises it.
+
+Here `orders` and `payments` both declare `tenant_field`, and two tenants can use the same order
+number. This named query compares only the number:
+
+```elixir
+query_members: %{
+  ctes: %{
+    paid: %{
+      source: :payments,
+      query: %{select: ["order_id", "amount"]},
+      join: %{owner_key: :id, related_key: :order_id, type: :left}
+    }
+  }
+}
+```
+
+```elixir
+Selecto.configure!(orders_domain, connection, adapter: adapter)
+|> Selecto.with_tenant(%{required_filters: [{"tenant_id", {:in, [7, 8]}}]})
+|> Selecto.with_cte("paid")
+|> Selecto.select(["id", "paid.amount"])
+|> Selecto.execute()
+# {:error, %Selecto.Error{code: :missing_tenant_scope}}
+```
+
+The right form selects the tenant column and compares it in `on`, beside the order number:
+
+```elixir
+query_members: %{
+  ctes: %{
+    paid: %{
+      source: :payments,
+      query: %{select: ["order_id", "tenant_id", "amount"]},
+      join: %{
+        owner_key: :id,
+        related_key: :order_id,
+        on: [
+          %{left: "id", right: "order_id"},
+          %{left: "tenant_id", right: "tenant_id"}
+        ],
+        type: :left
+      }
+    }
+  }
+}
+```
+
+- A lateral compares the tenants with an entry in `correlations`, such as
+  `tenant_id: :tenant_id`.
+- Without any tenant, a named query on a tenant's table is refused in both forms. Bind the tenant,
+  or the list of tenants.
+- A recursive CTE, and a named query that computes its tenant column, compare nothing. They need
+  one tenant.
+- Where the domain declares a second tenant column, the host limits it, and the table of the named
+  query has it, the rule holds for that column too.
+- A named query on a table that all tenants share needs no comparison. Tenants are compared by
+  their bytes: `a` and `A` are two tenants, whatever the collation of the column.
 
 ### What Selecto cannot check
 
@@ -576,8 +643,9 @@ tenant of referenced rows hold as before, and the tenant of a
 The value is `true` and nothing else. Beside `source.tenant_field`,
 `writes.scope.tenant` or `tenant_required` it is refused with `:invalid_domain`;
 `may_leave` may stand beside it. Only the domain can say it, not an operation, a
-context, an option or a request. Reads do not change: one of such a root under a
-tenant's engine is refused as before.
+context, an option or a request. It changes no read: a read under a tenant's engine
+is accepted when the domain has [shared tables only](#a-domain-of-shared-tables-only),
+and refused with `:missing_tenant_scope` otherwise.
 
 No other part of the domain may declare a tenant column for the same table. Such a
 domain is refused with `:invalid_domain` when it is configured, also under
@@ -647,6 +715,20 @@ the write is refused with `unbound_reference_tenant`. Where the bound tenant is 
 root's own, the filters on that column hold already. A relation that declares no
 `tenant_field` is not limited, and without any limit neither is an association; a
 declared foreign key to a tenant's relation always needs a bound tenant.
+
+### Codes of the tenant checks
+
+| Code | Meaning |
+| --- | --- |
+| `:missing_tenant_scope` | there is no tenant, or a part of the query or write has no tenant limit. For a read of a `tenant_required` domain, `details.code` is `:tenant_scope_missing` |
+| `:tenant_scope_mismatch` | a query or its filters name another tenant than the engine |
+| `:tenant_scope_ambiguous` | the filters name more than one tenant |
+| `:mixed_tenant_scopes` | the operands of a set operation have different limits |
+| `:invalid_tenant_context` | the tenant or prefix given is not valid, or a prefix is given without a tenant context |
+| `:conflicting_trusted_tenant_context` | a write gets different tenants from the engine, the operation and the context |
+| `:tenant_conflict_target_missing` | the conflict target of an upsert does not include the tenant field |
+| `:unbound_tenant_option` | `tenant:` or `tenant_id:` of a write on a domain without `writes.scope.tenant` |
+| `:ambiguous_foreign_key_tenant_field` | the domain names more than one tenant column for the table of a reference |
 
 ## Raw fragments
 

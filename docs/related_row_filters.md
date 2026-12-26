@@ -25,8 +25,8 @@ itself is two-valued. Negation uses the ordinary `not` node.
 Association keys, computed owner keys, conditions, tenant pairs, scope keys,
 through-bridge scope and policy, and fixed `where` policies use the ordinary
 association compiler. A bound engine tenant also bounds every tenant-scoped
-reached target, including when the outer root is shared. Shared-root reads with
-ordinary joins or opaque expressions retain their existing tenant refusal.
+reached target. Start the query on the tenant's table: a domain on a shared table
+reaches shared tables only.
 The root's required filters stay on the root. Each hop correlates directly to
 its current owner; no root rescan or unique-root-key assumption is needed.
 

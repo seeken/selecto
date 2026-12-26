@@ -377,6 +377,13 @@ SelectoUpdato.new(domain,
 |> SelectoUpdato.execute(selecto)
 ```
 
+The resolver gets a request. Its content comes from the operation, and `SelectoUpdato.new/2`
+has options for it:
+
+- `:choice_source_domain` - the domain that holds the choice source, if it is not the written one
+- `:choice_source_context` - a map that is handed on as `context`
+- `:choice_source_filters` - filters for the choices; without it, those of the operation
+
 For domain actions, validate choice-backed inputs or fields before execution.
 Use fail-closed behavior for tenant-sensitive foreign keys.
 
@@ -505,6 +512,10 @@ SelectoUpdato.new(domain)
 |> SelectoUpdato.update(%{status: "approved"})
 |> SelectoUpdato.execute(selecto)
 ```
+
+`execute/3` takes `committed_effect_sink:`, a three-argument function that the adapter runs in
+the transaction of the write. An adapter that cannot do so refuses with
+`:write_capability_missing`.
 
 Action execution adapters usually translate `ActionPlan` into that pipeline.
 Host adapters should:

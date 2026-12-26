@@ -386,6 +386,19 @@ enter the update set. In a tenant-scoped domain, every allowed conflict target
 must include the tenant field so conflict selection itself cannot cross tenant
 scope.
 
+### Refusals of a write
+
+| Code | Meaning |
+| --- | --- |
+| `:row_revision_required`, `:stale_revision` | the write names no revision, or the row has changed since |
+| `:row_revision_upsert_unsupported`, `:host_bound_upsert_unsupported` | an upsert on a domain with row revisions or host-bound fields |
+| `:host_bound_field`, `:missing_host_context` | the caller assigns a field that the host fills, or the host gave no value for it |
+| `:redacted_write_field` | the write names a field that the domain withholds |
+| `:write_foreign_key_violation` | the value is not an entry of the declared values relation that the field refers to |
+| `:write_not_supported` | the engine's adapter does not write |
+
+The codes of the tenant checks are in [tenant scope](../tenant_scope.md#codes-of-the-tenant-checks).
+
 ### Delete
 
 ```elixir

@@ -7,9 +7,8 @@ This guide provides in-depth coverage of Selecto's OLAP (Online Analytical Proce
 - [OLAP Star Schema Dimensions](#olap-star-schema-dimensions)
 - [Snowflake Schema Patterns](#snowflake-schema-patterns)
 - [Hierarchical Data Patterns](#hierarchical-data-patterns)
-- [Dimension Time Intelligence](#dimension-time-intelligence)
+- [Time Intelligence Functions](#time-intelligence-functions)
 - [Slowly Changing Dimensions](#slowly-changing-dimensions)
-- [Analytical Functions and Aggregations](#analytical-functions-and-aggregations)
 - [Performance Optimization for OLAP](#performance-optimization-for-olap)
 
 ## OLAP Star Schema Dimensions

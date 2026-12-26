@@ -65,6 +65,22 @@ For a strict query, Selecto:
 - rejects set operations and nested named-member queries that mix strict and
   permissive policies.
 
+A refusal is a `Selecto.PolicyViolation` with one of these types. `Selecto.configure/3` and
+`Selecto.configure!/3` give the type as the `code` of a `Selecto.Error`:
+
+| Type | Refused |
+| --- | --- |
+| `:validation_required` | `validate: false`, or a domain that was not validated |
+| `:raw_sql_forbidden` | raw SQL given by the caller |
+| `:function_forbidden` | a function that is neither built in nor registered in the domain |
+| `:ad_hoc_join_forbidden` | a join or parameterized instance that the domain does not declare |
+| `:join_override_forbidden` | a change of a declared join |
+| `:ad_hoc_source_forbidden` | a CTE, LATERAL, VALUES, UNNEST or subquery join built by the caller |
+| `:query_member_override_forbidden` | a change of a declared query member |
+| `:domain_sql_forbidden` | SQL declared by the domain, under `domain_sql: :forbid` |
+| `:mixed_query_policies` | strict and permissive queries in one statement |
+| `:internal_selector_forbidden` | a selector that only Selecto itself may build |
+
 The policy is checked eagerly by public query APIs and again by the SQL builder.
 The final check catches manually modified query state that bypasses the normal
 functions.

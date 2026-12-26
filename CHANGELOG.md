@@ -6,8 +6,8 @@
   joined to a tenant's row only within that tenant where the host limits the query to
   several tenants, or leaves the member without a limit. The member must be limited to
   one tenant, or select its tenant column and compare it with that of the row in its
-  join. Else it is refused with `:missing_tenant_scope`. Before, a row could stand
-  beside a row of another tenant. A second declared tenant column that the host limits
+  join. Else it is refused with `:missing_tenant_scope`; without any tenant it is
+  always refused. Before, a row could stand beside a row of another tenant. A second declared tenant column that the host limits
   counts too. Tenants are compared by their bytes, so `a` and `A` are two.
   `Selecto.execute` and the other execute calls return the refusal as an error, and
   `to_sql` raises it.
