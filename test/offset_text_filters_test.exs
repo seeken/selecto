@@ -64,6 +64,12 @@ defmodule Selecto.OffsetTextFiltersTest do
           Where.build(query(), filter)
         end
       end
+
+      assert_raise Selecto.Builder.ScopeRefusal, ~r/offset/, fn ->
+        query()
+        |> Selecto.select([{:case, [{{field, text}, {:literal, 1}}], {:literal, 0}}])
+        |> Selecto.to_sql()
+      end
     end
   end
 

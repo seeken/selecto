@@ -78,6 +78,10 @@ The effective zone of a read is its `Selecto.timezone/2`, else the host's
   with an offset, a final `Z` included, in reads and in writes. Give the text without an offset.
 - The exception is a plain filter on a column with `storage: :naive_utc`: such a
   value is compared with the column as it is stored, that is as UTC.
+- A filter on a `:datetime` or `:timestamp` column takes text with an offset, as one on an
+  instant does. In Perl, Go and TypeScript these types are times without a zone, and such
+  a filter is refused. In a domain that several runtimes load, write `naive_datetime` or
+  `utc_datetime`.
 - A date or text made from an instant is in the effective zone. The text has an
   offset, as in PostgreSQL's own cast, unless everything it is made of is stored
   without a zone.
