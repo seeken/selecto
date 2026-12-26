@@ -1,0 +1,573 @@
+{
+  "base": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "fields": [
+        "id",
+        "owner_id",
+        "status",
+        "total"
+      ],
+      "columns": {
+        "id": {
+          "type": "integer"
+        },
+        "owner_id": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "associations": {
+        "owner": {
+          "queryable": "people",
+          "field": "owner",
+          "owner_key": "owner_id",
+          "related_key": "id"
+        }
+      },
+      "required_filters": [
+        [
+          "status",
+          "open"
+        ]
+      ]
+    },
+    "schemas": {
+      "people": {
+        "source_table": "people",
+        "primary_key": "id",
+        "fields": [
+          "id",
+          "team_id",
+          "state",
+          "age"
+        ],
+        "columns": {
+          "id": {
+            "type": "integer"
+          },
+          "team_id": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer"
+          }
+        },
+        "associations": {
+          "team": {
+            "queryable": "teams",
+            "field": "team",
+            "owner_key": "team_id",
+            "related_key": "id"
+          }
+        },
+        "required_filters": [
+          [
+            "state",
+            "active"
+          ]
+        ]
+      },
+      "teams": {
+        "source_table": "teams",
+        "primary_key": "id",
+        "fields": [
+          "id",
+          "state"
+        ],
+        "columns": {
+          "id": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "associations": {}
+      }
+    },
+    "joins": {},
+    "required_filters": [
+      [
+        "gt",
+        "total",
+        0
+      ]
+    ]
+  },
+  "cases": [
+    {
+      "name": "an overlay that names no filter keeps those of the base",
+      "overlays": [
+        {
+          "filters": {}
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "an empty list takes no filter away",
+      "overlays": [
+        {
+          "required_filters": [],
+          "source": {
+            "required_filters": []
+          },
+          "schemas": {
+            "people": {
+              "required_filters": []
+            }
+          }
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "the filters of a schema add to those of the base",
+      "overlays": [
+        {
+          "schemas": {
+            "people": {
+              "required_filters": [
+                [
+                  "gte",
+                  "age",
+                  18
+                ]
+              ]
+            }
+          }
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ],
+          [
+            "gte",
+            "age",
+            18
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "another value for the same column is one more filter",
+      "overlays": [
+        {
+          "schemas": {
+            "people": {
+              "required_filters": [
+                [
+                  "state",
+                  "gone"
+                ]
+              ]
+            }
+          }
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ],
+          [
+            "state",
+            "gone"
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "the filters of the source add to those of the base",
+      "overlays": [
+        {
+          "source": {
+            "required_filters": [
+              [
+                "lt",
+                "total",
+                100
+              ]
+            ]
+          }
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ],
+          [
+            "lt",
+            "total",
+            100
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "the domain's own filters add to those of the base",
+      "overlays": [
+        {
+          "required_filters": [
+            [
+              "lt",
+              "total",
+              100
+            ]
+          ]
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ],
+          [
+            "lt",
+            "total",
+            100
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "each later layer adds to those before it",
+      "overlays": [
+        {
+          "schemas": {
+            "people": {
+              "required_filters": [
+                [
+                  "gte",
+                  "age",
+                  18
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "schemas": {
+            "people": {
+              "required_filters": [
+                [
+                  "lt",
+                  "age",
+                  99
+                ]
+              ]
+            }
+          }
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ],
+          [
+            "gte",
+            "age",
+            18
+          ],
+          [
+            "lt",
+            "age",
+            99
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "a filter stated twice is there once",
+      "overlays": [
+        {
+          "schemas": {
+            "people": {
+              "required_filters": [
+                [
+                  "state",
+                  "active"
+                ],
+                [
+                  "gte",
+                  "age",
+                  18
+                ]
+              ]
+            }
+          }
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ],
+          [
+            "gte",
+            "age",
+            18
+          ]
+        ],
+        "teams": []
+      }
+    },
+    {
+      "name": "a schema without filters takes the overlay's",
+      "overlays": [
+        {
+          "schemas": {
+            "teams": {
+              "required_filters": [
+                [
+                  "state",
+                  "active"
+                ]
+              ]
+            }
+          }
+        }
+      ],
+      "filters": {
+        "domain": [
+          [
+            "gt",
+            "total",
+            0
+          ]
+        ],
+        "source": [
+          [
+            "status",
+            "open"
+          ]
+        ],
+        "people": [
+          [
+            "state",
+            "active"
+          ]
+        ],
+        "teams": [
+          [
+            "state",
+            "active"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "null is no list of filters: domain",
+      "overlays": [
+        {
+          "required_filters": null
+        }
+      ],
+      "refused": true
+    },
+    {
+      "name": "an object is no list of filters: domain",
+      "overlays": [
+        {
+          "required_filters": {}
+        }
+      ],
+      "refused": true
+    },
+    {
+      "name": "null is no list of filters: source",
+      "overlays": [
+        {
+          "source": {
+            "required_filters": null
+          }
+        }
+      ],
+      "refused": true
+    },
+    {
+      "name": "an object is no list of filters: source",
+      "overlays": [
+        {
+          "source": {
+            "required_filters": {}
+          }
+        }
+      ],
+      "refused": true
+    },
+    {
+      "name": "null is no list of filters: schema",
+      "overlays": [
+        {
+          "schemas": {
+            "people": {
+              "required_filters": null
+            }
+          }
+        }
+      ],
+      "refused": true
+    },
+    {
+      "name": "an object is no list of filters: schema",
+      "overlays": [
+        {
+          "schemas": {
+            "people": {
+              "required_filters": {}
+            }
+          }
+        }
+      ],
+      "refused": true
+    }
+  ]
+}

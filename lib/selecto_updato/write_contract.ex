@@ -742,7 +742,8 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   defp validate_ownership(errors, domain) do
-    for error <- Selecto.Domain.Ownership.errors(domain),
+    for error <-
+          Selecto.Domain.Ownership.errors(domain) ++ Selecto.Domain.TableFilters.errors(domain),
         reduce: errors,
         do: (errors -> [{error.path, error.message} | errors])
   end

@@ -473,6 +473,7 @@ defmodule Selecto.Error.Codes do
     invalid_relation_values
     invalid_relation_values_row
     invalid_relationship_cardinality_mode
+    invalid_required_filter
     invalid_returning_policy
     invalid_root_values
     invalid_row_revision

@@ -15,6 +15,7 @@ defmodule Selecto.Builder.Subselect do
   alias Selecto.Builder.CollectionJoins
   alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.ScopeRefusal
+  alias Selecto.Builder.TableFilters
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.Json.Operation, as: JsonOperation
   alias Selecto.Schema.Join
@@ -1360,7 +1361,7 @@ defmodule Selecto.Builder.Subselect do
        ) do
     reserved_aliases = [source_alias, target_alias]
     first_alias = available_join_alias(first_edge.association_id, reserved_aliases)
-    first_table = [first_edge.target_relation.source_table, " ", first_alias]
+    first_table = [relation_table(selecto, first_edge.target_relation), " ", first_alias]
     start_correlation = edge_correlation(selecto, first_edge, first_alias, source_alias)
 
     {join_clauses, parent_alias, _aliases} =
@@ -1373,7 +1374,7 @@ defmodule Selecto.Builder.Subselect do
 
         join_clause = [
           " INNER JOIN ",
-          edge.target_relation.source_table,
+          relation_table(selecto, edge.target_relation),
           " ",
           join_alias,
           " ON ",
@@ -1770,9 +1771,12 @@ defmodule Selecto.Builder.Subselect do
   defp get_target_table(selecto, target_schema) do
     case Map.get(selecto.domain.schemas, target_schema) do
       nil -> raise ArgumentError, "Target schema #{target_schema} not found"
-      schema_config -> schema_config.source_table
+      schema_config -> relation_table(selecto, schema_config)
     end
   end
+
+  defp relation_table(selecto, relation),
+    do: TableFilters.table(selecto, relation, relation.source_table)
 
   defp get_target_schema_config(selecto, target_schema) do
     case Map.get(selecto.domain.schemas, target_schema) do

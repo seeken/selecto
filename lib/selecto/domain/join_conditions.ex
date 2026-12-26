@@ -82,7 +82,7 @@ defmodule Selecto.Domain.JoinConditions do
     # The domain's own list withholds a field on one path. A condition reads the
     # owner's and the target's columns on every path that leads to the owner.
     domain_redacted = Redaction.path_entries(authored)
-    root_redacted = Redaction.root_fields(authored)
+    root_redacted = Redaction.listed_root_fields(authored)
 
     [
       {:source, source, [:source], true}
@@ -227,14 +227,21 @@ defmodule Selecto.Domain.JoinConditions do
     declared_side(side, name, column, fields, relation, context, index)
   end
 
+  # A condition may compare a column that is marked hidden or internal. A configured domain
+  # lists such a column in `redact_fields` too, so there its mark decides.
   defp redacted?(side, name, column, relation, context) do
     domain_name = if side == :target, do: "#{context.name}.#{name}", else: name
 
+    marked =
+      Selecto.Domain.flag(column, :hidden, false) or
+        Selecto.Domain.flag(column, :internal, false)
+
     Selecto.Domain.flag(column, :redacted, false) or
-      Enum.any?(
-        List.wrap(Core.map_value(relation, :redact_fields) || []),
-        &(Core.scalar_string(&1) == name)
-      ) or
+      (not marked and
+         Enum.any?(
+           List.wrap(Core.map_value(relation, :redact_fields) || []),
+           &(Core.scalar_string(&1) == name)
+         )) or
       domain_name in context.redacted
   end
 

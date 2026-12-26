@@ -41,6 +41,8 @@ defmodule Selecto.ReadClockSourceTest do
     "lib/selecto/builder/exact_compare.ex" => %{zone_text: 1},
     # Leaves the clock out when it compares the settings of set operands.
     "lib/selecto/builder/set_operations.ex" => %{timezone: 1, as_of: 1, read_today: 1},
+    # Compiles the filters of a table with the clock settings of the query around them.
+    "lib/selecto/builder/table_filters.ex" => %{timezone: 1, as_of: 1},
     # Passes a zone that came from ReadClock to the dialect, and checks
     # whether that zone is UTC.
     "lib/selecto/builder/sql/select.ex" => %{timezone: 1, zone_text: 2},

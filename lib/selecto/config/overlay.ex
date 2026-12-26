@@ -21,8 +21,8 @@ defmodule Selecto.Config.Overlay do
   - **Query members** (`query_members.ctes/values/subqueries`): Deep merge - overlay can
     add or override named query-member presets without replacing the full registry
   - **Schemas** (`schemas`): Deep merge - overlay can add/override schema entries
-    without replacing the full schemas map. A schema's `redact_fields` and
-    `hidden_fields` are the union of both
+    without replacing the full schemas map. A schema's `redact_fields`,
+    `hidden_fields` and `required_filters` are the union of both
   - **Joins** (`joins`): Deep merge - overlay can add/override join entries
     without replacing the full joins map
   - **Source associations** (`source.associations`): Deep merge - overlay can add
@@ -428,6 +428,7 @@ defmodule Selecto.Config.Overlay do
         base_schemas
         |> merge_overlay_map(overlay_schemas)
         |> keep_redactions(base_schemas || %{}, overlay_schemas)
+        |> keep_filters(base_schemas || %{}, overlay_schemas)
       end)
     else
       base
@@ -444,6 +445,22 @@ defmodule Selecto.Config.Overlay do
         listed = List.wrap(get_in(base, [name, key])),
         reduce: merged do
       schemas -> put_in(schemas, [name, key], Enum.uniq(listed ++ List.wrap(schema[key])))
+    end
+  end
+
+  # An overlay may add to the filters of a table, not take one away. Anything but a list
+  # is kept, for the load to refuse.
+  defp keep_filters(merged, base, overlay) do
+    for {name, schema} <- overlay,
+        is_map(schema),
+        key <- [:required_filters, "required_filters"],
+        is_map_key(schema, key),
+        {:ok, stated} <- [Map.fetch(base[name] || %{}, key)],
+        reduce: merged do
+      schemas ->
+        both = if is_list(stated) and is_list(schema[key]), do: Enum.uniq(stated ++ schema[key])
+        kept = both || if(is_list(stated), do: schema[key], else: stated)
+        put_in(schemas, [name, key], kept)
     end
   end
 

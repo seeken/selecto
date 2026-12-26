@@ -297,9 +297,9 @@ defmodule Selecto.Builder.Sql.Where do
 
   # A scope filter (marked by provenance in Selecto.Builder.Sql): its
   # comparisons, and those of the computed columns it names, compile as
-  # scope.
+  # scope. It may be on a field that the domain withholds from a query.
   defp do_build(selecto, {:selecto_scope, filter}),
-    do: ExactCompare.in_scope(fn -> build(selecto, filter) end)
+    do: ExactCompare.in_scope(fn -> build(Provenance.scope(selecto), filter) end)
 
   defp do_build(selecto, {:selecto_host_filter, filter}),
     do: ExactCompare.in_host_filter(fn -> build(selecto, filter) end)

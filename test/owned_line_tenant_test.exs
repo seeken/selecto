@@ -93,6 +93,33 @@ defmodule Selecto.OwnedLineTenantTest do
     assert [[1, nil], [1, "mine"], [2, "theirs"]] == Enum.sort(rows)
   end
 
+  test "holding the rows of a nested query runs no builder again", %{host: host} do
+    orders = fn ->
+      send(self(), :built)
+      host |> Selecto.filter({"tenant_id", 7}) |> Selecto.select(["id"])
+    end
+
+    query =
+      host
+      |> Selecto.filter({"tenant_id", 7})
+      |> Selecto.with_cte("mine", orders,
+        join: [owner_key: :id, related_key: :id, fields: %{id: %{type: :integer}}]
+      )
+      |> Selecto.select(["id"])
+
+    assert builds() > 0
+    Selecto.Builder.Sql.build_with_joins(query, [])
+    assert builds() == 1
+  end
+
+  defp builds do
+    receive do
+      :built -> 1 + builds()
+    after
+      0 -> 0
+    end
+  end
+
   defp read(engine, query) do
     assert {:ok, {rows, _columns, _aliases}} =
              engine |> Selecto.filter({"id", 1}) |> query.() |> Selecto.execute()

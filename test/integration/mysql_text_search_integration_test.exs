@@ -116,7 +116,7 @@ defmodule Selecto.Integration.MySQLTextSearchTest do
       |> Map.put(:adapter, SelectoDBMySQL.Adapter)
       |> Selecto.select(["name"])
 
-    assert_raise ArgumentError, ~r/field not found/, fn ->
+    assert_raise ArgumentError, ~r/Field 'name;drop' not found/, fn ->
       Selecto.text_search_rank(query, ["name;drop"], as: "relevance", query: "wireless")
     end
   end

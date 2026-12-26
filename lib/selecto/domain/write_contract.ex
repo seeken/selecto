@@ -499,12 +499,15 @@ defmodule Selecto.Domain.WriteContract do
   defp plain(value), do: value
 
   defp validate_ownership(normalized) do
-    case Selecto.Domain.Ownership.errors(normalized) do
+    domain = Map.get(normalized, :domain, normalized)
+
+    case Selecto.Domain.Ownership.errors(normalized) ++ Selecto.Domain.TableFilters.errors(domain) do
       [] ->
         :ok
 
       [error | _others] ->
-        {:error, Error.new(:invalid_domain, error.message, details: %{path: error.path})}
+        {:error,
+         Error.new(:invalid_domain, error.message, details: Map.take(error, [:path, :code]))}
     end
   end
 

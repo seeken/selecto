@@ -23,8 +23,13 @@ defmodule SelectoUpdato.GuardingQueryTenantTest do
                {:missing_tenant_scope, %{code: :missing_tenant_scope}}
     end
 
+    assert {:ok, _command, _context} =
+             engine |> Selecto.with_tenant(10) |> nest([ten, ten]) |> guarded(engine)
+
+    # Without one tenant, the rows of two could be paired by `id`.
     for bodies <- [[ten, ten], [body, body]] do
-      assert {:ok, _command, _context} = engine |> nest(bodies) |> guarded(engine)
+      assert {:error, %{type: :missing_tenant_scope}} =
+               engine |> nest(bodies) |> guarded(engine)
     end
   end
 

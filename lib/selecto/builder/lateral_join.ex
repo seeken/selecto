@@ -16,6 +16,8 @@ defmodule Selecto.Builder.LateralJoin do
   alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
   alias Selecto.Error
   alias Selecto.SQL.Params
+  alias Selecto.Tenant.Nested
+  alias Selecto.Tenant.NestedRows
 
   @aggregate_names ~w(count count_distinct sum avg min max stddev variance array_agg json_agg jsonb_agg string_agg)a
   # alias Selecto.Builder.SQL
@@ -192,7 +194,13 @@ defmodule Selecto.Builder.LateralJoin do
           set: %{}
         }
 
-    subquery = Selecto.ReadClock.builder(fn -> spec.subquery_builder.(dummy_base) end)
+    builder = spec.subquery_builder
+
+    subquery =
+      fn -> builder.(dummy_base) end
+      |> Selecto.ReadClock.builder()
+      |> Nested.keep({builder, dummy_base})
+
     if selecto, do: Selecto.QueryValidator.validate_correlations!(selecto, subquery)
 
     fragment = %TableFunctionJoin{
@@ -243,7 +251,10 @@ defmodule Selecto.Builder.LateralJoin do
         subquery
       end
 
-    {subquery_sql, params} = Selecto.to_sql(subquery, preserve_projection_aliases: preserve?)
+    {subquery_sql, params} =
+      subquery
+      |> NestedRows.exact_groups()
+      |> Selecto.to_sql(preserve_projection_aliases: preserve?)
 
     subquery_sql =
       subquery_sql

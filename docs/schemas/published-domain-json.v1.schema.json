@@ -297,11 +297,11 @@
           "type": "boolean"
         },
         "hidden": {
-          "description": "When true, the interfaces for callers (API, Explorer, MCP) neither list nor read the field. A query that the host builds still can; `redact_fields` withholds a field from every query.",
+          "description": "When true, withholds the field from every query, as `redact_fields` does.",
           "type": "boolean"
         },
         "internal": {
-          "description": "As `hidden`, for a field that serves the host only.",
+          "description": "As `hidden`. A computed field that is only internal is closed to the interfaces for callers (API, Explorer, MCP), and open to a query that the host builds.",
           "type": "boolean"
         },
         "computed": {

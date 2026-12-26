@@ -61,6 +61,19 @@ defmodule Selecto.Write.GraphOutcomeTest do
                }
              ]
            } = Materializer.outcome_metadata(graph, results)
+
+    withheld =
+      put_in(graph.nodes, [
+        root,
+        %{items | metadata: Map.put(items.metadata, :hidden_identity, ["id"])}
+      ])
+
+    assert %{
+             identity_mappings: [%{client_identity: "new-1", identity: identity}],
+             nested_outcomes: [%{operation: :create, identity: identity}]
+           } = Materializer.outcome_metadata(withheld, results)
+
+    assert identity == %{}
   end
 
   defp command(operation, relation, returning) do

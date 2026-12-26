@@ -73,7 +73,7 @@ A generator (typically 60–120 lines in your repo's native build tool) follows 
 
 1. **Validate first** — run `Selecto.Domain.check/2` (or `Domain.parse(doc, true)` in TypeScript) so invalid JSON never generates code.
 2. **Walk root + reachable joins** — root columns emit bare paths (`"id"`, `"total_cents"`), joined columns emit dotted paths (`"customer.name"`, `"customer.tier"`), recursively for nested `joins`.
-3. **Strip redacted fields** — skip any column present in `redact_fields` (root or joined schema) or carrying `redacted: true`. Never emit `internal_cost` or `customer.tax_id`.
+3. **Strip withheld fields** — skip any column present in `redact_fields` (root or joined schema) or carrying `hidden`, `internal` or `redacted: true`. Never emit `internal_cost` or `customer.tax_id`.
 4. **Map canonical Selecto types to host types:**
 
 | Selecto type | TypeScript | Go | Java / Kotlin | C# (.NET) |

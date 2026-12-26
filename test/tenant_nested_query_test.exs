@@ -132,7 +132,7 @@ defmodule Selecto.TenantNestedQueryTest do
     describe "#{kind}" do
       @describetag nest: kind
 
-      setup %{nest: kind}, do: %{nest: kinds()[kind]}
+      setup %{nest: kind}, do: %{nest: kinds()[kind], kind: kind}
 
       test "refuses an unbound nested query when added and when compiled", %{nest: nest} do
         error =
@@ -171,11 +171,22 @@ defmodule Selecto.TenantNestedQueryTest do
       test "leaves a shared table and an outer query without a tenant alone", %{nest: nest} do
         for {outer, nested} <- [
               {Selecto.with_tenant(accounts(), 1), query("Regions")},
-              {accounts(), invoices()},
-              {accounts(), Selecto.with_tenant(invoices(), 2)}
+              {query("Regions"), invoices()},
+              {query("Regions"), Selecto.with_tenant(invoices(), 2)}
             ] do
           assert {sql, _params} = outer |> nest.(nested) |> Selecto.to_sql()
           assert is_binary(sql)
+        end
+      end
+
+      test "pairs no rows of every tenant with a tenant's", %{nest: nest, kind: kind} do
+        for nested <- [invoices(), Selecto.with_tenant(invoices(), 2)] do
+          build = fn -> accounts() |> nest.(nested) |> Selecto.to_sql() end
+
+          # EXISTS and a CTE that nothing joins compare no rows.
+          if kind in [:exists, :cte],
+            do: assert({_sql, _params} = build.()),
+            else: assert_raise(ScopeRefusal, ~r/is not held to the tenant_id/, build)
         end
       end
 
@@ -452,9 +463,10 @@ defmodule Selecto.TenantNestedQueryTest do
         for outer <- [accounts(), regions()] do
           error = catch_error(outer |> nest.(unbound) |> Selecto.to_sql())
           assert Exception.message(error) =~ "Tenant scope is required but missing"
-
-          assert {_sql, _params} = outer |> nest.(bound) |> Selecto.to_sql()
         end
+
+        for outer <- [Selecto.with_tenant(accounts(), 1), regions()],
+            do: assert({_sql, _params} = outer |> nest.(bound) |> Selecto.to_sql())
       end
     end
 
@@ -868,6 +880,7 @@ defmodule Selecto.TenantNestedQueryTest do
     assert {_sql, _params} =
              accounts()
              |> Selecto.filter({"tenant_id", {:in, [1, 2]}})
+             |> Selecto.with_tenant(1)
              |> Selecto.filter(Expr.subquery_in("id", Selecto.with_tenant(invoices(), 1)))
              |> Selecto.to_sql()
   end
@@ -880,8 +893,12 @@ defmodule Selecto.TenantNestedQueryTest do
     for {left, right} <- [{one, two}, {one, invoices()}, {open, invoices()}],
         operation <- [:union, :intersect, :except],
         operands <- [[left, right], [right, left]] do
-      assert {sql, _params} = Selecto |> apply(operation, operands) |> Selecto.to_sql()
-      assert sql =~ operation |> to_string() |> String.upcase()
+      build = fn -> Selecto |> apply(operation, operands) |> Selecto.to_sql() end
+
+      # UNION compares no rows. The others would compare those of two tenants by `id`.
+      if operation == :union,
+        do: assert(build.() |> elem(0) =~ "UNION"),
+        else: assert_raise(ScopeRefusal, ~r/is not held to the/, build)
     end
   end
 

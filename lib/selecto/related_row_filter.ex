@@ -395,22 +395,32 @@ defmodule Selecto.RelatedRowFilter do
 
   @doc false
   def unredacted_domain(domain) do
-    %{
-      domain
-      | source: unredacted_relation(domain.source),
-        schemas:
-          Map.new(domain.schemas, fn {key, relation} -> {key, unredacted_relation(relation)} end),
-        redact_fields: []
-    }
+    domain
+    |> unmarked_paths()
+    |> Map.merge(%{
+      source: unredacted_relation(domain.source),
+      schemas:
+        Map.new(domain.schemas, fn {key, relation} -> {key, unredacted_relation(relation)} end),
+      redact_fields: []
+    })
   end
 
-  defp unredacted_relation(relation) do
-    columns =
-      Map.new(relation.columns, fn {name, column} ->
-        {name, column |> Map.delete(:redacted) |> Map.delete("redacted")}
-      end)
+  # A mark in the domain's own `columns` withholds a path, as `redact_fields` does.
+  defp unmarked_paths(domain) do
+    Enum.reduce([:columns, "columns"], domain, fn key, domain ->
+      case domain do
+        %{^key => %{} = columns} -> Map.put(domain, key, Map.new(columns, &unmarked/1))
+        _domain -> domain
+      end
+    end)
+  end
 
-    relation |> Map.put(:redact_fields, []) |> Map.put(:columns, columns)
+  @marks [:hidden, :internal, :redacted, "hidden", "internal", "redacted"]
+  defp unmarked({name, %{} = column}), do: {name, Map.drop(column, @marks)}
+  defp unmarked(entry), do: entry
+
+  defp unredacted_relation(relation) do
+    Map.merge(relation, %{redact_fields: [], columns: Map.new(relation.columns, &unmarked/1)})
   end
 
   defp ensure_condition_joins(domain, condition) do

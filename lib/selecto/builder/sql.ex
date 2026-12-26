@@ -44,6 +44,7 @@ defmodule Selecto.Builder.Sql do
   alias Selecto.Builder.Sql.RollupTotal
   alias Selecto.Builder.Sql.Select
   alias Selecto.Builder.Sql.Where
+  alias Selecto.Builder.TableFilters, as: FilteredTable
   alias Selecto.Builder.TimeText
   alias Selecto.Builder.TypedOperator
   alias Selecto.Builder.ValuesClause
@@ -53,6 +54,7 @@ defmodule Selecto.Builder.Sql do
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Domain.JoinConditions
   alias Selecto.Domain.JoinRules
+  alias Selecto.Domain.TableFilters
   alias Selecto.QueryMembers.Data, as: QueryMemberData
   alias Selecto.RelatedRowFilter
   alias Selecto.SQL.Params
@@ -1007,7 +1009,11 @@ defmodule Selecto.Builder.Sql do
     # read boundary recorded as host evidence or a query member authored)
     # are marked by provenance, so their comparisons compile exactly on the
     # adapter's storage while the caller's own keep native semantics.
-    scope = &{:selecto_scope, &1}
+    scope = fn filter ->
+      declared = filter in domain_required_filters
+      {:selecto_scope, if(declared, do: Provenance.domain_filter(filter), else: filter)}
+    end
+
     scoped = domain_required_filters ++ set_required_filters ++ engine_filters
 
     # Scope is admitted once; caller conjunctions retain call/parameter order,
@@ -1225,10 +1231,7 @@ defmodule Selecto.Builder.Sql do
 
   # Phase 1: Enhanced FROM builder with CTE detection and hierarchy support
   defp build_from_with_ctes(selecto, [:selecto_root]) do
-    root_table = Selecto.source_table(selecto)
-    quoted_table = relation_identifier(selecto, root_table)
-    sample = Selecto.Reproducibility.from_clause(selecto)
-    {[[root_join_table(selecto), quoted_table, " selecto_root", sample]], [], []}
+    {[[root_join_table(selecto), root_source(selecto, "selecto_root")]], [], []}
   end
 
   defp build_from_with_ctes(selecto, joins) do
@@ -1247,15 +1250,23 @@ defmodule Selecto.Builder.Sql do
   # (Selecto.AssociationAggregate).
   defp root_join_table(selecto), do: Map.get(selecto.set, :root_join_table, [])
 
+  # The root's table and its name. A governed TABLESAMPLE follows the name that the table
+  # itself has.
+  defp root_source(selecto, root_alias) do
+    source = Selecto.domain(selecto).source
+    table = relation_identifier(selecto, Selecto.source_table(selecto))
+    sample = Selecto.Reproducibility.from_clause(selecto)
+
+    if TableFilters.of(source) == [],
+      do: [table, " ", root_alias, sample],
+      else: [FilteredTable.table(selecto, source, table, sample), " ", root_alias]
+  end
+
   defp build_from_with_ctes_generic(selecto, joins, joins_config) do
     Enum.reduce(joins, {[], [], []}, fn
       :selecto_root, {fc, p, ctes} ->
-        root_table = Selecto.source_table(selecto)
-        # Quote both the table name and alias for the adapter
-        quoted_table = relation_identifier(selecto, root_table)
         root_alias = build_join_string(selecto, "selecto_root")
-        sample = Selecto.Reproducibility.from_clause(selecto)
-        {fc ++ [[root_join_table(selecto), quoted_table, " ", root_alias, sample]], p, ctes}
+        {fc ++ [[root_join_table(selecto), root_source(selecto, root_alias)]], p, ctes}
 
       join, {fc, p, ctes} ->
         build_generic_join(selecto, join, joins_config, fc, p, ctes)
@@ -1266,12 +1277,8 @@ defmodule Selecto.Builder.Sql do
     joins
     |> Enum.reduce_while([], fn
       :selecto_root, acc ->
-        root_table = Selecto.source_table(selecto)
-        quoted_table = relation_identifier(selecto, root_table)
         root_alias = build_join_string(selecto, "selecto_root")
-        # A governed TABLESAMPLE follows the root relation and its alias.
-        sample = Selecto.Reproducibility.from_clause(selecto)
-        {:cont, [[root_join_table(selecto), quoted_table, " ", root_alias, sample] | acc]}
+        {:cont, [[root_join_table(selecto), root_source(selecto, root_alias)] | acc]}
 
       join, acc ->
         build_basic_join(selecto, join, joins_config, acc)
@@ -1323,12 +1330,12 @@ defmodule Selecto.Builder.Sql do
         relation =
           case target_only do
             [] ->
-              relation_identifier(selecto, config.source)
+              FilteredTable.joined(selecto, config)
 
             conditions ->
               [
                 "(select * from ",
-                relation_identifier(selecto, config.source),
+                FilteredTable.joined(selecto, config),
                 " ",
                 build_join_string(selecto, join),
                 " where ",
@@ -1353,7 +1360,7 @@ defmodule Selecto.Builder.Sql do
   # counts as often as it is stored, and a row without a target adds none.
   defp joined_through(selecto, join, config) do
     target = [
-      relation_identifier(selecto, config.source),
+      FilteredTable.joined(selecto, config),
       " ",
       build_join_string(selecto, join)
     ]
@@ -1555,13 +1562,31 @@ defmodule Selecto.Builder.Sql do
         {left_sql, right_sql} = Instant.align_columns(selecto, left, right)
 
         operator = condition |> Map.get(:operator, "=") |> Provenance.operator() |> to_string()
-        guard = if operator == "=", do: TimeText.join_guard(selecto, left, right), else: []
-        [left_sql, " ", operator, " ", right_sql, guard]
+
+        if operator == "=" do
+          mode = tenant_pair(selecto, condition)
+          guard = TimeText.join_guard(selecto, left, right)
+
+          if mode,
+            do: [ExactCompare.eq(left_sql, right_sql, mode), guard],
+            else: [left_sql, " = ", right_sql, guard]
+        else
+          [left_sql, " ", operator, " ", right_sql]
+        end
 
       other ->
         raise ArgumentError, "Invalid :on condition for join: #{inspect(other)}"
     end)
     |> Enum.intersperse(" and ")
+  end
+
+  # A condition on a tenant column compares the bytes, as a declared join does.
+  defp tenant_pair(selecto, %{left: left, right: right}) do
+    ExactCompare.strongest([
+      ExactCompare.column?(selecto, left),
+      ExactCompare.column?(selecto, right),
+      ExactCompare.identity_pair(selecto, left, right)
+    ])
   end
 
   # Every association join renders as one relation (basic_join_iodata/3)
@@ -2135,6 +2160,7 @@ defmodule Selecto.Builder.Sql do
   defp scoped_member_query(builder, root, spec, seen) when is_function(builder, 0),
     do: fn ->
       builder.()
+      |> Selecto.Tenant.Nested.keep(builder)
       |> held_member(root, spec)
       |> own_ctes(seen)
       |> visible_lists(root, seen)
@@ -2143,6 +2169,7 @@ defmodule Selecto.Builder.Sql do
   defp scoped_member_query(builder, root, spec, seen) when is_function(builder, 1),
     do: fn cte_ref ->
       builder.(cte_ref)
+      |> Selecto.Tenant.Nested.keep(builder)
       |> held_member(root, spec)
       |> own_ctes(seen)
       |> visible_lists(root, seen)

@@ -70,4 +70,37 @@ defmodule Selecto.LateralReferenceTest do
       end
     end
   end
+
+  test "a table function takes apart no column that the domain withholds" do
+    for sources <- [
+          &{:unnest, &1},
+          &{:json_each, &1, "$"},
+          &{:json_tree, &1, "$"},
+          &{:json_table, &1, "$[*]", [%{name: "a", type: :integer, path: "$.a"}]},
+          &{:function, :lower, [{:ref, &1}]}
+        ] do
+      join = &Selecto.lateral_join(query(), :inner, sources.(&1), "t")
+
+      for open <- ["label", "selecto_root.label"], do: assert(%Selecto{} = join.(open))
+
+      for secret <- ["secret", "selecto_root.secret", ~s("secret")] do
+        assert_raise Selecto.Advanced.LateralJoin.CorrelationError, ~r/secret/, fn ->
+          join.(secret)
+        end
+      end
+    end
+
+    # As an atom too. A text that a function takes is a value.
+    assert %Selecto{} = Selecto.lateral_join(query(), :inner, {:unnest, :label}, "t")
+
+    assert_raise Selecto.Advanced.LateralJoin.CorrelationError, fn ->
+      Selecto.lateral_join(query(), :inner, {:unnest, :secret}, "t")
+    end
+
+    assert {_sql, ["secret"]} =
+             query()
+             |> Selecto.lateral_join(:inner, {:function, :lower, ["secret"]}, "t")
+             |> Selecto.select(["id"])
+             |> Selecto.to_sql()
+  end
 end

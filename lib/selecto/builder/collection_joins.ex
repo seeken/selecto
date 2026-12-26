@@ -11,6 +11,7 @@ defmodule Selecto.Builder.CollectionJoins do
   # collection's own, each with the limits of its association.
 
   alias Selecto.Builder.Association
+  alias Selecto.Builder.TableFilters
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.JoinRules
   alias Selecto.Schema.Join
@@ -188,7 +189,7 @@ defmodule Selecto.Builder.CollectionJoins do
 
         [
           hop.keyword,
-          value(hop.target, :source_table),
+          TableFilters.table(selecto, hop.target, value(hop.target, :source_table)),
           " ",
           joined_alias,
           " ON ",

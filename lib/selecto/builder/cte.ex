@@ -19,6 +19,7 @@ defmodule Selecto.Builder.CteSql do
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.DynamicJoin
   alias Selecto.SQL.Params
+  alias Selecto.Tenant.NestedRows
 
   @doc """
   Build WITH clause SQL from a list of CTE specifications.
@@ -163,7 +164,7 @@ defmodule Selecto.Builder.CteSql do
   # Generate SQL for individual CTE
   defp generate_cte_sql(%Spec{type: :normal} = spec) do
     # Execute the query builder to get the Selecto query
-    selecto_query = Selecto.ReadClock.builder(spec.query_builder)
+    selecto_query = spec.query_builder |> Selecto.ReadClock.builder() |> NestedRows.exact_groups()
     # Generate SQL from the Selecto query
     {sql_iodata, _aliases} = Sql.build_iodata(selecto_query, [])
     sql_iodata = rewrite_cte_root_alias(sql_iodata, spec.name)

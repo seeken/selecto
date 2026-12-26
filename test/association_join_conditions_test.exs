@@ -169,6 +169,23 @@ defmodule Selecto.AssociationJoinConditionsTest do
       assert Enum.any?(errors(through), &(&1.message =~ "not available on a through association"))
     end
 
+    test "hidden and internal fields are allowed, also when the configured domain is checked" do
+      for mark <- [:hidden, :internal],
+          path <- [
+            [:source, :columns, :code],
+            [:schemas, :prices, :columns, :code]
+          ] do
+        configured =
+          domain()
+          |> put_in(path ++ [mark], true)
+          |> Selecto.configure!(:mock_connection)
+
+        assert [] == errors(configured.domain)
+        assert {sql, _} = configured |> Selecto.select(["price.amount"]) |> Selecto.to_sql()
+        assert sql =~ "code"
+      end
+    end
+
     test "a nested schema association validates at its own path" do
       bad =
         put_in(

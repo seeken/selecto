@@ -91,7 +91,10 @@ defmodule Selecto.QueryTenantPairsTest do
 
     query =
       if nested["form"] in ["union", "intersect", "except"] do
-        query |> Selecto.select(item["select"]) |> nest(nested, world, item["host"], place)
+        query
+        |> Selecto.select(item["select"])
+        |> nest(nested, world, item["host"], place)
+        |> nest(item["beside"], world, item["host"], place)
       else
         shown =
           case nested do
@@ -113,6 +116,7 @@ defmodule Selecto.QueryTenantPairsTest do
 
         query
         |> nest(nested, world, item["host"], place)
+        |> nest(item["beside"], world, item["host"], place)
         |> Selecto.select(item["select"] ++ shown)
       end
 
@@ -156,6 +160,9 @@ defmodule Selecto.QueryTenantPairsTest do
     end
   end
 
+  # `beside` is one more query, after the nested one.
+  defp nest(query, nil, _world, _host, _place), do: query
+
   defp nest(query, %{"member" => name, "form" => "cte"}, _world, _host, _place),
     do: Selecto.with_cte(query, name)
 
@@ -163,9 +170,10 @@ defmodule Selecto.QueryTenantPairsTest do
     do: Selecto.with_lateral(query, name)
 
   defp nest(query, %{"form" => form} = nested, world, host, place) do
-    child = child(nested, world, host, place, form not in ["cte", "subquery"])
+    child = child(nested, world, host, place, form not in ["cte", "subquery", "recursive"])
     type = String.to_existing_atom(nested["type"] || "left")
     pairs = nested["on"] || %{}
+    name = nested["as"] || "nested"
 
     case form do
       "any" ->
@@ -183,20 +191,44 @@ defmodule Selecto.QueryTenantPairsTest do
       "cte" ->
         [{outer, inner}] = Map.to_list(pairs)
 
-        Selecto.with_cte(query, "nested", fn -> child end,
+        Selecto.with_cte(query, name, fn -> child end,
           columns: columns(nested),
           join: [type: type, owner_key: outer, related_key: inner, fields: :infer]
         )
 
+      # `step` has the fields of a recursive step with those of the row before it.
+      "recursive" ->
+        [{outer, inner}] = Map.to_list(pairs)
+        [{own, before}] = Map.to_list(nested["step"])
+
+        Selecto.with_recursive_cte(query, name,
+          base_query: fn -> child end,
+          recursive_query: fn _rows ->
+            nested
+            |> Map.take(["source", "select"])
+            |> child(world, host, place, false)
+            |> Selecto.join(String.to_atom(name),
+              source: name,
+              type: :inner,
+              owner_key: String.to_atom(own),
+              related_key: String.to_atom(before),
+              fields: %{before => %{type: :integer}}
+            )
+          end,
+          columns: columns(nested),
+          max_depth: 5,
+          join: [type: type, owner_key: outer, related_key: inner, fields: :infer]
+        )
+
       "subquery" ->
-        Selecto.join_subquery(query, :nested, child,
+        Selecto.join_subquery(query, String.to_atom(name), child,
           type: type,
           on: for({outer, inner} <- pairs, do: %{left: outer, right: inner})
         )
 
       "lateral" ->
         Selecto.with_lateral(query, child,
-          as: "nested",
+          as: name,
           # A lateral of a query is not crossed here.
           type: if(type == :cross, do: :left, else: type),
           preserve_projection_aliases: nested["total"] != nil

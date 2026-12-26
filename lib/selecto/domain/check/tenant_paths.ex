@@ -139,7 +139,7 @@ defmodule Selecto.Domain.Check.TenantPaths do
         do: paths,
         else: Enum.reject(paths, &(&1.code == :invalid_relationship_ownership))
 
-    disagreements ++ paths ++ foreign_keys ++ tenant_advice(domains)
+    disagreements ++ paths ++ foreign_keys ++ tenant_advice(domains) ++ unfiltered(tables)
   end
 
   defp order(%{id: :source}), do: {0, ""}
@@ -222,6 +222,28 @@ defmodule Selecto.Domain.Check.TenantPaths do
       end
 
     {learn(index, table.name, table.tenant, table.path), warnings}
+  end
+
+  # A join table takes the `required_filters` of no relation.
+  defp unfiltered(tables) do
+    filtered =
+      for %{spec: %{"required_filters" => [_ | _]}} = table <- tables,
+          reduce: %{},
+          do: (index -> learn(index, table.name, true, table.path))
+
+    for table <- tables,
+        {name, association} <- entries(table.spec["associations"]),
+        through = object(object(association)["through"]),
+        object(through["where"]) == %{},
+        [{true, relation} | _] <- [facts(filtered, name(through["table"]))] do
+      warning(
+        :join_table_unfiltered,
+        table.path ++ ["associations", name, "through"],
+        "The join table #{inspect(through["table"])} shows the rows that required_filters of " <>
+          "#{place(relation)} hide.",
+        "If those rows shall not count here either, state the condition in through.where."
+      )
+    end
   end
 
   # Reads go by the `tenant_field` of the table itself, so a foreign key that names another

@@ -132,6 +132,10 @@ defmodule Selecto.TenantStatementTest do
     Selecto.filter(outer, {:or, [{"id", {:gt, 0}} | conditions]})
   end
 
+  # EXISTS compares nothing here. The other ways pair the rows by `id`, whosever they are.
+  defp beside(:exists, rows), do: rows
+  defp beside(_kind, _rows), do: @refused
+
   defp only_id(query), do: put_in(query.set.selected, ["id"])
 
   defp answer(build) do
@@ -195,9 +199,13 @@ defmodule Selecto.TenantStatementTest do
         assert code.([bound(10), free()]) == @refused
         assert code.([free(), bound(10)]) == @refused
         assert code.([bound(10), bound(20)]) == @mismatch
-        assert code.([bound(10), bound(10)]) == :accepted
-        assert code.([bound(10)]) == :accepted
-        assert code.([free(), free()]) == :accepted
+
+        # A tenant's rows stand beside those of one tenant only.
+        accepted = if outer.domain.name == "Labels", do: :accepted, else: @refused
+        assert code.([bound(10), bound(10)]) == accepted
+        assert code.([bound(10)]) == accepted
+        assert code.([free()]) == accepted
+        assert code.([free(), Selecto.filter(free(), {"id", {:gt, 0}})]) == @refused
       end
     end
 
@@ -218,7 +226,8 @@ defmodule Selecto.TenantStatementTest do
         assert {kind, code(fn -> nest.(outer, [inner, free()]) end)} == {kind, @refused}
         assert {kind, code(fn -> nest.(outer, [free(), inner]) end)} == {kind, @refused}
         assert {kind, code(fn -> nest.(outer, [inner, bound(20)]) end)} == {kind, @mismatch}
-        assert {kind, code(fn -> nest.(outer, [inner, bound(10)]) end)} == {kind, :accepted}
+        accepted = if outer.domain.name == "Labels", do: :accepted, else: beside(kind, :accepted)
+        assert {kind, code(fn -> nest.(outer, [inner, bound(10)]) end)} == {kind, accepted}
       end
     end
 
@@ -260,7 +269,7 @@ defmodule Selecto.TenantStatementTest do
         operand = nest.(free(), [bound(10)])
 
         assert {kind, answer(fn -> Selecto.union(operand, labels(), all: true) end)} ==
-                 {kind, [1, 1, 2, 2, 3, 3, 4, 4]}
+                 {kind, beside(kind, [1, 1, 2, 2, 3, 3, 4, 4])}
 
         assert {kind, code(fn -> Selecto.union(operand, bound(10), all: true) end)} ==
                  {kind, :mixed_tenant_scopes}
@@ -441,9 +450,13 @@ defmodule Selecto.TenantStatementTest do
   end
 
   describe "accepted" do
-    test "one limited body leaves the outer root open" do
-      for {kind, nest} <- kinds(), {way, body} <- limited(), outer <- [free(), labels()] do
-        assert {kind, way, answer(fn -> nest.(outer, [body]) end)} == {kind, way, [1, 2, 3, 4]}
+    test "one limited body beside a table without a tenant" do
+      for {kind, nest} <- kinds(), {way, body} <- limited() do
+        assert {kind, way, answer(fn -> nest.(labels(), [body]) end)} == {kind, way, [1, 2, 3, 4]}
+
+        # Not beside rows of every tenant.
+        assert {kind, way, answer(fn -> nest.(free(), [body]) end)} ==
+                 {kind, way, beside(kind, [1, 2, 3, 4])}
       end
     end
 
@@ -457,16 +470,23 @@ defmodule Selecto.TenantStatementTest do
       end
     end
 
-    test "nothing is limited" do
+    test "nothing is limited, and no rows are paired" do
       for {kind, nest} <- kinds() do
-        assert {kind, answer(fn -> nest.(free(), [free(), free()]) end)} == {kind, [1, 2, 3, 4]}
+        assert {kind, answer(fn -> nest.(free(), [free(), free()]) end)} ==
+                 {kind, beside(kind, [1, 2, 3, 4])}
+
+        assert {kind, answer(fn -> nest.(free(), [labels(), labels()]) end)} ==
+                 {kind, [1, 2, 3, 4]}
       end
     end
 
     test "a relation without a tenant beside a limited body" do
       for {kind, nest} <- kinds() do
-        assert {kind, answer(fn -> nest.(free(), [bound(10), labels()]) end)} ==
+        assert {kind, answer(fn -> nest.(labels(), [bound(10), labels()]) end)} ==
                  {kind, [1, 2, 3, 4]}
+
+        assert {kind, answer(fn -> nest.(bound(10), [bound(10), labels()]) end)} ==
+                 {kind, [1, 2]}
       end
     end
 
@@ -474,8 +494,10 @@ defmodule Selecto.TenantStatementTest do
       named = Selecto.Tenant.host_filter(labels(), {"name", "l1"})
 
       for {kind, nest} <- kinds() do
-        assert {kind, answer(fn -> nest.(free(), [named, free()]) end)} == {kind, [1, 2, 3, 4]}
-        assert {kind, answer(fn -> nest.(free(), [named, bound(10)]) end)} == {kind, [1, 2, 3, 4]}
+        assert {kind, answer(fn -> nest.(labels(), [named, free()]) end)} == {kind, [1, 2, 3, 4]}
+
+        assert {kind, answer(fn -> nest.(labels(), [named, bound(10)]) end)} ==
+                 {kind, [1, 2, 3, 4]}
       end
     end
 
@@ -483,7 +505,11 @@ defmodule Selecto.TenantStatementTest do
       filtered = Selecto.filter(free(), {"tenant_id", 10})
 
       for {kind, nest} <- kinds() do
-        assert {kind, answer(fn -> nest.(free(), [filtered, free()]) end)} == {kind, [1, 2, 3, 4]}
+        assert {kind, answer(fn -> nest.(labels(), [filtered]) end)} == {kind, [1, 2, 3, 4]}
+
+        # They are not refused for the filter: rows of two tenants would be paired.
+        assert {kind, answer(fn -> nest.(labels(), [filtered, free()]) end)} ==
+                 {kind, beside(kind, [1, 2, 3, 4])}
       end
     end
 

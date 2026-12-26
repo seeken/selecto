@@ -1063,6 +1063,1849 @@
  },
  "cases": [
   {
+   "note": "rows of a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one looked-up row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "id": 5
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one looked-up row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "id": 5
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one looked-up row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "id": 5
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one looked-up row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "id": 5
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "every row of a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "all",
+    "op": "ne",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "every row of a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "all",
+    "op": "ne",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "whether a tenant's table has a row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     3
+    ],
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "whether a tenant's table has a row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     3
+    ],
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "rows of a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope",
+   "not_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "rows of a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope",
+   "not_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "rows of a tenant's table by key and tenant",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "maker_id": "id",
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     2
+    ],
+    [
+     3
+    ]
+   ],
+   "refused_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "rows of a tenant's table by key and tenant",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "maker_id": "id",
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     2
+    ],
+    [
+     3
+    ]
+   ],
+   "not_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ],
+   "not_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ],
+   "not_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind.id",
+    "select": [
+     "kind_id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table asked for a shared row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind.id",
+    "select": [
+     "kind_id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table asked for a shared row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind.id",
+    "select": [
+     "kind_id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table asked for a shared row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind.id",
+    "select": [
+     "kind_id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table asked for a shared row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table asked for a shared row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table asked for a shared row, and the tenant",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "kind.id": "kind_id",
+     "tenant_id": "tenant_id"
+    },
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "rows": [
+    [
+     2
+    ],
+    [
+     4
+    ]
+   ],
+   "refused_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row, and the tenant",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "kind.id": "kind_id",
+     "tenant_id": "tenant_id"
+    },
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "n": 66
+    }
+   },
+   "rows": [
+    [
+     2
+    ],
+    [
+     4
+    ]
+   ],
+   "not_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row, one tenant",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind.id",
+    "source": "makers",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row, one tenant",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind.id",
+    "source": "makers",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row, one tenant",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind.id",
+    "source": "makers",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row, one tenant",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind.id",
+    "source": "makers",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row, one tenant",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table asked for a shared row, one tenant",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a total for each shared row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "gt",
+    "field": "amount",
+    "source": "makers",
+    "total": [
+     "max",
+     "n"
+    ],
+    "on": {
+     "kind.id": "kind_id"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a total for each shared row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "gt",
+    "field": "amount",
+    "source": "makers",
+    "total": [
+     "max",
+     "n"
+    ],
+    "on": {
+     "kind.id": "kind_id"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a total for each shared row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "source": "makers",
+    "total": [
+     "max",
+     "n"
+    ],
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a total for each shared row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "source": "makers",
+    "total": [
+     "max",
+     "n"
+    ],
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a total for each shared row, one tenant",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "source": "makers",
+    "total": [
+     "max",
+     "n"
+    ],
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     77
+    ]
+   ]
+  },
+  {
+   "note": "a total for each shared row, one tenant",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "source": "makers",
+    "total": [
+     "max",
+     "n"
+    ],
+    "on": {
+     "kind.id": "kind_id"
+    },
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     77
+    ]
+   ]
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code",
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code",
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code",
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code",
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code",
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code",
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the tenant columns are compared",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "tenant_id",
+    "source": "makers",
+    "select": [
+     "tenant_id"
+    ],
+    "where": {
+     "n": 77
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ],
+   "refused_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "the tenant columns are compared",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "tenant_id",
+    "source": "makers",
+    "select": [
+     "tenant_id"
+    ],
+    "where": {
+     "n": 77
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ],
+   "refused_in": [
+    "elixir",
+    "go"
+   ]
+  },
+  {
+   "note": "the tenant columns are compared",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "tenant_id",
+    "source": "makers",
+    "select": [
+     "tenant_id"
+    ],
+    "where": {
+     "n": 77
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ],
+   "refused_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "the tenant columns are compared",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "tenant_id",
+    "source": "makers",
+    "select": [
+     "tenant_id"
+    ],
+    "where": {
+     "n": 77
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     3
+    ],
+    [
+     5
+    ]
+   ],
+   "refused_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "one tenant inside only",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    },
+    "host": "one"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant inside only",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    },
+    "host": "one"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant inside only",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    },
+    "host": "one"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant inside only",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "makers",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "X"
+    },
+    "host": "one"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a shared table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     4
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     4
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     4
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     4
+    ]
+   ]
+  },
+  {
+   "note": "a shared table has a row",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     3
+    ],
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a shared table has a row",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "exists",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     1
+    ],
+    [
+     2
+    ],
+    [
+     3
+    ],
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a total of a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "gt",
+    "field": "amount",
+    "source": "orders",
+    "total": [
+     "avg",
+     "amount"
+    ]
+   },
+   "rows": [
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a total of a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "gt",
+    "field": "amount",
+    "source": "orders",
+    "total": [
+     "avg",
+     "amount"
+    ]
+   },
+   "rows": [
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "a total of a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "all",
+    "op": "gt",
+    "field": "amount",
+    "source": "orders",
+    "total": [
+     "avg",
+     "amount"
+    ]
+   },
+   "rows": [
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a total of a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "all",
+    "op": "gt",
+    "field": "amount",
+    "source": "orders",
+    "total": [
+     "avg",
+     "amount"
+    ]
+   },
+   "rows": [
+    [
+     4
+    ],
+    [
+     5
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "a total for each tenant",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "gt",
+    "field": "amount",
+    "source": "orders",
+    "total": [
+     "avg",
+     "amount"
+    ],
+    "group": [
+     "tenant_id"
+    ]
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a total for each tenant",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "gt",
+    "field": "amount",
+    "source": "orders",
+    "total": [
+     "avg",
+     "amount"
+    ],
+    "group": [
+     "tenant_id"
+    ]
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
    "note": "a child by the key of its parent",
    "host": "two",
    "root": "orders",
@@ -1429,6 +3272,226 @@
      1
     ]
    ]
+  },
+  {
+   "note": "a shared table that asks a tenant's table",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "id",
+    "source": "orders",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "amount": 10
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "a shared table that asks a tenant's table",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "id",
+    "source": "orders",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "amount": 10
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "a shared table that asks a tenant's table",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "id",
+    "source": "orders",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "amount": 10
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "a shared table that asks a tenant's table",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "id",
+    "source": "orders",
+    "select": [
+     "kind_id"
+    ],
+    "where": {
+     "amount": 10
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table through a shared one",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "orders",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "amount": 10
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table through a shared one",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "orders",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "amount": 10
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table through a shared one",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "orders",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "amount": 10
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a tenant's table through a shared one",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "kind_id",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "orders",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "amount": 10
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
   },
   {
    "note": "a child by the key of its parent, one tenant",
@@ -2911,6 +4974,370 @@
    "code": "missing_tenant_scope"
   },
   {
+   "note": "the parent inside the nested query",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "the parent inside the nested query",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "the parent inside the nested query",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "the parent inside the nested query",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "the parent inside the nested query",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the parent inside the nested query",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "any",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the parent inside the nested query",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "the parent inside the nested query",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "in",
+    "op": "eq",
+    "field": "maker_id",
+    "source": "orders",
+    "select": [
+     "lines.id"
+    ]
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "joined by its key only",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "joined by its key only",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code"
+   },
+   "rows": [
+    [
+     1,
+     "S"
+    ],
+    [
+     2,
+     "S"
+    ],
+    [
+     3,
+     "T"
+    ],
+    [
+     4,
+     "S"
+    ],
+    [
+     5,
+     "T"
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code"
+   },
+   "rows": [
+    [
+     1,
+     "S"
+    ],
+    [
+     2,
+     "S"
+    ],
+    [
+     3,
+     "T"
+    ],
+    [
+     4,
+     "S"
+    ],
+    [
+     5,
+     "T"
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
    "note": "a child by the key of its parent",
    "host": "two",
    "root": "orders",
@@ -3199,6 +5626,210 @@
    ]
   },
   {
+   "note": "joined by its key only",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "joined by its key only",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code"
+   },
+   "rows": [
+    [
+     1,
+     "S"
+    ],
+    [
+     2,
+     "S"
+    ],
+    [
+     3,
+     "T"
+    ],
+    [
+     4,
+     "S"
+    ],
+    [
+     5,
+     "T"
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code"
+   },
+   "rows": [
+    [
+     1,
+     "S"
+    ],
+    [
+     2,
+     "S"
+    ],
+    [
+     3,
+     "T"
+    ],
+    [
+     4,
+     "S"
+    ],
+    [
+     5,
+     "T"
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
    "note": "a child by the key of its parent",
    "host": "two",
    "root": "orders",
@@ -3487,6 +6118,210 @@
    ]
   },
   {
+   "note": "joined by its key only",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "joined by its key only",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "maker_id": "id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code"
+   },
+   "rows": [
+    [
+     1,
+     "S"
+    ],
+    [
+     2,
+     "S"
+    ],
+    [
+     3,
+     "T"
+    ],
+    [
+     4,
+     "S"
+    ],
+    [
+     5,
+     "T"
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "kind_id": "id"
+    },
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "show": "code"
+   },
+   "rows": [
+    [
+     1,
+     "S"
+    ],
+    [
+     2,
+     "S"
+    ],
+    [
+     3,
+     "T"
+    ],
+    [
+     4,
+     "S"
+    ],
+    [
+     5,
+     "T"
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
    "note": "a child by the key of its parent",
    "host": "two",
    "root": "orders",
@@ -3772,6 +6607,868 @@
    ],
    "refused_in": [
     "go"
+   ]
+  },
+  {
+   "note": "joined by its key and the tenant",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "maker_id": "id",
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     66
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "joined by its key and the tenant",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "maker_id": "id",
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     66
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     null
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "joined by its key and the tenant",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "maker_id": "id",
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     66
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     null
+    ]
+   ],
+   "refused_in": [
+    "elixir"
+   ]
+  },
+  {
+   "note": "joined by its key and the tenant",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "on": {
+     "maker_id": "id",
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "id",
+     "tenant_id",
+     "n"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     66
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     null
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "one row for each tenant",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "tenant_id"
+    ],
+    "total": [
+     "max",
+     "n"
+    ],
+    "group": [
+     "tenant_id"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     77
+    ],
+    [
+     2,
+     66
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     66
+    ],
+    [
+     5,
+     77
+    ]
+   ]
+  },
+  {
+   "note": "one row for each tenant",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "tenant_id": "tenant_id"
+    },
+    "source": "makers",
+    "select": [
+     "tenant_id"
+    ],
+    "total": [
+     "max",
+     "n"
+    ],
+    "group": [
+     "tenant_id"
+    ],
+    "show": "n"
+   },
+   "rows": [
+    [
+     1,
+     77
+    ],
+    [
+     2,
+     66
+    ],
+    [
+     3,
+     77
+    ],
+    [
+     4,
+     66
+    ],
+    [
+     5,
+     77
+    ]
+   ],
+   "refused_in": [
+    "go"
+   ]
+  },
+  {
+   "note": "joined by nothing",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "source": "makers",
+    "select": [
+     "id",
+     "n"
+    ],
+    "where": {
+     "id": 5
+    },
+    "show": "n",
+    "type": "cross"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "joined by nothing",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "lateral",
+    "source": "makers",
+    "select": [
+     "id",
+     "n"
+    ],
+    "where": {
+     "id": 5
+    },
+    "show": "n",
+    "type": "cross"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of two tables",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of two tables",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of two tables with their tenants",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id",
+    "tenant_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id",
+     "tenant_id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     6,
+     "$1"
+    ],
+    [
+     7,
+     "$0"
+    ]
+   ]
+  },
+  {
+   "note": "rows of two tables with their tenants",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id",
+    "tenant_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id",
+     "tenant_id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     6,
+     "$1"
+    ],
+    [
+     7,
+     "$0"
+    ]
+   ]
+  },
+  {
+   "note": "rows of one table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "orders",
+    "where": {
+     "kind_id": 3
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of one table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "orders",
+    "where": {
+     "kind_id": 3
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     7
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     7
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "kinds",
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "select": [
+     "id"
+    ],
+    "source": "kinds",
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "note": "rows of two tables",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of two tables",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of two tables with their tenants",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id",
+    "tenant_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id",
+     "tenant_id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     null,
+     "$0"
+    ],
+    [
+     5,
+     "$0"
+    ],
+    [
+     7,
+     "$1"
+    ]
+   ]
+  },
+  {
+   "note": "rows of two tables with their tenants",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id",
+    "tenant_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id",
+     "tenant_id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     null,
+     "$0"
+    ],
+    [
+     5,
+     "$0"
+    ],
+    [
+     7,
+     "$1"
+    ]
+   ]
+  },
+  {
+   "note": "rows of one table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "orders",
+    "where": {
+     "kind_id": 3
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "rows of one table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "orders",
+    "where": {
+     "kind_id": 3
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "one tenant on both sides",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "kinds",
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     4
+    ]
+   ]
+  },
+  {
+   "note": "a shared table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "except",
+    "select": [
+     "id"
+    ],
+    "source": "kinds",
+    "where": {
+     "code": "S"
+    }
+   },
+   "rows": [
+    [
+     4
+    ]
+   ]
+  },
+  {
+   "note": "rows of two tables",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ],
+    [
+     6
+    ],
+    [
+     7
+    ]
+   ]
+  },
+  {
+   "note": "rows of two tables",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "select": [
+     "id"
+    ],
+    "source": "makers",
+    "where": {
+     "code": "X"
+    }
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ],
+    [
+     6
+    ],
+    [
+     7
+    ]
    ]
   },
   {
@@ -5725,6 +9422,1218 @@
     "go",
     "typescript"
    ]
+  },
+  {
+   "note": "a tenant's table beside a shared one",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table beside a shared one",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ]
+  },
+  {
+   "note": "two tenants' tables beside a shared one",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "code": "missing_tenant_scope",
+   "beside": {
+    "source": "makers",
+    "select": [
+     "kind_id",
+     "id"
+    ],
+    "on": {
+     "id": "kind_id"
+    },
+    "as": "made",
+    "form": "cte"
+   }
+  },
+  {
+   "note": "two tenants' tables beside a shared one",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "code": "missing_tenant_scope",
+   "beside": {
+    "source": "makers",
+    "select": [
+     "kind_id",
+     "id"
+    ],
+    "on": {
+     "id": "kind_id"
+    },
+    "as": "made",
+    "form": "cte"
+   }
+  },
+  {
+   "note": "two tenants' tables beside a shared one, one tenant",
+   "host": "one",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "select": [
+     "kind_id",
+     "id"
+    ],
+    "on": {
+     "id": "kind_id"
+    },
+    "as": "made",
+    "form": "cte"
+   }
+  },
+  {
+   "note": "a tenant's table and a shared one beside a shared one",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ],
+   "beside": {
+    "form": "cte",
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "on": {
+     "id": "id"
+    },
+    "as": "made"
+   }
+  },
+  {
+   "note": "a tenant's table and a shared one beside a shared one",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "cte",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ],
+   "beside": {
+    "form": "cte",
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "on": {
+     "id": "id"
+    },
+    "as": "made"
+   }
+  },
+  {
+   "note": "a tenant's table beside a shared one",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ]
+  },
+  {
+   "note": "a tenant's table beside a shared one",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ]
+  },
+  {
+   "note": "two tenants' tables beside a shared one",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "code": "missing_tenant_scope",
+   "beside": {
+    "source": "makers",
+    "select": [
+     "kind_id",
+     "id"
+    ],
+    "on": {
+     "id": "kind_id"
+    },
+    "as": "made",
+    "form": "subquery"
+   }
+  },
+  {
+   "note": "two tenants' tables beside a shared one",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "code": "missing_tenant_scope",
+   "beside": {
+    "source": "makers",
+    "select": [
+     "kind_id",
+     "id"
+    ],
+    "on": {
+     "id": "kind_id"
+    },
+    "as": "made",
+    "form": "subquery"
+   }
+  },
+  {
+   "note": "two tenants' tables beside a shared one, one tenant",
+   "host": "one",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "select": [
+     "kind_id",
+     "id"
+    ],
+    "on": {
+     "id": "kind_id"
+    },
+    "as": "made",
+    "form": "subquery"
+   }
+  },
+  {
+   "note": "a tenant's table and a shared one beside a shared one",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ],
+   "beside": {
+    "form": "subquery",
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "on": {
+     "id": "id"
+    },
+    "as": "made"
+   }
+  },
+  {
+   "note": "a tenant's table and a shared one beside a shared one",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "subquery",
+    "on": {
+     "id": "kind_id"
+    },
+    "source": "orders",
+    "select": [
+     "kind_id",
+     "amount"
+    ],
+    "show": "amount"
+   },
+   "rows": [
+    [
+     3,
+     10
+    ],
+    [
+     3,
+     20
+    ],
+    [
+     3,
+     40
+    ],
+    [
+     4,
+     30
+    ],
+    [
+     4,
+     50
+    ]
+   ],
+   "beside": {
+    "form": "subquery",
+    "source": "kinds",
+    "select": [
+     "id",
+     "code"
+    ],
+    "on": {
+     "id": "id"
+    },
+    "as": "made"
+   }
+  },
+  {
+   "note": "three operands",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ]
+   },
+   "code": "missing_tenant_scope",
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ],
+    "form": "except"
+   }
+  },
+  {
+   "note": "three operands",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ]
+   },
+   "code": "missing_tenant_scope",
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ],
+    "form": "except"
+   }
+  },
+  {
+   "note": "three operands",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ]
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ],
+    [
+     6
+    ],
+    [
+     7
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ],
+    "form": "union"
+   }
+  },
+  {
+   "note": "three operands",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ]
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ],
+    [
+     6
+    ],
+    [
+     7
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ],
+    "form": "union"
+   }
+  },
+  {
+   "note": "three operands with their tenants",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "maker_id",
+    "tenant_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id",
+     "tenant_id"
+    ]
+   },
+   "rows": [
+    [
+     null,
+     "$0"
+    ],
+    [
+     5,
+     "$0"
+    ],
+    [
+     7,
+     "$1"
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id",
+     "tenant_id"
+    ],
+    "form": "except"
+   }
+  },
+  {
+   "note": "three operands with their tenants",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "maker_id",
+    "tenant_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id",
+     "tenant_id"
+    ]
+   },
+   "rows": [
+    [
+     null,
+     "$0"
+    ],
+    [
+     5,
+     "$0"
+    ],
+    [
+     7,
+     "$1"
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id",
+     "tenant_id"
+    ],
+    "form": "except"
+   }
+  },
+  {
+   "note": "three operands, one tenant",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ]
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ],
+    "form": "except"
+   }
+  },
+  {
+   "note": "three operands, one tenant",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "maker_id"
+   ],
+   "nested": {
+    "form": "union",
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ]
+   },
+   "rows": [
+    [
+     null
+    ],
+    [
+     5
+    ]
+   ],
+   "beside": {
+    "source": "makers",
+    "where": {
+     "code": "X"
+    },
+    "select": [
+     "id"
+    ],
+    "form": "except"
+   }
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "intersect",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "except",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "shared rows chosen by a tenant's table",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "kind_id"
+   ],
+   "nested": {
+    "form": "except",
+    "source": "kinds",
+    "select": [
+     "id"
+    ],
+    "nested": {
+     "form": "any",
+     "op": "eq",
+     "field": "id",
+     "source": "makers",
+     "select": [
+      "kind_id"
+     ],
+     "where": {
+      "n": 66
+     }
+    }
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a step by a key only",
+   "host": "two",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "recursive",
+    "source": "orders",
+    "select": [
+     "id",
+     "kind_id"
+    ],
+    "where": {
+     "amount": 30
+    },
+    "on": {
+     "id": "id"
+    },
+    "step": {
+     "kind_id": "id"
+    },
+    "show": "kind_id"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a step by a key only",
+   "host": "none",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "recursive",
+    "source": "orders",
+    "select": [
+     "id",
+     "kind_id"
+    ],
+    "where": {
+     "amount": 30
+    },
+    "on": {
+     "id": "id"
+    },
+    "step": {
+     "kind_id": "id"
+    },
+    "show": "kind_id"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a step by a key only, one tenant",
+   "host": "one",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "recursive",
+    "source": "orders",
+    "select": [
+     "id",
+     "kind_id"
+    ],
+    "where": {
+     "amount": 30
+    },
+    "on": {
+     "id": "id"
+    },
+    "step": {
+     "kind_id": "id"
+    },
+    "show": "kind_id"
+   },
+   "rows": [
+    [
+     1,
+     3
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "a step by a key only, one tenant",
+   "host": "engine",
+   "root": "orders",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "recursive",
+    "source": "orders",
+    "select": [
+     "id",
+     "kind_id"
+    ],
+    "where": {
+     "amount": 30
+    },
+    "on": {
+     "id": "id"
+    },
+    "step": {
+     "kind_id": "id"
+    },
+    "show": "kind_id"
+   },
+   "rows": [
+    [
+     1,
+     3
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     5,
+     null
+    ]
+   ]
+  },
+  {
+   "note": "a step by a key only, beside a shared table",
+   "host": "two",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "recursive",
+    "source": "orders",
+    "select": [
+     "id",
+     "kind_id"
+    ],
+    "where": {
+     "amount": 30
+    },
+    "on": {
+     "id": "id"
+    },
+    "step": {
+     "kind_id": "id"
+    },
+    "show": "kind_id"
+   },
+   "code": "missing_tenant_scope"
+  },
+  {
+   "note": "a step by a key only, beside a shared table",
+   "host": "none",
+   "root": "kinds",
+   "select": [
+    "id"
+   ],
+   "nested": {
+    "form": "recursive",
+    "source": "orders",
+    "select": [
+     "id",
+     "kind_id"
+    ],
+    "where": {
+     "amount": 30
+    },
+    "on": {
+     "id": "id"
+    },
+    "step": {
+     "kind_id": "id"
+    },
+    "show": "kind_id"
+   },
+   "code": "missing_tenant_scope"
   }
  ]
 }

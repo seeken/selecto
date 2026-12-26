@@ -6,10 +6,12 @@ defmodule Selecto.Builder.SetOperations do
   using standard SQL set operations.
   """
 
+  alias Selecto.Builder.ExactCompare
   alias Selecto.Builder.Instant
   alias Selecto.Builder.Sql
   alias Selecto.Builder.TimeText
   alias Selecto.SQL.Params
+  alias Selecto.Tenant.NestedRows
 
   @doc """
   Build SQL for set operations in the query.
@@ -61,6 +63,10 @@ defmodule Selecto.Builder.SetOperations do
     {right_sql, right_params} =
       query_to_iodata_with_params(with_storage(spec.right_query, storage), opts)
 
+    tenants = tenants(spec)
+    left_sql = by_bytes(left_sql, spec.left_query, tenants)
+    right_sql = by_bytes(right_sql, spec.right_query, tenants)
+
     operation_sql = build_operation_sql(spec.operation, spec.options.all, spec.left_query.adapter)
 
     combined_sql =
@@ -83,6 +89,61 @@ defmodule Selecto.Builder.SetOperations do
     combined_params = left_params ++ right_params
 
     {combined_sql, combined_params}
+  end
+
+  # The positions of the tenants that a set operation compares, where the collation of the
+  # column could take two of them as one. Only UNION ALL keeps rows that are equal.
+  defp tenants(%{operation: :union, options: %{all: true}}), do: []
+
+  defp tenants(%{left_query: left, right_query: right}) do
+    first = first_operand(left)
+
+    for index <- NestedRows.compared_tenants(left, right),
+        column = first.set.selected |> Enum.at(index) |> field_name(),
+        mode = ExactCompare.column?(first, column),
+        mode != :bytes,
+        do: {index, mode}
+  end
+
+  defp first_operand(query) do
+    case latest(query) do
+      nil -> query
+      %{left_query: left} -> first_operand(left)
+    end
+  end
+
+  defp field_name({tag, selector, _name}) when tag in [:as, :field], do: field_name(selector)
+  defp field_name({:field, selector}), do: field_name(selector)
+
+  defp field_name(selector),
+    do: selector |> to_string() |> String.replace_prefix("selecto_root.", "")
+
+  defp by_bytes(sql, _query, []), do: sql
+
+  defp by_bytes(sql, query, tenants) do
+    selectors = Sql.output_selectors(query)
+    names = Enum.map(1..length(selectors), &time_column/1)
+
+    columns =
+      [names, selectors]
+      |> Enum.zip()
+      |> Enum.with_index(fn {name, selector}, index ->
+        value =
+          case List.keyfind(tenants, index, 0) do
+            {_index, mode} -> ExactCompare.exact_text(name, mode, query)
+            nil -> name
+          end
+
+        label =
+          Selecto.SqlName.name(query.adapter, to_string(output_name(query, selector) || name))
+
+        [value, " AS ", label]
+      end)
+
+    [
+      ["WITH selecto_set_tenants(", Enum.intersperse(names, ", "), ") AS (", sql, ") SELECT "],
+      [Enum.intersperse(columns, ", "), " FROM selecto_set_tenants"]
+    ]
   end
 
   # Times that the database keeps as text (Selecto.Builder.TimeText) are the same

@@ -97,7 +97,10 @@ defmodule Selecto.Domain.Compose do
     overlays
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {overlay, index}, {:ok, acc} ->
-      errors = if is_map(overlay), do: Shorthand.authoring_errors(overlay), else: []
+      errors =
+        if is_map(overlay),
+          do: Shorthand.authoring_errors(overlay) ++ filter_errors(overlay),
+          else: []
 
       cond do
         not is_map(overlay) ->
@@ -119,6 +122,31 @@ defmodule Selecto.Domain.Compose do
   end
 
   def domain_overlays(overlay), do: {:error, invalid_domain_overlay_diagnostics(overlay, nil)}
+
+  # Anything but a list in the place of `required_filters` would take filters away.
+  defp filter_errors(overlay, path \\ []) do
+    Enum.flat_map(overlay, fn {key, value} ->
+      path = path ++ [key]
+
+      cond do
+        filters?(own_path(path)) and not is_list(value) ->
+          [
+            %{
+              code: :invalid_domain_overlay,
+              message: "required_filters of an overlay must be a list",
+              path: path,
+              actual: MapHelpers.value_type(value)
+            }
+          ]
+
+        is_map(value) and not is_struct(value) ->
+          filter_errors(value, path)
+
+        true ->
+          []
+      end
+    end)
+  end
 
   def invalid_domain_overlay_diagnostics(overlay, index) do
     Diagnostics.new(
@@ -203,12 +231,27 @@ defmodule Selecto.Domain.Compose do
   def merge_nested_value(path, base, overlay), do: merge_leaf(path, base, overlay)
 
   # A list that withholds fields keeps the names it has, so that an overlay
-  # which names one more field reveals none that was withheld before.
+  # which names one more field reveals none that was withheld before. Nor does an
+  # overlay take a required filter away. The same holds in the domain of a nested write.
   defp merge_leaf(path, base, overlay) do
-    if is_nil(overlay) or not Redaction.list?(path),
-      do: overlay,
-      else: Redaction.union(base, overlay)
+    path = own_path(path)
+
+    if not is_nil(overlay) and (Redaction.list?(path) or filters?(path)),
+      do: Redaction.union(base, overlay),
+      else: overlay
   end
+
+  defp own_path(path) do
+    case Enum.find_index(path, &(&1 in [:domain, "domain"])) do
+      nil -> path
+      index -> Enum.drop(path, index + 1)
+    end
+  end
+
+  defp filters?([key]), do: key in [:required_filters, "required_filters"]
+  defp filters?([source, key]) when source in [:source, "source"], do: filters?([key])
+  defp filters?([schemas, _name, key]) when schemas in [:schemas, "schemas"], do: filters?([key])
+  defp filters?(_path), do: false
 
   def merge_registry_maps(base, overlay, path) do
     Enum.reduce(overlay, base, fn {overlay_key, overlay_value}, acc ->

@@ -591,7 +591,8 @@
         "source_kind": {"description": "'Optional source_kind is :table, :view, or :materialized_view'; describes the source but does not grant or revoke write authority.", "enum": ["table", "view", "materialized_view"]},
         "readonly": {"description": "'Optional readonly is boolean.' Only the explicit writes contract grants write authority; a root source.readonly true refuses every write and action, and on a related schema the flag is descriptive only.", "type": "boolean"},
         "tenant_field": {"description": "Tenant field of the relation. It limits reads and writes; required where a write setting names a tenant column for the same table. Used for tenant-aware joins and to derive foreign-key tenant guards (see writes.constraints.foreign_keys).", "$ref": "#/$defs/identifier"},
-        "redact_fields": {"description": "Fields of this relation redacted from results; overlays union into it.", "type": "array", "items": {"$ref": "#/$defs/identifier"}}
+        "redact_fields": {"description": "Fields of this relation redacted from results; overlays union into it.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "required_filters": {"description": "Conditions of the table itself. Wherever the domain reads or writes this relation, the rows that do not meet them count as deleted. They name columns of this relation only, or columns computed from them, and compare them with fixed values.", "type": "array", "items": {"$ref": "#/$defs/filterExpression"}}
       }
     },
     "column": {
@@ -612,8 +613,8 @@
         "behavior": {"description": "Analytical behavior of a numeric column.", "enum": ["flow", "stock", "ratio", "rate"]},
         "storage": {"description": "Only on a non-computed utc_datetime column: the database column is a time-zone-less timestamp holding UTC wall time. 'naive_utc is the only value.'", "const": "naive_utc"},
         "nullable": {"description": "Whether the column may hold null.", "type": "boolean"},
-        "hidden": {"description": "When true, callers of the API, Explorer and MCP cannot list or read the column.", "type": "boolean"},
-        "internal": {"description": "When true, callers of the API, Explorer and MCP cannot list, select, filter, sort or group by the column. The domain's own filters and computed columns may use it, and so may a query that the host builds; redact_fields withholds it from those too.", "type": "boolean"},
+        "hidden": {"description": "When true, withholds the column from every query like a redact_fields entry.", "type": "boolean"},
+        "internal": {"description": "When true, withholds the column from every query like a redact_fields entry. The domain's own filters and computed columns may use it. A computed column that is only internal is closed to callers of the API, Explorer and MCP, and open to a query that the host builds.", "type": "boolean"},
         "redacted": {"description": "When true, withholds the column from every query like a redact_fields entry.", "type": "boolean"},
         "computed": {"description": "Query-computed value: predicate boolean, value expression, or association aggregate.", "anyOf": [{"$ref": "#/$defs/computedPredicate"}, {"$ref": "#/$defs/computedExpression"}, {"$ref": "#/$defs/computedAssociationAggregate"}]},
         "capability": {"description": "Capability id reference; must exist in `capabilities`.", "$ref": "#/$defs/nonEmptyString"},

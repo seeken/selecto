@@ -762,7 +762,13 @@ defmodule SelectoUpdato.QueryEnforcement do
   defp normalize_comparator(_value), do: :error
 
   defp validate_fields(predicate, contract) do
-    declared = contract.source |> Core.relation_fields() |> MapSet.new()
+    columns = map_value(contract.source, :columns) || %{}
+
+    # A computed column has no name in the table that is written.
+    computed =
+      for {name, %{} = column} <- columns, map_value(column, :computed), do: Core.field_id(name)
+
+    declared = MapSet.new(Core.relation_fields(contract.source) -- computed)
 
     unknown =
       predicate

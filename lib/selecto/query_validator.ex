@@ -604,8 +604,10 @@ defmodule Selecto.QueryValidator do
   end
 
   # Text search over several fields.
-  defp validate_filter!(selecto, {fields, value}) when is_list(fields),
-    do: validate_operand!(selecto, value)
+  defp validate_filter!(selecto, {fields, value}) when is_list(fields) do
+    Enum.each(fields, &validate_field_reference!(selecto, &1))
+    validate_operand!(selecto, value)
+  end
 
   # A governed selector expression on the left side: `{date_trunc(...), {:gte, at}}`.
   defp validate_filter!(selecto, {expression, value})

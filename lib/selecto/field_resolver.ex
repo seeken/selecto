@@ -443,7 +443,7 @@ defmodule Selecto.FieldResolver do
   # Not a list of fields: the general path handles (or rejects) it as before.
   defp last_source_field(_fields, _field_name, _redact_fields, _found), do: nil
 
-  # Configuration has put the columns marked `redacted` in this list too.
+  # Configuration has put the columns marked `redacted`, `hidden` or `internal` in this list too.
   defp withheld_names(source),
     do: source |> Map.get(:redact_fields) |> List.wrap() |> Enum.map(&to_string/1)
 

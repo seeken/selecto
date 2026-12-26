@@ -1,7 +1,8 @@
 defmodule Selecto.Write.AssociationRows do
   @moduledoc false
 
-  # The rows that an association with a `where` or with `conditions` takes to one parent.
+  # The rows that an association with a `where`, with `conditions` or to a table that states
+  # filters of its own takes to one parent.
   # A write through that parent changes, deletes and leaves only such rows. The database
   # compares, as in a read of the association.
   #
@@ -13,9 +14,11 @@ defmodule Selecto.Write.AssociationRows do
   # these are the values that the write gives to the parent's fields; nil after it.
 
   alias Selecto.Builder.{Association, ExactCompare}
+  alias Selecto.Builder.TableFilters, as: FilteredTable
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.JoinConditions
+  alias Selecto.Domain.TableFilters
   alias Selecto.SQL.Params
   alias Selecto.SqlName
   alias Selecto.Write.{Command, Error}
@@ -36,8 +39,12 @@ defmodule Selecto.Write.AssociationRows do
     where = Core.map_value(association, :where) || %{}
     conditions = association |> Core.map_value(:conditions) |> JoinConditions.normalize()
 
+    # The filters of the relation that the association names, which the child's own domain
+    # need not state.
+    filtered = if TableFilters.of(target) != [], do: target
+
     cond do
-      where == %{} and conditions == [] ->
+      where == %{} and conditions == [] and is_nil(filtered) ->
         {:ok, nil}
 
       between?(association, target, child) ->
@@ -59,6 +66,7 @@ defmodule Selecto.Write.AssociationRows do
             where: where,
             conditions: conditions,
             pairs: pairs(association, source, child),
+            filtered: filtered,
             given: nil
           })
 
@@ -224,8 +232,13 @@ defmodule Selecto.Write.AssociationRows do
         )
       end)
 
+    filters =
+      if association.filtered,
+        do: [FilteredTable.condition(selecto, association.filtered, name.(association.child_key))],
+        else: []
+
     {where, params} =
-      where
+      (where ++ filters)
       |> Enum.map(&["(", &1, ")"])
       |> Enum.intersperse(" AND ")
       |> Params.finalize(adapter: adapter, offset: offset)
@@ -274,7 +287,9 @@ defmodule Selecto.Write.AssociationRows do
           [association.child_key | Enum.map(association.pairs, &elem(&1, 1))] ++
             Enum.map(association.conditions, & &1.right)
 
-    (where ++ parent) |> Enum.map(&to_string/1) |> Enum.uniq()
+    (where ++ parent ++ TableFilters.columns(association.filtered))
+    |> Enum.map(&to_string/1)
+    |> Enum.uniq()
   end
 
   @doc "Whether the check of a written row reads another one of the same table."

@@ -69,6 +69,8 @@ defmodule Selecto.Tenant.Nested do
 
   @frame {__MODULE__, :frame}
   @parts {__MODULE__, :parts}
+  @rows {__MODULE__, :rows}
+  @built {__MODULE__, :built}
   @tenant_codes [:missing_tenant_scope, :tenant_scope_mismatch]
 
   @doc """
@@ -125,10 +127,25 @@ defmodule Selecto.Tenant.Nested do
     with_frame(enter(around, query, declared?), fn ->
       check_subquery_joins!(query)
       result = builder.()
-      :ok = NestedRows.hold!(query, readers(Process.get(@frame).around))
+      around = readers(Process.get(@frame).around)
+      Process.put(@rows, [{query, around} | Process.get(@rows, [])])
       result
     end)
   end
+
+  @doc """
+  Keeps `query`, which the builder of a CTE or LATERAL gave to the statement being
+  compiled, for `built/1`, so that no check of the statement runs host code again.
+  """
+  @spec keep(query, term()) :: query when query: term()
+  def keep(query, key) do
+    if built = Process.get(@built), do: Process.put(@built, [{key, query} | built])
+    query
+  end
+
+  @doc "The queries that the statement being compiled built for `key`."
+  @spec built(term()) :: [term()]
+  def built(key), do: for({built, query} <- Process.get(@built, []), built === key, do: query)
 
   # The queries around the one being compiled, the nearest first.
   defp readers(%{query: %Selecto{} = query} = frame), do: [query | readers(frame.around)]
@@ -141,14 +158,20 @@ defmodule Selecto.Tenant.Nested do
 
   # A builder may run a statement of its own while this one is compiled.
   defp statement(kind, compile) do
-    around = Process.delete(@parts)
+    around = for key <- [@parts, @rows, @built], do: {key, Process.delete(key)}
+    Process.put(@built, [])
 
     try do
       result = compile.()
       check_statement!(Process.get(@parts, []), kind)
+      # Last, so that a query that is refused for its limits is refused for these.
+      for {query, readers} <- Enum.reverse(Process.get(@rows, [])),
+          do: :ok = NestedRows.hold!(query, readers)
+
       result
     after
-      if around, do: Process.put(@parts, around), else: Process.delete(@parts)
+      for {key, value} <- around,
+          do: if(value, do: Process.put(key, value), else: Process.delete(key))
     end
   end
 

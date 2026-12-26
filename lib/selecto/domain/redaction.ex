@@ -84,15 +84,15 @@ defmodule Selecto.Domain.Redaction do
   defp marked(domain) do
     case Core.map_value(domain, :columns) do
       columns when is_map(columns) ->
-        for {name, column} <- columns, is_map(column), withheld_mark?(column), do: name
+        for {name, column} <- columns,
+            is_map(column),
+            ContractExport.withheld_mark?(column),
+            do: name
 
       _columns ->
         []
     end
   end
-
-  defp withheld_mark?(column),
-    do: Enum.any?([:hidden, :internal, :redacted], &ContractExport.flag(column, &1, false))
 
   @doc "The names of both lists, each once."
   @spec union(term(), term()) :: [term()]
@@ -113,18 +113,20 @@ defmodule Selecto.Domain.Redaction do
   """
   @spec root_fields(term()) :: MapSet.t(String.t())
   def root_fields(domain) when is_map(domain) do
-    listed =
-      for name <- names(domain), name?(name), text = to_string(name), do: text
-
     own =
       for name <- ContractExport.redacted_fields(Core.map_value(domain, :source)),
           name?(name),
           do: to_string(name)
 
-    MapSet.new(listed ++ own)
+    MapSet.union(listed_root_fields(domain), MapSet.new(own))
   end
 
   def root_fields(_domain), do: MapSet.new()
+
+  @doc "The names that the domain's own list gives without a path, as text."
+  @spec listed_root_fields(map()) :: MapSet.t(String.t())
+  def listed_root_fields(domain),
+    do: for(name <- names(domain), name?(name), into: MapSet.new(), do: to_string(name))
 
   @doc """
   The names the domain's own list withholds on `path`, a list of associations

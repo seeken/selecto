@@ -13,6 +13,39 @@
   parent](docs/tenant_scope.md#rows-that-belong-to-a-parent).
 - Explorer now offers filters for joined columns by default. Set `filterable` to
   `false` to opt out. Hidden, internal and redacted joined columns have no filters.
+- Breaking, security: A query that the host writes inside another one (a CTE, a subquery
+  join, a lateral, `IN`, `ANY`, `ALL`, `EXISTS` or a part of a set operation) reads a
+  tenant's table only beside rows of the same tenant, also where the host lists several
+  tenants or binds none. Bind one tenant to both, or compare the tenant columns. Two
+  tenants' tables beside one shared table, a shared table that a tenant's table filters, an
+  intersection or a difference, and the step of a recursive query count too. Else it is
+  refused with `:missing_tenant_scope`. Before, a row could stand beside a row of another
+  tenant that had the same key, or decide whether it was shown. A total without groups, a
+  table that all tenants share and one query on a shared table stay free. A set operation
+  compares tenants by their bytes, so `a` and `A` stay two. See [The host's own
+  queries](docs/tenant_scope.md#the-hosts-own-queries).
+- Fixed: a tenant field, a `required_filters` entry or a limit of the host may be on a field
+  that `redact_fields` lists, on the root or through a join. Before, each read of such a domain
+  failed with "Field ... not found", or the domain was refused.
+- Fixed: a filter over several text fields, `{["title", "body"], {:text_search, "x"}}`, and
+  `Selecto.text_search_rank/3` refuse a redacted or unknown field with an `ArgumentError` when
+  they are called. Before, the filter failed later with an unclear error, and a rank failed when
+  the statement was built, or on some adapters reached the database.
+- Added: `required_filters` on `source` and on `schemas.<id>`. The relation reads its table
+  as if the other rows were deleted, in joins, `related_exists`, collections, counts, computed
+  columns, hierarchies, retargets, query members and set operations. Writes follow it: a new
+  reference to a hidden row is refused with `:cardinality_mismatch`, and nested rows are held
+  to the filter before and after. See "A table with filters of its own" in
+  `docs/domain_schema_v1.md`. Before, a JSON domain with the key was refused as unknown.
+- Security, breaking: an overlay of `Selecto.Domain.compose/2` adds to the `required_filters`
+  of the domain, its `source` and its schemas. Before, another list replaced them and nil
+  removed them, so an overlay could show rows that the base hides. Anything but a list is
+  refused with `:invalid_domain_overlay`.
+- Added: the domain check warns with `join_table_unfiltered` where a `through` without a
+  condition reads a table on which a relation has such a filter.
+- For adapters: the checks of `metadata.reference_conditions` have a new mode, `:hidden`. An
+  adapter that lists its kinds itself needs `{:insert, :hidden}`, `{:update, :hidden}` and
+  `{:upsert, :hidden}`; until then such a write is refused.
 - Breaking, security: A named query that the domain declares (a CTE or a lateral) is
   joined to a tenant's row only within that tenant where the host limits the query to
   several tenants, or leaves the member without a limit. The member must be limited to
@@ -81,6 +114,30 @@
   adds by the name of a table read or use a column that the domain withholds on that table:
   declare a computed column for it, or use a domain that does not withhold it. A table that the
   domain does not describe is read as before.
+- Breaking: `hidden: true` and `internal: true` on a column of the source or of a schema withhold
+  it from every query, as `redacted: true` does. Before, the interfaces left the field out and a
+  host's own query could still read it. Declare a computed column to show or compare its value;
+  `internal: true` on a computed column still closes it to the interfaces only. `filterable: true`
+  no longer opens an `internal` column to filters, also in `Selecto.Domain.query_contract/1`,
+  which now closes a field that the domain withholds in any way to every use.
+- Security, breaking: a table function of `Selecto.lateral_join/5` (`:unnest`, `:json_each`,
+  `:json_tree`, `:json_table`) checks a column that is named without a path. Before,
+  `{:unnest, "secret_tags"}` read a withheld column of the root. A name that the root does
+  not have is refused.
+- Breaking: a named unnest in `query_members` whose array the domain withholds refuses the
+  domain. Before, its use was refused.
+- Breaking: a CTE or lateral in `query_members` that is written as data and selects a withheld
+  column of its relation, or computes with one, refuses the domain when it loads. A column that
+  the domain withholds on one path to the relation (`redact_fields: ["buyer.email"]`, or a mark on
+  that name in `columns`) counts too: such a query names no path. Before, only its
+  use was refused. `Selecto.Domain.drop_withheld_lookups/1` drops such a query from a narrowed
+  domain. Its filters, groups, orders and correlations may use one; before, they could not. The
+  key of a CTE's join has to be selected, so it cannot be a withheld column: a domain that has
+  one is refused when it loads.
+- Breaking, security: `identity_mappings` and `nested_outcomes`, in the metadata of a nested
+  write, leave out the identity fields that the domain of the child withholds. Before, they told
+  the stored values. The entries stay, with their `client_identity`. Do not withhold a key that
+  the client needs to find its new row.
 - Fixed: a function that a JSON domain declares works as one declared in Elixir. Before, its
   kind, types and call sites stayed text and its calls were refused. An unknown key, type,
   source or call site, and an unsafe `sql_name`, also in an overload, refuse the domain.

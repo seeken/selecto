@@ -343,16 +343,41 @@ defmodule Selecto.TenantRuleTest do
     {:undeclared, {:filter, {"tenant_id", 1}}, :renamed, nil, :ok, :ok}
   ]
 
+  # The limits agree, but neither holds the rows to a single tenant: they may not be
+  # compared by `id`. EXISTS and a CTE that nothing joins compare no rows, nor does UNION.
+  @unpaired [
+    {:one, {:filter, {"tenant_id", 1}}, :renamed, nil},
+    {:one, [{"tenant_id", {:in, [1, 2]}}], :renamed, 1},
+    {:one, [{"tenant_id", {:in, [1, 2]}}], :renamed, [{"org_id", {:in, [2, 1]}}]},
+    {:written, nil, :one, nil},
+    {:two, [{"parent_id", 10}], :named, [{"parent_id", 10}]}
+  ]
+
   for {{outer, outer_limit, inner, inner_limit, nested, combined}, line} <-
         Enum.with_index(@rule, 1) do
     test "rule #{line}: #{outer} #{inspect(outer_limit)} around #{inner} #{inspect(inner_limit)}" do
       outer = unquote(outer) |> table() |> limit(unquote(Macro.escape(outer_limit)))
       inner = unquote(inner) |> table() |> limit(unquote(Macro.escape(inner_limit)))
 
-      assert Enum.uniq(nested(outer, inner)) == [unquote(nested)]
-
       expected = if unquote(combined) == :ok, do: :ok, else: :mixed_tenant_scopes
-      assert Enum.uniq(combined(outer, inner)) == [expected]
+      unpaired? = unquote(Macro.escape({outer, outer_limit, inner, inner_limit})) in @unpaired
+
+      refused = fn answer, form ->
+        if unpaired? and answer == :ok and form not in [:exists, :cte, :union],
+          do: @missing,
+          else: answer
+      end
+
+      assert nested(outer, inner) ==
+               for({kind, _nest} <- kinds(), do: refused.(unquote(nested), kind))
+
+      assert combined(outer, inner) ==
+               for(
+                 operation <- [:union, :intersect, :except],
+                 _order <- 1..2,
+                 do: refused.(expected, operation)
+               )
+
       assert Enum.uniq(chained(outer, inner)) == [expected]
     end
   end
@@ -521,7 +546,12 @@ defmodule Selecto.TenantRuleTest do
         outer = Tenant.require_tenant_filter(table(:one, reads: [:renamed]), filter),
         {id, allowed?} <- [{nil, false}, {2, false}, {1, is_binary(elem(filter, 0))}] do
       inner = limit(table(:renamed), id)
-      assert Enum.all?(nested(outer, inner), &(&1 == :ok)) == allowed?
+
+      # It says nothing about the rows of the table itself, which may be of any tenant.
+      for {kind, answer} <- Enum.zip(Keyword.keys(kinds()), nested(outer, inner)) do
+        assert {kind, answer == :ok} == {kind, allowed? and kind in [:exists, :cte]}
+      end
+
       refute :ok in combined(table(:renamed), outer)
     end
   end

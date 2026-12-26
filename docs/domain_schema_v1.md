@@ -538,8 +538,9 @@ adapter type mapping, and companion-package integrations.
 A field is withheld from every query in one of two places:
 
 - In its relation: `redact_fields` of the `source` or of a schema, or
-  `redacted: true` on the column. The field is withheld on every path that
-  reaches the relation.
+  `hidden`, `internal` or `redacted: true` on the column. The field is withheld on
+  every path that reaches the relation, from the host's own queries too. Only
+  `internal` on a [computed column](#predicate-computed-boolean-fields) leaves it to them.
 - By path: the domain's own `redact_fields`, with a root field or a joined field
   as its full association path. `hidden`, `internal` or `redacted: true` on that name
   in the domain's own `columns` says the same:
@@ -550,8 +551,8 @@ A field is withheld from every query in one of two places:
 A path also withholds the same join where a `through` list is written out
 (`lines.item.label` for `items.label`). A retargeted query, a
 related-row filter and a collection read a field on the path that leads to it. A
-query member reads a schema by its id, on no path, so only the relation's own
-list applies to it.
+query member reads a schema by its id, on no path, so a field that is withheld on any
+path to that schema is withheld from it.
 
 A lookup must not name a withheld field, since it hands back the field's values or
 tells which row has them. `Selecto.configure/3` refuses a domain, also under
@@ -563,6 +564,15 @@ Fields of another domain are checked where this one describes it: by its own nam
 or as a schema with that key or table. A host that withholds more fields for one
 role or request calls `Selecto.Domain.drop_withheld_lookups/1` on the narrowed
 domain, and the reader loses those lookups instead of the domain.
+
+A named CTE or lateral that is written as data may not select a field that its relation
+withholds, or that the domain withholds on a path to it, nor compute with one. A named
+unnest may not take such an array apart. `Selecto.configure/3` refuses the domain, also
+under `validate: false`, and `drop_withheld_lookups/1` drops such a query. Its filters,
+groups, orders and correlations are the domain's own and may use one. The key of a CTE's
+join has to be selected, and a query that uses the CTE can read all that it selects, so
+the key cannot be a withheld field.
+A CTE or lateral that a function builds is refused when a query uses it.
 
 A computed or custom column that reads a withheld column stays a field, which is
 how a masked value is published, and so does an `association_aggregate` over one
@@ -615,16 +625,82 @@ The errors have the code `:invalid_domain` and the reason `:invalid_path_alias`,
 They are raised whatever `validate:` says. An overlay may add an alias
 (`defpath_alias` in the overlay DSL); the check covers the merged domain.
 
+### A table with filters of its own
+
+A relation may leave rows of its table out, wherever the domain reads or writes it:
+
+```elixir
+schemas: %{
+  customers: %{
+    source_table: "customers",
+    primary_key: :id,
+    tenant_field: :tenant_id,
+    required_filters: [{"state", "active"}]
+    # fields, columns and associations as usual
+  }
+}
+```
+
+The relation then reads its own copy of the table, from which the rows outside the filter
+were deleted. A request answers the same as it would on such a copy, whatever the join. No
+caller can lift the filter.
+
+| Where the table is read | What happens |
+| --- | --- |
+| LEFT join | An order with a hidden customer stays, and its customer is empty. `{"customer.id", nil}` is true for it. |
+| INNER join | The order goes too. |
+| RIGHT and FULL join | The table is limited before the join, the root's too. The domain's own `required_filters` choose among the joined rows instead. |
+| `related_exists`, collections, counts, sums, computed columns | Hidden rows do not count, so a negated `related_exists` is true if all of them are hidden. |
+| Hierarchy | The walk ends at a hidden row. |
+| Retarget, query member, set operation | The filter holds for the new root. |
+
+- The filter belongs to the place that states it. On `source` it holds for the root. Another
+  schema on the same table keeps its own, so `customers` and `all_customers` can stand side
+  by side.
+- A join table (`through`) takes the filter of no relation. State a condition in its `where`.
+  [The domain check](domain_check.md#tenant-paths-and-unknown-keys) names the join tables
+  where that may be missing.
+- `Selecto.join/3` with `:source` only names a table. If a relation of the domain states
+  filters for it, the query is refused with `:unsupported_feature`. Use an association.
+- It has the form of the domain's own `required_filters`, but names only columns of its own
+  table, or columns computed from them, and compares them with fixed values. A hidden column
+  is allowed. A joined field, `related_exists`, a context value, an unknown column or an
+  unknown operator refuses the domain with `:invalid_required_filter`.
+- NULL meets no comparison. An empty list limits nothing.
+- An overlay can add filters to a relation, not take one away.
+- It is not for the tenant. Declare that with `tenant_field`.
+- The order's own `customer_id` still shows the number of a hidden customer.
+- The SQLite adapter refuses `text_search_rank/3` where the `source` or the domain has
+  `required_filters`, or `require_tenant_filter/2,3` was called before, since BM25 counts the
+  rows of the whole table. It does not look at `host_filter/2` or the scope of a lookup. A query on such a table cannot name SQLite's
+  `rowid`, unless a column has that name.
+
+A write treats the hidden rows as rows that do not exist:
+
+- On `source` the filters are required conditions of the root: they choose the rows of an
+  update or delete, an insert and an updated row must meet them, `may_leave` can let an
+  updated row go, and an upsert is refused.
+- A new reference to a hidden row is refused with `:cardinality_mismatch`. This holds for
+  every to-one association on the assigned key, also beside a declared foreign key. A
+  reference that the row already stores does not hinder a write that leaves it alone. A
+  nested domain checks only the references that its own associations declare.
+- Nested rows are held to the filter of the relation that the association names, before the
+  write and after it. A sync leaves hidden rows alone. A nested upsert inserts a row that
+  the filter shows or updates one that it shows, and is refused otherwise.
+- If a row is deleted, the foreign keys of the database decide what becomes of hidden rows
+  below it.
+
 ### Self-joins
 
 A domain may join its own table again through an association, such as an
 employee's manager. The joined schema is a separate definition with its own
-rules. The domain's `required_filters` limit the root table only; they are not
-carried over to the second visit. The tenant limit always holds on both visits,
+rules. The `required_filters` of the domain, or of its `source`, limit the root table
+only; they are not carried over to the second visit. The tenant limit always holds on both visits,
 and both `source` and the joined schema must declare the same `tenant_field`.
 
 If the second visit needs the same condition as a root required filter, repeat
-it on the association with `where`. That condition stands in the join's `ON`
+it on the joined schema, as [its own `required_filters`](#a-table-with-filters-of-its-own),
+or on the association with `where`. That condition stands in the join's `ON`
 clause alongside the key and tenant checks.
 
 ```elixir
@@ -2534,6 +2610,8 @@ Composition semantics are deterministic:
 - `redact_fields` of the domain, and `redact_fields` and `hidden_fields` of its
   `source` and of each schema, are unioned. An overlay can add a name to them and
   not leave one out.
+- `required_filters` of the domain, of its `source` and of each schema are unioned too.
+  An overlay can add a filter and take none away. Anything but a list is refused.
 - `extensions` are appended uniquely.
 - other lists and scalar values are replaced by later overlays.
 - governance/reference registry collisions, such as `choice_sources` or
@@ -2627,7 +2705,9 @@ predicates; boolean, UUID, and enum fields use equality, membership, and null
 predicates. The default aggregate set for an aggregatable field is `count`,
 `count_distinct`, `sum`, `avg`, `min`, and `max`.
 
-Column metadata may override these values with canonical boolean keys and exact
+A field that the domain [withholds](#withheld-fields), or that is marked `internal`, is
+closed to every use, whatever its other settings say. Column metadata may override the
+values of any other field with canonical boolean keys and exact
 lists. `operators` is accepted as an input spelling for `comparators`, and
 `aggregates` for `aggregate_functions`; projected output always uses the
 canonical names above. Filter summaries likewise include their resolved field,

@@ -146,7 +146,9 @@ defmodule Selecto.Domain.JsonRuntime do
 
   defp relationship(value), do: value
 
-  defp relation(value) when is_map(value) do
+  @doc false
+  # A relation in the spelling of an Elixir domain.
+  def relation(value) when is_map(value) do
     Map.new(value, fn
       {"columns", columns} -> {:columns, identifiers(columns, &metadata/1)}
       {"associations", associations} -> {:associations, identifiers(associations, &metadata/1)}
@@ -154,7 +156,7 @@ defmodule Selecto.Domain.JsonRuntime do
     end)
   end
 
-  defp relation(value), do: value
+  def relation(value), do: value
 
   defp schema(value) when is_map(value),
     do: value |> relation() |> Map.put_new(:redact_fields, [])

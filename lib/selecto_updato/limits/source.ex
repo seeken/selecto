@@ -4,6 +4,7 @@ defmodule SelectoUpdato.Limits.Source do
   # that guard it. Nothing else does.
 
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.TableFilters
   alias Selecto.Domain.WriteScope
   alias SelectoUpdato.{Limits, QueryEnforcement}
   alias SelectoUpdato.Limits.{Graph, Limit}
@@ -49,7 +50,7 @@ defmodule SelectoUpdato.Limits.Source do
       entries: Enum.uniq(reached ++ beside),
       # The write may be built from another domain with the same name.
       kept_fields:
-        kept_fields(domain_limits(selecto), value(selecto.domain, :source), Enum.concat(host))
+        kept_fields(row_limits(selecto), value(selecto.domain, :source), Enum.concat(host))
     }
   end
 
@@ -57,7 +58,7 @@ defmodule SelectoUpdato.Limits.Source do
     [
       tenant: Selecto.Tenant.engine_filters(selecto),
       tenant_filter: tenant_required(selecto),
-      domain: List.wrap(value(selecto.domain, :required_filters)),
+      domain: TableFilters.root(selecto.domain),
       host_required: host_required(selecto),
       host_filter: host_filters(selecto),
       command: if(scope == true, do: own_filters(selecto) -- host_filters(selecto), else: []),
@@ -88,7 +89,7 @@ defmodule SelectoUpdato.Limits.Source do
   @spec engine(Selecto.t(), map() | nil) :: Limits.t()
   def engine(%Selecto{} = selecto, domain) do
     source = value(domain, :source)
-    limits = domain_limits(selecto)
+    limits = row_limits(selecto)
     required = tenant_required(selecto)
     host = host_required(selecto) ++ host_filters(selecto)
 
@@ -98,7 +99,7 @@ defmodule SelectoUpdato.Limits.Source do
 
     sources = [
       tenant_filter: required,
-      engine_domain: on_relation(limits, source) -- List.wrap(value(domain, :required_filters)),
+      engine_domain: on_relation(limits, source) -- TableFilters.root(domain),
       host_required: own,
       host_filter: host_filters(selecto)
     ]
@@ -147,7 +148,10 @@ defmodule SelectoUpdato.Limits.Source do
   """
   @spec caller_filters(Selecto.t()) :: [Selecto.Types.filter()]
   def caller_filters(selecto) do
-    host = Selecto.required_filters(selecto) ++ host_filters(selecto)
+    host =
+      TableFilters.root(selecto.domain) ++
+        Selecto.required_filters(selecto) ++ host_filters(selecto)
+
     selecto |> own_filters() |> Enum.uniq() |> Enum.reject(&(&1 in host))
   end
 
@@ -193,6 +197,14 @@ defmodule SelectoUpdato.Limits.Source do
   defp domain_limits(%Selecto{domain: domain}) do
     {relation_key(value(domain, :source)), List.wrap(value(domain, :required_filters)),
      WriteScope.may_leave(domain)}
+  end
+
+  # The same with the filters of the domain's own table, which limit its rows but none of
+  # a nested write.
+  @spec row_limits(Selecto.t()) :: domain_limits()
+  defp row_limits(%Selecto{domain: domain} = selecto) do
+    {relation, _filters, may_leave} = domain_limits(selecto)
+    {relation, TableFilters.root(domain), may_leave}
   end
 
   # The fields that the engine's conditions bind after an update of the same

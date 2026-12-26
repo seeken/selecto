@@ -38,7 +38,7 @@ tenant, but it joins shared tables only: `lookup/5` refuses with
 `tenant_field`. See `Selecto.Tenant.tenant_boundary/2`.
 
 A definition cannot return or search a field that the target withholds with
-`redact_fields` or `redacted: true`: `lookup/5` returns, and `plan/5` raises, a
+`redact_fields`, `hidden`, `internal` or `redacted: true`: `lookup/5` returns, and `plan/5` raises, a
 `Selecto.Error` with the code `:invalid_co_domain`. The same holds for a field
 that the target does not have.
 
@@ -89,8 +89,8 @@ column in both `source.fields` and `source.columns`, together with all reference
 root columns. The computed-predicate AST is distinct from the authored action
 precondition grammar; do not copy one grammar into the other.
 
-`internal: true` closes the column to callers of the API, Explorer and MCP, not to
-queries that the host builds. It does not decide who may run an action. The local
+On a computed column, `internal: true` closes it to callers of the API, Explorer and MCP,
+not to queries that the host builds. It does not decide who may run an action. The local
 `selecto_components` detail table preselects eligibility data and filters IDs
 per action. Missing/false eligibility cannot enable selection. The host must
 still enforce action `preconditions`, tenant scope, capability decisions, and

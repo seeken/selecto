@@ -107,7 +107,8 @@ defmodule Selecto.Write.Graph.Materializer do
 
   Adapters call this after every node has executed, while the complete
   `{node_id, row_id}` result index is still available. The metadata contains no
-  adapter-specific values and is safe to expose in the portable `Result`.
+  adapter-specific values and is safe to expose in the portable `Result`. It leaves out
+  the identity fields that the child's domain hides (`:hidden_identity` of the node).
   """
   @spec outcome_metadata(Graph.t(), map()) :: map()
   def outcome_metadata(%Graph{} = graph, results) when is_map(results) do
@@ -330,7 +331,11 @@ defmodule Selecto.Write.Graph.Materializer do
       operation: Map.get(row.metadata, :semantic_operation, result_operation(result)),
       affected_rows: result_affected_rows(result),
       client_identity: Map.get(row.metadata, :client_identity),
-      identity: result_identity(result, node.identity_fields)
+      identity:
+        result_identity(
+          result,
+          node.identity_fields -- Map.get(node.metadata || %{}, :hidden_identity, [])
+        )
     }
   end
 

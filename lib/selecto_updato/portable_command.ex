@@ -6,6 +6,7 @@ defmodule SelectoUpdato.PortableCommand do
   alias Selecto.Domain
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Redaction
+  alias Selecto.Domain.TableFilters
   alias Selecto.Domain.Values, as: DomainValues
   alias Selecto.Domain.WriteContract
   alias Selecto.SqlName
@@ -3901,11 +3902,14 @@ defmodule SelectoUpdato.PortableCommand do
       end
     end)
     |> case do
-      {:ok, []} ->
-        {:ok, command}
-
       {:ok, checks} ->
-        metadata = Map.put(command.metadata, :reference_conditions, Enum.reverse(checks))
+        checks = Enum.reverse(checks) ++ hidden_references(command, operation, contract, opts)
+
+        metadata =
+          if checks == [],
+            do: command.metadata,
+            else: Map.put(command.metadata, :reference_conditions, checks)
+
         {:ok, %{command | metadata: metadata}}
 
       error ->
@@ -3915,6 +3919,58 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp put_reference_conditions(command, _operation, _contract, _context, _opts),
     do: {:ok, command}
+
+  # Each new key of a to-one association to a table that states filters of its own: it may
+  # not name a row that they leave out.
+  defp hidden_references(command, operation, contract, opts) do
+    schemas = domain_schemas(operation.domain)
+    root = reference_root(operation, contract)
+    from_above = if command.operation == :update, do: [], else: parent_key(opts)
+
+    given =
+      from_above ++
+        for(
+          %{field: field, value: value} <- command.assignments,
+          value != {:literal, nil},
+          do: field_id(field)
+        )
+
+    for {_name, association} <-
+          Enum.sort_by(associations(contract.source), &to_string(elem(&1, 0))),
+        is_map(association),
+        owner_key = Core.map_value(association, :owner_key),
+        related_key = Core.map_value(association, :related_key),
+        field_name?(owner_key) and field_name?(related_key),
+        field_id(owner_key) in given,
+        is_nil(Core.map_value(association, :through)),
+        target = association_target(schemas, Core.map_value(association, :queryable)),
+        TableFilters.of(target) != [],
+        association_cardinality(association, target, related_key, false) == :one do
+      reference = %{
+        relation: to_string(target_relation(target, root)),
+        target_field: field_id(related_key),
+        target: target
+      }
+
+      named =
+        condition_target({association, reference, join_conditions(association)}, contract, nil)
+
+      %{
+        mode: :hidden,
+        field: field_id(owner_key),
+        own_key?: false,
+        foreign_key?: false,
+        associations: [Map.put(named, :filtered, target)]
+      }
+    end
+  end
+
+  defp associations(source) do
+    case Core.map_value(source, :associations) do
+      %{} = associations -> associations
+      _none -> %{}
+    end
+  end
 
   # The keys whose row the write names. A new row below a parent takes its key from there.
   # A declared foreign key may be given a value of its own: its guard asks for a row of its

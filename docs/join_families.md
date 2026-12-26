@@ -36,8 +36,8 @@ or `full`; the adapter must support the join.
 A `star_dimension` adds `<id>_display` (the `display_field` value) and an
 `<id>_facet` filter. `display_field` defaults to `:name` and must be a target
 field; `dimension_key`, when given, must equal the association's owner key.
-Where the target withholds the `display_field` (`redact_fields` or
-`redacted: true`), neither is added. The same holds for the names that a
+Where the target withholds the `display_field` (`redact_fields`,
+`hidden`, `internal` or `redacted: true`), neither is added. The same holds for the names that a
 tagging join and a hierarchy add (below).
 A star dimension takes an `alias` like any other join, and pairs tenants like
 any other association.

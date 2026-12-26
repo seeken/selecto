@@ -62,6 +62,7 @@ show the rows of one tenant to another.
 | --- | --- |
 | `possible_tenant_field` | A column looks like a tenant column. Declare it or mark the table as shared. |
 | `shared_to_tenant` | A table that all tenants share leads to a tenant's table, by an association, its join table (`through.table`) or a CTE, lateral or subquery of `query_members`. |
+| `join_table_unfiltered` | A `through` without `where` reads a table on which a relation has `required_filters`. They do not hold for the join table: state the condition in `through.where` if it should. |
 | `foreign_key_tenant_scope_undeclared` | No schema describes a join table, or its definitions disagree about the tenant column. |
 | `invalid_tenant_field` | Two definitions of one table disagree about its tenant column, or a foreign key names a tenant column that the table does not declare, or calls the table of the tenants itself shared. |
 | `invalid_relationship_ownership` | A table is called owned where it cannot be, or belongs to its parent on one path and is shared on another. |

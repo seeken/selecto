@@ -196,19 +196,7 @@ defmodule Selecto.Advanced.LateralJoin do
   end
 
   # Extract correlation references from table functions
-  defp extract_correlation_refs({:unnest, column_ref}) do
-    case column_ref do
-      column when is_binary(column) ->
-        if String.contains?(column, ".") do
-          [column]
-        else
-          []
-        end
-
-      _ ->
-        []
-    end
-  end
+  defp extract_correlation_refs({:unnest, column_ref}), do: column_refs(column_ref)
 
   defp extract_correlation_refs({:function, _func_name, args}) do
     args
@@ -220,16 +208,20 @@ defmodule Selecto.Advanced.LateralJoin do
     |> Enum.flat_map(&extract_refs_from_arg/1)
   end
 
-  defp extract_correlation_refs({:json_table, source_ref, _path, _columns}) do
-    extract_refs_from_arg(source_ref)
-  end
+  defp extract_correlation_refs({:json_table, source_ref, _path, _columns}),
+    do: column_refs(source_ref)
 
   defp extract_correlation_refs({function_name, source_ref, _path})
-       when function_name in [:json_each, :json_tree] do
-    extract_refs_from_arg(source_ref)
-  end
+       when function_name in [:json_each, :json_tree],
+       do: column_refs(source_ref)
 
   defp extract_correlation_refs(_), do: []
+
+  # What these functions take apart is always a column, also as a name without a path.
+  defp column_refs(name) when is_binary(name) or (is_atom(name) and not is_nil(name)),
+    do: [to_string(name)]
+
+  defp column_refs(source), do: extract_refs_from_arg(source)
 
   # Extract correlation references from function arguments
   defp extract_refs_from_arg({:ref, field}), do: [field]

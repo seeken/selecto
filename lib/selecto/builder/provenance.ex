@@ -190,8 +190,28 @@ defmodule Selecto.Builder.Provenance do
   wrote it, so it may read the columns the domain withholds from a query, which
   `Selecto.configure/3` keeps at `config.withheld`.
   """
-  def declared_body(%{config: %{withheld: %{} = withheld} = config, set: set} = selecto)
+  def declared_body(%{config: %{withheld: %{}} = config, set: set} = selecto)
       when is_map(set) do
+    # An `exists` condition in the definition may read a related row's too.
+    %{
+      selecto
+      | config: %{unwithheld(config) | withheld: {:read_by, config}},
+        set: Map.put(set, :trusted_domain_filter, true)
+    }
+  end
+
+  def declared_body(selecto), do: selecto
+
+  @doc """
+  `selecto` compiling a limit that its domain, its engine or the host's code
+  sets, which may be on a column that the domain withholds.
+  """
+  def scope(%{config: %{withheld: %{}} = config} = selecto),
+    do: %{selecto | config: unwithheld(config)}
+
+  def scope(selecto), do: selecto
+
+  defp unwithheld(%{withheld: withheld} = config) do
     joins =
       Enum.reduce(withheld.joins, config.joins, fn {id, fields}, joins ->
         case joins do
@@ -200,19 +220,13 @@ defmodule Selecto.Builder.Provenance do
         end
       end)
 
-    config = %{
+    %{
       config
       | source: Map.put(config.source, :redact_fields, []),
         columns: Map.merge(config.columns, withheld.columns),
-        joins: joins,
-        withheld: {:read_by, config}
+        joins: joins
     }
-
-    # An `exists` condition in the definition may read a related row's too.
-    %{selecto | config: config, set: Map.put(set, :trusted_domain_filter, true)}
   end
-
-  def declared_body(selecto), do: selecto
 
   @doc "`selecto` as the query sees it, for a message to its caller."
   def outside_body(%{config: %{withheld: {:read_by, config}}} = selecto),

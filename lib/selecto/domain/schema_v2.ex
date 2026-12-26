@@ -726,6 +726,10 @@ defmodule Selecto.Domain.SchemaV2 do
       {"primary_key", keys} when is_list(keys) ->
         {:primary_key, Enum.map(keys, &atom/1)}
 
+      # Read by Selecto.Domain.TableFilters as they are written.
+      {"required_filters", filters} ->
+        {:required_filters, filters}
+
       {key, value} ->
         {atom(key), runtime_value(key, value)}
     end)
@@ -783,7 +787,13 @@ defmodule Selecto.Domain.SchemaV2 do
   defp runtime_value(key, values) when key in @relation_atom_lists and is_list(values),
     do: Enum.map(values, &atom/1)
 
-  # Those of a nested row's domain.
+  # The tables of a nested row's domain.
+  defp runtime_value("source", relation) when is_map(relation), do: runtime_relation(relation)
+
+  defp runtime_value("schemas", schemas) when is_map(schemas),
+    do: Map.new(schemas, fn {id, relation} -> {atom(id), runtime_relation(relation)} end)
+
+  # Its own filters.
   defp runtime_value("required_filters", filters) when is_list(filters),
     do: Enum.map(filters, &runtime_filter/1)
 

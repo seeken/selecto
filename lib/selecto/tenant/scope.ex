@@ -122,13 +122,15 @@ defmodule Selecto.Tenant.Scope do
   the column of the query's own table that holds the same tenant, or nil: after a
   retarget only the tenant field of the target does.
   """
-  @spec root_limits(t()) :: [%{column: String.t(), outer: String.t() | nil, values: term()}]
+  @spec root_limits(t()) :: [
+          %{column: String.t(), outer: String.t() | nil, values: term(), type: term()}
+        ]
   def root_limits(%{origin: %__MODULE__{} = origin} = scope) do
     target = column(scope, :tenant) || column(scope, :scope)
 
     own =
       for limit <- scope.own,
-          do: %{column: limit.column, outer: limit.column, values: limit.values}
+          do: %{column: limit.column, outer: limit.column, values: limit.values, type: limit.type}
 
     # A single tenant of the origin settles it, whatever else limits the target.
     from_origin =
@@ -141,7 +143,8 @@ defmodule Selecto.Tenant.Scope do
   end
 
   def root_limits(scope) do
-    for limit <- scope.own, do: %{column: limit.column, outer: limit.column, values: limit.values}
+    for limit <- scope.own,
+        do: %{column: limit.column, outer: limit.column, values: limit.values, type: limit.type}
   end
 
   @doc """
@@ -538,6 +541,13 @@ defmodule Selecto.Tenant.Scope do
         compare(%{type: type, values: values(common(sets, type), rest)}, limit, field) == :ok
     end
   end
+
+  @doc "Whether both limits are to one and the same id."
+  @spec one_tenant?(map(), map()) :: boolean()
+  def one_tenant?(%{values: [one], type: type}, %{values: [other]}),
+    do: typed(one, type) == typed(other, type)
+
+  def one_tenant?(_limit, _other), do: false
 
   @doc "Whether `filters` leave the column of `relation` a single id."
   @spec settled?([Selecto.Types.filter()], map(), String.t()) :: boolean()

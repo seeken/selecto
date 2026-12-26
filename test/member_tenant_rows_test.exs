@@ -117,12 +117,17 @@ defmodule Selecto.MemberTenantRowsTest do
         )
       end,
       fn name ->
-        nested = query.() |> member("ctes", name) |> Selecto.select(["item_id", name <> ".n"])
+        nested =
+          query.()
+          |> member("ctes", name)
+          |> Selecto.select(["tenant_id", "item_id", name <> ".n"])
 
         query.()
-        |> Selecto.with_cte("nested", fn -> nested end,
-          columns: ["item_id", "n"],
-          join: [owner_key: :item_id, related_key: :item_id]
+        |> Selecto.join_subquery(:nested, nested,
+          on: [
+            %{left: "item_id", right: "item_id"},
+            %{left: "tenant_id", right: "tenant_id"}
+          ]
         )
         |> Selecto.select(["id", "nested.n"])
       end,

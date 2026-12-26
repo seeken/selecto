@@ -15,8 +15,8 @@ defmodule Selecto.Domain.JsonV1 do
                 required_filters required_group_by required_order_by required_selected retarget
                 rules schema_version schemas source source_relationships subfilters synonyms
                 tenant_required window_functions writes)
-  @relation ~w(associations columns fields primary_key readonly redact_fields source_kind
-               source_table tenant_field values)
+  @relation ~w(associations columns fields primary_key readonly redact_fields required_filters
+               source_kind source_table tenant_field values)
   @source Enum.sort(["fts5_index" | @relation])
   @association ~w(cardinality conditions field join_strategy owner_key ownership queryable
                   related_key source_scope_key synonyms target_scope_key through where)

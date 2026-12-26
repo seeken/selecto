@@ -13,7 +13,10 @@ defmodule Selecto.Tenant.NestedRows do
   alias Selecto.Domain.Ownership
   alias Selecto.Executor
   alias Selecto.Tenant
+  alias Selecto.Tenant.Nested
+  alias Selecto.Tenant.Prefix
   alias Selecto.Tenant.Scope
+  alias Selecto.TypeSystem
 
   # Keys of a query's set that hold no expression with a query in it, or that are
   # looked at by themselves.
@@ -30,10 +33,41 @@ defmodule Selecto.Tenant.NestedRows do
   """
   @spec hold!(Selecto.t(), [Selecto.t()]) :: :ok
   def hold!(query, around) do
-    case nested(query, around) do
-      [] -> :ok
-      nested -> hold_children!(nested, query, [query | around])
+    # A tenant that has a schema of its own has it for the whole statement.
+    unless Enum.any?([query | around], &Prefix.attached/1) do
+      hold_steps!(query, around)
+
+      case nested(query, around) do
+        [] ->
+          :ok
+
+        nested ->
+          hold_children!(nested, query, [query | around])
+          hold_tenants!(query, nested, around)
+      end
     end
+
+    :ok
+  end
+
+  @doc """
+  The positions, from 0, in which a set operation compares the tenants of
+  its operands, each of which may be one of several.
+  """
+  @spec compared_tenants(Selecto.t(), Selecto.t()) :: [non_neg_integer()]
+  def compared_tenants(left, right) do
+    [first | _] = sides = operands(left) ++ operands(right)
+
+    for {_selected, index} <- first.set |> Map.get(:selected) |> List.wrap() |> Enum.with_index(),
+        columns =
+          Enum.map(
+            sides,
+            &(&1.set |> Map.get(:selected) |> List.wrap() |> Enum.at(index) |> plain())
+          ),
+        pairs = Enum.zip(sides, columns),
+        Enum.all?(pairs, fn {side, column} -> column in Tenant.domain_tenant_columns(side) end),
+        not Enum.all?(pairs, fn {side, column} -> one?(limits(side), column) end),
+        do: index
   end
 
   # What a query nests itself, a declared member too.
@@ -61,7 +95,7 @@ defmodule Selecto.Tenant.NestedRows do
             Enum.find(List.wrap(set[:ctes]), &named?(&1, name))
           end)
 
-        for body <- if(spec, do: Executor.cte_bodies(spec), else: []) do
+        for %Selecto{} = body <- if(spec, do: bodies(spec), else: []) do
           pairs = if spec.type == :recursive, do: [], else: cte_pairs(join, spec, body)
           %__MODULE__{query: body, call: "the CTE #{name}", pairs: fn _side -> pairs end}
         end
@@ -79,8 +113,26 @@ defmodule Selecto.Tenant.NestedRows do
   defp laterals(query) do
     for %{subquery_builder: builder} when is_function(builder, 1) <-
           List.wrap(query.set[:lateral_joins]),
-        %Selecto{} = nested <- [Selecto.ReadClock.builder(fn -> builder.(query) end)],
+        %Selecto{} = nested <- lateral(builder, query),
         do: %__MODULE__{query: nested, call: "a LATERAL", pairs: &correlations/1}
+  end
+
+  # The queries as they were compiled. A CTE of a query around this one may not have
+  # been compiled yet.
+  defp bodies(spec) do
+    built =
+      for key <- [:query_builder, :base_query, :recursive_query],
+          builder = Map.get(spec, key),
+          do: Nested.built(builder)
+
+    if built == [] or [] in built, do: Executor.cte_bodies(spec), else: Enum.concat(built)
+  end
+
+  defp lateral(builder, query) do
+    case Nested.built({builder, query}) do
+      [] -> [Selecto.ReadClock.builder(fn -> builder.(query) end)]
+      built -> built
+    end
   end
 
   defp expressions(query) do
@@ -209,6 +261,239 @@ defmodule Selecto.Tenant.NestedRows do
     case SetOperations.latest(query) do
       nil -> [query]
       %{left_query: left, right_query: right} -> operands(left) ++ operands(right)
+    end
+  end
+
+  @doc """
+  `query`, which another one joins, with groups that do not put "a" and "A" together in a
+  tenant column that takes them as equal.
+  """
+  @spec exact_groups(Selecto.t()) :: Selecto.t()
+  def exact_groups(%Selecto{} = query) do
+    groups = List.wrap(query.set[:group_by])
+    tenants = if groups == [], do: [], else: Tenant.domain_tenant_columns(query)
+
+    for {mode, keys} when mode in [:rollup, :cube, :grouping_sets] <- groups,
+        key <- keys |> List.wrap() |> List.flatten(),
+        column = plain(key),
+        column in tenants,
+        ExactCompare.column?(query, column),
+        not one?(limits(query), column) do
+      ScopeRefusal.missing_tenant!(
+        "a #{mode} by #{column} in a query that is joined could put two tenants together: " <>
+          "group by #{column} beside it, or bind one tenant",
+        %{domain: Map.get(query.domain, :name), tenant_field: column}
+      )
+    end
+
+    case for(key <- groups, plain(key) in tenants, do: {:host_exact_bytes, key}) do
+      [] -> query
+      exact -> put_in(query.set[:group_by], groups ++ exact)
+    end
+  end
+
+  # Two tables with a tenant stand beside each other only within one tenant.
+  defp hold_tenants!(query, nested, around) do
+    around = [query | around]
+
+    case SetOperations.latest(query) do
+      nil ->
+        nested = Enum.reject(nested, &declared?(&1.query))
+
+        if tenant_columns(query) == [],
+          do: hold_siblings!(nested, around),
+          else: Enum.each(nested, &hold_nested!(&1, query, around))
+
+      %{operation: :union} ->
+        :ok
+
+      %{left_query: left} ->
+        [%{call: call, query: right}] = nested
+
+        for root <- operands(left),
+            tenant_columns(root) != [],
+            side <- operands(right),
+            read <- tenants(side, around),
+            do:
+              hold_pair!(root, read, if(read == side, do: positions(root, side), else: []), call)
+
+        :ok
+    end
+  end
+
+  # The step of a recursive query joins the rows found before it.
+  defp hold_steps!(query, around) do
+    for %{type: :recursive, name: name} = spec <- List.wrap(query.set[:ctes]),
+        [anchor, step] <- [Executor.cte_bodies(spec)],
+        not declared?(anchor),
+        {_id, join} <- joins(step),
+        named?(%{name: Map.get(join, :source)}, name),
+        pairs = cte_pairs(join, spec, anchor),
+        root <- operands(step),
+        next <- tenants(root, [query | around]),
+        side <- operands(anchor),
+        read <- tenants(side, [query | around]) do
+      pairs = if next == root and read == side, do: pairs, else: []
+      hold_pair!(next, read, pairs, "the step of the recursive CTE #{name}")
+    end
+
+    :ok
+  end
+
+  defp hold_nested!(%{query: nested, call: call, pairs: pairs}, query, around) do
+    for side <- operands(nested),
+        not free?(call, side),
+        read <- tenants(side, around),
+        do: hold_pair!(query, read, if(read == side, do: pairs.(side), else: []), call)
+
+    :ok
+  end
+
+  # Under a table that all tenants share, the queries beside each other are paired by it.
+  defp hold_siblings!(nested, around) do
+    Enum.reduce(nested, [], fn one, beside ->
+      own = rows(one, around)
+      for side <- own, other <- beside, do: hold_pair!(other, side, [], one.call)
+      own ++ beside
+    end)
+
+    :ok
+  end
+
+  defp rows(%{query: nested, call: call}, around) do
+    for side <- operands(nested), not free?(call, side), read <- tenants(side, around), do: read
+  end
+
+  # A query on a table that all tenants share is no way around the rule: what it nests
+  # itself decides which of its rows count.
+  defp tenants(side, around) do
+    if tenant_columns(side) == [] do
+      for one <- nested(side, around),
+          not declared?(one.query),
+          read <- rows(one, [side | around]),
+          do: read
+    else
+      [side]
+    end
+  end
+
+  # `Selecto.QueryMembers.Data` holds the members that a domain declares.
+  defp declared?(%{set: set}), do: Map.has_key?(set, :query_member_tenant_field)
+
+  # The answer is the same beside every row around it: one total, or whether any row
+  # exists.
+  defp free?("EXISTS", side), do: not outer_field?(side.set[:filtered])
+  defp free?(_call, side), do: total?(side)
+
+  defp total?(%{set: set}) do
+    selected = List.wrap(set[:selected])
+
+    selected != [] and List.wrap(set[:group_by]) == [] and Enum.all?(selected, &aggregate?/1) and
+      not outer_field?(set[:filtered])
+  end
+
+  defp aggregate?({tag, selector, _name}) when tag in [:as, :field], do: aggregate?(selector)
+
+  defp aggregate?({:func, name, _arguments}),
+    do: name |> to_string() |> String.downcase() |> TypeSystem.aggregate_function?()
+
+  defp aggregate?(selector) when is_tuple(selector) and is_atom(elem(selector, 0)),
+    do: selector |> elem(0) |> to_string() |> TypeSystem.aggregate_function?()
+
+  defp aggregate?(_selector), do: false
+
+  defp outer_field?({:ref, _field}), do: true
+  defp outer_field?(term) when is_tuple(term), do: term |> Tuple.to_list() |> outer_field?()
+  defp outer_field?([head | tail]), do: outer_field?(head) or outer_field?(tail)
+  defp outer_field?(_term), do: false
+
+  # Each tenant column of `root` that is limited, or each one if none is, is held to one
+  # and the same id in both, or compared.
+  defp hold_pair!(root, side, pairs, call) do
+    own = limits(side)
+
+    limits =
+      for limit <- limits(root), field = column_of(side, root, limit.column), do: {limit, field}
+
+    # A limit on a column that the other table doesn't have says nothing about its tenant.
+    limits = if limits == [], do: tenant_field(side, root), else: limits
+
+    for {%{column: column, outer: outer} = limit, field} <- limits,
+        not Enum.any?(own, &(of_column?(&1, field) and Scope.one_tenant?(limit, &1))),
+        is_nil(outer) or {field_of(own, field), outer} not in pairs do
+      ScopeRefusal.missing_tenant!(
+        "#{call} is not held to the #{column} of the row that it is joined to or compared " <>
+          "with: bind one value on both sides, or select #{field} in it and compare it with " <>
+          "#{column} too",
+        %{domain: Map.get(side.domain, :name), tenant_field: field}
+      )
+    end
+  end
+
+  defp tenant_field(side, root) do
+    [column | _] = tenant_columns(root)
+    outer = if is_nil(Tenant.retarget_origin(root)), do: column
+    field = column_of(side, root, column)
+    if field, do: [{%{column: column, outer: outer, values: nil, type: nil}, field}], else: []
+  end
+
+  # After a retarget `column` is that of the table it started on, and `outer` that of its
+  # target, which may be limited to one id by itself.
+  defp limits(query) do
+    moved? = not is_nil(Tenant.retarget_origin(query))
+    scope = Scope.of(query, :all)
+
+    case Scope.root_limits(scope) do
+      [] ->
+        for column <- tenant_columns(query),
+            do: %{column: column, outer: if(not moved?, do: column), values: nil, type: nil}
+
+      limits ->
+        for limit <- limits do
+          case Enum.find(scope.own, &match?(%{values: [_id]}, &1)) do
+            %{column: column, values: values} when column == limit.outer ->
+              %{limit | values: values}
+
+            _several ->
+              limit
+          end
+        end
+    end
+  end
+
+  # A query that was retargeted to a table that all tenants share shows which of its rows
+  # the tenants of its first table have.
+  defp tenant_columns(query) do
+    case {Tenant.domain_tenant_columns(query), Tenant.retarget_origin(query)} do
+      {[], origin} when not is_nil(origin) -> Tenant.domain_tenant_columns(origin)
+      {columns, _origin} -> columns
+    end
+  end
+
+  defp one?(limits, column),
+    do: Enum.any?(limits, &(match?(%{values: [_id]}, &1) and of_column?(&1, column)))
+
+  defp of_column?(limit, column), do: column in [limit.column, limit.outer]
+
+  # The column of the query's own table that holds its tenant column `field`.
+  defp field_of(limits, field) do
+    case Enum.find(limits, &of_column?(&1, field)) do
+      %{outer: outer} -> outer
+      nil -> field
+    end
+  end
+
+  # The tenant column of `side` that has the role of `column` in `root`.
+  defp column_of(side, root, column) do
+    own = tenant_columns(side)
+    all = tenant_columns(root)
+
+    cond do
+      length(all) < 2 -> hd(own)
+      column in own -> column
+      match?([_, _ | _], own) -> Enum.at(own, Enum.find_index(all, &(&1 == column)) || 0)
+      column == hd(all) and hd(own) != Enum.at(all, 1) -> hd(own)
+      true -> nil
     end
   end
 

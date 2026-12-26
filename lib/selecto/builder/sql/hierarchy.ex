@@ -24,6 +24,7 @@ defmodule Selecto.Builder.Sql.Hierarchy do
   alias Selecto.Builder.GeneratedName
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.Sql
+  alias Selecto.Builder.TableFilters
   alias Selecto.Dialect.Hierarchy.Adjacency
   alias Selecto.Error
   alias Selecto.SQL.Params
@@ -72,7 +73,7 @@ defmodule Selecto.Builder.Sql.Hierarchy do
 
     fragment = %Adjacency{
       cte_name: hierarchy_cte_name(join, config),
-      source_table: relation_identifier(selecto, config.source),
+      source_table: TableFilters.joined(selecto, config),
       id_field: quote_column.(Map.get(config, :id_field, config.my_key)),
       parent_field: quote_column.(Map.get(config, :parent_field, :parent_id)),
       depth_limit: Map.get(config, :hierarchy_depth, 5),

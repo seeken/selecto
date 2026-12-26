@@ -21,7 +21,7 @@ defmodule Selecto.Domain.Check do
     invalid_schema_version invalid_section_shape invalid_segment_parameter invalid_source_kind invalid_tenant
     invalid_tenant_context invalid_tenant_field invalid_tenant_pin invalid_tenant_pins invalid_tenant_satisfied_by
     invalid_tenant_write_field invalid_text_pattern invalid_unique_key invalid_unique_keys invalid_write_field_operation
-    invalid_write_field_option missing_field_description query_definition_not_found query_field_not_found query_projection_cycle
+    invalid_write_field_option join_table_unfiltered missing_field_description query_definition_not_found query_field_not_found query_projection_cycle
     query_segment_cycle rule_never_applies shared_to_tenant tenant_field_removed unknown_association unknown_domain_key
     unknown_field unknown_rule_option unknown_tenant_key unresolved_rule_reference unsupported_event_field_type
     unsupported_feature unsupported_rule_operator unused_join unused_schema write_field_not_found
@@ -32,7 +32,7 @@ defmodule Selecto.Domain.Check do
   # Declaration-shape refusals use the generic invalid_domain admission row
   # (domain-check-v1.md:100); specific table rows are handled below first.
   @declaration_codes ~w(
-    not_version_1
+    not_version_1 invalid_required_filter
     action_capability_not_found action_event_not_found action_execution_set_mismatch action_missing_transition
     action_precondition_field_not_found action_transition_edge_not_found action_transition_field_not_found action_transition_missing_required_keys
     ambiguous_domain_keys blank capability_empty_operations capability_missing_operations

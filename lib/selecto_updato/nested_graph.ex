@@ -10,6 +10,7 @@ defmodule SelectoUpdato.NestedGraph do
   alias Selecto.Builder.{ExactCompare, ScopeRefusal}
   alias Selecto.Builder.Sql.Where
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
+  alias Selecto.Domain.Redaction
   alias Selecto.Domain.WriteContract
   alias Selecto.Rule.Contract, as: RuleContract
   alias Selecto.Rule.Evaluator
@@ -553,6 +554,7 @@ defmodule SelectoUpdato.NestedGraph do
                )
              )
              |> put_bound_scope(bound_cleanup?(collection_scope, rows, opts))
+             |> put_hidden_identity(identity_fields, child_domain)
          },
          {:ok, descendant_nodes} <-
            compile_descendants(
@@ -1147,6 +1149,16 @@ defmodule SelectoUpdato.NestedGraph do
   # The cleanup has no row's command to take them from when the list is empty.
   defp put_scope_fields(metadata, []), do: metadata
   defp put_scope_fields(metadata, fields), do: Map.put(metadata, :tenant_fields, fields)
+
+  # The caller is not told the stored value of an identity field that the domain hides.
+  defp put_hidden_identity(metadata, identity_fields, domain) do
+    withheld = Redaction.root_fields(domain)
+
+    case Enum.filter(identity_fields, &MapSet.member?(withheld, to_string(&1))) do
+      [] -> metadata
+      hidden -> Map.put(metadata, :hidden_identity, hidden)
+    end
+  end
 
   defp put_bound_scope(metadata, true), do: Map.put(metadata, :bound_scope, true)
   defp put_bound_scope(metadata, false), do: metadata

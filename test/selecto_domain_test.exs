@@ -1594,25 +1594,66 @@ defmodule Selecto.DomainTest do
       refute tenant.aggregatable
     end
 
-    test "internal fields are filterable only when the domain says so" do
+    test "internal fields are closed to every use, whatever the domain says of one" do
       internal = %{type: :integer, internal: true}
+
+      open = %{
+        filterable: true,
+        sortable: true,
+        groupable: true,
+        aggregatable: true,
+        comparators: [:gt],
+        aggregates: [:sum]
+      }
 
       domain =
         query_contract_domain()
         |> update_in([:source, :fields], &(&1 ++ [:secret_score, :exposed_score]))
         |> put_in([:source, :columns, :secret_score], internal)
-        |> put_in([:source, :columns, :exposed_score], Map.put(internal, :filterable, true))
+        |> put_in([:source, :columns, :exposed_score], Map.merge(internal, open))
 
       assert {:ok, contract, _diagnostics} = Domain.query_contract(domain)
 
-      secret = Enum.find(contract.fields, &(&1.id == "secret_score"))
-      refute secret.filterable
-      assert secret.comparators == []
+      for name <- ["secret_score", "exposed_score"], do: assert_closed(contract, name)
 
-      exposed = Enum.find(contract.fields, &(&1.id == "exposed_score"))
-      assert exposed.filterable
-      refute exposed.sortable
-      assert :gt in exposed.comparators
+      assert_raise ArgumentError, fn ->
+        domain
+        |> Map.delete(:published_views)
+        |> Selecto.configure!(:mock_connection)
+        |> Selecto.select(["id"])
+        |> Selecto.filter({"exposed_score", {:gt, 1}})
+        |> Selecto.to_sql()
+      end
+    end
+
+    test "a field that a list or a path withholds is closed as a marked one is" do
+      domain = query_contract_domain()
+
+      for {hide, name} <- [
+            {&put_in(&1, [:source, :redact_fields], [:total]), "total"},
+            {&put_in(&1, [:source, :hidden_fields], [:total]), "total"},
+            {&Map.put(&1, :redact_fields, ["total"]), "total"},
+            {&Map.put(&1, :columns, %{"total" => %{hidden: true}}), "total"},
+            {&put_in(&1, [:schemas, :customers, :redact_fields], [:name]), "customer.name"},
+            {&Map.put(&1, :redact_fields, ["customer.name"]), "customer.name"},
+            {&Map.put(&1, :columns, %{"customer.name" => %{internal: true}}), "customer.name"}
+          ] do
+        assert {:ok, contract, _diagnostics} = Domain.query_contract(hide.(domain))
+        assert_closed(contract, name)
+      end
+    end
+
+    defp assert_closed(contract, name) do
+      case Enum.find(contract.fields, &(&1.id == name)) do
+        nil ->
+          :ok
+
+        field ->
+          for role <- [:detail_selectable, :filterable, :sortable, :groupable, :aggregatable],
+              do: refute(field[role], "#{name} is #{role}")
+
+          assert {field.comparators, field.aggregate_functions} == {[], []}
+      end
     end
 
     test "uses full paths for nested join fields" do

@@ -51,6 +51,33 @@ defmodule SelectoUpdato.NestedCompositionTest do
     assert Enum.all?(items.rows, &parent_binding?(&1, "order_id"))
   end
 
+  test "an identity field that the child withholds is not told to the caller" do
+    created = [%{client_id: "new-1", product_id: 5, quantity: 2}]
+
+    for items <- [%{mode: :delta, create: created}, %{mode: :full_set, items: created}],
+        {hidden, identity} <- [{[], %{"id" => 101}}, {["id", "order_id"], %{}}] do
+      operation =
+        CompositionFixtures.order_document()
+        |> put_in([:writes, :relationships, "items", :domain, :source, :redact_fields], hidden)
+        |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+        |> SelectoUpdato.filter({:id, 42})
+        |> SelectoUpdato.update(%{status: "submitted", items: items})
+
+      assert {:ok, %Graph{} = graph, _context} = compile_with_prior(operation)
+
+      results =
+        for node <- graph.nodes, row <- node.rows, into: %{} do
+          {{node.id, row.id},
+           %Selecto.Write.Result{operation: :insert, affected_rows: 1, rows: [%{"id" => 101}]}}
+        end
+
+      assert %{
+               identity_mappings: [%{client_identity: "new-1", identity: ^identity}],
+               nested_outcomes: [%{identity: ^identity}]
+             } = Selecto.Write.Graph.Materializer.outcome_metadata(graph, results)
+    end
+  end
+
   test "full-set remains distinct from delta and carries explicit delete-missing semantics" do
     operation =
       CompositionFixtures.order_document()

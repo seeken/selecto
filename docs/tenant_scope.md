@@ -442,6 +442,43 @@ query_members: %{
 - A named query on a table that all tenants share needs no comparison. Tenants are compared by
   their bytes: `a` and `A` are two tenants, whatever the collation of the column.
 
+### The host's own queries
+
+The host can write a query inside another one itself: a CTE, a subquery join, a lateral,
+`IN`, `ANY`, `ALL`, `EXISTS` or a part of a set operation. It keeps to the same rule. Rows of two
+tenants never stand beside each other or decide about each other, and no setting of a domain
+permits it. A query over a tenant's table inside a query over a tenant's table needs one of these:
+
+- One tenant, the same, bound to both.
+- A comparison of the tenant columns, in the join, in the correlation or as the compared value.
+
+```elixir
+# Refused: a maker of another tenant could have the same id.
+Selecto.join_subquery(orders, :maker, makers, on: [%{left: "maker_id", right: "id"}])
+
+# Right for every tenant of the list. `makers` selects `tenant_id` too.
+Selecto.join_subquery(orders, :maker, makers,
+  on: [
+    %{left: "maker_id", right: "id"},
+    %{left: "tenant_id", right: "tenant_id"}
+  ]
+)
+```
+
+Anything else is refused with `:missing_tenant_scope`: by a key only, where the host lists several
+tenants or binds none. Also:
+
+- A table that all tenants share is no way around it. A query over products that a tenant's
+  makers decide counts as a query over makers. Two tenants' tables beside one shared table are
+  compared with each other through it, so they need one tenant.
+- Intersections and differences compare the rows of all operands. Select the tenant column at the same place in
+  each. A union compares nothing.
+- The step of a recursive query joins the rows found before it. Its join must compare the
+  tenants too, or it needs one tenant.
+- A total over the whole inner query, without groups and without a field of the outer query,
+  is free, and so is a query over a table that all tenants share.
+- Tenants are compared by their bytes, also in a set operation: `a` and `A` are two tenants.
+
 ### Rows that belong to a parent
 
 A table without a tenant column can still hold a tenant's rows: the lines of an order. The
@@ -491,8 +528,9 @@ have, or read only shared tables; a mix raises `Selecto.PolicyViolation` with
 differs. An ordinary filter on one operand says nothing about the others, in
 either order.
 
-An outer query without a tenant places no demand on the queries inside it, except
-for [the limits they set for each other](#the-whole-statement), but their own holds: one whose domain has `tenant_required: true`, and no tenant, is
+An outer query on a table that all tenants share, without a tenant, places no demand on one
+query inside it. Several set limits [for each other](#the-whole-statement), and an outer query
+on a tenant's table [keeps to one tenant](#the-hosts-own-queries). One whose domain has `tenant_required: true`, and no tenant, is
 refused at every depth as it is alone, and the two halves of a recursive CTE must
 be bound to the same tenants, as the operands of a union must
 (`:tenant_scope_mismatch`). Query members that a domain declares as data, and its associations, take the root's

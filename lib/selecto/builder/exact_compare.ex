@@ -58,6 +58,7 @@ defmodule Selecto.Builder.ExactCompare do
 
   alias Selecto.AdapterSupport
   alias Selecto.Builder.Provenance
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.SetOperations
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Domain.Contract.ComputedValues
@@ -977,6 +978,32 @@ defmodule Selecto.Builder.ExactCompare do
   def host_mode(selecto, name) when is_binary(name), do: name in host_names(selecto)
 
   def host_mode(_selecto, _name), do: false
+
+  @doc false
+  # Text that a set operation compares by its bytes: under a collation of the bytes, which
+  # keeps the type. SQL Server ignores trailing spaces under every collation.
+  def exact_text(sql, mode, _query) when mode in [:postgresql, :postgresql_guarded],
+    do: ["(", sql, ")::text COLLATE \"C\""]
+
+  def exact_text(sql, :sqlite, _query), do: ["(", sql, " COLLATE BINARY)"]
+  def exact_text(sql, :duckdb, _query), do: ["decode(encode(CAST(", sql, " AS VARCHAR)))"]
+
+  def exact_text(_sql, mode, query) when mode in [:mssql, :mssql_guarded] do
+    ScopeRefusal.missing_tenant!(
+      "SQL Server cannot compare the tenants of a set operation exactly: bind one tenant to " <>
+        "every operand",
+      %{domain: Map.get(query.domain, :name)}
+    )
+  end
+
+  def exact_text(sql, _mode, query) do
+    collation =
+      if Selecto.AdapterSupport.adapter_name(query.adapter) == :mariadb,
+        do: "utf8mb4_nopad_bin",
+        else: "utf8mb4_0900_bin"
+
+    ["CONVERT(", sql, " USING utf8mb4) COLLATE ", collation]
+  end
 
   @doc false
   # The strongest of several modes: converting beats bytes beats plain.

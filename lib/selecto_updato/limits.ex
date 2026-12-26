@@ -33,6 +33,7 @@ defmodule SelectoUpdato.Limits do
   # reads both.
 
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.Domain.TableFilters
 
   defmodule Limit do
     @moduledoc false
@@ -139,9 +140,18 @@ defmodule SelectoUpdato.Limits do
   """
   @spec required(map() | nil, t()) :: term()
   def required(domain, %__MODULE__{carried: carried}) do
-    case {domain_filters(domain), carried} do
+    case {row_filters(domain), carried} do
       {filters, []} -> filters || []
       {filters, carried} -> Enum.uniq(List.wrap(filters) ++ Enum.map(carried, & &1.condition))
+    end
+  end
+
+  # The filters of the domain's own table hold too. They are no limits of its children:
+  # a relation states its own.
+  defp row_filters(domain) do
+    case TableFilters.of(is_map(domain) && Core.map_value(domain, :source)) do
+      [] -> domain_filters(domain)
+      filters -> Enum.uniq(filters ++ List.wrap(domain_filters(domain)))
     end
   end
 

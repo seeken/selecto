@@ -551,9 +551,13 @@ defmodule Selecto.DomainValidator do
     end
   end
 
+  defp validate_filter_field_references(errors, [], _source, _domain), do: errors
+
   defp validate_filter_field_references(errors, filters, source, domain) when is_list(filters) do
+    # The domain's own filters may be on fields that it withholds from a query.
+    domain = Selecto.RelatedRowFilter.unredacted_domain(%{domain | source: source})
     # Build complete field map like configure_domain does
-    field_map = build_complete_field_map(source, domain)
+    field_map = build_complete_field_map(domain.source, domain)
 
     Enum.reduce(filters, errors, fn filter, acc ->
       validate_required_filter_fields(acc, filter, field_map, domain)

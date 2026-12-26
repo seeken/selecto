@@ -318,6 +318,7 @@ defmodule Selecto.Types do
           required(:associations) => %{atom() => association()},
           optional(:source_kind) => relation_source_kind(),
           optional(:readonly) => boolean(),
+          optional(:required_filters) => [filter()],
           optional(:custom_filters) => %{atom() => term()}
         }
 
@@ -330,7 +331,8 @@ defmodule Selecto.Types do
           required(:columns) => %{atom() => column_definition()},
           required(:associations) => %{atom() => association()},
           optional(:source_kind) => relation_source_kind(),
-          optional(:readonly) => boolean()
+          optional(:readonly) => boolean(),
+          optional(:required_filters) => [filter()]
         }
 
   # Domain configuration

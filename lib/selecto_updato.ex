@@ -129,7 +129,10 @@ defmodule SelectoUpdato do
   def engine_required_filters(engine) do
     host = List.wrap(engine.set[:host_filtered])
 
-    (Selecto.required_filters(engine) ++ host)
+    source =
+      Selecto.Domain.TableFilters.of(is_map(engine.domain) && Map.get(engine.domain, :source))
+
+    (Selecto.required_filters(engine) ++ source ++ host)
     |> Enum.uniq()
     |> SelectoUpdato.Limits.Source.without_bound_tenant(engine)
   end

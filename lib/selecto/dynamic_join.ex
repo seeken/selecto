@@ -33,6 +33,7 @@ defmodule Selecto.DynamicJoin do
   alias Selecto.Domain.OnPaths
   alias Selecto.Domain.SharedTables
   alias Selecto.PathAliases.Names
+  alias Selecto.Tenant.NestedRows
 
   @way_out "declare a computed column for it in the domain, or use a domain that does not withhold it"
 
@@ -299,6 +300,7 @@ defmodule Selecto.DynamicJoin do
   # The SQL of a joined query, whose computed columns carry their names.
   @spec subquery_sql(Selecto.t()) :: {String.t(), list(), list()}
   def subquery_sql(join_selecto) do
+    join_selecto = NestedRows.exact_groups(join_selecto)
     names = Enum.map(join_selecto.set.selected, &computed_name/1)
     opts = if Enum.any?(names), do: [projection_names: names], else: []
     Selecto.gen_sql(join_selecto, opts)

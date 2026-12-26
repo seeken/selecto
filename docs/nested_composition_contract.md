@@ -59,7 +59,8 @@ A writable relationship carries stable `path_id`, cardinality, physical
 parent/child bindings, authoritative identity fields, optional client identity,
 bounded read and write policy, exact mutation modes, operation flags,
 capabilities, tenant scope, conflict and idempotency policy, offline eligibility,
-validation/Assurance policy, and normalized output/evidence rules.
+validation/Assurance policy, and normalized output/evidence rules. An identity
+field that the child's domain withholds is not told in the answer.
 
 The portable validation subset is explicit: numeric child-field bounds,
 cross-child uniqueness, and sum aggregate limits scoped to named mutation

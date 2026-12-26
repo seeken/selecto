@@ -135,7 +135,7 @@ defmodule SelectoUpdato.ColumnCatalog do
   defp needs_catalog?(%Operation{type: :insert} = operation) do
     not is_nil(operation.query_enforcement) or
       SelectoUpdato.Limits.at(operation.limits, :match) != [] or
-      (map_value(operation.domain, :required_filters) || []) != []
+      List.wrap(SelectoUpdato.Limits.required(operation.domain, operation.limits)) != []
   end
 
   defp needs_catalog?(_operation), do: false

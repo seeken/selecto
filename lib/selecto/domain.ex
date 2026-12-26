@@ -699,8 +699,8 @@ defmodule Selecto.Domain do
 
   @doc """
   The fields a relation (the root source or a schema) withholds: the names in
-  its `redact_fields` and every column whose `redacted` flag holds by
-  `flag?/1`. A withheld field is never selected, filtered, ordered, listed or
+  its `redact_fields` and every column whose `redacted`, `hidden` or `internal`
+  flag holds by `flag?/1`; `internal` on a computed column does not count. A withheld field is never selected, filtered, ordered, listed or
   replaced by a host property; `redacted: false` withholds nothing. A name a
   column map keys differently from the relation's `fields` (a string beside
   atom fields) takes the spelling of `fields`.
@@ -716,7 +716,8 @@ defmodule Selecto.Domain do
   fields for one role or request, by an overlay or in its own code, calls this on
   the narrowed domain, so that the reader loses those lookups and not the whole
   domain. The `choice_source` of a column that names a dropped source goes too,
-  and so does an action with an input that looks up a dropped co-domain. Any other
+  and so does an action with an input that looks up a dropped co-domain. A named CTE
+  or lateral that selects such a field is refused and dropped in the same way. Any other
   domain is returned as it is.
 
       domain

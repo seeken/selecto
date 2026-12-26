@@ -19,6 +19,7 @@ defmodule Selecto.TextSearch do
     ensure_supported!(adapter, capability, mode)
 
     fields = Selecto.PathAliases.Names.fields(selecto, List.wrap(fields))
+    :ok = Selecto.QueryValidator.validate_selectors!(selecto, fields)
 
     rank = %Rank{
       fields: Enum.map(fields, &to_string/1),

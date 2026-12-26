@@ -324,8 +324,8 @@ Any other map, list or tuple in a scalar column is refused too, with
 values of `:json`, `:jsonb` and `:map` columns. Types that Selecto does not know are
 left to the database.
 
-An expression cannot read a field that the domain withholds with `redact_fields`
-or `redacted: true`. A guarded foreign key, declared or taken from a to-one
+An expression cannot read a field that the domain withholds with `redact_fields`,
+`hidden`, `internal` or `redacted: true`. A guarded foreign key, declared or taken from a to-one
 association, takes a literal value only, since the guard checks that value's row
 before the write. Both are refused, as are a withheld field in a caller's filter
 or in `returning`; `returning: :all` leaves withheld fields out. The host's own

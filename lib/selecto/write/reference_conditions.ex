@@ -23,14 +23,21 @@ defmodule Selecto.Write.ReferenceConditions do
   # A third mode, `:child`, checks that the association through which a graph writes the
   # row takes it to its parent (`Selecto.Write.AssociationRows`).
   #
+  # A fourth, `:hidden`, refuses a new key that names a row which the filters of its table
+  # (`required_filters` of the association's target) leave out: to the relation it is not
+  # there. A key that is left as it is stored may name one.
+  #
   # A write that is held to a tenant and does not give such a value is refused before it
   # comes here. Without a tenant, a value that is not known before the write (an
   # expression, or a field that an insert leaves to the database) is not compared. Nor is
   # a row whose key and condition fields the write does not touch.
 
   alias Selecto.Builder.ExactCompare
+  alias Selecto.Builder.TableFilters, as: FilteredTable
   alias Selecto.Builder.Sql.Helpers
   alias Selecto.Domain.JoinConditions
+  alias Selecto.Domain.TableFilters
+  alias Selecto.SQL.Params
   alias Selecto.SqlName
   alias Selecto.Write.{AssociationRows, Command, ReferenceGuards}
 
@@ -102,6 +109,7 @@ defmodule Selecto.Write.ReferenceConditions do
 
       read =
         [association.target_field | tenant] ++
+          TableFilters.columns(association[:filtered]) ++
           Enum.map(association.pairs, &elem(&1, 1)) ++
           Enum.map(association.conditions, & &1.right)
 
@@ -191,7 +199,7 @@ defmodule Selecto.Write.ReferenceConditions do
   @spec waits?(Command.t()) :: boolean()
   def waits?(%Command{metadata: %{reference_conditions: _}} = command) do
     Enum.any?([:written, :conflict], fn place ->
-      Enum.any?(checks(command, place), &(&1.mode == :stored))
+      Enum.any?(checks(command, place), &(&1.mode in [:stored, :hidden]))
     end)
   end
 
@@ -214,7 +222,11 @@ defmodule Selecto.Write.ReferenceConditions do
       end)
   end
 
-  @kinds for(op <- ~w(insert update upsert)a, mode <- ~w(stored parent child)a, do: {op, mode}) ++
+  @kinds for(
+           op <- ~w(insert update upsert)a,
+           mode <- ~w(stored parent child hidden)a,
+           do: {op, mode}
+         ) ++
            [upsert: :conflict]
 
   @doc """
@@ -339,7 +351,7 @@ defmodule Selecto.Write.ReferenceConditions do
   defp child?(check), do: check.mode == :child
 
   defp places(%{mode: mode}, %Command{operation: operation})
-       when mode in [:parent, :child] and operation != :delete,
+       when mode in [:parent, :child, :hidden] and operation != :delete,
        do: [:written]
 
   defp places(%{mode: :stored}, %Command{operation: :update}), do: [:written]
@@ -368,7 +380,8 @@ defmodule Selecto.Write.ReferenceConditions do
   end
 
   # The check with the conditions that can be compared, or nil when it says nothing.
-  defp compared(%{mode: :child} = check, _command, _place, _written), do: check
+  defp compared(%{mode: mode} = check, _command, _place, _written) when mode in [:child, :hidden],
+    do: check
 
   defp compared(check, command, place, written) do
     stored? = place == :conflict or command.operation == :update
@@ -431,6 +444,23 @@ defmodule Selecto.Write.ReferenceConditions do
     {"(" <> text <> ")", {params ++ added, offset + length(added)}}
   end
 
+  defp check(%{mode: :hidden, associations: [association]} = check, query, acc) do
+    {params, offset} = acc
+
+    {filter, added} =
+      query.selecto
+      |> FilteredTable.condition(association.filtered, @parent)
+      |> List.wrap()
+      |> Params.finalize(adapter: query.selecto.adapter, offset: offset)
+
+    where =
+      [key(association, check, query)] ++
+        pairs(association.pairs, association, query) ++
+        conditions(association, query) ++ ["CASE WHEN #{filter} THEN 1 ELSE 0 END = 0"]
+
+    {"NOT #{exists(association, where, query)}", {params ++ added, offset + length(added)}}
+  end
+
   defp check(check, query, acc) do
     {found, acc} = Enum.map_reduce(check.associations, acc, &association(&1, check, query, &2))
 
@@ -447,18 +477,6 @@ defmodule Selecto.Write.ReferenceConditions do
   end
 
   defp association(association, check, query, {params, offset}) do
-    conditions =
-      Enum.flat_map(association.conditions, fn condition ->
-        query.selecto
-        |> JoinConditions.sql(
-          [condition],
-          query.row.(condition.left),
-          @parent,
-          association.relations
-        )
-        |> Enum.map(&"(#{IO.iodata_to_binary(&1)})")
-      end)
-
     {tenants, tenant_params} =
       case association.tenant do
         nil ->
@@ -474,9 +492,22 @@ defmodule Selecto.Write.ReferenceConditions do
     where =
       [key(association, check, query)] ++
         pairs(association.pairs, association, query) ++
-        tenants ++ conditions
+        tenants ++ conditions(association, query)
 
     {exists(association, where, query), {params ++ tenant_params, offset + length(tenant_params)}}
+  end
+
+  defp conditions(association, query) do
+    Enum.flat_map(association.conditions, fn condition ->
+      query.selecto
+      |> JoinConditions.sql(
+        [condition],
+        query.row.(condition.left),
+        @parent,
+        association.relations
+      )
+      |> Enum.map(&"(#{IO.iodata_to_binary(&1)})")
+    end)
   end
 
   # Another tenant's row counts as well, unless each tenant has its own of the key.

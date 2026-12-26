@@ -56,6 +56,7 @@ defmodule Selecto.QueryMembers.Data do
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Expr, as: X
   alias Selecto.Domain.Contract.Shared.Core
+  alias Selecto.RelatedRowFilter
 
   @aggregates ~w(count sum avg min max)
   @query_keys ~w(select filter group_by order_by limit)
@@ -69,6 +70,37 @@ defmodule Selecto.QueryMembers.Data do
     do: is_map(get(spec, :query)) and not is_struct(get(spec, :query))
 
   def data?(_kind, _spec), do: false
+
+  @doc """
+  The fields of its relation that a data member shows: those it selects or computes with.
+  Its filters, groups, orders and correlations are the domain's own.
+  """
+  @spec shown_fields(map()) :: [String.t()]
+  def shown_fields(spec) do
+    for key <- [:query, :base, :step],
+        query = get(spec, key),
+        is_map(query) and not is_struct(query),
+        entry <- List.wrap(get(query, :select)),
+        field <- shown(entry),
+        uniq: true,
+        do: field
+  end
+
+  defp shown(entry) when is_map(entry),
+    do: names(List.wrap(get(entry, :field))) ++ referenced(get(entry, :value))
+
+  defp shown(entry), do: names([entry])
+
+  defp referenced([tag | _value]) when tag in ["literal", :literal], do: []
+  defp referenced([tag, field]) when tag in ["field", :field], do: names([field])
+  defp referenced(list) when is_list(list), do: Enum.flat_map(list, &referenced/1)
+  defp referenced(_value), do: []
+
+  defp names(names) do
+    for name <- names, is_binary(name) or (is_atom(name) and not is_nil(name)) do
+      name |> to_string() |> String.replace_prefix("selecto_root.", "")
+    end
+  end
 
   @doc "Rewrites a data member into the runtime function form."
   def to_runtime(selecto, kind, member_name, spec) do
@@ -266,21 +298,21 @@ defmodule Selecto.QueryMembers.Data do
     |> apply_query(query, previous)
   end
 
-  # A Selecto rooted at the named relation of the parent domain's schemas.
+  # A Selecto rooted at the named relation of the parent domain's schemas. The domain wrote
+  # the member and is refused if one shows a withheld column, so its filters, groups, orders
+  # and keys may use one.
   defp member_selecto(selecto, source, member_name) do
-    schemas = Map.get(selecto.domain, :schemas, %{})
-
     schema =
-      Map.get(schemas, source) || Map.get(schemas, to_string(source)) ||
-        Map.get(schemas, atom(source)) ||
+      schema(selecto, source) ||
         raise ArgumentError, "query member source #{inspect(source)} is not a domain schema"
 
-    domain = %{
-      name: to_string(source),
-      source: Map.put(schema, :associations, %{}),
-      schemas: %{},
-      joins: %{}
-    }
+    domain =
+      RelatedRowFilter.unredacted_domain(%{
+        name: to_string(source),
+        source: Map.put(schema, :associations, %{}),
+        schemas: %{},
+        joins: %{}
+      })
 
     member =
       Selecto.configure!(domain, Map.get(selecto, :runtime) || :compile_only,
@@ -301,6 +333,13 @@ defmodule Selecto.QueryMembers.Data do
       })
 
     %{member | set: set}
+  end
+
+  defp schema(selecto, source) do
+    schemas = Map.get(selecto.domain, :schemas, %{})
+
+    Map.get(schemas, source) || Map.get(schemas, to_string(source)) ||
+      Map.get(schemas, atom(source))
   end
 
   @doc false

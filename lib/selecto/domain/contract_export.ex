@@ -271,7 +271,7 @@ defmodule Selecto.Domain.ContractExport do
 
     flagged =
       if is_map(columns) do
-        for {name, column} <- columns, is_map(column), flag(column, :redacted, false) do
+        for {name, column} <- columns, is_map(column), withheld?(column) do
           Enum.find(fields, name, &(to_string(&1) == to_string(name)))
         end
         |> Enum.sort_by(&to_string/1)
@@ -283,6 +283,20 @@ defmodule Selecto.Domain.ContractExport do
   end
 
   def redacted_fields(_relation), do: []
+
+  # `internal` closes a computed column to the callers of an interface only: its author
+  # wrote what it tells, and the host reads it, as for the rows that an action may take.
+  defp withheld?(column) do
+    if is_nil(field(column, :computed)),
+      do: withheld_mark?(column),
+      else: withheld_mark?(Map.drop(column, [:internal, "internal"]))
+  end
+
+  @doc false
+  # Whether a column has a mark that withholds it.
+  @spec withheld_mark?(term()) :: boolean()
+  def withheld_mark?(column),
+    do: Enum.any?([:hidden, :internal, :redacted], &flag(column, &1, false))
 
   defp same_name?(left, right)
        when (is_atom(left) or is_binary(left)) and (is_atom(right) or is_binary(right)),

@@ -18,6 +18,7 @@ defmodule Selecto.Configuration do
   alias Selecto.Domain.Relations
   alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.Shorthand.Computed
+  alias Selecto.Domain.TableFilters
   alias Selecto.Runtime.Connections
   alias Selecto.Runtime.Context
   alias Selecto.Schema.Column
@@ -249,11 +250,13 @@ defmodule Selecto.Configuration do
   # Whatever :validate says: the mark lets a write through without its tenant, so a
   # table that has a tenant column may not carry it. Reads go by the tenant column of the
   # table's own definition, so what the write settings name has to stand there.
-  # Nor may an association own rows that its declaration does not tie to one parent.
+  # Nor may an association own rows that its declaration does not tie to one parent, or a
+  # table state a filter that names more than its own columns.
   defp validate_relations!(domain) do
-    case Selecto.Domain.DeclaredTenants.errors(domain) ++ Selecto.Domain.Ownership.errors(domain) do
+    case Selecto.Domain.DeclaredTenants.errors(domain) ++
+           Selecto.Domain.Ownership.errors(domain) ++ TableFilters.errors(domain) do
       [] ->
-        domain
+        TableFilters.normalize(domain)
 
       errors ->
         raise Selecto.DomainValidator.ValidationError,
