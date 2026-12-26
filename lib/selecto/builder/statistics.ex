@@ -742,6 +742,7 @@ defmodule Selecto.Builder.Statistics do
   defp param_values(iodata), do: iodata |> collect_params([]) |> Enum.reverse()
 
   defp collect_params({:param, value}, acc), do: [value | acc]
+  defp collect_params({:shared_param, _key, value}, acc), do: [value | acc]
   defp collect_params([head | tail], acc), do: collect_params(tail, collect_params(head, acc))
   defp collect_params(_other, acc), do: acc
 end

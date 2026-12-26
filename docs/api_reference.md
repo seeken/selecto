@@ -258,7 +258,6 @@ Gives the SQL and its parameters, and runs nothing. Options:
 - `:highlight` - `:ansi` or `:markdown`
 - `:validate_tenant` - `false` leaves out the check of the tenant scope, to look at the SQL
   of a query that has no tenant yet. Never run such SQL. `execute/2` checks in any case.
-- `:pretty_print`, `:include_comments` - accepted, and have no effect
 
 ### `Selecto.explain/2`
 

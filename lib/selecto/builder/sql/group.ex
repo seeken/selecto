@@ -10,6 +10,7 @@ defmodule Selecto.Builder.Sql.Group do
   alias Selecto.AdapterSQL
   alias Selecto.Builder.Sql.Select
   alias Selecto.Builder.TimeText
+  alias Selecto.SQL.Params
 
   def group(selecto, rollup: groups) do
     {joins, clauses_iodata, params} = group(selecto, groups)
@@ -86,6 +87,30 @@ defmodule Selecto.Builder.Sql.Group do
   def build(selecto) do
     group(selecto, selecto.set.group_by)
   end
+
+  @doc false
+  # The grouped expressions that bind values, as the clauses `iodata` write them.
+  # They are compiled again only for a grouped query that binds values there.
+  def bound_keys(%{set: %{group_by: groups}} = selecto, iodata) when groups != [] do
+    if Params.params?(iodata) do
+      for key <- keys(groups),
+          {sql, _joins, _params, _alias} = Select.build(selecto, key),
+          Params.params?(sql),
+          uniq: true,
+          do: sql
+    else
+      []
+    end
+  end
+
+  def bound_keys(_selecto, _iodata), do: []
+
+  defp keys({mode, groups}) when mode in [:rollup, :cube, :grouping_sets, :grouping_set],
+    do: keys(groups)
+
+  defp keys({:literal_position, _position}), do: []
+  defp keys(groups) when is_list(groups), do: Enum.flat_map(groups, &keys/1)
+  defp keys(group), do: [group]
 
   defp group_expression(selecto, group_by) do
     {c, j, p, _a} = Select.build(selecto, group_by)

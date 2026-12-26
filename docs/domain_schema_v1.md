@@ -1742,7 +1742,9 @@ A field name that is not the tenant field that the domain declares for that rela
 pairs with its own, contradicts it: a write that gives the key a value is `:invalid_domain`
 (`foreign_key_tenant_field_conflict`). Where the domain itself says nothing of the relation,
 what the domains of its relationships declare or pair counts too. An association pairs the
-two by its scope keys or by an `eq` condition. A `where` on a column that has the name of a
+two by its scope keys or by an `eq` condition. Its own keys do so too, if the other
+relation declares no tenant: where `orders.org` is the tenant and refers to `orgs.id`,
+declare `tenant_field: "id"` for `orgs`. A `where` on a column that has the name of a
 tenant field of one of these domains, such as `where: %{tenant_id: 10}`, says the same. A
 constant in a column with any other name is not taken for a tenant.
 

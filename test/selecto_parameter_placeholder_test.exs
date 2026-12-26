@@ -47,7 +47,7 @@ defmodule Selecto.ParameterPlaceholderTest do
       "SELECT 'cost $1', $1 /* $1 */, \"w$1\", $$a $1$$, a$1, E'\\' $1', $1 -- $1\n, $2"
 
     rebound = Params.rebind_finalized(sql, [:a, :b], pg)
-    assert Enum.count(rebound, &(&1 == {:param, :a})) == 2
+    assert [first, first] = for({:shared_param, key, :a} <- rebound, do: key)
     assert Enum.count(rebound, &(&1 == {:param, :b})) == 1
 
     assert IO.iodata_to_binary(Enum.map(rebound, &if(is_tuple(&1), do: "#", else: &1))) ==
@@ -230,7 +230,7 @@ defmodule Selecto.ParameterPlaceholderTest do
              )
   end
 
-  test "a set member's and CTE body's raw $1 is rebound as its own param" do
+  test "a set member's and CTE body's raw $1 keeps the value that it has there" do
     domain = fn table ->
       %{
         name: table,
@@ -256,10 +256,10 @@ defmodule Selecto.ParameterPlaceholderTest do
       |> Selecto.filter({:raw_sql_filter, "CAST($1 AS text) = 'q'"})
       |> Selecto.select(["id"])
 
-    # The member's raw $1 is its own first param, a copy of "q"; never "L".
+    # The member's raw $1 is the member's own first param, "q"; never "L".
     {sql, params} = Selecto.to_sql(Selecto.union(left, own, all: true))
-    assert params == ["L", "q", "q"]
-    assert sql =~ "CAST($3 AS text) = 'q'"
+    assert params == ["L", "q"]
+    assert sql =~ "CAST($2 AS text) = 'q'"
 
     {sql, params} =
       q.("c")
@@ -269,8 +269,8 @@ defmodule Selecto.ParameterPlaceholderTest do
       |> Selecto.to_sql()
 
     # The body's raw $1 is the body's "q"; never the outer "zz".
-    assert params == ["q", "q", "zz"]
-    assert sql =~ "CAST($2 AS text) = 'q'"
+    assert params == ["q", "zz"]
+    assert sql =~ "CAST($1 AS text) = 'q'"
 
     unbound =
       q.("p")

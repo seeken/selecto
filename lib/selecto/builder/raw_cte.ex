@@ -98,6 +98,7 @@ defmodule Selecto.Builder.RawCte do
   end
 
   defp marker?({:param, _value}), do: true
+  defp marker?({:shared_param, _key, _value}), do: true
   defp marker?(list) when is_list(list), do: Enum.any?(list, &marker?/1)
   defp marker?(_other), do: false
 
@@ -133,6 +134,7 @@ defmodule Selecto.Builder.RawCte do
   defp flatten(binary, acc) when is_binary(binary), do: [binary | acc]
   defp flatten(byte, acc) when is_integer(byte) and byte in 0..255, do: [byte | acc]
   defp flatten({:param, _value}, acc), do: [" 0 " | acc]
+  defp flatten({:shared_param, _key, _value}, acc), do: [" 0 " | acc]
   defp flatten(list, acc) when is_list(list), do: Enum.reduce(list, acc, &flatten/2)
   defp flatten(_other, _acc), do: throw(:unreadable)
 

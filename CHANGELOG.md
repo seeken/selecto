@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Breaking, security: A query inside another one (a named query, a CTE, a subquery join, a
+  lateral, `IN`, `ANY`, `ALL`, `EXISTS` or a part of a set operation) on a table whose rows
+  belong to a tenant's row and that has no tenant column, as the association says with
+  `"ownership": "owned"`, must be held to that row. Compare it with its parent by the key of
+  the parent, or start it on the parent with its tenant. Else it is refused with
+  `:missing_tenant_scope`. Before, it read the rows of every tenant, also where one tenant
+  was set: a line of another tenant could stand beside an order, or decide whether the order
+  was shown. See [Rows that belong to a
+  parent](docs/tenant_scope.md#rows-that-belong-to-a-parent).
+- Explorer now offers filters for joined columns by default. Set `filterable` to
+  `false` to opt out. Hidden, internal and redacted joined columns have no filters.
 - Breaking, security: A named query that the domain declares (a CTE or a lateral) is
   joined to a tenant's row only within that tenant where the host limits the query to
   several tenants, or leaves the member without a limit. The member must be limited to
@@ -88,6 +99,19 @@
   `Multi` and an upsert. Before, only the row's own domain counted, and only for `false`: an
   order could refer to another tenant's vendor. An `eq` condition of an association that
   matches the two, and a `where` on a column with the name of a tenant field, count as well.
+  So does the table of the tenants itself: where `orders.org` is the tenant and an association
+  takes it to `orgs.id`, a foreign key to `orgs` says `tenant_field: "id"`. The message names
+  the right declaration. The domain check warns of a key that calls that table shared, and no
+  longer of the right declaration.
+- Fixed: `GROUPING`, an ordering and an aliased selection may repeat a grouped expression that
+  holds values of the query, such as a computed column over an association. The values were
+  bound again at each place, so PostgreSQL and DuckDB took each place for another expression
+  and refused the query. Now they are bound once on a database with numbered placeholders.
+  A nested statement, or raw SQL of a CTE, that repeats its own `$1` keeps it as one value too.
+- Breaking: `to_sql` refuses the options `:pretty_print` and `:include_comments` with
+  `:invalid_option`. They never had an effect. `pretty: true` formats the SQL.
+- Fixed: the refusal of a named query that is not held to the tenant of its row says the name of
+  the query (`member` in the details). It said the schema that the query reads.
 - Changed: a collection of rows with a limit or a guard, on a database that cannot limit it, is
   refused as an unsupported feature (`unsupported_feature: :collection_limit`), so that an API
   can answer 501. Before, it raised an `ArgumentError`.

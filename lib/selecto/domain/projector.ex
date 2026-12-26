@@ -5,6 +5,7 @@ defmodule Selecto.Domain.Projector do
 
   alias Selecto.Analytics.Unit
   alias Selecto.Domain.FieldBindings
+  alias Selecto.Domain.Redaction
   alias Selecto.Domain.Shared.JoinAliases
   alias Selecto.Domain.Shared.Map, as: MapHelpers
 
@@ -78,10 +79,13 @@ defmodule Selecto.Domain.Projector do
 
     filters = MapHelpers.map_value(query, :filters)
 
+    withheld = Redaction.listed_names(normalized.domain)
+
     fields =
       normalized
       |> query_contract_fields(field_choice_bindings, aliases)
       |> Enum.reject(&named_by_alias?(path_aliases, &1.id))
+      |> Enum.map(&limit_filters(&1, withheld, &1.id))
 
     field_ids = MapSet.new(fields, & &1.id)
 
@@ -307,6 +311,11 @@ defmodule Selecto.Domain.Projector do
   def query_contract_schema_fields(_schemas, _choice_index, _filterable_fields), do: []
 
   def query_contract_join_fields(normalized, choice_index, filterable_fields) do
+    withheld =
+      for {id, [join]} <- JoinAliases.namespaces(normalized), into: %{} do
+        {id, withheld_fields(join.relation)}
+      end
+
     normalized
     |> JoinAliases.field_columns()
     |> Enum.flat_map(fn entry ->
@@ -319,8 +328,23 @@ defmodule Selecto.Domain.Projector do
         choice_index,
         filterable_fields
       )
-      |> Enum.map(&Map.put(&1, :relation, entry.relation_id))
+      |> Enum.map(fn field ->
+        field
+        |> Map.put(:relation, entry.relation_id)
+        |> limit_filters(withheld[entry.alias_id], field.field)
+      end)
     end)
+  end
+
+  defp withheld_fields(relation) do
+    hidden = List.wrap(MapHelpers.map_value(relation, :hidden_fields))
+    MapSet.new(Selecto.Domain.redacted_fields(relation) ++ hidden, &to_string/1)
+  end
+
+  defp limit_filters(field, withheld, name) do
+    if MapSet.member?(withheld, name),
+      do: %{field | filterable: false, comparators: []},
+      else: field
   end
 
   def query_contract_relation_fields(
@@ -331,6 +355,8 @@ defmodule Selecto.Domain.Projector do
         filterable_fields
       )
       when is_map(relation) do
+    withheld = withheld_fields(relation)
+
     relation
     |> MapHelpers.relation_field_entries()
     |> Enum.map(fn {field, column} ->
@@ -351,6 +377,7 @@ defmodule Selecto.Domain.Projector do
         choice_source: query_contract_choice_source(choice_index, id)
       }
       |> Map.merge(query_contract_field_surface(column, id, source_kind, type, filterable_fields))
+      |> limit_filters(withheld, MapHelpers.field_id(field))
       |> query_field_description(column)
     end)
   end
@@ -484,16 +511,9 @@ defmodule Selecto.Domain.Projector do
   defp normalize_join_keys(value) when is_list(value), do: Enum.map(value, &MapHelpers.field_id/1)
   defp normalize_join_keys(value), do: [MapHelpers.field_id(value)]
 
-  def query_contract_join_target_relation(target_schema, source, _schemas)
-      when target_schema in [:source, "source"] do
-    source
-  end
-
-  def query_contract_join_target_relation(target_schema, _source, schemas) do
-    case MapHelpers.fetch_key(schemas, target_schema) do
-      {:ok, schema} -> schema
-      :error -> nil
-    end
+  def query_contract_join_target_relation(target_schema, source, schemas) do
+    {relation, _path} = JoinAliases.target_relation(target_schema, source, schemas)
+    relation
   end
 
   def query_contract_filters(filters, field_ids \\ MapSet.new())
@@ -578,7 +598,7 @@ defmodule Selecto.Domain.Projector do
 
     # A hidden field is unavailable to public query consumers even when its
     # authored role flags or operator lists explicitly enable it.
-    if Selecto.Domain.flag?(query_contract_default(column, :hidden)) do
+    if Enum.any?([:hidden, :redacted], &Selecto.Domain.flag?(query_contract_default(column, &1))) do
       Map.merge(surface, %{
         detail_selectable: false,
         filterable: false,
@@ -610,19 +630,21 @@ defmodule Selecto.Domain.Projector do
       )
   end
 
-  # Internal fields are not filterable unless the column says so or a declared
-  # query filter names them; a filter on a hidden column is a value oracle.
+  # A join names a schema column by its association path. Internal source
+  # fields keep their explicit opt-in, but a join cannot expose them.
   def query_contract_filterable?(column, id, source_kind, filterable_fields) do
+    internal? = Selecto.Domain.flag?(query_contract_default(column, :internal))
+
     default =
       MapSet.member?(filterable_fields, id) or
-        (source_kind in [:source, :schema] and
-           not Selecto.Domain.flag?(query_contract_default(column, :internal)))
+        (source_kind in [:source, :schema, :join] and not internal?)
 
-    query_contract_bool(
-      column,
-      [:filterable, :filterable?, :query_filterable, :query_filterable?],
-      default
-    )
+    not (internal? and source_kind in [:join, :schema]) and
+      query_contract_bool(
+        column,
+        [:filterable, :filterable?, :query_filterable, :query_filterable?],
+        default
+      )
   end
 
   def query_contract_sortable?(column, type_id, detail_selectable?) do
@@ -649,10 +671,12 @@ defmodule Selecto.Domain.Projector do
     )
   end
 
-  def query_contract_comparators(column, type_id, filterable?) do
+  def query_contract_comparators(_column, _type_id, false), do: []
+
+  def query_contract_comparators(column, type_id, true) do
     case query_contract_list_override(column, [:comparators, :operators]) do
       {:ok, comparators} -> comparators
-      :error -> if filterable?, do: query_contract_type_comparators(type_id), else: []
+      :error -> query_contract_type_comparators(type_id)
     end
   end
 

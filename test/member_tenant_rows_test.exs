@@ -94,6 +94,7 @@ defmodule Selecto.MemberTenantRowsTest do
       assert {:error, %Selecto.Error{code: :missing_tenant_scope, message: message}} =
                call.(query)
 
+      assert message =~ "query member item is not held to the tenant_id"
       assert message =~ "select tenant_id in the member and compare it with tenant_id in its join"
     end
 

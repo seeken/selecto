@@ -40,6 +40,25 @@ defmodule Selecto.OptionsValidationTest do
     assert selecto.connection == :fake_conn
   end
 
+  test "to_sql refuses two options that never did anything" do
+    selecto =
+      domain()
+      |> Selecto.configure!([], validate: false, adapter: FakeAdapter)
+      |> Selecto.select(["id"])
+
+    for option <- [:pretty_print, :include_comments],
+        call <- [
+          fn -> Selecto.to_sql(selecto, [{option, true}]) end,
+          fn -> Selecto.to_sql(selecto, [{option, false}]) end
+        ] do
+      error = assert_raise Selecto.Error, ~r/#{option}: is not an option of to_sql/, call
+      assert %{type: :configuration_error, code: :invalid_option} = error
+      assert error.details == %{option: option}
+    end
+
+    assert {_sql, []} = Selecto.to_sql(selecto, pretty: true)
+  end
+
   test "configure rejects invalid validate option type" do
     assert_raise NimbleOptions.ValidationError, ~r/validate/, fn ->
       Selecto.configure!(domain(), [], validate: "false")

@@ -754,7 +754,7 @@ defmodule Selecto.ExecutorDomainRelationsTest do
       |> Selecto.select(["pid"])
 
     assert {:ok, _} = Selecto.Executor.prepare_read(twice)
-    assert {_sql, [5, 5]} = Selecto.to_sql(twice)
+    assert {_sql, [5]} = Selecto.to_sql(twice)
   end
 
   test "a query member the query does not use is no query of the statement" do

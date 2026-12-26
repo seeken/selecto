@@ -1821,6 +1821,7 @@ defmodule Selecto.Builder.Subselect do
     # Extract parameter values from iodata structure
     Enum.flat_map(iodata, fn
       {:param, value} -> [value]
+      {:shared_param, _key, value} -> [value]
       item when is_list(item) -> extract_params(item)
       _ -> []
     end)

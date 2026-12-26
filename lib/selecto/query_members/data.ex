@@ -126,10 +126,10 @@ defmodule Selecto.QueryMembers.Data do
         columns: columns,
         join: join,
         max_depth: get(spec, :max_depth),
-        base_query: fn -> build(selecto, source, base, nil) end,
+        base_query: fn -> build(selecto, source, member_name, base, nil) end,
         recursive_query: fn _cte_ref ->
           selecto
-          |> member_selecto(source)
+          |> member_selecto(source, member_name)
           |> Selecto.join(
             Selecto.Identifier.to_atom!(cte_name),
             Selecto.Policy.put_domain_keys(
@@ -158,14 +158,14 @@ defmodule Selecto.QueryMembers.Data do
         join: join,
         query: fn ->
           selecto
-          |> build(get(spec, :source), query, nil)
+          |> build(get(spec, :source), member_name, query, nil)
           |> exact_group_keys(join_keys)
         end
       }
     end
   end
 
-  defp rewrite(selecto, :laterals, _member_name, spec) do
+  defp rewrite(selecto, :laterals, member_name, spec) do
     correlations = get(spec, :correlations)
 
     # The correlations pair the member's rows with the root row: they are
@@ -180,7 +180,7 @@ defmodule Selecto.QueryMembers.Data do
     source = fn base_query ->
       member =
         selecto
-        |> member_selecto(get(spec, :source))
+        |> member_selecto(get(spec, :source), member_name)
         |> apply_query(get(spec, :query), nil)
         |> Selecto.filter(correlation_filters)
 
@@ -260,14 +260,14 @@ defmodule Selecto.QueryMembers.Data do
     _ -> nil
   end
 
-  defp build(selecto, source, query, previous) do
+  defp build(selecto, source, member_name, query, previous) do
     selecto
-    |> member_selecto(source)
+    |> member_selecto(source, member_name)
     |> apply_query(query, previous)
   end
 
   # A Selecto rooted at the named relation of the parent domain's schemas.
-  defp member_selecto(selecto, source) do
+  defp member_selecto(selecto, source, member_name) do
     schemas = Map.get(selecto.domain, :schemas, %{})
 
     schema =
@@ -293,8 +293,14 @@ defmodule Selecto.QueryMembers.Data do
     # A member is marked with the tenant field of its relation, if any, so the
     # root's tenant scope can be applied when the root is compiled (see
     # scope_member/2). It belongs to the query that reads it
-    # (Selecto.Tenant.Nested), also without one.
-    put_in(member.set[:query_member_tenant_field], Selecto.Tenant.domain_tenant_field(domain))
+    # (Selecto.Tenant.Nested), also without one. A refusal says the member's name.
+    set =
+      Map.merge(member.set, %{
+        query_member: to_string(member_name),
+        query_member_tenant_field: Selecto.Tenant.domain_tenant_field(domain)
+      })
+
+    %{member | set: set}
   end
 
   @doc false
@@ -362,9 +368,9 @@ defmodule Selecto.QueryMembers.Data do
   # An execute call returns the refusal as an error.
   defp refuse_member!(member, column, own) do
     Selecto.Builder.ScopeRefusal.missing_tenant!(
-      "query member #{member.domain.name} is not held to the #{column} of the row that it is joined to: " <>
+      "query member #{member.set.query_member} is not held to the #{column} of the row that it is joined to: " <>
         "bind one value, or select #{own} in the member and compare it with #{column} in its join",
-      %{domain: member.domain.name, tenant_field: own}
+      %{member: member.set.query_member, domain: member.domain.name, tenant_field: own}
     )
   end
 
@@ -422,13 +428,14 @@ defmodule Selecto.QueryMembers.Data do
 
       :error ->
         message =
-          "query member #{member.domain.name} reads a tenant-scoped relation but the root tenant scope cannot be applied to it"
+          "query member #{member.set.query_member} reads a tenant-scoped relation but the root tenant scope cannot be applied to it"
 
         # Selecto.with_lateral/3 makes its own error of what is raised while it checks a body.
         if root.set[:unfinished],
           do: raise(Selecto.PolicyViolation, type: :missing_tenant_scope, message: message)
 
         Selecto.Builder.ScopeRefusal.missing_tenant!(message, %{
+          member: member.set.query_member,
           domain: member.domain.name,
           tenant_field: to_string(field)
         })

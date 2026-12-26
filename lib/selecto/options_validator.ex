@@ -66,16 +66,12 @@ defmodule Selecto.OptionsValidator do
     :pretty,
     :highlight,
     :indent,
-    :include_comments,
-    :pretty_print,
     :validate_tenant
   ]
   @to_sql_schema [
     pretty: [type: :boolean],
     highlight: [type: {:in, [nil, false, :ansi, :markdown]}],
     indent: [type: :string],
-    include_comments: [type: :boolean],
-    pretty_print: [type: :boolean],
     validate_tenant: [type: :boolean]
   ]
 
@@ -137,6 +133,16 @@ defmodule Selecto.OptionsValidator do
 
   @spec validate_to_sql_opts!(keyword()) :: :ok
   def validate_to_sql_opts!(opts) when is_list(opts) do
+    # They never changed the SQL; `pretty: true` formats it.
+    for option <- [:pretty_print, :include_comments], Keyword.has_key?(opts, option) do
+      raise Selecto.Error.new(
+              :configuration_error,
+              "#{option}: is not an option of to_sql; pretty: true formats the SQL",
+              code: :invalid_option,
+              details: %{option: option}
+            )
+    end
+
     validate_builtin_options!(opts, @to_sql_option_keys, @compiled_to_sql_schema)
   end
 

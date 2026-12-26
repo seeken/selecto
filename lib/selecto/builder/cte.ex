@@ -140,6 +140,7 @@ defmodule Selecto.Builder.CteSql do
   defp statement_text(iodata), do: iodata |> text_only() |> IO.iodata_to_binary()
 
   defp text_only({:param, _value}), do: "?"
+  defp text_only({:shared_param, _key, _value}), do: "?"
   defp text_only([head | tail]), do: [text_only(head) | text_only(tail)]
   defp text_only(text), do: text
 
@@ -395,6 +396,7 @@ defmodule Selecto.Builder.CteSql do
   end
 
   defp contains_param_marker?({:param, _value}), do: true
+  defp contains_param_marker?({:shared_param, _key, _value}), do: true
 
   defp contains_param_marker?(items) when is_list(items) do
     Enum.any?(items, &contains_param_marker?/1)
@@ -410,6 +412,7 @@ defmodule Selecto.Builder.CteSql do
     do: Enum.map(items, &rewrite_cte_root_alias(&1, cte_name))
 
   defp rewrite_cte_root_alias({:param, _value} = marker, _cte_name), do: marker
+  defp rewrite_cte_root_alias({:shared_param, _key, _value} = marker, _cte_name), do: marker
 
   defp rewrite_cte_root_alias(other, _cte_name), do: other
 

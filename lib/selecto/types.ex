@@ -573,8 +573,6 @@ defmodule Selecto.Types do
         ]
 
   @type sql_generation_options :: [
-          include_comments: boolean(),
-          pretty_print: boolean(),
           emit_user_ctes: boolean(),
           unique_projection_aliases: boolean(),
           preserve_projection_aliases: boolean()

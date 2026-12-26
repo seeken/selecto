@@ -1253,6 +1253,46 @@ defmodule Selecto.DomainTest do
       end
     end
 
+    test "joined fields inherit schema filters without a named filter" do
+      domain = Map.delete(query_contract_domain(), :filters)
+      assert {:ok, contract, _} = Domain.query_contract(domain)
+      fields = Map.new(contract.fields, &{&1.id, &1})
+      assert fields["customer.name"].filterable
+      assert :contains in fields["customer.name"].comparators
+      assert fields["customer.id"].comparators == fields["customers.id"].comparators
+      refute fields["status_label"].filterable
+
+      for flags <- [
+            %{filterable: false},
+            %{"query_filterable" => 0},
+            %{hidden: true, filterable: true},
+            %{internal: true, filterable: true},
+            %{"redacted" => 1}
+          ] do
+        column = Map.merge(%{type: :string, comparators: [:eq]}, flags)
+        changed = put_in(domain, [:schemas, :customers, :columns, :name], column)
+        assert {:ok, contract, _} = Domain.query_contract(changed)
+        field = Enum.find(contract.fields, &(&1.id == "customer.name"))
+        refute field.filterable
+        assert field.comparators == []
+      end
+    end
+
+    test "withheld names have no joined filters" do
+      domain = query_contract_domain()
+
+      for changed <- [
+            put_in(domain, [:schemas, :customers, :redact_fields], ["name"]),
+            put_in(domain, [:schemas, :customers, :hidden_fields], [:name]),
+            Map.put(domain, :redact_fields, ["customer.name"])
+          ] do
+        assert {:ok, contract, _} = Domain.query_contract(changed)
+        field = Enum.find(contract.fields, &(&1.id == "customer.name"))
+        refute field.filterable
+        assert field.comparators == []
+      end
+    end
+
     test "projects a constrained query contract for tools and AI" do
       {:ok, normalized, _diagnostics} = Domain.normalize(query_contract_domain())
 
@@ -1595,7 +1635,7 @@ defmodule Selecto.DomainTest do
         |> put_in([:joins, :customer, :joins], %{region: %{type: :left}})
 
       assert {:ok, contract, _diagnostics} = Domain.query_contract(domain)
-      assert Enum.any?(contract.fields, &(&1.id == "customer.region.name"))
+      assert Enum.any?(contract.fields, &(&1.id == "customer.region.name" and &1.filterable))
       refute Enum.any?(contract.fields, &(&1.id == "region.name"))
       assert Enum.any?(contract.joins, &(&1.path == ["customer", "region"]))
     end

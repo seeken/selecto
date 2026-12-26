@@ -442,6 +442,26 @@ query_members: %{
 - A named query on a table that all tenants share needs no comparison. Tenants are compared by
   their bytes: `a` and `A` are two tenants, whatever the collation of the column.
 
+### Rows that belong to a parent
+
+A table without a tenant column can still hold a tenant's rows: the lines of an order. The
+domain says so on the association, with `"ownership": "owned"`. A query inside another one on
+such a table is held to the tenant by its parent only. This holds for a named query, a CTE, a subquery join, a
+lateral, `IN`, `ANY`, `ALL`, `EXISTS` and the parts of a set operation. Two forms do it.
+
+- Start the inner query on the parent, bind its tenant there, and reach the rows through the
+  association.
+- Compare the rows with the key of the parent's row beside them, as in
+  `{"id", {:subquery, :in, Selecto.select(lines, ["order_id"])}}`. That also holds for a chain: an order, its lines, and the notes of a line. Where the
+  association has scope keys, compare those too.
+
+Any other comparison is refused with `:missing_tenant_scope`, also where the host limits the query to one
+tenant. `item_id` of an order and of a line may be equal in two tenants, and the line could be the
+other tenant's. A part of a union stands beside nothing, so there only the first form works.
+
+A table without a tenant column that no association declares as owned counts as shared by all
+tenants. The domains that count are those of the inner query and of the queries around it.
+
 ### What Selecto cannot check
 
 These carry no domain, so Selecto does not know that they read a tenant's rows.

@@ -18,10 +18,7 @@ defmodule Selecto.SQL.Params do
 
     offset = Keyword.get(opts, :offset, 0)
 
-    {iodata, params, _idx} =
-      traverse(List.wrap(fragments), {[], [], offset}, placeholder_fun)
-
-    {IO.iodata_to_binary(:lists.reverse(iodata)), :lists.reverse(params)}
+    finalize_with_offset(fragments, offset, placeholder_fun)
   end
 
   @doc """
@@ -305,8 +302,8 @@ defmodule Selecto.SQL.Params do
 
   # Process iodata with parameter offset for coordinated numbering
   defp finalize_with_offset(fragments, offset, placeholder_fun) do
-    {iodata, params, _idx} =
-      traverse_with_offset(List.wrap(fragments), {[], [], offset}, placeholder_fun)
+    {iodata, params, _idx, _seen} =
+      traverse(List.wrap(fragments), {[], [], offset, %{}}, placeholder_fun)
 
     {IO.iodata_to_binary(:lists.reverse(iodata)), :lists.reverse(params)}
   end
@@ -340,63 +337,95 @@ defmodule Selecto.SQL.Params do
     extract_ctes_recursive(rest, {ctes, [head | main_iodata], params})
   end
 
-  # Traverse with parameter offset support
-  defp traverse_with_offset([h | t], {acc_io, acc_params, idx}, placeholder_fun) do
+  # `seen` holds the placeholder of each shared value that is written already.
+  defp traverse([h | t], {acc_io, acc_params, idx, seen}, placeholder_fun) do
     case h do
       {:param, v} ->
         placeholder = placeholder_fun.(idx + 1, v)
-
-        traverse_with_offset(
-          t,
-          {[placeholder | acc_io], [bound(v) | acc_params], idx + 1},
-          placeholder_fun
-        )
-
-      list when is_list(list) ->
-        {inner_io, inner_params, inner_idx} =
-          traverse_with_offset(list, {[], [], idx}, placeholder_fun)
-
-        traverse_with_offset(
-          t,
-          {[Enum.reverse(inner_io) | acc_io], inner_params ++ acc_params, inner_idx},
-          placeholder_fun
-        )
-
-      bin when is_binary(bin) ->
-        traverse_with_offset(t, {[bin | acc_io], acc_params, idx}, placeholder_fun)
-
-      other ->
-        traverse_with_offset(t, {[to_string(other) | acc_io], acc_params, idx}, placeholder_fun)
-    end
-  end
-
-  defp traverse_with_offset([], state, _placeholder_fun), do: state
-
-  defp traverse([h | t], {acc_io, acc_params, idx}, placeholder_fun) do
-    case h do
-      {:param, v} ->
-        placeholder = placeholder_fun.(idx + 1, v)
-        traverse(t, {[placeholder | acc_io], [bound(v) | acc_params], idx + 1}, placeholder_fun)
-
-      list when is_list(list) ->
-        {inner_io, inner_params, inner_idx} = traverse(list, {[], [], idx}, placeholder_fun)
 
         traverse(
           t,
-          {[Enum.reverse(inner_io) | acc_io], inner_params ++ acc_params, inner_idx},
+          {[placeholder | acc_io], [bound(v) | acc_params], idx + 1, seen},
+          placeholder_fun
+        )
+
+      {:shared_param, key, v} ->
+        case seen do
+          %{^key => placeholder} ->
+            traverse(t, {[placeholder | acc_io], acc_params, idx, seen}, placeholder_fun)
+
+          _first ->
+            placeholder = placeholder_fun.(idx + 1, v)
+
+            seen =
+              if placeholder == placeholder_fun.(idx + 2, v),
+                do: seen,
+                else: Map.put(seen, key, placeholder)
+
+            traverse(
+              t,
+              {[placeholder | acc_io], [bound(v) | acc_params], idx + 1, seen},
+              placeholder_fun
+            )
+        end
+
+      list when is_list(list) ->
+        {inner_io, inner_params, inner_idx, seen} =
+          traverse(list, {[], [], idx, seen}, placeholder_fun)
+
+        traverse(
+          t,
+          {[Enum.reverse(inner_io) | acc_io], inner_params ++ acc_params, inner_idx, seen},
           placeholder_fun
         )
 
       bin when is_binary(bin) ->
-        traverse(t, {[bin | acc_io], acc_params, idx}, placeholder_fun)
+        traverse(t, {[bin | acc_io], acc_params, idx, seen}, placeholder_fun)
 
       other ->
         # Allow numbers/atoms to be coerced; they should rarely appear directly.
-        traverse(t, {[to_string(other) | acc_io], acc_params, idx}, placeholder_fun)
+        traverse(t, {[to_string(other) | acc_io], acc_params, idx, seen}, placeholder_fun)
     end
   end
 
   defp traverse([], state, _placeholder_fun), do: state
+
+  @doc false
+  # Every place of `iodata` that holds one of `expressions` binds the values of
+  # that expression once: a database with numbered placeholders then reads the
+  # places as one expression, as GROUP BY and GROUPING need. A placeholder
+  # without a number binds each place on its own.
+  def share(iodata, []), do: iodata
+
+  def share(iodata, expressions) do
+    case Enum.find(expressions, &(&1 === iodata)) do
+      nil when is_list(iodata) -> share_items(iodata, expressions)
+      nil -> iodata
+      expression -> expression |> mark_shared(expression, 0) |> elem(0)
+    end
+  end
+
+  defp share_items([head | tail], expressions),
+    do: [share(head, expressions) | share_items(tail, expressions)]
+
+  defp share_items(tail, _expressions), do: tail
+
+  defp mark_shared({:param, value}, key, index),
+    do: {{:shared_param, {key, index}, value}, index + 1}
+
+  defp mark_shared([head | tail], key, index) do
+    {head, index} = mark_shared(head, key, index)
+    {tail, index} = mark_shared(tail, key, index)
+    {[head | tail], index}
+  end
+
+  defp mark_shared(other, _key, index), do: {other, index}
+
+  @doc false
+  def params?([head | tail]), do: params?(head) or params?(tail)
+  def params?({:param, _value}), do: true
+  def params?({:shared_param, _key, _value}), do: true
+  def params?(_other), do: false
 
   # A typed param binds its plain value; the adapter rendered its cast.
   defp bound(%Selecto.SQL.TypedParam{value: value}), do: value
@@ -512,15 +541,28 @@ defmodule Selecto.SQL.Params do
         {:code, code} -> Regex.split(pattern, code, include_captures: true, trim: false)
       end)
 
+    repeated =
+      parts
+      |> Enum.filter(&is_map_key(values, &1))
+      |> Enum.frequencies()
+      |> Map.filter(fn {_placeholder, count} -> count > 1 end)
+
+    # A value that the fragment writes twice under one number stays one value.
     rebound =
       Enum.map(parts, fn
         {:text, text} ->
           text
 
         part ->
-          case Map.fetch(values, part) do
-            {:ok, value} -> {:param, value}
-            :error -> part
+          case values do
+            %{^part => value} when is_map_key(repeated, part) ->
+              {:shared_param, {parts, params, part}, value}
+
+            %{^part => value} ->
+              {:param, value}
+
+            _no_placeholder ->
+              part
           end
       end)
 

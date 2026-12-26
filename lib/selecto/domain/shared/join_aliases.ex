@@ -154,10 +154,15 @@ defmodule Selecto.Domain.Shared.JoinAliases do
 
   defp walk(_joins, _parent, _schemas, _source, _path), do: []
 
-  defp target_relation(target, source, _schemas) when target in [:source, "source"],
+  # JSON schema names are strings. A schema named "source" is distinct
+  # from the native :source self association.
+  def target_relation("source", _source, %{"source" => schema}),
+    do: {schema, [:schemas, "source"]}
+
+  def target_relation(target, source, _schemas) when target in [:source, "source"],
     do: {source, [:source]}
 
-  defp target_relation(target, _source, schemas) do
+  def target_relation(target, _source, schemas) do
     case MapHelpers.fetch_key(schemas, target) do
       {:ok, relation} when is_map(relation) -> {relation, [:schemas, target]}
       _ -> {nil, []}

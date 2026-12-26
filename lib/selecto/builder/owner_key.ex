@@ -88,6 +88,7 @@ defmodule Selecto.Builder.OwnerKey do
 
   # Compiler-owned SQL only; parameter markers are never rewritten.
   def rename({:param, _} = marker, _, _), do: marker
+  def rename({:shared_param, _, _} = marker, _, _), do: marker
   def rename(list, from, to) when is_list(list), do: Enum.map(list, &rename(&1, from, to))
 
   def rename(text, from, to) when is_binary(text),

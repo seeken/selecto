@@ -73,6 +73,7 @@ defmodule Selecto.WriteReferenceRulesTest do
 
     assert error.type == :invalid_domain
     assert inspect(error) =~ "foreign_key_tenant_field_conflict"
+    assert error.message =~ ~s(declare "tenant_field": "region")
   end
 
   defp compile(domain, kind, values, opts \\ []) do

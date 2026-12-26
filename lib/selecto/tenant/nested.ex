@@ -41,6 +41,7 @@ defmodule Selecto.Tenant.Nested do
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Runtime.Connections
   alias Selecto.Tenant
+  alias Selecto.Tenant.NestedRows
   alias Selecto.Tenant.Prefix
   alias Selecto.Tenant.Scope
 
@@ -123,9 +124,15 @@ defmodule Selecto.Tenant.Nested do
   defp compile_in(around, query, declared?, builder) do
     with_frame(enter(around, query, declared?), fn ->
       check_subquery_joins!(query)
-      builder.()
+      result = builder.()
+      :ok = NestedRows.hold!(query, readers(Process.get(@frame).around))
+      result
     end)
   end
+
+  # The queries around the one being compiled, the nearest first.
+  defp readers(%{query: %Selecto{} = query} = frame), do: [query | readers(frame.around)]
+  defp readers(_none), do: []
 
   # A public read without a tenant accepts a query on a tenant's table for any filter
   # on its tenant column (`ensure_shared_root!/1`), so there each of them is a limit

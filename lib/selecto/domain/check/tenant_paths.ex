@@ -171,12 +171,7 @@ defmodule Selecto.Domain.Check.TenantPaths do
   defp collect_names(%{document: document, tables: tables}, {names, shared, candidates}) do
     writes = object(document["writes"])
     scope = if is_map(writes["scope"]), do: writes["scope"], else: object(writes["scopes"])
-    tenant = object(scope["tenant"])
-
-    second =
-      if version(document) == 2,
-        do: name(object(document["tenant"])["write_field"]),
-        else: name(tenant["field"]) || name(tenant["tenant_field"])
+    second = second_tenant(document)
 
     shared =
       if scope["shared"] == true,
@@ -231,25 +226,73 @@ defmodule Selecto.Domain.Check.TenantPaths do
 
   # Reads go by the `tenant_field` of the table itself, so a foreign key that names another
   # one shows a definition that forgot it.
-  defp foreign_keys(%{document: document, path: path}, index) do
+  defp foreign_keys(%{document: document, path: path} = domain, index) do
     constraints = object(object(document["writes"])["constraints"])
+    tenants = tenants_tables(domain)
 
     for {key, spec} <- entries(constraints["foreign_keys"]),
         reference = object(object(spec)["references"]),
-        column = name(reference["tenant_field"]),
-        table <- [name(reference["relation"])],
-        facts = facts(index, table),
-        facts == [] or Enum.any?(facts, fn {tenant, _path} -> tenant != column end) do
+        at = path ++ ["writes", "constraints", "foreign_keys", key, "references", "tenant_field"],
+        table = name(reference["relation"]),
+        keys = for({column, _path} <- facts(tenants, table), do: column),
+        warning = foreign_key(reference["tenant_field"], table, keys, index, at) do
+      warning
+    end
+  end
+
+  defp foreign_key(false, table, [key | _], _index, at) do
+    warning(
+      :invalid_tenant_field,
+      at,
+      "The foreign key calls #{inspect(table)} shared, but its rows are the tenants of the " <>
+        "table that refers to it. A write is refused.",
+      "Write \"tenant_field\": #{inspect(key)} here."
+    )
+  end
+
+  defp foreign_key(column, table, keys, index, at) do
+    facts = facts(index, table)
+
+    if name(column) && column not in keys &&
+         (facts == [] or Enum.any?(facts, fn {tenant, _path} -> tenant != column end)) do
       warning(
         :invalid_tenant_field,
-        path ++
-          ["writes", "constraints", "foreign_keys", key, "references", "tenant_field"],
+        at,
         "The foreign key names the tenant column #{inspect(column)} of " <>
           "#{if table, do: inspect(table), else: "an unnamed table"}, " <>
           "which no definition of that table declares, or not every one.",
         "Add a schema for the table if it has none, and declare this tenant column there."
       )
     end
+  end
+
+  # The tables whose key a tenant column of the source names, with that key: each row is a
+  # tenant, and the key is the tenant column of the table.
+  defp tenants_tables(%{document: document, tables: %{source: source} = tables}) do
+    own = [source.tenant, second_tenant(document)]
+
+    for {_name, edge} <- entries(source.spec["associations"]),
+        is_map(edge),
+        is_nil(edge["through"]) and is_nil(edge["target_scope_key"]),
+        owner = name(edge["owner_key"]),
+        owner in own,
+        related = name(edge["related_key"]),
+        target = tables[edge["queryable"]],
+        is_nil(target.tenant),
+        reduce: %{} do
+      index -> learn(index, target.name, related, target.path)
+    end
+  end
+
+  # The tenant column of the source that only writes go by.
+  defp second_tenant(document) do
+    writes = object(document["writes"])
+    scope = if is_map(writes["scope"]), do: writes["scope"], else: object(writes["scopes"])
+    tenant = object(scope["tenant"])
+
+    if version(document) == 2,
+      do: name(object(document["tenant"])["write_field"]),
+      else: name(tenant["field"]) || name(tenant["tenant_field"])
   end
 
   # ------------------------------------------------------------------------- paths

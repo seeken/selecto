@@ -104,6 +104,10 @@ defmodule Selecto.JsonLoaderRuntimeTest do
     refute type.detail_selectable
     refute type.filterable
     refute type.aggregatable
+    joined = Enum.find(projected.fields, &(&1.id == "tenant.type"))
+    assert joined.filterable
+    assert :contains in joined.comparators
+    refute Enum.find(projected.fields, &(&1.id == "tenant.secret")).filterable
 
     engine = Selecto.configure!(loaded, db, adapter: Adapter)
     assert {:error, %Selecto.Error{code: :missing_tenant_scope}} = Selecto.execute(engine)
@@ -115,6 +119,7 @@ defmodule Selecto.JsonLoaderRuntimeTest do
       |> Selecto.select(["id", "source", "tenant.type"])
 
     assert {:ok, {[[1, "payload", "customer"]], _, _}} = Selecto.execute(query)
+    assert {:ok, {[], _, _}} = Selecto.execute(Selecto.filter(query, [{"tenant.type", "other"}]))
     refute Map.has_key?(engine.config.columns, "secret")
     refute Map.has_key?(engine.config.columns, "tenant.secret")
     assert_raise ArgumentError, fn -> Selecto.select(query, ["secret"]) end

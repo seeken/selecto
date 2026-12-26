@@ -3456,6 +3456,18 @@ defmodule SelectoUpdato.PortableCommand do
           {:ok, []}
         end
 
+      {:error, {code, fields}} ->
+        right =
+          fields
+          |> Enum.uniq()
+          |> Enum.sort()
+          |> Enum.map_join(" or ", &~s("tenant_field": "#{&1}"))
+
+        {:error,
+         Error.new(:invalid_domain, "foreign-key tenant scope is invalid; declare #{right}",
+           details: %{code: code, relation: relation}
+         )}
+
       {:error, code} ->
         {:error,
          Error.new(:invalid_domain, "foreign-key tenant scope is invalid",
@@ -3492,7 +3504,7 @@ defmodule SelectoUpdato.PortableCommand do
       false ->
         if recorded.() == [],
           do: :shared,
-          else: {:error, :foreign_key_tenant_field_conflict}
+          else: {:error, {:foreign_key_tenant_field_conflict, recorded.()}}
 
       nil ->
         case declared do
@@ -3506,7 +3518,7 @@ defmodule SelectoUpdato.PortableCommand do
 
         if fields == [] or field_id(field) in fields,
           do: validate_referenced_tenant_field(field_id(field), candidates),
-          else: {:error, :foreign_key_tenant_field_conflict}
+          else: {:error, {:foreign_key_tenant_field_conflict, fields}}
 
       _value ->
         {:error, :invalid_foreign_key_tenant_field}
@@ -3571,9 +3583,10 @@ defmodule SelectoUpdato.PortableCommand do
   end
 
   # The columns of a table that the associations of a domain treat as a tenant. An
-  # association pairs the column with the domain's own tenant, by its scope keys or by a
-  # condition, or its `where` names a column as this domain or another of the write names
-  # its tenant.
+  # association pairs the column with the domain's own tenant, by its scope keys, by a
+  # condition or by its own keys, or its `where` names a column as this domain or another
+  # of the write names its tenant. Its own keys count where the table declares no tenant:
+  # the table of the tenants itself.
   defp associated_tenant_fields(domain, relation, names) do
     case related_associations(domain, relation) do
       [] ->
@@ -3583,9 +3596,28 @@ defmodule SelectoUpdato.PortableCommand do
         tenants = tenants_of(domain)
 
         associations
-        |> Enum.flat_map(&association_tenant_fields(&1, tenants, tenants ++ names))
+        |> Enum.flat_map(fn association ->
+          tenants_table_key(domain, association, tenants) ++
+            association_tenant_fields(association, tenants, tenants ++ names)
+        end)
         |> Enum.uniq()
     end
+  end
+
+  defp tenants_table_key(domain, association, tenants) do
+    schema =
+      Enum.find_value(domain_schemas(domain), %{}, fn {key, schema} ->
+        to_string(key) == to_string(Core.map_value(association, :queryable)) && schema
+      end)
+
+    owner = Core.map_value(association, :owner_key)
+    related = Core.map_value(association, :related_key)
+    said = [Core.map_value(association, :through), Core.map_value(association, :target_scope_key)]
+
+    if Enum.all?([Core.map_value(schema, :tenant_field) | said], &is_nil/1) and
+         not is_nil(owner) and not is_nil(related) and field_id(owner) in tenants,
+       do: [field_id(related)],
+       else: []
   end
 
   defp association_tenant_fields(association, tenants, names) do

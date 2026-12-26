@@ -238,6 +238,63 @@ defmodule Selecto.DomainCheckTenantPathsTest do
            )
   end
 
+  # Each row of orgs is a tenant: orders.org names its key.
+  test "the table of the tenants is not shared" do
+    integers = fn names ->
+      %{
+        "primary_key" => "id",
+        "columns" => Map.new(names, &{&1, %{"type" => "integer", "description" => &1}})
+      }
+    end
+
+    document = fn tenant, owner ->
+      %{
+        "schema_version" => 2,
+        "name" => "Orders",
+        "tenant" => %{"field" => "org"},
+        "source" =>
+          Map.merge(integers.(["id", "org"]), %{
+            "source_table" => "orders",
+            "associations" => %{
+              "owner" => %{
+                "queryable" => "org",
+                "owner_key" => owner,
+                "related_key" => "id",
+                "cardinality" => "one"
+              }
+            }
+          }),
+        "schemas" => %{"org" => Map.put(integers.(["id", "region"]), "source_table", "orgs")},
+        "joins" => %{},
+        "writes" => %{
+          "constraints" => %{
+            "foreign_keys" => %{
+              "org" => %{
+                "source" => "input",
+                "references" => %{
+                  "relation" => "orgs",
+                  "field" => "id",
+                  "tenant_field" => tenant
+                }
+              }
+            }
+          }
+        }
+      }
+    end
+
+    at = "/writes/constraints/foreign_keys/org/references/tenant_field"
+    assert advice(document.(false, "org")) == [{"invalid_tenant_field", at}]
+    assert advice(document.("id", "org")) == []
+    assert advice(document.("region", "org")) == [{"invalid_tenant_field", at}]
+    assert advice(document.(false, "id")) == []
+
+    assert %{"warnings" => [%{"suggestion" => suggestion}]} =
+             Domain.check(document.(false, "org"))
+
+    assert suggestion =~ ~s("tenant_field": "id")
+  end
+
   test "a query member is a path from the root too" do
     member = %{
       "source" => "item",

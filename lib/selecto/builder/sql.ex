@@ -277,6 +277,11 @@ defmodule Selecto.Builder.Sql do
     {order_by_joins, order_by_iodata, _order_by_params} =
       if emulated_qualify?, do: {[], [], []}, else: build_order_by(selecto)
 
+    group_keys = Group.bound_keys(selecto, [select_iodata, group_by_iodata])
+    select_iodata = Params.share(select_iodata, group_keys)
+    group_by_iodata = Params.share(group_by_iodata, group_keys)
+    order_by_iodata = Params.share(order_by_iodata, group_keys)
+
     joins_in_order =
       resolve_standard_joins(
         selecto,
