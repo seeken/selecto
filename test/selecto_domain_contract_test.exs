@@ -1303,15 +1303,17 @@ defmodule Selecto.DomainContractTest do
       assert Enum.sort_by(authored_field_ids, &inspect/1) == ["status", :status]
     end
 
-    test "requires explicit cardinality and ownership for writable relationships" do
+    test "a write relationship says whose rows it writes, if the domain has a tenant" do
       domain =
         valid_domain()
         |> Map.put(:writes, %{relationships: %{items: %{writable: true, cardinality: :many}}})
 
-      assert {:error, diagnostics} = Domain.validate(domain)
+      assert {:ok, _domain, _diagnostics} = Domain.validate(domain)
 
-      assert %{code: :missing_write_relationship_policy, option: :ownership} =
-               error_for(diagnostics, :missing_write_relationship_policy)
+      with_tenant = put_in(domain, [:source, :tenant_field], :customer_id)
+      assert {:error, diagnostics} = Domain.validate(with_tenant)
+      assert %{path: path} = error_for(diagnostics, :invalid_relationship_ownership)
+      assert path == ["writes", "relationships", "items"]
     end
 
     test "validates write transition fields and state graph shape" do

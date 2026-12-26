@@ -32,8 +32,7 @@ defmodule Selecto.JoinOnPathTest do
       schemas: %{
         customers:
           table("customers", [:id, :region_id, :secret], %{
-            region: edge(:regions, :region_id, :id),
-            orders: edge(:invoices, :id, :order_id)
+            region: edge(:regions, :region_id, :id)
           }),
         regions: table("regions", [:id, :code]),
         invoices: table("invoices", [:id, :tenant_id, :order_id, :label_id]),
@@ -41,6 +40,15 @@ defmodule Selecto.JoinOnPathTest do
       },
       joins: Map.put(joins, :label, label)
     }
+  end
+
+  # Customers lead to the invoices of every tenant.
+  defp leading(domain) do
+    joins = %{customer: %{type: :left, joins: %{orders: %{type: :left}}}}
+    orders = edge(:invoices, :id, :order_id)
+
+    %{domain | joins: Map.merge(domain.joins, joins)}
+    |> put_in([:schemas, :customers, :associations, :orders], orders)
   end
 
   defp table(name, fields, associations \\ %{}) do
@@ -151,8 +159,7 @@ defmodule Selecto.JoinOnPathTest do
   end
 
   test "a path never leads from a shared table to a tenant's" do
-    joins = %{customer: %{type: :left, joins: %{orders: %{type: :left}}}}
-    assert refused(domain(on("customer.orders.label_id"), joins)) =~ "from a shared table"
+    assert refused(leading(domain(on("customer.orders.label_id")))) =~ "from shared table"
   end
 
   test "a join table on the path has to be described and not shared before a tenant's table" do
@@ -167,10 +174,10 @@ defmodule Selecto.JoinOnPathTest do
         through: %{table: "links", owner_key: :order_id, related_key: :invoice_id}
       })
 
-    assert refused(through) =~ "unknown tenant"
+    assert refused(through) =~ "links without a consistent table definition"
 
     links = table("links", [:id, :order_id, :invoice_id])
-    assert refused(put_in(through, [:schemas, :links], links)) =~ "from a shared table"
+    assert refused(put_in(through, [:schemas, :links], links)) =~ "from shared table links"
 
     links = table("links", [:id, :tenant_id, :order_id, :invoice_id])
 
@@ -259,9 +266,7 @@ defmodule Selecto.JoinOnPathTest do
     assert refused(subquery.(%{on: on("customer.other")})) =~ "names no column"
     assert refused(subquery.(%{options: [on: on("region.id")]})) =~ ~s(declare "region")
 
-    joins = %{customer: %{type: :left, joins: %{orders: %{type: :left}}}}
-    leading = Map.put(subquery.(%{on: on("customer.orders.id")}), :joins, joins)
-    assert refused(leading) =~ "from a shared table"
+    assert refused(leading(subquery.(%{on: on("customer.orders.id")}))) =~ "from shared table"
 
     for group <- [:ctes, :values] do
       spec = %{query: fn -> :unused end, rows: [[1]], columns: ["id"]}

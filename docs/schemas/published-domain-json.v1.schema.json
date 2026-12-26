@@ -210,8 +210,15 @@
           ]
         },
         "tenant_field": {
-          "description": "Field holding the relation's tenant id. When both ends of a direct association declare it, Selecto pairs them in the join ON clause.",
-          "$ref": "#/$defs/nonEmptyString"
+          "description": "Field holding the relation's tenant id. When both ends of a direct association declare it, Selecto pairs them in the join ON clause. `false` on a joined table says that all tenants share it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "fields": {
           "description": "Ordered list of the relation's public field names. Every listed field must have a matching `columns` entry (checked by Selecto's validators, not by the loader).",
@@ -581,6 +588,12 @@
           "enum": [
             "owned",
             "composition"
+          ]
+        },
+        "key_compare": {
+          "description": "`same`: the two columns of the key compare text in the same way in the database. Needed on an association to owned rows without a tenant_field if the key is a text or has no declared type. Only an association that owns its rows may say it. It changes no query.",
+          "enum": [
+            "same"
           ]
         },
         "where": {

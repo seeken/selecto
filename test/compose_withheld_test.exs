@@ -32,24 +32,20 @@ defmodule Selecto.ComposeWithheldTest do
     end
   end
 
-  for key <- [:redact_fields, :hidden_fields] do
-    @key key
+  test "redact_fields of the source and of a schema add up over the layers" do
+    layers =
+      for {source, schema} <- [{:note, :name}, {"total", "badge"}],
+          do: %{
+            source: %{redact_fields: [source]},
+            schemas: %{"people" => %{"redact_fields" => [schema]}}
+          }
 
-    test "#{key} of the source and of a schema add up over the layers" do
-      layers =
-        for {source, schema} <- [{:note, :name}, {"total", "badge"}],
-            do: %{
-              source: %{@key => [source]},
-              schemas: %{"people" => %{Atom.to_string(@key) => [schema]}}
-            }
+    base = domain(%{redact_fields: [:cost]}, %{redact_fields: [:ssn]})
 
-      base = domain(%{@key => [:cost]}, %{@key => [:ssn]})
+    {:ok, composed, _diagnostics} = Domain.compose(base, layers)
 
-      {:ok, composed, _diagnostics} = Domain.compose(base, layers)
-
-      assert texts(composed.domain.source[@key]) == ~w(cost note total)
-      assert texts(composed.domain.schemas.people[@key]) == ~w(ssn name badge)
-    end
+    assert texts(composed.domain.source.redact_fields) == ~w(cost note total)
+    assert texts(composed.domain.schemas.people.redact_fields) == ~w(ssn name badge)
   end
 
   defmodule RedactingExtension do

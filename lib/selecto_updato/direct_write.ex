@@ -25,7 +25,8 @@ defmodule SelectoUpdato.DirectWrite do
   def import_domain(domain) when is_map(domain) and not is_struct(domain) do
     with true <- valid_keys?(domain),
          domain = native_domain(domain),
-         {:ok, _} <- DomainWriteContract.compile(domain) do
+         {:ok, contract} <- DomainWriteContract.compile(domain),
+         :ok <- DomainWriteContract.safe_paths(contract) do
       {:ok, domain}
     else
       {:error, error} ->

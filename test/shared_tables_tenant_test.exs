@@ -289,7 +289,10 @@ defmodule Selecto.SharedTablesTenantTest do
 
   defp query(domain) do
     domain
-    |> Selecto.configure!(Process.get(:connection), adapter: Adapter, validate: false)
+    |> SelectoTest.RefusedDomains.configure!(Process.get(:connection),
+      adapter: Adapter,
+      validate: false
+    )
     |> Selecto.select(["name"])
     |> Selecto.order_by(["name"])
   end

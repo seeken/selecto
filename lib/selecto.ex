@@ -217,7 +217,7 @@ defmodule Selecto do
   """
   @spec configure(term(), term(), keyword()) :: {:ok, t()} | {:error, Selecto.Error.t()}
   def configure(domain, connection_input, opts \\ []) do
-    engine =
+    configured(fn ->
       case Keyword.pop(opts, :provider) do
         {nil, opts} ->
           Selecto.OptionsValidator.validate_configure_opts!(opts)
@@ -227,8 +227,24 @@ defmodule Selecto do
         {provider, opts} ->
           Provider.configure(provider, domain, connection_input, opts)
       end
+    end)
+  end
 
-    {:ok, engine}
+  @doc false
+  # Only for a part of the domain of a configured engine; see
+  # `Selecto.Configuration.configure_part/3`.
+  @spec configure_part!(term(), term(), keyword()) :: t()
+  def configure_part!(domain, connection_input, opts) do
+    case configured(fn ->
+           Selecto.Configuration.configure_part(domain, connection_input, opts)
+         end) do
+      {:ok, engine} -> engine
+      {:error, error} -> raise error
+    end
+  end
+
+  defp configured(configure) do
+    {:ok, configure.()}
   rescue
     error in Selecto.DomainValidator.ValidationError ->
       Selecto.Error.public_result(
@@ -236,7 +252,7 @@ defmodule Selecto do
          Selecto.Error.new(
            :configuration_error,
            error.message,
-           code: :invalid_domain,
+           code: Selecto.Domain.Check.TenantPaths.code(error.errors),
            details: %{errors: configuration_diagnostics(error.errors || [])}
          )}
       )
@@ -356,7 +372,7 @@ defmodule Selecto do
          Selecto.Error.new(
            :configuration_error,
            error.message,
-           code: :invalid_domain,
+           code: Selecto.Domain.Check.TenantPaths.code(error.errors),
            details: %{errors: configuration_diagnostics(error.errors || [])}
          )}
       )

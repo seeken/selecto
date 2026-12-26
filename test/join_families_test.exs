@@ -170,7 +170,14 @@ defmodule Selecto.JoinFamiliesTest do
           }),
         schemas: %{
           tags:
-            relation("tags", id: :integer, name: :string, visible: :boolean, tenant_id: :integer)
+            relation("tags", id: :integer, name: :string, visible: :boolean, tenant_id: :integer),
+          post_tags:
+            relation("post_tags",
+              id: :integer,
+              post_id: :integer,
+              tag_id: :integer,
+              tenant_id: :integer
+            )
         },
         joins: %{tags: %{type: :tagging, tag_field: :name}}
       }

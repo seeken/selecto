@@ -82,7 +82,7 @@ defmodule Selecto.PublicBoundaryRedesignTest do
     assert {:ok, engine} = Selecto.configure(loaded, :fixture, adapter: Adapter)
     assert {:ok, {[[1]], ["id"], ["id"]}} = engine |> Selecto.select(["id"]) |> Selecto.execute()
 
-    assert {:error, %Error{code: :invalid_domain}} =
+    assert {:error, %Error{code: :unknown_domain_key}} =
              Selecto.Domain.load_json(Jason.encode!(Map.put(json, "invented", 1)))
 
     assert {:error, %Error{code: :invalid_json}} = Selecto.Domain.load_json("{invalid")

@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- [Domains that no longer load](docs/unsafe-domains.md) lists every case with its code and its
+  cure.
+- Added: `tenant_field: false` on a joined table or a join table says that all tenants share
+  it. It changes no query. A write that refers to such a table needs no
+  `references.tenant_field: false` any more. It is refused with `:invalid_tenant_field` where the domain says
+  otherwise, and on the table that the domain starts on.
+- Added: `Selecto.Domain.check/1` warns with `tenant_undeclared` about each table that a
+  tenant's rows lead to and that does not say whose rows it holds. The domain loads as
+  before. For a domain without any tenant column, `notes` says that its tenant paths were not
+  checked.
+- Breaking, security: a `min_items`, `max_items`, `max_rows` or `write.max_mutations` of a
+  write relationship that is no whole number up to 999999999, `nil` too, is refused with
+  `:invalid_relationship_bounds` when the domain loads, and so is a `max_items` below
+  `min_items`. Before, `nil` was no limit, and other values were refused at the write.
+  `max_rows` in the `write` of a relationship is refused, as nothing read it: write it beside
+  `write`. Leave a key out where there is no limit.
+- Breaking: `expected_cardinality` and `bulk` of an operation are checked when the domain
+  loads. An odd form, such as `nil`, the text `"2"`, a number above 999999999 or `bulk: 1`, is
+  refused with `:invalid_expected_cardinality`. Write `:many`, `{:at_most, 2}` (in JSON
+  `["at_most", 2]`), or `true` or `false`.
+- Breaking: a key of the write settings that is not known is refused with
+  `:unknown_domain_key`, also in a domain in Elixir and in one without tenants. Before, a
+  misspelt limit limited nothing. Correct or remove the key; a key of your own begins with
+  `x-`. A key that only another runtime reads still loads, and `Selecto.Domain.check/1` warns
+  about it. `where` belongs beside `references` of a foreign key, not in it. An unknown key of
+  a join table (`through`) has this code too, and so has an unknown key of any place in JSON.
+- Breaking: `hidden_fields` is refused with `:unknown_domain_key`, in the source and in a
+  schema too. Write `redact_fields`. Fields that only the host may read go into a domain of
+  their own.
+- Breaking: in JSON, a table whose `tenant_field` is not in its fields and columns is refused
+  with `:invalid_tenant_field`, also if it is only a join table, and an association to it with
+  `:foreign_key_tenant_scope_undeclared`. List the column. A `tenant_field` that names no
+  column, such as an empty text, has the first code too: write the name, or `false` if all
+  tenants share the table.
+- Changed: a foreign key of the write settings that says no `source` loads, as in the other
+  runtimes. Its value comes from the input.
+- Breaking: a tenant column that only the write settings name gives `:invalid_tenant_field` as
+  the code of the error, not `:invalid_domain`.
+- Changed: a writable relationship in a domain without tenants loads without `ownership`, and
+  without `cardinality`, as in the other runtimes. A nested write still needs both.
+- Added: a JSON domain may have `database_schema`, the schema of its publication.
 - Breaking, security: A query inside another one (a named query, a CTE, a subquery join, a
   lateral, `IN`, `ANY`, `ALL`, `EXISTS` or a part of a set operation) on a table whose rows
   belong to a tenant's row and that has no tenant column, as the association says with
@@ -386,6 +427,33 @@
   in the child's domain. See [relationships](docs/domain_schema_v1.md#relationships) and
   [constraints](docs/domain_schema_v1.md#constraints).
 - The JSON Schema of a published domain knows `through` and `conditions` of an association.
+- Security, breaking: a domain in which one tenant's rows may reach another tenant is
+  refused when it loads, in JSON and in Elixir, with `validate: false` too. Before,
+  `Selecto.Domain.check/2` warned and the domain loaded. The error names the place and the
+  way out; [the domain check](docs/domain_check.md#correcting-a-domain-that-no-longer-loads)
+  says how to correct each. A domain without any tenant loads as before, unless it has both
+  write scopes.
+
+  | declared | code | to migrate |
+  | --- | --- | --- |
+  | a shared table leads to a tenant's table, by an association that a join uses or not, a join table, a `non_assoc` join or a query member | `:shared_to_tenant` | start from the tenant's table, declare the `tenant_field` of the first table, or put `ownership: :owned` on the association from its parent |
+  | a join table that no schema describes, or whose definitions disagree | `:foreign_key_tenant_scope_undeclared` | add a schema for it, with its `tenant_field` if it has one |
+  | definitions of one table with different tenant columns, or of which only one names it | `:invalid_tenant_field` | declare the same `tenant_field` on all; a self join is the usual case |
+  | a tenant column that only `references.tenant_field` of a foreign key names | `:invalid_tenant_field` | add a schema for that table with its `tenant_field` |
+  | a shared table that owns rows, or a table owned on one path and shared on another | `:invalid_relationship_ownership` | declare the tenant of the parent, or the same ownership on every association to the child |
+  | owned rows without a tenant column, joined by a text key or by one without a declared type | `:owner_key_compare_undeclared` | put `key_compare: :same` on the association if both columns have the same collation, or declare the `tenant_field` of the rows; declare the types of both columns |
+  | the same rows, if the two key columns are not of one kind: two integers, two texts, or the same type | `:owner_key_types_differ` | give both the same type, or declare the `tenant_field` of the rows |
+  | a write relationship without `ownership`, or with an unknown word | `:invalid_relationship_ownership` | say `:owned`, `:join_only` or `:shared_reference` |
+  | a `:join_only` relationship whose child is no join table | `:invalid_relationship_ownership` | describe the join table as the child |
+  | both `writes.scope` and `writes.scopes`, or `tenant` of version 2 and `writes.scopes` | `:conflicting_write_scope` | keep `writes.scope`, or `tenant` |
+- Security, breaking: a CTE, lateral or subquery of `query_members` that is written as a function
+  is refused with `:missing_tenant_scope` when it is read, if the domain starts on a table that
+  all tenants share and the function reads a tenant's table, with a tenant or without.
+  As data it is refused when the domain loads. Start the domain on the tenant's table. A query
+  that the host gives in place, such as `with_cte(query, "name", fun)`, is as before.
+- Rows that a tenant's row owns may be the join table to another tenant's table: order
+  lines, declared `ownership: :owned`, lead to items when `through` uses the same columns.
+  The check no longer warns about it.
 - Security, breaking: limits that a domain declares and that a write did not read now hold,
   or the write is refused. Reads and loading are as before.
 

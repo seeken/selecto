@@ -15,6 +15,7 @@ defmodule Selecto.Domain.WriteContract do
   """
 
   alias Selecto.Domain
+  alias Selecto.Domain.Check.TenantPaths
   alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.WriteContract.Cache
   alias Selecto.Domain.WriteScope
@@ -41,6 +42,7 @@ defmodule Selecto.Domain.WriteContract do
           transitions: map(),
           rules: Selecto.Rule.Contract.t(),
           fingerprint: String.t() | nil,
+          path_errors: [map()],
           fields_declared?: boolean()
         }
 
@@ -68,6 +70,7 @@ defmodule Selecto.Domain.WriteContract do
             row_revision: nil,
             host_bound_fields: %{},
             unique_keys: %{},
+            path_errors: [],
             fields_declared?: false
 
   @doc """
@@ -133,6 +136,7 @@ defmodule Selecto.Domain.WriteContract do
          row_revision: Core.map_value(writes, :row_revision),
          host_bound_fields: map_section(writes, :host_bound_fields),
          unique_keys: map_section(writes, :unique_keys),
+         path_errors: TenantPaths.errors(input),
          fields_declared?: map_size(fields) > 0
        }}
     end
@@ -159,6 +163,19 @@ defmodule Selecto.Domain.WriteContract do
     {:error,
      Error.new(:write_policy_missing, "domain declares no writes.fields",
        details: %{operation: operation, required: [:writes, :fields]}
+     )}
+  end
+
+  @doc false
+  # Refuses a domain whose tables lead from one tenant to another. For the domain that is
+  # written, not for one nested in it, which is judged with the whole.
+  @spec safe_paths(t()) :: :ok | {:error, Error.t()}
+  def safe_paths(%__MODULE__{path_errors: []}), do: :ok
+
+  def safe_paths(%__MODULE__{path_errors: [error | _others] = errors}) do
+    {:error,
+     Error.new(:invalid_domain, error.message,
+       details: %{code: error.code, path: error.path, errors: errors}
      )}
   end
 
@@ -237,7 +254,7 @@ defmodule Selecto.Domain.WriteContract do
   defp normalized_domain(%Selecto{domain: domain}), do: normalized_domain(domain)
 
   defp normalized_domain(domain) when is_map(domain) do
-    case Domain.validate(domain) do
+    case Domain.validate_part(domain) do
       {:ok, normalized, _diagnostics} ->
         {:ok, normalized}
 

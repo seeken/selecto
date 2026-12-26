@@ -136,7 +136,7 @@ defmodule Selecto.CoDomainTenantBoundaryTest do
       source =
         domain.source |> Map.delete(:tenant_field) |> Map.put(:associations, %{invoices: link})
 
-      Selecto.configure!(
+      SelectoTest.RefusedDomains.refused!(
         %{
           domain
           | source: source,

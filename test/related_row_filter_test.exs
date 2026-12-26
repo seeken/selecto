@@ -104,6 +104,10 @@ defmodule Selecto.RelatedRowFilterTest do
   defp query(conn, domain \\ domain()),
     do: Selecto.configure!(domain, Context.new(Adapter, conn), adapter: Adapter)
 
+  defp refused(conn, domain) do
+    SelectoTest.RefusedDomains.refused!(domain, Context.new(Adapter, conn), adapter: Adapter)
+  end
+
   defp rows(q, fields \\ ["id"]) do
     assert {:ok, {rows, _, _}} =
              q
@@ -309,7 +313,7 @@ defmodule Selecto.RelatedRowFilterTest do
     d = put_in(domain(), [:schemas, :order, :tenant_field], :tenant_id)
 
     q =
-      query(c, d)
+      refused(c, d)
       |> Selecto.Tenant.with_tenant(%{tenant_id: 1, required: false})
       |> Selecto.filter(["exists", "orders", ["gt", "total", 19]])
 
@@ -394,7 +398,11 @@ defmodule Selecto.RelatedRowFilterTest do
 
     d
     |> put_in([:source, :tenant_field], :tenant_id)
-    |> put_in([:source, :associations, :links], edge(:link, :id, :person_id))
+    |> put_in([:schemas, :person, :tenant_field], :tenant_id)
+    |> put_in(
+      [:source, :associations, :links],
+      Map.put(edge(:link, :id, :person_id), :ownership, :owned)
+    )
     |> put_in([:schemas, :link], links)
     |> put_in([:schemas, :order, :tenant_field], :tenant_id)
     |> put_in([:joins, :links], %{type: :left})
@@ -413,14 +421,14 @@ defmodule Selecto.RelatedRowFilterTest do
   test "review 1: engine tenant follows dotted conditions through shared relations", %{conn: c} do
     shared_fixture(c)
 
-    for d <- [
-          shared_domain(),
-          update_in(shared_domain(), [:source], &Map.delete(&1, :tenant_field))
+    for {configure, d} <- [
+          {&query/2, shared_domain()},
+          {&refused/2, update_in(shared_domain(), [:source], &Map.delete(&1, :tenant_field))}
         ] do
-      q = query(c, d) |> Selecto.Tenant.with_tenant(%{tenant_id: 1, required: false})
+      q = configure.(c, d) |> Selecto.Tenant.with_tenant(%{tenant_id: 1, required: false})
       assert rows(Selecto.filter(q, ["exists", "links", ["gt", "orders.total", 5]])) == []
       # A matching tenant is retained, rather than refusing all dotted reads.
-      q = query(c, d) |> Selecto.Tenant.with_tenant(%{tenant_id: 2, required: false})
+      q = configure.(c, d) |> Selecto.Tenant.with_tenant(%{tenant_id: 2, required: false})
 
       assert rows(Selecto.filter(q, ["exists", "links", ["gt", "orders.total", 5]])) ==
                if(d.source[:tenant_field], do: [[2]], else: [[1], [2]])

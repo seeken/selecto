@@ -14,9 +14,11 @@ defmodule Selecto.Configuration do
   alias Selecto.Builder.GeneratedName
   alias Selecto.Builder.Provenance
   alias Selecto.DB.Adapter
+  alias Selecto.Domain.Check.TenantPaths
   alias Selecto.Domain.Contract
   alias Selecto.Domain.Relations
   alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.SharedTables
   alias Selecto.Domain.Shorthand.Computed
   alias Selecto.Domain.TableFilters
   alias Selecto.Runtime.Connections
@@ -82,6 +84,14 @@ defmodule Selecto.Configuration do
   end
 
   @doc false
+  # For a part of a configured domain, as a retarget or a nested query reads it. The paths
+  # between tenants were judged with the whole, which shows whose rows an owned child has.
+  @spec configure_part(Selecto.Types.domain(), term(), keyword()) :: Selecto.Types.t()
+  def configure_part(domain, connection_input, opts) do
+    configure_input(domain, :part, connection_input, opts)
+  end
+
+  @doc false
   @spec configure_registered(
           Selecto.Types.domain(),
           Selecto.Domain.Ref.t(),
@@ -96,7 +106,10 @@ defmodule Selecto.Configuration do
     Selecto.OptionsValidator.validate_configure_opts!(opts)
     :ok = Selecto.Policy.ensure_configuration_options!(opts)
 
-    domain = runtime_domain!(domain)
+    {whole?, domain_ref} =
+      if domain_ref == :part, do: {false, nil}, else: {true, domain_ref}
+
+    domain = domain |> runtime_domain!() |> refuse_paths!(domain, whole?)
 
     validate? = Keyword.get(opts, :validate, true)
     use_pool? = Keyword.get(opts, :pool, false)
@@ -120,7 +133,15 @@ defmodule Selecto.Configuration do
     domain =
       domain
       |> Selecto.Extensions.merge_domain_extensions(extension_specs)
-      |> then(&if(extension_specs == [], do: &1, else: validate_relations!(&1)))
+      |> then(
+        &if(extension_specs == [],
+          do: &1,
+          else: &1 |> validate_relations!() |> refuse_paths!(&1, whole?)
+        )
+      )
+
+    # Judged above. No query reads it.
+    {domain, shared_words} = SharedTables.take_word(domain)
 
     if domain_ref do
       # Registry validation already runs both Selecto.Domain.validate and
@@ -147,6 +168,9 @@ defmodule Selecto.Configuration do
       |> Map.put(:domain_relations, Relations.index(domain))
       |> Map.put(:domain_text, Provenance.domain_text(domain))
       |> Map.put(:joins_text, Provenance.joins_text_index(Map.get(config, :joins, %{})))
+
+    config =
+      if shared_words == [], do: config, else: Map.put(config, :shared_words, shared_words)
 
     policy = Selecto.Policy.new!(domain, config, opts)
 
@@ -257,6 +281,22 @@ defmodule Selecto.Configuration do
            Selecto.Domain.Ownership.errors(domain) ++ TableFilters.errors(domain) do
       [] ->
         TableFilters.normalize(domain)
+
+      errors ->
+        raise Selecto.DomainValidator.ValidationError,
+          message: Enum.map_join(errors, "; ", & &1.message),
+          errors: errors
+    end
+  end
+
+  # Whatever :validate says: a table that all tenants share may not lead to a tenant's.
+  # `authored` is the domain as it was given, so that the error names its places.
+  defp refuse_paths!(domain, _authored, false), do: domain
+
+  defp refuse_paths!(domain, authored, true) do
+    case TenantPaths.errors(authored) do
+      [] ->
+        domain
 
       errors ->
         raise Selecto.DomainValidator.ValidationError,

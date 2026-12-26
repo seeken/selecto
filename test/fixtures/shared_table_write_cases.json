@@ -1,0 +1,2106 @@
+{
+ "about": "A write with tenant 7 of a row that refers to a product. \"tenant_field\": false on the table of the products, in any domain of the write, says that all tenants share it, as references.tenant_field: false does. The codes of a refused write differ between the runtimes.",
+ "tenant": 7,
+ "cases": [
+  {
+   "id": "an association to a table that says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "a foreign key to a table that says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {}
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "product_id": {
+        "source": "input",
+        "references": {
+         "relation": "products",
+         "field": "id"
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "an association and a foreign key to a table that says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "product_id": {
+        "source": "input",
+        "references": {
+         "relation": "products",
+         "field": "id"
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "an update, to a table that says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "update",
+    "relation": "orders",
+    "id": 1,
+    "assignments": {
+     "product_id": 2
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "a foreign key that says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "product_id": {
+        "source": "input",
+        "references": {
+         "relation": "products",
+         "field": "id",
+         "tenant_field": false
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "a foreign key and its table that both say false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "product_id": {
+        "source": "input",
+        "references": {
+         "relation": "products",
+         "field": "id",
+         "tenant_field": false
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "an association, and nobody says",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "id": "a foreign key, and nobody says",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {}
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "constraints": {
+      "foreign_keys": {
+       "product_id": {
+        "source": "input",
+        "references": {
+         "relation": "products",
+         "field": "id"
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "id": "another table says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "brand": {
+      "source_table": "brands",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1,
+     "product_id": 2
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "id": "a line, its own domain says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "relationships": {
+      "lines": {
+       "writable": true,
+       "ownership": "owned",
+       "cardinality": "many",
+       "allowed_ops": [
+        "insert",
+        "update"
+       ],
+       "parent_key": "id",
+       "child_key": "order_id",
+       "identity_fields": [
+        "id"
+       ],
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {
+          "product": {
+           "queryable": "product",
+           "owner_key": "product_id",
+           "related_key": "id",
+           "cardinality": "one"
+          }
+         }
+        },
+        "schemas": {
+         "product": {
+          "source_table": "products",
+          "primary_key": "id",
+          "tenant_field": false,
+          "fields": [
+           "id",
+           "code"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "code": {
+            "type": "integer"
+           }
+          },
+          "associations": {}
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          },
+          "update": {
+           "enabled": true
+          }
+         },
+         "fields": {
+          "id": {
+           "insertable": true,
+           "updatable": false
+          },
+          "order_id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "product_id": {
+           "insertable": true,
+           "updatable": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1
+    },
+    "child": {
+     "relationship": "lines",
+     "relation": "lines",
+     "key": "order_id",
+     "assignments": {
+      "id": 5,
+      "product_id": 2
+     }
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "a line, only the domain of the order says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "relationships": {
+      "lines": {
+       "writable": true,
+       "ownership": "owned",
+       "cardinality": "many",
+       "allowed_ops": [
+        "insert",
+        "update"
+       ],
+       "parent_key": "id",
+       "child_key": "order_id",
+       "identity_fields": [
+        "id"
+       ],
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {
+          "product": {
+           "queryable": "product",
+           "owner_key": "product_id",
+           "related_key": "id",
+           "cardinality": "one"
+          }
+         }
+        },
+        "schemas": {
+         "product": {
+          "source_table": "products",
+          "primary_key": "id",
+          "fields": [
+           "id",
+           "code"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "code": {
+            "type": "integer"
+           }
+          },
+          "associations": {}
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          },
+          "update": {
+           "enabled": true
+          }
+         },
+         "fields": {
+          "id": {
+           "insertable": true,
+           "updatable": false
+          },
+          "order_id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "product_id": {
+           "insertable": true,
+           "updatable": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1
+    },
+    "child": {
+     "relationship": "lines",
+     "relation": "lines",
+     "key": "order_id",
+     "assignments": {
+      "id": 5,
+      "product_id": 2
+     }
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "a line with a foreign key, only the domain of the order says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "relationships": {
+      "lines": {
+       "writable": true,
+       "ownership": "owned",
+       "cardinality": "many",
+       "allowed_ops": [
+        "insert",
+        "update"
+       ],
+       "parent_key": "id",
+       "child_key": "order_id",
+       "identity_fields": [
+        "id"
+       ],
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {}
+        },
+        "schemas": {},
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          },
+          "update": {
+           "enabled": true
+          }
+         },
+         "fields": {
+          "id": {
+           "insertable": true,
+           "updatable": false
+          },
+          "order_id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "product_id": {
+           "insertable": true,
+           "updatable": true
+          }
+         },
+         "constraints": {
+          "foreign_keys": {
+           "product_id": {
+            "source": "input",
+            "references": {
+             "relation": "products",
+             "field": "id"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1
+    },
+    "child": {
+     "relationship": "lines",
+     "relation": "lines",
+     "key": "order_id",
+     "assignments": {
+      "id": 5,
+      "product_id": 2
+     }
+    }
+   },
+   "expect": "taken"
+  },
+  {
+   "id": "a line, and nobody says",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "code"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "code": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "relationships": {
+      "lines": {
+       "writable": true,
+       "ownership": "owned",
+       "cardinality": "many",
+       "allowed_ops": [
+        "insert",
+        "update"
+       ],
+       "parent_key": "id",
+       "child_key": "order_id",
+       "identity_fields": [
+        "id"
+       ],
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {
+          "product": {
+           "queryable": "product",
+           "owner_key": "product_id",
+           "related_key": "id",
+           "cardinality": "one"
+          }
+         }
+        },
+        "schemas": {
+         "product": {
+          "source_table": "products",
+          "primary_key": "id",
+          "fields": [
+           "id",
+           "code"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "code": {
+            "type": "integer"
+           }
+          },
+          "associations": {}
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          },
+          "update": {
+           "enabled": true
+          }
+         },
+         "fields": {
+          "id": {
+           "insertable": true,
+           "updatable": false
+          },
+          "order_id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "product_id": {
+           "insertable": true,
+           "updatable": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1
+    },
+    "child": {
+     "relationship": "lines",
+     "relation": "lines",
+     "key": "order_id",
+     "assignments": {
+      "id": 5,
+      "product_id": 2
+     }
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "id": "a line, its domain says false, and that of the order gives the table a tenant",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": "tenant_id",
+      "fields": [
+       "id",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "relationships": {
+      "lines": {
+       "writable": true,
+       "ownership": "owned",
+       "cardinality": "many",
+       "allowed_ops": [
+        "insert",
+        "update"
+       ],
+       "parent_key": "id",
+       "child_key": "order_id",
+       "identity_fields": [
+        "id"
+       ],
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {
+          "product": {
+           "queryable": "product",
+           "owner_key": "product_id",
+           "related_key": "id",
+           "cardinality": "one"
+          }
+         }
+        },
+        "schemas": {
+         "product": {
+          "source_table": "products",
+          "primary_key": "id",
+          "tenant_field": false,
+          "fields": [
+           "id",
+           "tenant_id"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "tenant_id": {
+            "type": "integer"
+           }
+          },
+          "associations": {}
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          },
+          "update": {
+           "enabled": true
+          }
+         },
+         "fields": {
+          "id": {
+           "insertable": true,
+           "updatable": false
+          },
+          "order_id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "product_id": {
+           "insertable": true,
+           "updatable": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1
+    },
+    "child": {
+     "relationship": "lines",
+     "relation": "lines",
+     "key": "order_id",
+     "assignments": {
+      "id": 5,
+      "product_id": 2
+     }
+    }
+   },
+   "expect": "does not load",
+   "code": "invalid_tenant_field"
+  },
+  {
+   "id": "a line, its domain gives the table a tenant, and that of the order says false",
+   "document": {
+    "schema_version": 1,
+    "name": "Orders",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "tenant_field": "tenant_id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     }
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "tenant_field": false,
+      "fields": [
+       "id",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "operations": {
+      "insert": {
+       "enabled": true
+      },
+      "update": {
+       "enabled": true
+      }
+     },
+     "fields": {
+      "id": {
+       "insertable": true,
+       "updatable": false
+      },
+      "product_id": {
+       "insertable": true,
+       "updatable": true
+      }
+     },
+     "relationships": {
+      "lines": {
+       "writable": true,
+       "ownership": "owned",
+       "cardinality": "many",
+       "allowed_ops": [
+        "insert",
+        "update"
+       ],
+       "parent_key": "id",
+       "child_key": "order_id",
+       "identity_fields": [
+        "id"
+       ],
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {
+          "product": {
+           "queryable": "product",
+           "owner_key": "product_id",
+           "related_key": "id",
+           "cardinality": "one"
+          }
+         }
+        },
+        "schemas": {
+         "product": {
+          "source_table": "products",
+          "primary_key": "id",
+          "tenant_field": "tenant_id",
+          "fields": [
+           "id",
+           "tenant_id"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "tenant_id": {
+            "type": "integer"
+           }
+          },
+          "associations": {}
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          },
+          "update": {
+           "enabled": true
+          }
+         },
+         "fields": {
+          "id": {
+           "insertable": true,
+           "updatable": false
+          },
+          "order_id": {
+           "insertable": true,
+           "updatable": true
+          },
+          "product_id": {
+           "insertable": true,
+           "updatable": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "write": {
+    "operation": "insert",
+    "relation": "orders",
+    "assignments": {
+     "id": 1
+    },
+    "child": {
+     "relationship": "lines",
+     "relation": "lines",
+     "key": "order_id",
+     "assignments": {
+      "id": 5,
+      "product_id": 2
+     }
+    }
+   },
+   "expect": "does not load",
+   "code": "invalid_tenant_field"
+  }
+ ]
+}

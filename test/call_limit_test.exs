@@ -139,7 +139,6 @@ defmodule Selecto.CallLimitTest do
           schemas: %{},
           joins: %{},
           writes: %{
-            schema_version: 1,
             operations: %{insert: %{enabled: true}},
             fields: %{id: %{insertable: true}}
           }

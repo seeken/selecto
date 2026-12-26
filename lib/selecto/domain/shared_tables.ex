@@ -111,6 +111,61 @@ defmodule Selecto.Domain.SharedTables do
   end
 
   @doc false
+  # The domain without `tenant_field: false`, and the places of the schemas that say it, in
+  # the domains nested for writes too. All tenants share their table, which is what a schema
+  # without the key means to every query. A write reads those schemas in `:shared_schemas`,
+  # where a reference does not say whose rows it names.
+  @spec take_word(term()) :: {term(), [[term()]]}
+  def take_word(domain) when is_map(domain) and not is_struct(domain) do
+    case said(domain, []) do
+      [] ->
+        {domain, []}
+
+      places ->
+        schemas = Enum.map(places, &{Enum.at(&1, -2), get_in(domain, Enum.drop(&1, -1))})
+
+        {Enum.reduce(places, Map.put(domain, :shared_schemas, schemas), fn place, domain ->
+           {_word, domain} = pop_in(domain, place)
+           domain
+         end), places}
+    end
+  end
+
+  def take_word(domain), do: {domain, []}
+
+  @doc false
+  # The domain with the word at these places again.
+  @spec put_word(map(), [[term()]]) :: map()
+  def put_word(domain, places), do: Enum.reduce(places, domain, &put_in(&2, &1, false))
+
+  defp said(domain, path) do
+    here =
+      for {schemas, at} <- member(domain, :schemas),
+          {name, %{} = schema} <- schemas,
+          key <- [:tenant_field, "tenant_field"],
+          Map.get(schema, key) == false,
+          do: path ++ [at, name, key]
+
+    nested =
+      for {writes, writes_key} <- member(domain, :writes),
+          {relationships, key} <- member(writes, :relationships),
+          {name, %{} = spec} <- relationships,
+          {child, child_key} <- member(spec, :domain),
+          place <- said(child, path ++ [writes_key, key, name, child_key]),
+          do: place
+
+    here ++ nested
+  end
+
+  # A section of the domain that is a map, with the key it stands under.
+  defp member(map, name) do
+    for key <- [name, to_string(name)],
+        value = Map.get(map, key),
+        is_map(value) and not is_struct(value),
+        do: {value, key}
+  end
+
+  @doc false
   # Whether the domain describes `table`, names no tenant column of it anywhere, and gives it
   # no field called like one.
   @spec shared?(term(), term()) :: boolean()

@@ -2,6 +2,7 @@ defmodule Selecto.QueryMembers do
   @moduledoc false
 
   alias Selecto.QueryMembers.Data, as: QueryMemberData
+  alias Selecto.Tenant.Nested
 
   use Selecto.Domain.Constants
 
@@ -72,11 +73,34 @@ defmodule Selecto.QueryMembers do
 
     Enum.find_value(members, fn {key, spec} ->
       if to_string(key) == member_name do
-        {member_name, QueryMemberData.to_runtime(selecto, kind, member_name, spec)}
+        spec = QueryMemberData.to_runtime(selecto, kind, member_name, spec)
+        {member_name, mark_queries(spec, selecto, member_name)}
       end
     end) ||
       raise ArgumentError,
             "Named #{kind_label(kind)} '#{member_name}' was not found in domain query_members. Available: #{available_members(members)}"
+  end
+
+  @queries ~w(query query_builder source lateral_source base_query recursive_query)
+
+  # What a query that the domain declares in Elixir reads is known only when it is built, so
+  # the domain loads. A query that a caller gives in its place is not marked.
+  defp mark_queries(%{} = spec, selecto, member_name) do
+    if Nested.shared_root?(selecto),
+      do: Map.new(spec, fn {key, value} -> {key, mark_query(key, value, member_name)} end),
+      else: spec
+  end
+
+  defp mark_queries(spec, _selecto, _member_name), do: spec
+
+  defp mark_query(key, value, name) do
+    cond do
+      to_string(key) not in @queries -> value
+      is_function(value, 0) -> fn -> Nested.mark_member(value.(), name) end
+      is_function(value, 1) -> fn one -> Nested.mark_member(value.(one), name) end
+      is_function(value, 2) -> fn one, two -> Nested.mark_member(value.(one, two), name) end
+      true -> Nested.mark_member(value, name)
+    end
   end
 
   @spec resolve_alias_name(keyword(), term()) :: term()

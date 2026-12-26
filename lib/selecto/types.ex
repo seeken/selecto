@@ -251,6 +251,7 @@ defmodule Selecto.Types do
           required(:related_key) => atom(),
           optional(:cardinality) => :one | :many,
           optional(:ownership) => :owned | :composition,
+          optional(:key_compare) => :same,
           optional(:through) => [atom()] | map(),
           optional(:source_scope_key) => atom() | String.t(),
           optional(:target_scope_key) => atom() | String.t(),

@@ -843,8 +843,9 @@ tenant's. A new row, or another key for a stored one, is then refused with
   column. If the table declares its tenant, its rows say whose they are: `owned` changes
   nothing then, and the key of another tenant's row is refused.
 - `tenant_field` on the schema of the other table: it has a tenant column.
+- `"tenant_field": false` on the schema of the other table: all tenants share it.
 - A foreign key on the primary key with `"tenant_field": false`: all tenants share the
-  other table. The row that it names must exist before this one.
+  other table, and the row that it names must exist before this one.
 
 These writes need no such statement:
 

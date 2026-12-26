@@ -446,7 +446,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
     domain =
       related_field_domain()
       |> put_in([:writes, :operations], %{
-        upsert: %{enabled: true, conflict_targets: [[:id]], update_fields: [:start, :finish]}
+        upsert: %{enabled: true, conflict_targets: [[:id]]}
       })
       |> put_in([:writes, :fields], %{
         id: %{insertable: true},

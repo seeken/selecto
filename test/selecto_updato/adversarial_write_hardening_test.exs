@@ -368,6 +368,22 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
           &Map.put(&1, :tenant_field, :tenant_id)
         )
 
+      # Nor does the key alone declare the tenant column of the users.
+      assert {:error, %Error{type: :invalid_domain, details: %{code: :invalid_tenant_field}}} =
+               PortableCommand.compile(%{operation | domain: declared})
+
+      users = %{
+        source_table: "users",
+        primary_key: :id,
+        tenant_field: :tenant_id,
+        fields: [:id, :tenant_id],
+        redact_fields: [],
+        columns: %{id: %{type: :integer}, tenant_id: %{type: :integer}},
+        associations: %{}
+      }
+
+      declared = Map.update(declared, :schemas, %{users: users}, &Map.put(&1, :users, users))
+
       assert {:ok, %Command{metadata: %{foreign_key_guards: guards}}, _} =
                PortableCommand.compile(%{operation | domain: declared})
 

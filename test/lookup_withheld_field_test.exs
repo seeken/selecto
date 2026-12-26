@@ -91,11 +91,11 @@ defmodule Selecto.LookupWithheldFieldTest do
       {_name, :path} ->
         Map.put(domain(), :redact_fields, [name])
 
-      {[field], list} when list in [:redact_fields, :hidden_fields] ->
-        put_in(domain(), [:source, list], [String.to_atom(field)])
+      {[field], :redact_fields} ->
+        put_in(domain(), [:source, :redact_fields], [String.to_atom(field)])
 
-      {["owner", field], list} when list in [:redact_fields, :hidden_fields] ->
-        put_in(domain(), [:schemas, :people, list], [String.to_atom(field)])
+      {["owner", field], :redact_fields} ->
+        put_in(domain(), [:schemas, :people, :redact_fields], [String.to_atom(field)])
 
       {[field], flag} ->
         put_in(domain(), [:source, :columns, String.to_atom(field), flag], true)
@@ -105,7 +105,7 @@ defmodule Selecto.LookupWithheldFieldTest do
     end
   end
 
-  @marks [:path, :redact_fields, :hidden_fields, :redacted, :hidden, :internal]
+  @marks [:path, :redact_fields, :redacted, :hidden, :internal]
 
   test "a domain whose lookups name public fields is configured" do
     assert %Selecto{} = configure!(domain())
@@ -123,7 +123,7 @@ defmodule Selecto.LookupWithheldFieldTest do
 
     assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(domain())
 
-    for mark <- @marks, mark != :hidden_fields do
+    for mark <- @marks do
       assert :choice_source_redacted_field in invalid.(withheld("owner.name", mark)), "#{mark}"
     end
   end

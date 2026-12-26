@@ -69,7 +69,7 @@ defmodule SelectoTest.WriteSafetyCases do
     "conflict" => [:native_constraint_violation, :database_unique_violation],
     "reserved_metadata" => [:reserved_metadata],
     "context_mismatch" => [:db_context_tenant_mismatch],
-    "invalid_domain" => [:invalid_domain]
+    "invalid_domain" => [:invalid_domain, :invalid_tenant_field]
   }
 
   @changing ~r/^\s*(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|WITH\b.*\b(?:INSERT INTO|UPDATE|DELETE FROM|MERGE INTO))\b/is
@@ -262,13 +262,49 @@ defmodule SelectoTest.WriteSafetyCases do
   defp requested(%{"place" => "context", "value" => value}), do: [context: value]
   defp requested(_elsewhere), do: []
 
+  # Cases about a domain that leads from a shared table to the accounts of a tenant: one of
+  # orders without a tenant column, and rates that refer to an account.
+  def refused_to_load?(%{"id" => id, "domain" => domain}) do
+    String.starts_with?(domain, "orders_no_tenant") or
+      id in ["shared/engine_tenant/insert_reference", "shared/engine_tenant/update_reference"]
+  end
+
+  def load_refusal(%{"domain" => name}) do
+    with {:error, error} <- load(@document["domains"][name]), do: error.code
+  end
+
+  # The document without its way to the accounts, which no other case of it takes.
+  defp safe(name) do
+    document = Map.fetch!(@document["domains"], name)
+
+    if name =~ ~r/^(rates|orders_no_tenant)/ do
+      {:error, %{code: :shared_to_tenant}} = load(document)
+      without_accounts(document)
+    else
+      document
+    end
+  end
+
+  defp without_accounts(document) do
+    relationships =
+      Map.new(document["writes"]["relationships"] || %{}, fn {name, spec} ->
+        {name,
+         if(spec["domain"], do: Map.update!(spec, "domain", &without_accounts/1), else: spec)}
+      end)
+
+    document
+    |> update_in(["schemas"], &Map.delete(&1, "account"))
+    |> update_in(["source", "associations"], &Map.delete(&1, "account"))
+    |> put_in(["writes", "relationships"], relationships)
+  end
+
   # A domain as its host loads it, once.
   defp domain(name) do
     loaded =
       with nil <- :persistent_term.get({__MODULE__, name}, nil) do
         loaded =
-          @document["domains"]
-          |> Map.fetch!(name)
+          name
+          |> safe()
           |> Jason.encode!()
           |> Selecto.Domain.load_json()
 
@@ -534,7 +570,7 @@ defmodule SelectoTest.WriteSafetyCases do
 
   # What the domain of a case ends with: the codes of its refusal, or none.
   def domain_codes(db, %{"check" => "load"} = shape) do
-    case load(changed(@document["domains"][shape["domain"]], shape["change"])) do
+    case load(changed(safe(shape["domain"]), shape["change"])) do
       {:ok, _domain} -> []
       {:error, error} -> [error.code, error.type]
     end
@@ -553,7 +589,7 @@ defmodule SelectoTest.WriteSafetyCases do
   end
 
   def domain_codes(_db, %{"check" => check} = shape) do
-    document = @document["domains"][shape["domain"]]
+    document = safe(shape["domain"])
     {_mark, plain} = pop_in(document, ["writes", "scope", "shared"])
     [marked, plain] = for document <- [document, plain], do: held(document, check)
 
@@ -676,8 +712,12 @@ defmodule SelectoTest.WriteSafetyCases do
           not WriteSafetyCases.absent?(shape) do
         @shape shape
         test WriteSafetyCases.name(shape), %{db: db} do
-          outcomes = WriteSafetyCases.outcomes(db, @shape)
-          assert WriteSafetyCases.faults(@shape["expect"], outcomes) == []
+          if WriteSafetyCases.refused_to_load?(@shape) do
+            assert WriteSafetyCases.load_refusal(@shape) == :shared_to_tenant
+          else
+            outcomes = WriteSafetyCases.outcomes(db, @shape)
+            assert WriteSafetyCases.faults(@shape["expect"], outcomes) == []
+          end
         end
       end
 

@@ -147,8 +147,10 @@ defmodule SelectoUpdato.PortableCommand do
              SharedContract.preflight(
                operation,
                Keyword.get(opts, :storage_backend)
-             ) do
-        compile_nested_or_flat(operation, opts, known)
+             ),
+           {:ok, contract} <- compile_contract(operation.domain, known),
+           :ok <- safe_paths(contract) do
+        compile_nested_or_flat(operation, opts, {operation.domain, contract})
       end
 
     invalidate_rejected_action(operation, result)
@@ -1134,6 +1136,11 @@ defmodule SelectoUpdato.PortableCommand do
       {:ok, contract} -> {:ok, contract}
       {:error, error} -> {:error, Error.new(error.type, error.message, details: error.details)}
     end
+  end
+
+  defp safe_paths(contract) do
+    with {:error, error} <- WriteContract.safe_paths(contract),
+         do: {:error, Error.new(error.type, error.message, details: error.details)}
   end
 
   # Every operation but a delete assigns fields, so it needs the domain's
@@ -3622,7 +3629,7 @@ defmodule SelectoUpdato.PortableCommand do
 
       nil ->
         case declared do
-          [] -> :undeclared
+          [] -> unrecorded_tenancy(operation.limits.graph || domain, relation)
           [field] -> validate_referenced_tenant_field(field, candidates)
           _fields -> {:error, :ambiguous_foreign_key_tenant_field}
         end
@@ -3637,6 +3644,18 @@ defmodule SelectoUpdato.PortableCommand do
       _value ->
         {:error, :invalid_foreign_key_tenant_field}
     end
+  end
+
+  # The tenancy of a table for which neither the domain nor the reference names a tenant.
+  # `tenant_field: false` on the table, in any domain of the write, says as much as on the
+  # reference, unless another one records a tenant.
+  defp unrecorded_tenancy(graph, relation) do
+    said? =
+      Enum.any?(Map.get(graph, :shared_schemas, []), fn {key, schema} ->
+        relation_name?(schema, key, relation, &SqlName.same_table?/2)
+      end)
+
+    if said? and graph_tenant_fields(graph, relation) == [], do: :shared, else: :undeclared
   end
 
   # The tenant columns that the root's domain of a nested write and the domains of the
@@ -3946,6 +3965,7 @@ defmodule SelectoUpdato.PortableCommand do
       table: relation_table(contract.source),
       relation: to_string(SelectoUpdato.WriteContract.relation_name(contract.source)),
       source: contract.source,
+      graph: operation.limits.graph || operation.domain,
       tenant_field: root_tenant_field(contract),
       tenant_fields:
         [
@@ -5099,9 +5119,12 @@ defmodule SelectoUpdato.PortableCommand do
         {:tenant, field_id(root.tenant_field)}
 
       true ->
-        :undeclared
+        unrecorded_tenancy(root.graph, to_string(table))
     end
   end
+
+  defp association_reference_guard(%{tenancy: :shared} = reference, _d, _c, _ctx),
+    do: {:ok, [Map.drop(reference, [:tenancy, :relation_name, :pair])]}
 
   defp association_reference_guard(
          %{tenancy: {:tenant, tenant_field}} = reference,
@@ -5266,6 +5289,7 @@ defmodule SelectoUpdato.PortableCommand do
 
   defp foreign_key_source(spec) do
     case spec_value(spec, :source) do
+      nil -> :input
       :input -> :input
       "input" -> :input
       {:context, key} -> {:context, key}

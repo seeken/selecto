@@ -159,7 +159,7 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
           end))
 
       assert {:error, %Error{details: %{code: :foreign_key_tenant_scope_undeclared}}} =
-               PortableCommand.compile(note_graph(notes))
+               PortableCommand.compile(note_graph(notes, customer: :undeclared))
     end
 
     defp to_customer,
@@ -174,8 +174,8 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
       Map.get(note.command.metadata, :foreign_key_guards, [])
     end
 
-    defp note_graph(change) do
-      orders_domain()
+    defp note_graph(change, options \\ []) do
+      orders_domain(options)
       |> update_in([:writes, :relationships, :notes, :domain], change)
       |> SelectoUpdato.new(tenant: %{tenant_id: 10})
       |> SelectoUpdato.insert(%{id: 3, code: "G", notes: [%{id: 1, body: "n"}]})
@@ -205,8 +205,9 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
     test "an undeclared target is not refused outside a tenant-scoped write" do
       domain =
         orders_domain(customer: :undeclared)
-        |> Map.update!(:writes, &Map.delete(&1, :scope))
+        |> Map.update!(:writes, &Map.drop(&1, [:scope, :relationships]))
         |> update_in([:source], &Map.delete(&1, :tenant_field))
+        |> update_in([:schemas, :parent], &Map.delete(&1, :tenant_field))
 
       operation =
         domain
@@ -226,7 +227,8 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
 
     test "a declared foreign key takes precedence over an association on the same field" do
       domain =
-        orders_domain(customer: :undeclared)
+        orders_domain()
+        |> filter_customer(%{source_scope_key: :site_id, target_scope_key: :scope_site})
         |> put_in([:writes, :constraints, :foreign_keys, :customer_id], %{
           source: :input,
           references: %{relation: "customers", field: :id, tenant_field: :site_id}
@@ -827,7 +829,7 @@ defmodule SelectoUpdato.AssociationReferenceGuardTest do
             cardinality: :many,
             ownership: :owned,
             allowed_ops: [:insert],
-            domain: notes_domain(),
+            domain: put_in(notes_domain(), [:schemas, :customer], customer_schema),
             child_key: :order_id,
             parent_key: :id
           }

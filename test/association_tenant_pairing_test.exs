@@ -6,6 +6,7 @@ defmodule Selecto.AssociationTenantPairingTest do
   use ExUnit.Case, async: true
 
   alias SelectoDBSQLite.Adapter
+  alias SelectoTest.RefusedDomains
 
   @tenant %{tenant_id: 7, tenant_field: "tenant_id"}
 
@@ -74,7 +75,9 @@ defmodule Selecto.AssociationTenantPairingTest do
       }
 
       query =
-        db |> scoped(people_domain(through_association(through))) |> select_account_name()
+        db
+        |> scoped(through_association(through) |> people_domain() |> owning_memberships())
+        |> select_account_name()
 
       {sql, _params} = Selecto.to_sql(query)
       assert sql =~ ~s(account."tenant_id" = selecto_root."tenant_id")
@@ -85,7 +88,9 @@ defmodule Selecto.AssociationTenantPairingTest do
       through = %{table: "memberships", owner_key: :person_id, related_key: :account_id}
 
       query =
-        db |> scoped(people_domain(through_association(through))) |> select_account_name()
+        db
+        |> scoped(through_association(through) |> people_domain() |> owning_memberships())
+        |> select_account_name()
 
       assert rows(query) == [[1, "own"]]
     end
@@ -189,7 +194,7 @@ defmodule Selecto.AssociationTenantPairingTest do
 
   describe "lesson 42: trusted tenant on a shared root" do
     test "an engine read is a typed missing_tenant_scope refusal", %{db: db} do
-      base = Selecto.configure!(products_domain(), db, adapter: Adapter)
+      base = RefusedDomains.refused!(products_domain(), db, adapter: Adapter)
       scoped = Selecto.with_tenant(base, @tenant)
 
       assert {:error, %Selecto.Error{details: %{code: :missing_tenant_scope}}} =
@@ -204,7 +209,7 @@ defmodule Selecto.AssociationTenantPairingTest do
     end
 
     test "a retarget from a shared root under a trusted tenant is refused", %{db: db} do
-      scoped = products_domain() |> Selecto.configure!(db, adapter: Adapter) |> with_tenant()
+      scoped = products_domain() |> RefusedDomains.refused!(db, adapter: Adapter) |> with_tenant()
 
       for target <- [:orders, "lines.orders"] do
         error = assert_raise Selecto.Retarget.Error, fn -> Selecto.retarget(scoped, target) end
@@ -216,7 +221,7 @@ defmodule Selecto.AssociationTenantPairingTest do
   describe "lesson 41b: shared hops and every-hop pairing" do
     test "a tenant relation reached across a shared hop carries the scoped root's tenants",
          %{db: db} do
-      base = Selecto.configure!(regional_domain(), db, adapter: Adapter)
+      base = RefusedDomains.refused!(regional_domain(), db, adapter: Adapter)
 
       scoped =
         base
@@ -227,14 +232,6 @@ defmodule Selecto.AssociationTenantPairingTest do
       {sql, _params} = Selecto.to_sql(scoped)
       assert sql =~ ~s(accounts."tenant_id" = selecto_root."tenant_id")
       assert rows(scoped) == [[1, "own"]]
-
-      # Without a tenant, each row still shows the accounts of its own tenant.
-      unscoped =
-        base
-        |> Selecto.select(["id", "region.accounts.name"])
-        |> Selecto.order_by(["id", "region.accounts.name"])
-
-      assert rows(unscoped) == [[1, "own"], [2, "tenant-8 secret"]]
 
       collection =
         base
@@ -259,7 +256,7 @@ defmodule Selecto.AssociationTenantPairingTest do
          %{db: db} do
       retargeted =
         regional_domain()
-        |> Selecto.configure!(db, adapter: Adapter)
+        |> RefusedDomains.refused!(db, adapter: Adapter)
         |> with_tenant()
         |> Selecto.retarget(:region)
         |> Selecto.select(["id", "accounts.name"])
@@ -304,7 +301,7 @@ defmodule Selecto.AssociationTenantPairingTest do
 
   describe "lesson 43: a trusted tenant binds the root of every read" do
     test "an unapplied engine tenant still limits SDK reads", %{db: db} do
-      base = Selecto.configure!(regional_domain(), db, adapter: Adapter)
+      base = RefusedDomains.refused!(regional_domain(), db, adapter: Adapter)
       query = base |> with_tenant() |> Selecto.select(["id"])
 
       assert rows(query) == [[1]]
@@ -320,7 +317,7 @@ defmodule Selecto.AssociationTenantPairingTest do
   describe "review follow-ups" do
     test "a shared root that merely has a tenant_id column is refused under an engine tenant",
          %{db: db} do
-      base = stock_domain() |> Selecto.configure!(db, adapter: Adapter) |> with_tenant()
+      base = stock_domain() |> RefusedDomains.refused!(db, adapter: Adapter) |> with_tenant()
 
       assert {:error, %Selecto.Error{details: %{code: :missing_tenant_scope}}} =
                Selecto.Tenant.tenant_boundary(base)
@@ -356,7 +353,7 @@ defmodule Selecto.AssociationTenantPairingTest do
           ] do
         base =
           regional_domain()
-          |> Selecto.configure!(db, adapter: Adapter)
+          |> RefusedDomains.refused!(db, adapter: Adapter)
           |> Selecto.Tenant.require_tenant_filter(required)
 
         assert rows(Selecto.select(base, ["id", "region.accounts.name"])) == [[1, "own"]]
@@ -370,7 +367,7 @@ defmodule Selecto.AssociationTenantPairingTest do
          %{db: db} do
       base =
         site_regional_domain()
-        |> Selecto.configure!(db, adapter: Adapter, validate: false)
+        |> RefusedDomains.refused!(db, adapter: Adapter, validate: false)
         |> Selecto.Tenant.require_tenant_filter("site_id", 3)
 
       # Both site-3 people (tenants 7 and 8) are admitted by the site scope;
@@ -384,7 +381,7 @@ defmodule Selecto.AssociationTenantPairingTest do
       # An engine tenant binds tenant_id; site rows come back by name (41c).
       engine =
         site_regional_domain()
-        |> Selecto.configure!(db, adapter: Adapter, validate: false)
+        |> RefusedDomains.refused!(db, adapter: Adapter, validate: false)
         |> with_tenant()
 
       assert rows(Selecto.select(engine, ["id", "region.lines.code"])) == [[1, "own-site"]]
@@ -394,7 +391,11 @@ defmodule Selecto.AssociationTenantPairingTest do
     end
 
     test "a join_through many-to-many pairs the tenants in joins and collections", %{db: db} do
-      base = m2m_domain() |> Selecto.configure!(db, adapter: Adapter) |> with_tenant()
+      base =
+        m2m_domain()
+        |> owning_memberships()
+        |> Selecto.configure!(db, adapter: Adapter)
+        |> with_tenant()
 
       query = base |> Selecto.select(["id", "account.name"]) |> Selecto.order_by(["account.name"])
       assert rows(query) == [[1, "own"]]
@@ -433,7 +434,7 @@ defmodule Selecto.AssociationTenantPairingTest do
       # A `through` names its table without a schema, also where the relation has one.
       for table <- ["sales", "main.sales"] do
         engine =
-          shops(table) |> Selecto.configure!(db, adapter: Adapter) |> Selecto.with_tenant(7)
+          shops(table) |> RefusedDomains.refused!(db, adapter: Adapter) |> Selecto.with_tenant(7)
 
         read = &rows(Selecto.select(&1, &2))
 
@@ -453,8 +454,7 @@ defmodule Selecto.AssociationTenantPairingTest do
         inner = engine |> Selecto.filter({"buyers.name", "theirs"}) |> Selecto.select(["id"])
         assert read.(Selecto.filter(engine, Selecto.Expr.subquery_in("id", inner)), ["id"]) == []
 
-        shared = Selecto.configure!(shared_products(table), db, adapter: Adapter)
-        assert length(read.(shared, ["buyers.name"])) == 2
+        shared = RefusedDomains.refused!(shared_products(table), db, adapter: Adapter)
         {:ok, public} = Selecto.Tenant.require_read_boundary(shared)
 
         assert {:error, %{details: %{code: :missing_tenant_scope}}} =
@@ -463,7 +463,7 @@ defmodule Selecto.AssociationTenantPairingTest do
     end
 
     test "an engine tenant intersects required and host tenant conjuncts", %{db: db} do
-      base = regional_domain() |> Selecto.configure!(db, adapter: Adapter) |> with_tenant()
+      base = regional_domain() |> RefusedDomains.refused!(db, adapter: Adapter) |> with_tenant()
 
       intersected = Selecto.Tenant.require_tenant_filter(base, {"tenant_id", {:in, [7, 8]}})
       assert rows(Selecto.select(intersected, ["id"])) == [[1]]
@@ -485,7 +485,9 @@ defmodule Selecto.AssociationTenantPairingTest do
     test "a host-applied tenant filter scopes shared hops like a required one (N1)", %{db: db} do
       for host <- [{"tenant_id", 7}, {"tenant_id", {:in, [7, 9]}}] do
         base =
-          regional_domain() |> Selecto.configure!(db, adapter: Adapter) |> Selecto.filter(host)
+          regional_domain()
+          |> RefusedDomains.refused!(db, adapter: Adapter)
+          |> Selecto.filter(host)
 
         assert rows(Selecto.select(base, ["id", "region.accounts.name"])) == [[1, "own"]]
 
@@ -503,7 +505,7 @@ defmodule Selecto.AssociationTenantPairingTest do
           ] do
         query =
           regional_domain()
-          |> Selecto.configure!(db, adapter: Adapter)
+          |> RefusedDomains.refused!(db, adapter: Adapter)
           |> Selecto.Tenant.require_tenant_filter(required)
           |> Selecto.select(["id", "region.accounts.name"])
 
@@ -543,6 +545,36 @@ defmodule Selecto.AssociationTenantPairingTest do
 
   defp through_association(through) do
     %{queryable: :account, owner_key: :id, related_key: :id, cardinality: :many, through: through}
+  end
+
+  # The memberships store no tenant. They belong to their person.
+  defp owning_memberships(domain) do
+    pair =
+      case domain.source.associations.account do
+        %{through: %{source_scope_key: key}} -> %{source_scope_key: key, target_scope_key: key}
+        _unscoped -> %{}
+      end
+
+    memberships =
+      Map.merge(
+        %{
+          queryable: :memberships,
+          field: :memberships,
+          owner_key: :id,
+          related_key: :person_id,
+          cardinality: :many,
+          ownership: :owned
+        },
+        pair
+      )
+
+    domain
+    |> put_in([:source, :associations, :memberships], memberships)
+    |> put_in(
+      [:schemas, :memberships],
+      relation("memberships", [:person_id, :account_id, :region_id], nil, %{})
+      |> Map.put(:primary_key, [:person_id, :account_id])
+    )
   end
 
   defp people_domain(association) do

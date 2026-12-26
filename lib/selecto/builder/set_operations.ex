@@ -547,7 +547,8 @@ defmodule Selecto.Builder.SetOperations do
           :host_timezone,
           :host_clock,
           :read_clock_resolved,
-          :read_checkout_timeout
+          :read_checkout_timeout,
+          :shared_root_member
         ]
     )
     |> Map.delete(:set_operations)

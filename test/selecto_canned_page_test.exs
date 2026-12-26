@@ -213,7 +213,7 @@ defmodule Selecto.CannedPageTest do
         joins: %{best: %{type: :left, name: "best"}}
       })
 
-    query = Selecto.configure!(domain, :mock_connection)
+    query = SelectoTest.RefusedDomains.refused!(domain, :mock_connection)
 
     page =
       CannedPage.new!(query,

@@ -24,6 +24,11 @@ defmodule Selecto.Tenant.Nested do
   # Queries the core builds from a declared association (`declared?`) pair their
   # own tenant columns and are not checked here; what they embed is.
   #
+  # A domain never leads from a shared table to a tenant's. A query member that a domain
+  # with a shared root declares in Elixir (`mark_member/2`) is therefore refused when it is
+  # compiled in a statement, if it or a query in it reads a tenant's table, whatever it is
+  # limited to. The same member as data does not load.
+  #
   # Limits also reach the other way. Once the statement is compiled, every query
   # that it nests is held to what the host limited any other one to, at every depth
   # and in every set operand (`check_statement!/0`), and so are the tenant relations
@@ -52,7 +57,8 @@ defmodule Selecto.Tenant.Nested do
   # `scope`, are worked out when first needed. The scopes in `outside` are those of
   # `enclosing` that are not of operands combined with the reader. `root` tells the
   # outer query, or the set operand of it, that the query is or is nested in; it is
-  # nil in a compile that is no part of a statement.
+  # nil in a compile that is no part of a statement. `member` is the name of the query member
+  # of a shared root that the query is, or is nested in.
   defstruct [
     :query,
     :around,
@@ -60,6 +66,7 @@ defmodule Selecto.Tenant.Nested do
     :scope,
     :limits,
     :root,
+    :member,
     nested?: false,
     shared_only?: false,
     public?: false,
@@ -190,6 +197,8 @@ defmodule Selecto.Tenant.Nested do
 
   defp enter(around, query, declared?) do
     :ok = Connections.ensure_part!(around.query, query)
+    member = around.member || (around.root && query.set[:shared_root_member])
+    ensure_shared_member!(member, query, Tenant.domain_tenant_field(query))
 
     if declared? or own_part?(query) do
       ensure_own_part!(query, around)
@@ -211,6 +220,7 @@ defmodule Selecto.Tenant.Nested do
         | query: query,
           around: Process.get(@frame),
           reader: query,
+          member: member,
           scope: scope,
           shared_only?: around.shared_only?,
           public?: around.public? or query.public_read,
@@ -458,6 +468,7 @@ defmodule Selecto.Tenant.Nested do
     frame =
       Process.get(@frame) || %__MODULE__{reader: query, shared_only?: Tenant.shared_only?(query)}
 
+    ensure_shared_member!(frame.member, frame.reader, Scope.tenant_field(target))
     if frame.shared_only?, do: ensure_shared!(frame.reader, target, target_alias)
     record(frame, {:relation, query, frame.reader, target, target_alias})
 
@@ -477,6 +488,27 @@ defmodule Selecto.Tenant.Nested do
         reach!(frame, hop, own?)
     end
   end
+
+  @doc "Whether the domain that the query was made from starts on a table that all tenants share."
+  @spec shared_root?(Selecto.t()) :: boolean()
+  def shared_root?(query) do
+    origin = Tenant.retarget_origin(query)
+    is_nil(Tenant.domain_tenant_field(query)) and (is_nil(origin) or shared_root?(origin))
+  end
+
+  @doc """
+  Marks what a query member, declared in Elixir by a domain with a shared root, gave as its
+  query. A member declared as data was judged when the domain was loaded.
+  """
+  @spec mark_member(term(), String.t()) :: term()
+  def mark_member(%Selecto{set: %{query_member_tenant_field: _}} = member, _name), do: member
+  def mark_member(%Selecto{} = query, name), do: put_in(query.set[:shared_root_member], name)
+  def mark_member(other, _name), do: other
+
+  defp ensure_shared_member!(member, _query, field) when is_nil(member) or is_nil(field), do: :ok
+
+  defp ensure_shared_member!(member, query, field),
+    do: refuse!(Scope.of(query, :all), {:shared_member, member, field}, :statement)
 
   @doc """
   Refuses the join table of `through`, which no schema of the domain describes, reached by
@@ -883,6 +915,12 @@ defmodule Selecto.Tenant.Nested do
         {:missing_tenant_scope,
          "#{query} has no tenant, but it reads a relation that belongs to one " <>
            "(#{inspect(tenant_field)}); #{shared_root_advice(tenant_field)}"}
+
+      {:shared_member, member, tenant_field} ->
+        {:missing_tenant_scope,
+         "#{query}, in the query member #{inspect(member)}, reads a table that belongs to a tenant " <>
+           "(#{inspect(tenant_field)}), and the domain that declares the member starts on a table " <>
+           "that all tenants share; start the domain on the tenant's table"}
 
       {:undescribed_table, table} ->
         {:missing_tenant_scope,

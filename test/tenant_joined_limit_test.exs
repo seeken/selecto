@@ -122,7 +122,7 @@ defmodule Selecto.TenantJoinedLimitTest do
       joins: %{items: %{type: :left, name: "items"}, notes: %{type: :left, name: "notes"}},
       required_filters: filters
     }
-    |> Selecto.configure!(connection, adapter: Adapter)
+    |> SelectoTest.RefusedDomains.refused!(connection, adapter: Adapter)
   end
 
   defp many(relation) do

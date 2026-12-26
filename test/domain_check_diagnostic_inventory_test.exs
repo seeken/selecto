@@ -73,7 +73,7 @@ defmodule Selecto.DomainCheckDiagnosticInventoryTest do
   defp wire_codes do
     # Admission table snapshot, independently maintained from production code.
     ~w(
-      invalid_text_pattern db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep
+      conflicting_write_scope invalid_expected_cardinality invalid_relationship_bounds invalid_text_pattern db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep
       domain_input_too_large domain_schema_deprecated domain_string_too_long event_item_on_non_list field_not_public
       fields_removed foreign_key_tenant_scope_undeclared invalid_adapter invalid_catalog invalid_columns
       invalid_data_rules_contract invalid_db_context invalid_domain invalid_event_additional_fields invalid_event_data_contract
@@ -84,8 +84,8 @@ defmodule Selecto.DomainCheckDiagnosticInventoryTest do
       invalid_schema_version invalid_section_shape invalid_segment_parameter invalid_source_kind invalid_tenant
       invalid_tenant_context invalid_tenant_field invalid_tenant_pin invalid_tenant_pins invalid_tenant_satisfied_by
       invalid_tenant_write_field invalid_unique_key invalid_unique_keys invalid_write_field_operation invalid_write_field_option
-      join_table_unfiltered missing_field_description query_definition_not_found query_field_not_found query_projection_cycle query_segment_cycle
-      rule_never_applies shared_to_tenant tenant_field_removed unknown_association unknown_domain_key unknown_field
+      join_table_unfiltered missing_field_description owner_key_compare_undeclared owner_key_types_differ query_definition_not_found query_field_not_found query_projection_cycle query_segment_cycle
+      rule_never_applies shared_to_tenant tenant_field_removed tenant_undeclared unknown_association unknown_domain_key unknown_field
       unknown_rule_option unknown_tenant_key unresolved_rule_reference unsupported_event_field_type unsupported_feature
       unsupported_rule_operator unused_join unused_schema write_field_not_found writes_scope_tenant_removed
     )

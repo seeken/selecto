@@ -55,7 +55,7 @@ defmodule Selecto.MySQLOuterJoinSubqueryTest do
 
     {sql, params} =
       domain
-      |> Selecto.configure!(:mock_connection, adapter: adapter, validate: false)
+      |> SelectoTest.RefusedDomains.refused!(:mock_connection, adapter: adapter, validate: false)
       |> Selecto.Tenant.require_tenant_filter("tenant_id", {:in, [1, 2]})
       |> Selecto.retarget("label")
       |> Selecto.select(["id", "parts.id"])

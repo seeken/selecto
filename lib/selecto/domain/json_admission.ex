@@ -54,9 +54,8 @@ defmodule Selecto.Domain.JsonAdmission do
         columns = object(relation["columns"])
 
         identifiers =
-          Enum.flat_map(~w(source_table primary_key tenant_field), fn key ->
+          Enum.flat_map(~w(source_table primary_key), fn key ->
             if Map.has_key?(relation, key) and
-                 not (key == "tenant_field" and is_nil(relation[key])) and
                  not relation_identifier?(key, relation[key]),
                do: [error(:invalid_identifier, [])],
                else: []
@@ -149,7 +148,7 @@ defmodule Selecto.Domain.JsonAdmission do
             tenant = target["tenant_field"]
 
             scope =
-              if not is_nil(tenant) and not Map.has_key?(object(target["columns"]), tenant),
+              if identifier?(tenant) and not Map.has_key?(object(target["columns"]), tenant),
                 do: [error(:foreign_key_tenant_scope_undeclared, p)],
                 else: []
 

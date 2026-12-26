@@ -6,6 +6,8 @@ defmodule SelectoUpdato.Operation do
   then compiled into portable intent for a configured Selecto adapter.
   """
 
+  alias Selecto.Domain.Check.TenantPaths
+  alias Selecto.Domain.SharedTables
   alias SelectoUpdato.{DomainInput, Limits, QueryEnforcement}
 
   defstruct [
@@ -69,6 +71,7 @@ defmodule SelectoUpdato.Operation do
   def new(domain, opts \\ []) do
     domain = DomainInput.canonical_domain(domain)
     {domain, extension_specs} = SelectoUpdato.Extensions.apply_domain_extensions(domain)
+    domain = without_shared_word(domain)
 
     %__MODULE__{
       domain: domain,
@@ -76,6 +79,15 @@ defmodule SelectoUpdato.Operation do
       opts: opts,
       extensions: extension_specs
     }
+  end
+
+  # A domain that contradicts `tenant_field: false` keeps the word, so that the write is
+  # refused for it.
+  defp without_shared_word(domain) do
+    case SharedTables.take_word(domain) do
+      {domain, []} -> domain
+      {without, _places} -> if TenantPaths.errors(domain) == [], do: without, else: domain
+    end
   end
 
   @doc false

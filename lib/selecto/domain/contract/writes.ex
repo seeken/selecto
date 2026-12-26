@@ -501,7 +501,6 @@ defmodule Selecto.Domain.Contract.Writes do
         |> validate_relationship_policy_map(relationship, spec, path, :assurance)
         |> validate_relationship_policy_map(relationship, spec, path, :output)
         |> validate_relationship_semantics(relationship, spec, path)
-        |> require_relationship_write_policy(relationship, spec, path)
         |> reject_unsafe_terms(spec, path)
       else
         [
@@ -529,39 +528,6 @@ defmodule Selecto.Domain.Contract.Writes do
       )
       | errors
     ]
-  end
-
-  defp require_relationship_write_policy(errors, relationship, spec, path) do
-    write = Core.map_value(spec, :write)
-
-    writable? =
-      Core.map_value(spec, :writable) == true or Core.map_value(spec, :enabled) == true or
-        (is_map(write) and List.wrap(Core.map_value(write, :modes)) != [])
-
-    if writable? do
-      errors
-      |> require_relationship_option(relationship, spec, path, :cardinality)
-      |> require_relationship_option(relationship, spec, path, :ownership)
-    else
-      errors
-    end
-  end
-
-  defp require_relationship_option(errors, relationship, spec, path, key) do
-    if is_nil(Core.map_value(spec, key)) do
-      [
-        Core.error(
-          :missing_write_relationship_policy,
-          path ++ [key],
-          "writable relationship #{inspect(relationship)} must declare #{inspect(key)}",
-          relationship: relationship,
-          option: key
-        )
-        | errors
-      ]
-    else
-      errors
-    end
   end
 
   defp validate_relationship_enum(errors, relationship, spec, path, key, allowed) do
@@ -1497,16 +1463,9 @@ defmodule Selecto.Domain.Contract.Writes do
              (is_atom(key) or (is_binary(key) and byte_size(key) > 0)) ->
         errors
 
-      nil ->
-        [
-          Core.error(
-            :missing_foreign_key_source,
-            path ++ [:source],
-            "foreign key #{inspect(field)} must declare :input or {:context, key}",
-            field: field
-          )
-          | errors
-        ]
+      nil when not is_map_key(spec, :source) and not is_map_key(spec, "source") ->
+        # The value comes from the input.
+        errors
 
       value ->
         [

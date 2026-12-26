@@ -26,6 +26,16 @@ defmodule Selecto.WriteReferenceRulesTest do
     assert {:ok, _command, _} = compile(domain(optional), :update, %{customer_id: nil})
   end
 
+  test "a reference that names no source takes the value of the caller" do
+    fields = %{customer_id: %{required: true, references: %{relation: "customers", field: :id}}}
+
+    assert {:error, %{type: :missing_foreign_key}} =
+             compile(domain(fields), :insert, %{name: "a"})
+
+    assert {:ok, command, _} = compile(domain(fields), :insert, %{name: "a", customer_id: 1})
+    assert Enum.any?(command.assignments, &(to_string(&1.field) == "customer_id"))
+  end
+
   test "a reference that the host fills takes no value of the caller, not the host's either" do
     fields = %{
       customer_id: %{

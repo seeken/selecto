@@ -198,7 +198,7 @@ defmodule Selecto.NestedSubselectPathTest do
 
   test "a tenantless immediate member does not inherit a scope from distant relations" do
     authored = update_in(domain(), [:schemas, :member_nodes], &Map.delete(&1, :tenant_field))
-    {sql, []} = authored |> nested_query() |> Selecto.to_sql()
+    {sql, []} = authored |> nested_query(part: true) |> Selecto.to_sql()
 
     assert sql =~ ~s(j_members."parent_id" = sub_parents."id")
     assert sql =~ ~s(sub_parents_children."predecessor_id" = j_members."id")
@@ -264,7 +264,13 @@ defmodule Selecto.NestedSubselectPathTest do
         Keyword.get(opts, :parent, %{})
       )
 
-    Selecto.configure!(authored, :mock_connection, Keyword.get(opts, :configure, []))
+    configure =
+      if opts[:part],
+        do: &SelectoTest.RefusedDomains.refused!/3,
+        else: &Selecto.configure!/3
+
+    authored
+    |> configure.(:mock_connection, Keyword.get(opts, :configure, []))
     |> Selecto.select(["id"])
     |> Selecto.subselect([parent])
   end

@@ -164,7 +164,7 @@ defmodule Selecto.AssociationAggregate do
     nested = M.map_value(authored, :joins) || %{}
 
     inner =
-      Selecto.configure!(
+      Selecto.configure_part!(
         Map.merge(
           %{
             name: "Association aggregate",

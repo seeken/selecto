@@ -10,7 +10,7 @@ defmodule Selecto.Domain.Check do
   alias Selecto.Domain.SchemaV2
 
   @codes ~w(
-    fts5_index_not_root db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep
+    conflicting_write_scope invalid_expected_cardinality invalid_relationship_bounds fts5_index_not_root db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep
     domain_input_too_large domain_schema_deprecated domain_string_too_long event_item_on_non_list field_not_public
     fields_removed foreign_key_tenant_scope_undeclared invalid_action_confirmation invalid_adapter invalid_catalog invalid_columns
     invalid_data_rules_contract invalid_db_context invalid_domain invalid_event_additional_fields invalid_event_data_contract
@@ -21,8 +21,8 @@ defmodule Selecto.Domain.Check do
     invalid_schema_version invalid_section_shape invalid_segment_parameter invalid_source_kind invalid_tenant
     invalid_tenant_context invalid_tenant_field invalid_tenant_pin invalid_tenant_pins invalid_tenant_satisfied_by
     invalid_tenant_write_field invalid_text_pattern invalid_unique_key invalid_unique_keys invalid_write_field_operation
-    invalid_write_field_option join_table_unfiltered missing_field_description query_definition_not_found query_field_not_found query_projection_cycle
-    query_segment_cycle rule_never_applies shared_to_tenant tenant_field_removed unknown_association unknown_domain_key
+    invalid_write_field_option join_table_unfiltered missing_field_description owner_key_compare_undeclared owner_key_types_differ query_definition_not_found query_field_not_found query_projection_cycle
+    query_segment_cycle rule_never_applies shared_to_tenant tenant_field_removed tenant_undeclared unknown_association unknown_domain_key
     unknown_field unknown_rule_option unknown_tenant_key unresolved_rule_reference unsupported_event_field_type
     unsupported_feature unsupported_rule_operator unused_join unused_schema write_field_not_found
     writes_scope_tenant_removed
@@ -118,7 +118,7 @@ defmodule Selecto.Domain.Check do
     invalid_tenant_required invalid_tenant_scope invalid_transition_field invalid_transition_state
     invalid_transition_targets invalid_type invalid_write_cardinality invalid_write_operation
     invalid_write_operation_fields invalid_write_relationship invalid_write_relationship_operation invalid_write_relationship_option
-    missing_column missing_table missing_contract missing_detail_action_module missing_foreign_key_reference missing_foreign_key_source
+    missing_column missing_table missing_contract missing_detail_action_module missing_foreign_key_reference
     missing_function_arg_type missing_import_trusted_provider missing_object_key missing_provider_contract
     missing_related_value missing_sum_field missing_unique_field missing_write_relationship_policy
     provider_fingerprint_changed query_function_arg_count_mismatch query_function_call_site_not_allowed query_function_not_found
@@ -146,6 +146,8 @@ defmodule Selecto.Domain.Check do
   @external_resource @catalog
   @diagnostics @catalog |> File.read!() |> Jason.decode!()
 
+  @no_tenant "No table of this domain declares a tenant column, so its tenant paths were not checked."
+
   def check(input, opts \\ []) do
     {document, errors, warnings} =
       case collect(input, :portable) do
@@ -168,6 +170,8 @@ defmodule Selecto.Domain.Check do
       "warnings" => findings(warnings ++ advice(document), "warning")
     }
 
+    result = if no_tenant?(document), do: Map.put(result, "notes", [@no_tenant]), else: result
+
     result =
       if Keyword.has_key?(opts, :adapter_config),
         do: Map.put(result, "adapter_errors", findings(adapter, "error")),
@@ -183,10 +187,14 @@ defmodule Selecto.Domain.Check do
       else: result
   end
 
+  # A note changes neither `valid` nor an exit status.
+  defp no_tenant?(document),
+    do: is_map(document) and document |> TenantPaths.domains() |> TenantPaths.no_tenant?()
+
   # Only the check asks for this advice; a domain loads without it.
   defp advice(document) when is_map(document) do
     domains = TenantPaths.domains(document)
-    TenantPaths.warnings(domains) ++ UnknownKeys.warnings(domains)
+    Enum.reject(TenantPaths.findings(domains), & &1.refused?) ++ UnknownKeys.warnings(domains)
   end
 
   defp advice(_document), do: []
@@ -195,13 +203,23 @@ defmodule Selecto.Domain.Check do
   # the check projection changes only diagnostic text, ordering and warnings.
   def collect(input, projection \\ :native) do
     case JsonInput.read(input) do
-      {:ok, document} -> collect_document(document, projection)
-      {:error, errors} -> {:error, errors, nil, []}
+      # The database schema of a publication is not a part of the domain.
+      {:ok, %{"database_schema" => _} = document} when not is_struct(document) ->
+        document |> Map.delete("database_schema") |> collect_document(projection)
+
+      {:ok, document} ->
+        collect_document(document, projection)
+
+      {:error, errors} ->
+        {:error, errors, nil, []}
     end
   end
 
   defp collect_document(document, projection) do
     {nested_errors, nested_warnings} = nested(document, projection)
+    # Only the whole document shows which nested domains are owned children.
+    refused = TenantPaths.document_errors(document)
+    nested_errors = refused ++ nested_errors
 
     case guard_document(document, &collect_local/1) do
       {:ok, doc, normalized, warnings} when nested_errors == [] ->
@@ -211,8 +229,9 @@ defmodule Selecto.Domain.Check do
         {:error, nested_errors, doc, warnings ++ nested_warnings}
 
       {:error, errors, doc, warnings} ->
-        {:error, project_errors(errors, projection) ++ nested_errors, doc,
-         warnings ++ nested_warnings}
+        others = project_errors(errors, projection) ++ (nested_errors -- refused)
+
+        {:error, TenantPaths.first(refused, others, document), doc, warnings ++ nested_warnings}
     end
   end
 
@@ -858,10 +877,18 @@ defmodule Selecto.Domain.Check do
         "pointer" => pointer,
         "message" =>
           case error do
-            %{code: :possible_tenant_field, advice: advice} -> ~s(At "#{pointer}", #{advice})
-            %{advice: advice} -> advice
-            _ when severity == "error" -> "Domain validation failed: #{code}."
-            _ -> "Domain authoring advice: #{code}."
+            %{code: code, advice: advice}
+            when code in [:possible_tenant_field, :tenant_undeclared] ->
+              ~s(At "#{pointer}", #{advice})
+
+            %{advice: advice} ->
+              advice
+
+            _ when severity == "error" ->
+              "Domain validation failed: #{code}."
+
+            _ ->
+              "Domain authoring advice: #{code}."
           end,
         "suggestion" =>
           Map.get_lazy(error, :suggestion, fn ->

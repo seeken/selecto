@@ -90,7 +90,7 @@ defmodule Selecto.Retarget do
 
     retargeted =
       plan.domain
-      |> Selecto.configure!(selecto.runtime, configure_options(selecto))
+      |> Selecto.configure_part!(selecto.runtime, configure_options(selecto))
       |> carry_tenant_scope!(selecto, plan)
 
     # A public read stays one: its limits and its time limit go with it.

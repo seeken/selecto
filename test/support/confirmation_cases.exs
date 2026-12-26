@@ -335,7 +335,6 @@ defmodule SelectoTest.ConfirmationCases do
 
         # A field can be hidden from an interface only, or from everybody.
         for hide <- [
-              &put_in(&1, [:source, :hidden_fields], [:note]),
               &put_in(&1, [:source, :columns, :note, :hidden], true),
               &put_in(&1, [:source, :columns, :note, :internal], true),
               &Map.put(&1, :redact_fields, ["note"])

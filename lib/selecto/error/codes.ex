@@ -472,8 +472,10 @@ defmodule Selecto.Error.Codes do
     invalid_relation_source
     invalid_relation_values
     invalid_relation_values_row
+    invalid_relationship_bounds
     invalid_relationship_cardinality_mode
     invalid_required_filter
+    invalid_relationship_ownership
     invalid_returning_policy
     invalid_root_values
     invalid_row_revision
@@ -563,7 +565,6 @@ defmodule Selecto.Error.Codes do
     missing_foreign_key
     missing_foreign_key_context
     missing_foreign_key_reference
-    missing_foreign_key_source
     missing_function_arg_type
     missing_host_context
     missing_import_trusted_provider
@@ -612,6 +613,8 @@ defmodule Selecto.Error.Codes do
     operation_not_found
     optimistic_lock_field_not_found
     outer_join_requires_direct_association
+    owner_key_compare_undeclared
+    owner_key_types_differ
     pattern_mismatch
     primary_key_not_found
     projection_sections
@@ -656,6 +659,8 @@ defmodule Selecto.Error.Codes do
     rule_subject_type_mismatch
     schema_version_inferred
     shared_relationship_target_mutation
+    shared_to_tenant
+    invalid_tenant_field
     source_relationship_missing_required_keys
     source_relationship_not_found
     source_relationship_source_field_not_found

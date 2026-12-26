@@ -393,12 +393,9 @@ defmodule SelectoUpdato.ReadOnlySourceTest do
       refute_adapter()
     end
 
-    test "a read-only creation-graph root that compiles only after inference is refused first",
+    test "a read-only creation-graph root without a declared cardinality is refused first",
          ctx do
       domain = readonly_root(graph_domain())
-
-      # The declared graph does not compile until the adapter infers it.
-      assert {:error, _} = Selecto.Domain.WriteContract.compile(domain)
 
       for values <- [
             %{"label" => "g", "children" => [%{"note" => "c"}]},

@@ -54,7 +54,7 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
        domain(
          table: "orders",
          tenant: true,
-         schemas: regions,
+         schemas: Map.merge(regions, plain),
          to: %{
            regions:
              to(:regions, [
@@ -123,9 +123,8 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
 
       assert {:error, diagnostics} = Selecto.Domain.validate(domain)
 
-      # A nested domain is validated by itself too, where its own source declares none.
-      own = if name == "the write scope of a nested domain", do: [:invalid_tenant_field], else: []
-      assert {name, [:invalid_domain | own]} == {name, Enum.map(diagnostics.errors, & &1.code)}
+      # What follows from it comes later.
+      assert {name, hd(diagnostics.errors).code} == {name, :invalid_domain}
       assert {:error, %{type: :invalid_domain}} = Selecto.Domain.WriteContract.compile(domain)
     end
   end
@@ -145,7 +144,7 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
       assert {name, []} == {name, SharedTables.conflicts(domain)}
       errors = Selecto.Domain.DeclaredTenants.errors(domain)
       assert {name, errors != []} == {name, name in @half_declared}
-      domain = if errors == [], do: domain, else: declare(domain)
+      domain = declare(domain)
       assert %Selecto{} = Selecto.configure!(domain, nil, validate: false)
       assert {:ok, _domain, _diagnostics} = Selecto.Domain.validate(domain)
     end
@@ -153,16 +152,17 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
 
   test "a domain without the contradiction loads" do
     regions = %{regions: relation("regions", tenant: true)}
+    countries = %{countries: relation("countries")}
     country = [source_scope_key: :label, target_scope_key: :label]
 
     for {name, domain} <- [
           plain: domain(shared: true, schemas: %{rates: relation("rates")}),
-          another_table: domain(shared: true, schemas: regions, to: %{region: to(:regions)}),
+          another_table: domain(shared: true, schemas: regions),
           both_marked: domain(shared: true, children: %{lines: domain(shared: true)}),
           nested: domain(tenant: true, children: %{lines: domain(table: "lines", shared: true)}),
           foreign_key: domain(shared: true, key: %{relation: "rates", tenant_field: false}),
           no_tenant_keys:
-            domain(shared: true, schemas: regions, to: %{region: to(:regions, country)})
+            domain(shared: true, schemas: countries, to: %{country: to(:countries, country)})
         ] do
       assert {name, []} == {name, SharedTables.conflicts(domain)}
       assert %Selecto{} = Selecto.configure!(domain, nil)

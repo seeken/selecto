@@ -274,6 +274,7 @@ defmodule Selecto.RetargetTest do
     defp tenant_domain do
       domain()
       |> put_in([:source, :tenant_field], :tenant_id)
+      |> put_in([:source, :associations, :attendees, :ownership], :owned)
       |> put_in([:schemas, :orders, :tenant_field], :tenant_id)
       |> update_in([:schemas, :orders], fn orders ->
         %{

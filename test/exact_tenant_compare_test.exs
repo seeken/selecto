@@ -426,7 +426,16 @@ defmodule Selecto.ExactTenantCompareTest do
           },
           :tenant_key
         ),
-      schemas: %{acc: relation("acc", [id: :integer, label: :string], %{}, nil)},
+      schemas: %{
+        acc: relation("acc", [id: :integer, label: :string], %{}, nil),
+        bridge:
+          relation(
+            "bridge",
+            [id: :integer, item_id: :integer, acc_id: :integer, org_key: :string],
+            %{},
+            :org_key
+          )
+      },
       joins: %{th: %{type: :left, name: "th"}}
     }
 

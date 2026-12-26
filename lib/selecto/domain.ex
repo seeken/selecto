@@ -12,6 +12,7 @@ defmodule Selecto.Domain do
   use Selecto.Domain.Constants
 
   alias Selecto.Analytics.Unit
+  alias Selecto.Domain.Check.TenantPaths
   alias Selecto.Domain.Compose
   alias Selecto.Domain.CompositionContract
   alias Selecto.Domain.ConsumerProjectionRelease
@@ -385,6 +386,31 @@ defmodule Selecto.Domain do
   """
   @spec validate(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
   def validate(domain) do
+    validated = validate_part(domain)
+
+    case {TenantPaths.errors(domain), validated} do
+      {[], validated} ->
+        validated
+
+      {errors, {:ok, _normalized, diagnostics}} ->
+        {:error, %{diagnostics | errors: errors}}
+
+      {errors, {:error, diagnostics}} ->
+        {:error, Map.update!(diagnostics, :errors, &TenantPaths.first(errors, &1, domain))}
+    end
+  end
+
+  @doc false
+  # Why the paths between the tables of a whole domain refuse it, for a host that loads
+  # domains without `validate/1`.
+  @spec path_errors(term()) :: [map()]
+  def path_errors(domain), do: TenantPaths.errors(domain)
+
+  @doc false
+  # The same without the paths between tenants, for a domain that may be nested in another
+  # one: only the whole domain shows whose rows an owned child has.
+  @spec validate_part(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
+  def validate_part(domain) do
     result =
       if SchemaV2.version_2?(domain) do
         validate_version_2(domain)
@@ -419,7 +445,7 @@ defmodule Selecto.Domain do
         child = if is_map(spec), do: Core.map_value(spec, :domain)
 
         if is_map(child) do
-          case validate(child) do
+          case validate_part(child) do
             {:ok, _, _} ->
               []
 
@@ -502,12 +528,12 @@ defmodule Selecto.Domain do
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
 
-  # Which line to add for a tenant column that only the write settings name, and which path
-  # in the `on` of a join is not read.
+  # Which line to add for a tenant column that only the write settings name, which path in
+  # the `on` of a join is not read, and what is wrong with a path between tenants.
   defp json_load_message(errors) do
     lines =
-      for %{code: code, message: message} <- errors,
-          code in [:invalid_tenant_field, :invalid_join_conditions],
+      for %{code: code, message: message} = error <- errors,
+          code in [:invalid_tenant_field, :invalid_join_conditions] or error[:refused?] == true,
           do: message
 
     Enum.join(["Invalid domain document" | Enum.uniq(lines)], ": ")
@@ -516,7 +542,7 @@ defmodule Selecto.Domain do
   defp json_load_error_code(errors) do
     if Enum.any?(errors, &(Map.get(&1, :reason) == :invalid_json)),
       do: :invalid_json,
-      else: :invalid_domain
+      else: TenantPaths.code(errors)
   end
 
   @doc """
@@ -736,8 +762,7 @@ defmodule Selecto.Domain do
   semantics:
 
   - maps deep-merge by section
-  - `redact_fields` of the domain, and `redact_fields` and `hidden_fields` of its
-    `source` and of each schema, are unioned
+  - `redact_fields` of the domain, of its `source` and of each schema are unioned
   - `extensions` are appended uniquely
   - other lists and scalar values are replaced by later overlays
 

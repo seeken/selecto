@@ -125,13 +125,13 @@ defmodule Selecto.Domain.CompositionContractTest do
       update_in(
         CompositionFixtures.vehicle_inspection(),
         [:writes, :relationships, "photos"],
-        &Map.put(&1, :future_attachment_policy, %{mode: :quarantined})
+        &Map.put(&1, :"x-attachment_policy", %{mode: :quarantined})
       )
 
     assert {:ok, composition} = CompositionContract.compile(domain)
 
     assert composition["relationships"]["photos"]["extensions"] == %{
-             "future_attachment_policy" => %{"mode" => "quarantined"}
+             "x-attachment_policy" => %{"mode" => "quarantined"}
            }
 
     assert {:error, %{code: :unsupported_nested_extensions}} =
@@ -139,7 +139,7 @@ defmodule Selecto.Domain.CompositionContractTest do
 
     assert {:ok, release} =
              ConsumerProjectionRelease.compile(domain,
-               supported_extensions: ["future_attachment_policy"]
+               supported_extensions: ["x-attachment_policy"]
              )
 
     assert release["composition"] == composition

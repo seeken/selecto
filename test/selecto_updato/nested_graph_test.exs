@@ -453,8 +453,15 @@ defmodule SelectoUpdato.NestedGraphTest do
     ]
 
     for {child, tenant_column?} <- variants do
+      # The key alone holds the rows of a child without a tenant, so its type is said.
       domain =
-        update_in(two_column_order_domain(), [:writes, :relationships, :items, :domain], child)
+        two_column_order_domain()
+        |> put_in([:source, :columns, :id, :type], :integer)
+        |> update_in([:writes, :relationships, :items, :domain], child)
+        |> put_in(
+          [:writes, :relationships, :items, :domain, :source, :columns, :order_id, :type],
+          :integer
+        )
 
       insert = fn required, item ->
         domain

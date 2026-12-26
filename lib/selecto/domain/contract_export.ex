@@ -8,6 +8,7 @@ defmodule Selecto.Domain.ContractExport do
   alias Selecto.Domain
   alias Selecto.Domain.Diagnostics
   alias Selecto.Domain.JsonV1
+  alias Selecto.Domain.SharedTables
 
   @column_flags ~w(hidden internal redacted nullable selectable filterable sortable groupable
                    detail_selectable query_filterable aggregatable)
@@ -21,9 +22,12 @@ defmodule Selecto.Domain.ContractExport do
   def contract_keys, do: JsonV1.tables()
 
   @spec contract_json(map()) :: {:ok, map()} | {:error, Diagnostics.t()}
-  def contract_json(%Selecto{domain: domain}) when is_map(domain), do: contract_json(domain)
+  def contract_json(%Selecto{domain: domain, config: config}) when is_map(domain),
+    do: domain |> SharedTables.put_word(config[:shared_words] || []) |> contract_json()
 
   def contract_json(domain) when is_map(domain) and not is_struct(domain) do
+    domain = Map.delete(domain, :shared_schemas)
+
     with :ok <- unambiguous(domain, []),
          {:ok, authored} <- json(domain),
          {:ok, normalized, _diagnostics} <- Domain.validate(flags(authored)),

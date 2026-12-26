@@ -79,7 +79,7 @@ defmodule Selecto.TenantStatementTest do
   defp query(domain),
     do:
       domain
-      |> Selecto.configure!(Process.get(:connection), adapter: Adapter)
+      |> SelectoTest.RefusedDomains.refused!(Process.get(:connection), adapter: Adapter)
       |> Selecto.select(["id", "name"])
 
   defp free, do: query(@item_domain)

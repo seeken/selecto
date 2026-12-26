@@ -53,6 +53,7 @@ defmodule Selecto.MixProject do
           "docs/formal_verification.md",
           "docs/telemetry.md",
           "docs/domain_check.md",
+          "docs/unsafe-domains.md",
           "docs/contexts.md",
           "docs/host_business_logic.md",
           "docs/selecto_and_ash.md",
@@ -234,6 +235,7 @@ defmodule Selecto.MixProject do
         "priv/telemetry_events.json",
         "priv/domain_check_diagnostics.v1.json",
         "docs/domain_check.md",
+        "docs/unsafe-domains.md",
         "priv/query_enforced_scalar_v2_type_classes.json",
         "guides",
         ".formatter.exs"

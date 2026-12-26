@@ -77,7 +77,7 @@ defmodule Selecto.TenantNestedQueryTest do
         tree: left.(type: :hierarchical, hierarchy_type: :adjacency_list, parent_field: :org_id)
       }
     }
-    |> Selecto.configure!(:compile_only, adapter: SelectoDBPostgreSQL.Adapter)
+    |> SelectoTest.RefusedDomains.refused!(:compile_only, adapter: SelectoDBPostgreSQL.Adapter)
     |> Selecto.select(["id"])
   end
 
@@ -551,10 +551,14 @@ defmodule Selecto.TenantNestedQueryTest do
     defp limited(query, filter \\ {"org_id", 1}),
       do: Selecto.Tenant.require_tenant_filter(query, filter)
 
+    # Some of these do not load, as a shared table leads to a tenant's. The limit is kept
+    # without that too.
     defp configured(domain),
       do:
         domain
-        |> Selecto.configure!(:compile_only, adapter: SelectoDBPostgreSQL.Adapter)
+        |> SelectoTest.RefusedDomains.configure!(:compile_only,
+          adapter: SelectoDBPostgreSQL.Adapter
+        )
         |> Selecto.select(["id"])
 
     for reach <- ~w(joined_column joined_filter joined_order joined_group joined_beyond
@@ -816,7 +820,9 @@ defmodule Selecto.TenantNestedQueryTest do
       |> put_in([:source, :associations], %{labels: labels})
       |> Map.put(:schemas, Map.put(schemas, :labels, query("Labels").domain.source))
       |> Map.put(:joins, %{labels: %{type: :left, name: "labels"}})
-      |> Selecto.configure!(:compile_only, adapter: SelectoDBPostgreSQL.Adapter)
+      |> SelectoTest.RefusedDomains.configure!(:compile_only,
+        adapter: SelectoDBPostgreSQL.Adapter
+      )
       |> Selecto.select(["id"])
     end
 

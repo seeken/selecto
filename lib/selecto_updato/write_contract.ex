@@ -1022,7 +1022,7 @@ defmodule SelectoUpdato.WriteContract do
 
   defp validate_unknown_keys(errors, path, spec, allowed_keys) do
     Enum.reduce(Map.keys(spec), errors, fn key, acc ->
-      if known_key?(key, allowed_keys) do
+      if known_key?(key, allowed_keys) or String.starts_with?("#{key}", "x-") do
         acc
       else
         [{path ++ [key], "is not allowed"} | acc]

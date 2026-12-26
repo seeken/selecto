@@ -13,6 +13,7 @@ Code.require_file("support/selecto_db_adapter_stubs.exs", __DIR__)
 Code.require_file("support/selecto_sql_params.exs", __DIR__)
 Code.require_file("support/postgres_test_server.exs", __DIR__)
 Code.require_file("support/governed_write_stand_in.exs", __DIR__)
+Code.require_file("support/refused_domains.exs", __DIR__)
 
 run_db_tests? =
   System.get_env("SELECTO_RUN_DB_TESTS", "0")

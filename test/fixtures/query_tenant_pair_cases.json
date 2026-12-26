@@ -7951,7 +7951,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8025,7 +8026,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8056,7 +8058,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8099,7 +8102,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8173,7 +8177,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8204,7 +8209,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8299,7 +8305,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8369,7 +8376,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8400,7 +8408,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -8442,7 +8451,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8520,7 +8530,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8553,7 +8564,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8598,7 +8610,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8676,7 +8689,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8709,7 +8723,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8818,7 +8833,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8892,7 +8908,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8925,7 +8942,8 @@
     ]
    ],
    "refused_in": [
-    "go"
+    "go",
+    "rust"
    ],
    "not_in": [
     "elixir"
@@ -8971,7 +8989,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9045,7 +9064,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9076,7 +9096,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9119,7 +9140,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9193,7 +9215,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9224,7 +9247,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9319,7 +9343,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9389,7 +9414,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {
@@ -9420,7 +9446,8 @@
    ],
    "refused_in": [
     "go",
-    "typescript"
+    "typescript",
+    "rust"
    ]
   },
   {

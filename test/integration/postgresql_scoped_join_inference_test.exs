@@ -341,6 +341,12 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
     assert length(expected["variants"]) == 3
     assert length(case_input["probes"]) == 6
 
+    # A shared table in the middle of the path: this domain does not load.
+    configure =
+      if case_id == "TFM005",
+        do: &SelectoTest.RefusedDomains.refused!/3,
+        else: &Selecto.configure!/3
+
     results =
       Enum.zip(definitions, expected["variants"])
       |> Map.new(fn {definition, wanted} ->
@@ -355,7 +361,7 @@ defmodule Selecto.Integration.PostgreSQLScopedJoinInferenceTest do
         source =
           case_input["domain"]
           |> atomize()
-          |> Selecto.configure!(conn)
+          |> configure.(conn, [])
           |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
           |> Selecto.apply_tenant_scope()
           |> Selecto.select(["id"])

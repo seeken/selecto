@@ -44,7 +44,9 @@ defmodule Selecto.HostComputedPolicyExactTest do
   defp compile(domain, adapter, fun) do
     {sql, params} =
       domain
-      |> Selecto.configure!(Context.new(adapter, :compile_only), validate: false)
+      |> SelectoTest.RefusedDomains.configure!(Context.new(adapter, :compile_only),
+        validate: false
+      )
       |> fun.()
       |> Selecto.to_sql()
 
@@ -460,7 +462,10 @@ defmodule Selecto.HostComputedPolicyExactTest do
       for strategy <- [:in, :exists] do
         {:ok, {rows, _, _}} =
           domain
-          |> Selecto.configure!(conn, adapter: SelectoDBSQLite.Adapter, validate: false)
+          |> Selecto.configure!(conn,
+            adapter: SelectoDBSQLite.Adapter,
+            validate: false
+          )
           |> tenant()
           |> Selecto.retarget("a", strategy: strategy)
           |> Selecto.select(["id", "label"])

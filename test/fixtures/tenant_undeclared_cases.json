@@ -1,0 +1,3585 @@
+{
+ "about": [
+  "What \"tenant_field\": false on a joined table or a join table means: all tenants share the table, as if it had no tenant_field. It is refused where the domain says otherwise, and on the table that the domain starts on.",
+  "expect is loads or refused; a refused case has the code and the path of the first error. A domain that loads has in warnings all the findings of the domain check with the codes tenant_undeclared and possible_tenant_field, in the order of their paths, and no others with these codes.",
+  "tenant_undeclared lists each table that a tenant's rows lead to and that says neither whose rows it holds nor that all tenants share it. It names the first definition of the table, by its path. Its text names three ways out: the tenant column, false, and \"ownership\": \"owned\" on the association."
+ ],
+ "cases": [
+  {
+   "id": "a joined table that says nothing",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "product"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a joined table that all tenants share",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a join table and its target that say nothing",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "link"
+     ]
+    },
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "tag"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "tags": {
+       "queryable": "tag",
+       "owner_key": "id",
+       "related_key": "id",
+       "cardinality": "many",
+       "through": {
+        "table": "order_tags",
+        "owner_key": "order_id",
+        "related_key": "tag_id"
+       }
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "tag": {
+      "source_table": "tags",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "link": {
+      "source_table": "order_tags",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "tag_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "tag_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a join table and its target that all tenants share",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "tags": {
+       "queryable": "tag",
+       "owner_key": "id",
+       "related_key": "id",
+       "cardinality": "many",
+       "through": {
+        "table": "order_tags",
+        "owner_key": "order_id",
+        "related_key": "tag_id"
+       }
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "tag": {
+      "source_table": "tags",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     },
+     "link": {
+      "source_table": "order_tags",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "tag_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "tag_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a join table of the tenant",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "tags": {
+       "queryable": "tag",
+       "owner_key": "id",
+       "related_key": "id",
+       "cardinality": "many",
+       "through": {
+        "table": "order_tags",
+        "owner_key": "order_id",
+        "related_key": "tag_id"
+       }
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "tag": {
+      "source_table": "tags",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     },
+     "link": {
+      "source_table": "order_tags",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "order_id",
+       "tag_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "tag_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant_id"
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "two definitions of one table are listed once",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "again"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "other": {
+       "queryable": "again",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "again": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "one definition of a table says it for the other",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "other": {
+       "queryable": "again",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     },
+     "again": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "tables further away",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "brand"
+     ]
+    },
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "product"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "brand": {
+        "queryable": "brand",
+        "owner_key": "brand_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     },
+     "brand": {
+      "source_table": "brands",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a table behind one that all tenants share",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "brand"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "brand": {
+        "queryable": "brand",
+        "owner_key": "brand_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      },
+      "tenant_field": false
+     },
+     "brand": {
+      "source_table": "brands",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "owned rows, and what they lead to",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "product"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "product": {
+        "queryable": "product",
+        "owner_key": "product_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     },
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "rows of a parent that the domain does not call owned",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "line"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a column that looks like a tenant has its own warning",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "possible_tenant_field",
+     "path": [
+      "schemas",
+      "product",
+      "columns",
+      "tenant_id"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a column that looks like a tenant in a table that all tenants share",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a table has one of the two warnings",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "possible_tenant_field",
+     "path": [
+      "schemas",
+      "product",
+      "columns",
+      "tenant_id"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "other": {
+       "queryable": "again",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "again": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a table that nothing leads to",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {},
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a table that nothing leads to and all tenants share",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {},
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a start that all tenants share",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "products",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "name",
+      "brand_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "brand_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "brand": {
+       "queryable": "brand",
+       "owner_key": "brand_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "brand": {
+      "source_table": "brands",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     },
+     "spare": {
+      "source_table": "spares",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant_id"
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a domain without a tenant",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "products",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "name",
+      "brand_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "brand_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "brand": {
+       "queryable": "brand",
+       "owner_key": "brand_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "brand": {
+      "source_table": "brands",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a domain without a tenant says that a table is shared",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "products",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "name",
+      "brand_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "brand_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "brand": {
+       "queryable": "brand",
+       "owner_key": "brand_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     }
+    },
+    "schemas": {
+     "brand": {
+      "source_table": "brands",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a table that a nested domain leads to as well is listed once",
+   "expect": "loads",
+   "warnings": [
+    {
+     "code": "tenant_undeclared",
+     "path": [
+      "schemas",
+      "product"
+     ]
+    }
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "relationships": {
+      "lines": {
+       "ownership": "owned",
+       "cardinality": "many",
+       "child_key": "order_id",
+       "parent_key": "id",
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {
+          "product": {
+           "queryable": "product",
+           "owner_key": "product_id",
+           "related_key": "id",
+           "cardinality": "one"
+          }
+         }
+        },
+        "schemas": {
+         "product": {
+          "source_table": "products",
+          "primary_key": "id",
+          "fields": [
+           "id",
+           "name",
+           "brand_id"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "name": {
+            "type": "string"
+           },
+           "brand_id": {
+            "type": "integer"
+           }
+          },
+          "associations": {}
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "a nested domain says it for the whole",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {},
+    "writes": {
+     "relationships": {
+      "lines": {
+       "ownership": "owned",
+       "cardinality": "many",
+       "child_key": "order_id",
+       "parent_key": "id",
+       "domain": {
+        "schema_version": 1,
+        "name": "Lines",
+        "source": {
+         "source_table": "lines",
+         "primary_key": "id",
+         "fields": [
+          "id",
+          "order_id",
+          "product_id"
+         ],
+         "columns": {
+          "id": {
+           "type": "integer"
+          },
+          "order_id": {
+           "type": "integer"
+          },
+          "product_id": {
+           "type": "integer"
+          }
+         },
+         "associations": {
+          "product": {
+           "queryable": "product",
+           "owner_key": "product_id",
+           "related_key": "id",
+           "cardinality": "one"
+          }
+         }
+        },
+        "schemas": {
+         "product": {
+          "source_table": "products",
+          "primary_key": "id",
+          "fields": [
+           "id",
+           "name",
+           "brand_id"
+          ],
+          "columns": {
+           "id": {
+            "type": "integer"
+           },
+           "name": {
+            "type": "string"
+           },
+           "brand_id": {
+            "type": "integer"
+           }
+          },
+          "associations": {},
+          "tenant_field": false
+         }
+        },
+        "joins": {},
+        "writes": {
+         "operations": {
+          "insert": {
+           "enabled": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "false and another definition with a tenant column",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "product",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      },
+      "other": {
+       "queryable": "again",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant_id"
+     },
+     "again": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "false on the table of the start",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "again",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "previous": {
+       "queryable": "again",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "again": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "false on owned rows",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "line",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "false on a second definition of owned rows",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "spare",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     },
+     "spare": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "false on owned rows of owned rows",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "part",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "parts": {
+        "queryable": "part",
+        "owner_key": "id",
+        "related_key": "line_id",
+        "cardinality": "many",
+        "ownership": "owned"
+       }
+      }
+     },
+     "part": {
+      "source_table": "parts",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "line_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "line_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "false on owned rows that are a join table",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "line",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      },
+      "products": {
+       "queryable": "product",
+       "owner_key": "id",
+       "related_key": "id",
+       "cardinality": "many",
+       "through": {
+        "table": "lines",
+        "owner_key": "order_id",
+        "related_key": "product_id"
+       }
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     },
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "false and a foreign key with the tenant column",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "writes",
+    "constraints",
+    "foreign_keys",
+    "product_id",
+    "references",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": false
+     }
+    },
+    "joins": {},
+    "writes": {
+     "constraints": {
+      "foreign_keys": {
+       "product_id": {
+        "source": "input",
+        "references": {
+         "relation": "products",
+         "field": "id",
+         "tenant_field": "tenant_id"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "a shared table still leads to no tenant's table",
+   "expect": "refused",
+   "code": "shared_to_tenant",
+   "path": [
+    "schemas",
+    "product",
+    "associations",
+    "supplier"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "supplier": {
+        "queryable": "supplier",
+        "owner_key": "brand_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      },
+      "tenant_field": false
+     },
+     "supplier": {
+      "source_table": "suppliers",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant_id"
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a tenant column of the start that is false, before a shared table",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "source",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "products",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "name",
+      "brand_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "brand_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "brand": {
+       "queryable": "brand",
+       "owner_key": "brand_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": false
+    },
+    "schemas": {
+     "brand": {
+      "source_table": "brands",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a tenant_field that is true",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "product",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": true
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a tenant_field that is an empty text",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "product",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": ""
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a tenant_field that is 0",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "product",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": 0
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a tenant_field that is a list",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "product",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": []
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a tenant_field that is a map",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "product",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "a tenant_field that is two words",
+   "expect": "refused",
+   "code": "invalid_tenant_field",
+   "path": [
+    "schemas",
+    "product",
+    "tenant_field"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "product": {
+       "queryable": "product",
+       "owner_key": "product_id",
+       "related_key": "id",
+       "cardinality": "one"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "product": {
+      "source_table": "products",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "name",
+       "brand_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "brand_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant id"
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "owned rows lead back to their owner",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "order": {
+        "queryable": "order",
+        "owner_key": "order_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     },
+     "order": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant_id"
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "rows that the domain does not call owned lead back to the tenant's table",
+   "expect": "refused",
+   "code": "shared_to_tenant",
+   "path": [
+    "schemas",
+    "line",
+    "associations",
+    "order"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id",
+      "product_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "product_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "order": {
+        "queryable": "order",
+        "owner_key": "order_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     },
+     "order": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id",
+       "product_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       },
+       "product_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant_id"
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "owned rows lead to a table of the tenant",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id",
+       "item_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       },
+       "item_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "item": {
+        "queryable": "item",
+        "owner_key": "item_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     },
+     "item": {
+      "source_table": "items",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "tenant_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "tenant_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {},
+      "tenant_field": "tenant_id"
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "owned rows of owned rows lead back to their owner",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "parts": {
+        "queryable": "part",
+        "owner_key": "id",
+        "related_key": "line_id",
+        "cardinality": "many",
+        "ownership": "owned"
+       }
+      }
+     },
+     "part": {
+      "source_table": "parts",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "line_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "line_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "line": {
+        "queryable": "line",
+        "owner_key": "line_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "owned rows of owned rows lead back to another definition of their owner",
+   "expect": "loads",
+   "warnings": [],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "parts": {
+        "queryable": "part",
+        "owner_key": "id",
+        "related_key": "line_id",
+        "cardinality": "many",
+        "ownership": "owned"
+       }
+      }
+     },
+     "part": {
+      "source_table": "parts",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "line_id",
+       "other_line_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "line_id": {
+        "type": "integer"
+       },
+       "other_line_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "line": {
+        "queryable": "again",
+        "owner_key": "line_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     },
+     "again": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  },
+  {
+   "id": "owned rows of owned rows lead to the table of their owner by another column",
+   "expect": "refused",
+   "code": "invalid_relationship_ownership",
+   "path": [
+    "schemas",
+    "part",
+    "associations",
+    "line"
+   ],
+   "document": {
+    "schema_version": 1,
+    "name": "Test",
+    "source": {
+     "source_table": "orders",
+     "primary_key": "id",
+     "fields": [
+      "id",
+      "tenant_id"
+     ],
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "associations": {
+      "lines": {
+       "queryable": "line",
+       "owner_key": "id",
+       "related_key": "order_id",
+       "cardinality": "many",
+       "ownership": "owned"
+      }
+     },
+     "tenant_field": "tenant_id"
+    },
+    "schemas": {
+     "line": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "parts": {
+        "queryable": "part",
+        "owner_key": "id",
+        "related_key": "line_id",
+        "cardinality": "many",
+        "ownership": "owned"
+       }
+      }
+     },
+     "part": {
+      "source_table": "parts",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "line_id",
+       "other_line_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "line_id": {
+        "type": "integer"
+       },
+       "other_line_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {
+       "line": {
+        "queryable": "again",
+        "owner_key": "other_line_id",
+        "related_key": "id",
+        "cardinality": "one"
+       }
+      }
+     },
+     "again": {
+      "source_table": "lines",
+      "primary_key": "id",
+      "fields": [
+       "id",
+       "order_id"
+      ],
+      "columns": {
+       "id": {
+        "type": "integer"
+       },
+       "order_id": {
+        "type": "integer"
+       }
+      },
+      "associations": {}
+     }
+    },
+    "joins": {}
+   }
+  }
+ ]
+}

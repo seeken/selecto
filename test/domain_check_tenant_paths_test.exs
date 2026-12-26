@@ -10,12 +10,9 @@ defmodule Selecto.DomainCheckTenantPathsTest do
          |> Map.fetch!("cases")
 
   # Where this runtime admits other documents than the cases expect: it loads a primary key
-  # of several columns, and asks for the `source` of a foreign key, for the cardinality and
-  # ownership of a writable relationship, and for more of a subquery. The warnings are the
-  # same.
+  # of several columns, and asks for more of a subquery.
+  # The warnings are the same.
   @unmatched_key [{"invalid_domain", ["source", "associations", "lines", "owner_key"]}]
-  @foreign_key [{"invalid_domain", ["writes", "constraints", "foreign_keys"]}]
-  @relationship [{"invalid_domain", ["writes", "relationships", "lines"]}]
   @other_errors %{
     "composite-tenant-pair" => [],
     "composite-scope-pair" => [],
@@ -24,29 +21,28 @@ defmodule Selecto.DomainCheckTenantPathsTest do
       {"invalid_query_member", ["query_members", "subqueries", "recent"]}
     ],
     "composite-unmatched-column" => @unmatched_key,
-    "composite-missing-pair" => @unmatched_key,
-    "tenant-only-in-foreign-key" => @foreign_key,
-    "foreign-key-tenant-declared" => @foreign_key,
-    "foreign-key-explicitly-shared" => @foreign_key,
-    "foreign-key-without-schema" => @foreign_key,
-    "shared-foreign-key-without-schema" => @foreign_key,
-    "writable-child-undeclared" => @relationship,
-    "owned-by-write-relationship" => @relationship
+    "composite-missing-pair" => @unmatched_key
   }
+
+  # The cases list these as warnings; loading refuses them.
+  @refused ~w(shared_to_tenant foreign_key_tenant_scope_undeclared invalid_tenant_field
+              invalid_relationship_ownership unknown_domain_key)
 
   for case <- @cases do
     @case case
     test "shared case #{case["id"]}" do
       result = Domain.check(@case["document"])
+      {refused, warnings} = expected(@case)
       errors = @other_errors[@case["id"]] || signature(@case["expected_errors"])
+      errors = Enum.sort_by(errors ++ refused, &elem(&1, 1))
 
       assert signature(result["errors"]) == errors
-      assert path_warnings(result) == signature(@case["expected_warnings"])
+      assert path_warnings(result) == warnings
       assert Enum.all?(result["warnings"], &(&1["severity"] == "warning"))
       assert result["domain"] == @case["expected_domain"]
       assert result["schema_version"] == @case["expected_schema_version"]
 
-      unless @other_errors[@case["id"]],
+      unless @other_errors[@case["id"]] || refused != [],
         do: assert(result["fingerprint"] == @case["expected_fingerprint"])
 
       json = Jason.encode!(@case["document"])
@@ -63,39 +59,41 @@ defmodule Selecto.DomainCheckTenantPathsTest do
     end
   end
 
-  test "the cases about writes warn the same when their writes are complete" do
-    for %{"id" => id, "document" => document, "expected_warnings" => expected} <- @cases,
-        @other_errors[id] in [@foreign_key, @relationship] do
-      document =
-        update_in(document, ["writes"], fn
-          %{"relationships" => %{"lines" => lines}} ->
-            lines =
-              Map.merge(%{"cardinality" => "many", "ownership" => "shared_reference"}, lines)
+  # Without a tenant an unknown join table is only advice.
+  defp expected(%{"id" => "undefined-join-table"} = case),
+    do: {[], signature(case["expected_warnings"])}
 
-            %{"relationships" => %{"lines" => lines}}
-
-          %{"constraints" => %{"foreign_keys" => %{"buyer_id" => key}}} ->
-            key = Map.put(key, "source", "input")
-            %{"constraints" => %{"foreign_keys" => %{"buyer_id" => key}}}
-        end)
-
-      result = Domain.check(document)
-      assert {id, result["errors"]} == {id, []}
-      assert path_warnings(result) == signature(expected)
-      assert {:ok, _domain} = Domain.load_json(Jason.encode!(document))
-    end
+  # Rows that belong to the order may lead to a tenant's table, as a join table too.
+  defp expected(%{"id" => "owned-join-table-to-tenant"} = case) do
+    {[], Enum.reject(signature(case["expected_warnings"]), &(elem(&1, 0) == "shared_to_tenant"))}
   end
 
-  test "the warning names the path, both tables and the ways out" do
-    [warning] = Domain.check(orders())["warnings"]
+  defp expected(%{"id" => id} = case) do
+    {refused, warnings} =
+      Enum.split_with(signature(case["expected_warnings"]), fn {code, path} ->
+        # A key of a column that Selecto does not know does nothing.
+        code in @refused and "columns" not in path
+      end)
+
+    # Its relationship says nothing about ownership either.
+    silent =
+      if id == "writable-child-undeclared",
+        do: [{"invalid_relationship_ownership", ["writes", "relationships", "lines"]}],
+        else: []
+
+    {silent ++ refused, warnings}
+  end
+
+  test "the error names the path, both tables and the ways out" do
+    [warning] = Domain.check(orders())["errors"]
 
     assert warning["pointer"] == "/schemas/line/associations/item"
     assert warning["message"] =~ ~s("lines.item")
-    assert warning["message"] =~ ~s("order_lines")
-    assert warning["message"] =~ ~s("items")
+    assert warning["message"] =~ "shared table order_lines"
+    assert warning["message"] =~ "tenant table items"
 
     for way_out <- ["Start from", "tenant column", ~s("ownership": "owned")],
-        do: assert(warning["suggestion"] =~ way_out)
+        do: assert(warning["message"] <> warning["suggestion"] =~ way_out)
   end
 
   test "a cycle ends, and is safe where the lines belong to their order" do
@@ -289,8 +287,11 @@ defmodule Selecto.DomainCheckTenantPathsTest do
     assert advice(document.("region", "org")) == [{"invalid_tenant_field", at}]
     assert advice(document.(false, "id")) == []
 
-    assert %{"warnings" => [%{"suggestion" => suggestion}]} =
-             Domain.check(document.(false, "org"))
+    assert [%{"suggestion" => suggestion}] =
+             Enum.filter(
+               Domain.check(document.(false, "org"))["warnings"],
+               &(&1["code"] == "invalid_tenant_field")
+             )
 
     assert suggestion =~ ~s("tenant_field": "id")
   end
@@ -420,8 +421,11 @@ defmodule Selecto.DomainCheckTenantPathsTest do
         &(&1["code"] == "possible_tenant_field")
       )
 
+    assert [%{"code" => "shared_to_tenant", "message" => message}] =
+             Domain.check(document)["errors"]
+
     assert length(columns) == count
-    assert [%{"code" => "shared_to_tenant", "message" => message}] = paths
+    assert paths == []
     assert byte_size(message) < 500
   end
 
@@ -525,14 +529,19 @@ defmodule Selecto.DomainCheckTenantPathsTest do
 
   defp advice(document) do
     result = Domain.check(document)
-    assert result["errors"] == []
+    assert Enum.all?(result["errors"], &(&1["code"] in @refused))
 
-    for warning <- result["warnings"], do: {warning["code"], warning["pointer"]}
+    # What a table that says nothing about tenants adds has its own test.
+    for finding <- Enum.sort_by(result["errors"] ++ result["warnings"], & &1["path"]),
+        finding["code"] != "tenant_undeclared",
+        do: {finding["code"], finding["pointer"]}
   end
 
   # The shared path cases predate the separate tenant column cases.
   defp path_warnings(result) do
-    result["warnings"] |> Enum.reject(&(&1["code"] == "possible_tenant_field")) |> signature()
+    result["warnings"]
+    |> Enum.reject(&(&1["code"] in ["possible_tenant_field", "tenant_undeclared"]))
+    |> signature()
   end
 
   defp signature(findings), do: for(finding <- findings, do: {finding["code"], finding["path"]})

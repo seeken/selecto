@@ -147,7 +147,7 @@ defmodule SelectoUpdato.CapabilityProbeTransactionTest do
       schemas: %{},
       writes: %{
         operations: %{
-          upsert: %{enabled: true, conflict_targets: [[:id]], update_fields: [:start, :finish]}
+          upsert: %{enabled: true, conflict_targets: [[:id]]}
         },
         fields: %{
           id: %{insertable: true},

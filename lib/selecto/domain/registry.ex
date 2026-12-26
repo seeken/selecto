@@ -22,6 +22,7 @@ defmodule Selecto.Domain.Registry do
       end
   """
 
+  alias Selecto.Domain.Check.TenantPaths
   alias Selecto.Domain.Ref
   alias Selecto.Domain.RegistryError
   alias Selecto.Domain.SchemaV2
@@ -96,7 +97,7 @@ defmodule Selecto.Domain.Registry do
           {:ok, SchemaV2.to_runtime(domain), Map.drop(metadata, [:fingerprint, "fingerprint"])}
 
         {:error, %{errors: errors}} ->
-          registry_error(ref.registry, ref.id, :invalid_domain_contract, %{errors: errors})
+          registry_error(ref.registry, ref.id, contract_reason(errors), %{errors: errors})
       end
     else
       {:ok, domain, metadata}
@@ -119,7 +120,7 @@ defmodule Selecto.Domain.Registry do
       :ok
     else
       {:error, %{errors: errors}} ->
-        registry_error(ref.registry, ref.id, :invalid_domain_contract, %{errors: errors})
+        registry_error(ref.registry, ref.id, contract_reason(errors), %{errors: errors})
 
       {:error, errors} when is_list(errors) ->
         registry_error(ref.registry, ref.id, :invalid_runtime_domain, %{errors: errors})
@@ -128,6 +129,14 @@ defmodule Selecto.Domain.Registry do
 
   def validate_domain(_domain, %Ref{} = ref) do
     registry_error(ref.registry, ref.id, :invalid_domain, %{expected: :map})
+  end
+
+  # An unsafe path between tenants has its own code in every way to load a domain.
+  defp contract_reason(errors) do
+    case TenantPaths.code(errors) do
+      :invalid_domain -> :invalid_domain_contract
+      code -> code
+    end
   end
 
   @doc false

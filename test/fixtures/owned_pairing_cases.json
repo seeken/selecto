@@ -3523,7 +3523,7 @@
     "name": "Orders",
     "source": {
      "source_table": "rk_orders",
-     "primary_key": "id",
+     "primary_key": "code",
      "fields": [
       "id",
       "tenant_id",
@@ -3546,7 +3546,9 @@
        "queryable": "lines",
        "owner_key": "code",
        "related_key": "order_code",
-       "cardinality": "many"
+       "cardinality": "many",
+       "ownership": "owned",
+       "key_compare": "same"
       },
       "notes": {
        "queryable": "notes",

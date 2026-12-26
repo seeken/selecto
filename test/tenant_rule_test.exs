@@ -94,8 +94,6 @@ defmodule Selecto.TenantRuleTest do
       carried: source(:carried),
       one: source(:one),
       two: source(:two),
-      # The table of `sited` once more, with the other tenant field.
-      bound: %{source(:sited) | tenant_field: :tenant_id},
       sited: source(:sited),
       parent: source(:parent),
       onward: source(:two, %{parent: link(:parent)})
@@ -133,8 +131,18 @@ defmodule Selecto.TenantRuleTest do
         do: Map.put(domain, :writes, %{scope: %{tenant: %{field: field}}}),
         else: domain
 
+    reaches_tenant? =
+      opts[:bridged] || opts[:member] == true ||
+        Enum.any?(opts[:reads] || [], &@tenant_fields[&1])
+
+    # A shared table that leads to a tenant's does not load. The rule holds without that too.
+    configure =
+      if @tenant_fields[kind] == nil and reaches_tenant?,
+        do: &SelectoTest.RefusedDomains.refused!/3,
+        else: &Selecto.configure!/3
+
     domain
-    |> Selecto.configure!(:compile_only, adapter: SelectoDBPostgreSQL.Adapter)
+    |> configure.(:compile_only, adapter: SelectoDBPostgreSQL.Adapter)
     |> Selecto.select(["id"])
   end
 

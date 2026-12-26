@@ -1,7 +1,7 @@
 defmodule Selecto.UndescribedJoinTableTest do
   @moduledoc """
-  A join table is described by the domain, or a query with a tenant and a public read are
-  refused. The rows of `links` and `guests` belong to two tenants, and nothing in the first
+  A join table is described by the domain, or the domain does not load. A query with a tenant
+  and a public read of a part of one are refused too. The rows of `links` and `guests` belong to two tenants, and nothing in the first
   domain says so.
   """
   use ExUnit.Case, async: true
@@ -11,6 +11,7 @@ defmodule Selecto.UndescribedJoinTableTest do
   alias Selecto.Tenant
   alias Selecto.Write.Members
   alias SelectoDBSQLite.Adapter
+  alias SelectoTest.RefusedDomains
 
   setup do
     {:ok, connection} = Adapter.connect(database: ":memory:")
@@ -79,11 +80,6 @@ defmodule Selecto.UndescribedJoinTableTest do
         end)
 
       assert answer == :missing_tenant_scope
-    end
-
-    test "#{form} from #{root} in host code without a tenant" do
-      query = unquote(root) |> domain() |> query()
-      assert {:rows, _rows} = answer(fn -> read(query, unquote(root), unquote(build)) end)
     end
 
     test "#{form} from #{root} by a join table that is described as shared" do
@@ -202,9 +198,16 @@ defmodule Selecto.UndescribedJoinTableTest do
     end
   end
 
-  test "host code without a tenant reads the sales of all" do
-    query = sales() |> sale_query() |> Selecto.select(["buyers.name"])
-    assert {:rows, [_, _, _ | _]} = answer(fn -> query end)
+  test "the domain does not load, so host code without a tenant reads nothing" do
+    for {domain, code} <- [
+          {sales(), :shared_to_tenant},
+          {paired(sales()), :shared_to_tenant},
+          {domain(:orders), :foreign_key_tenant_scope_undeclared}
+        ] do
+      assert {:error, %{code: ^code}} =
+               Selecto.configure(domain, Process.get(:connection), adapter: Adapter)
+    end
+
     assert {:error, error} = Tenant.require_read_boundary(sale_query(sales()))
     assert error.details.code == :missing_tenant_scope
   end
@@ -291,7 +294,7 @@ defmodule Selecto.UndescribedJoinTableTest do
 
   defp sale_query(domain) do
     domain
-    |> Selecto.configure!(Process.get(:connection), adapter: Adapter)
+    |> RefusedDomains.configure!(Process.get(:connection), adapter: Adapter)
     |> Selecto.select(["id"])
   end
 
@@ -378,7 +381,7 @@ defmodule Selecto.UndescribedJoinTableTest do
 
   defp query(domain) do
     domain
-    |> Selecto.configure!(Process.get(:connection), adapter: Adapter)
+    |> RefusedDomains.configure!(Process.get(:connection), adapter: Adapter)
     |> Selecto.select(["name"])
   end
 

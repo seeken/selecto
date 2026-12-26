@@ -472,6 +472,16 @@ the rows are shared (`:shared_association` or `:join_association`), the domain
 contradicts itself. Each of these is `:invalid_domain`, with the path, when the domain
 loads.
 
+`key_compare: :same` beside it says that the two columns of the key compare text in the same
+way in the database. An owned child without `tenant_field` needs it if the key is a text
+([Owned rows joined by a text key](unsafe-domains.md#owned-rows-joined-by-a-text-key)). It
+changes no query.
+
+A path may lead from a tenant's table to a table that all tenants share, never back. A
+domain with an unsafe path, also one that no join uses, is refused when it loads. The
+codes, and how to correct such a domain, are in [the domain
+check](domain_check.md#tenant-paths-and-unknown-keys).
+
 An association's `where` map applies to both flat joins and correlated
 collections. Values normally declare bound scalar equality. A value
 `{:ne, {:field, :parent_id}}` compares the map key's target-local column with
@@ -1698,6 +1708,11 @@ A write changes the rows of the domain's root and of the tables that the root ow
 `:shared_association` permits no write, link and unlink included; one is refused with
 `:write_operation_not_enabled` before any statement.
 
+In a domain with a tenant, a relationship without `ownership` or with another word is
+refused with `:invalid_relationship_ownership` when the domain loads, unless its association
+says `:owned`. So is a `:join_association` whose child is no join table: one marked as shared
+by all tenants below a tenant's table, or whose `child_key` is its own primary key.
+
 A relationship may declare a stable non-empty `path_id`, `target`,
 `parent_key`, `child_key`, `foreign_key`, `physical_provenance`, non-empty
 `identity_fields`, `child_identity`, `client_identity`, a nested `domain`, and
@@ -1736,8 +1751,8 @@ The optional `write` map accepts a non-empty `modes` list containing
 an `omission` policy of `unchanged`, `delete_missing`, `reject_missing`, or
 `retain_missing`; non-negative `min_items`; and positive `max_items` and
 `max_mutations`. When both item bounds are present, `max_items` MUST be greater
-than or equal to `min_items`. A bound that is there and is not such a number, `nil`
-included, refuses every write. `max_mutations` counts the rows that one write names for the
+than or equal to `min_items`. A domain with a bound that is there and is not such a
+number, `nil` included, does not load. `max_mutations` counts the rows that one write names for the
 relationship; the rows that a full set removes by leaving them out are not counted.
 `max_rows` of the relationship counts all rows of a parent. It holds for a new parent and
 for a full set that deletes missing rows. Any other write that adds rows is refused, as the
@@ -2613,8 +2628,7 @@ to `Selecto.configure/3`.
 Composition semantics are deterministic:
 
 - maps deep-merge by section.
-- `redact_fields` of the domain, and `redact_fields` and `hidden_fields` of its
-  `source` and of each schema, are unioned. An overlay can add a name to them and
+- `redact_fields` of the domain, of its `source` and of each schema are unioned. An overlay can add a name to them and
   not leave one out.
 - `required_filters` of the domain, of its `source` and of each schema are unioned too.
   An overlay can add a filter and take none away. Anything but a list is refused.

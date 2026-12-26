@@ -150,7 +150,10 @@ defmodule Selecto.RelatedRowFilter do
     }
 
     domain = Map.merge(domain, Map.take(query.domain, [:tenant_columns]))
-    local = Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
+
+    local =
+      Selecto.configure_part!(domain, query.runtime, adapter: query.adapter, validate: false)
+
     local = %{local | tenant: query.tenant}
     local = put_in(local.set[:related_row_owner], true)
     local = put_in(local.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
@@ -232,7 +235,10 @@ defmodule Selecto.RelatedRowFilter do
     domain = Map.merge(domain, Map.take(query.domain, [:tenant_columns]))
     domain = if query.set[:trusted_domain_filter], do: unredacted_domain(domain), else: domain
     domain = ensure_condition_joins(domain, condition)
-    inner = Selecto.configure!(domain, query.runtime, adapter: query.adapter, validate: false)
+
+    inner =
+      Selecto.configure_part!(domain, query.runtime, adapter: query.adapter, validate: false)
+
     inner = put_in(inner.set[:related_row_condition], true)
     inner = put_in(inner.set[:trusted_domain_filter], query.set[:trusted_domain_filter])
     {inner, scope_alias} = inherit_tenant_scope(query, inner)

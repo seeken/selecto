@@ -590,7 +590,7 @@
         },
         "source_kind": {"description": "'Optional source_kind is :table, :view, or :materialized_view'; describes the source but does not grant or revoke write authority.", "enum": ["table", "view", "materialized_view"]},
         "readonly": {"description": "'Optional readonly is boolean.' Only the explicit writes contract grants write authority; a root source.readonly true refuses every write and action, and on a related schema the flag is descriptive only.", "type": "boolean"},
-        "tenant_field": {"description": "Tenant field of the relation. It limits reads and writes; required where a write setting names a tenant column for the same table. Used for tenant-aware joins and to derive foreign-key tenant guards (see writes.constraints.foreign_keys).", "$ref": "#/$defs/identifier"},
+        "tenant_field": {"description": "Tenant field of the relation. It limits reads and writes; required where a write setting names a tenant column for the same table. Used for tenant-aware joins and to derive foreign-key tenant guards (see writes.constraints.foreign_keys). `false` on a joined table says that all tenants share it.", "anyOf": [{"$ref": "#/$defs/identifier"}, {"const": false}]},
         "redact_fields": {"description": "Fields of this relation redacted from results; overlays union into it.", "type": "array", "items": {"$ref": "#/$defs/identifier"}},
         "required_filters": {"description": "Conditions of the table itself. Wherever the domain reads or writes this relation, the rows that do not meet them count as deleted. They name columns of this relation only, or columns computed from them, and compare them with fixed values.", "type": "array", "items": {"$ref": "#/$defs/filterExpression"}}
       }
@@ -741,6 +741,7 @@
         "related_key": {"description": "Key on the target relation.", "$ref": "#/$defs/identifier"},
         "cardinality": {"description": "Runtime query cardinality; also becomes the shorthand relationship cardinality.", "enum": ["one", "many"]},
         "ownership": {"description": "`owned` or `composition`, which mean the same: each row of the child belongs to the row above it. The association must match the whole primary key of the owning relation: owner_key is a column of it, and any other column is matched by source_scope_key and target_scope_key, or by the tenant_field that both relations declare. An association with a join table (`through`) cannot say it. It grants no write; a relationship of the same name in writes.relationships must not say shared_association or join_association.", "enum": ["owned", "composition"]},
+        "key_compare": {"description": "`same`: the two columns of the key compare text in the same way in the database. Needed on an association to owned rows without a tenant_field if the key is a text or has no declared type. Only an association that owns its rows may say it. It changes no query.", "enum": ["same"]},
         "where": {
           "description": "Association policy: a non-empty map of target field id to a bound scalar or [\"ne\", [\"field\", other]], ANDed into the join.",
           "type": "object",

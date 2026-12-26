@@ -1,7 +1,7 @@
 defmodule Selecto.Domain.Check.UnknownKeys do
   @moduledoc false
-  # Advice of the domain check about keys on columns and in `writes` that Selecto does not
-  # know. Both are open, so a misspelt `hidden` loads and does nothing.
+  # The keys of columns and of `writes`, and the advice of the domain check about those that
+  # do nothing here. `WriteSettings` refuses a key of `writes` that no runtime knows.
 
   import Selecto.Domain.JsonAdmission, only: [object: 1, relations: 1]
 
@@ -30,34 +30,58 @@ defmodule Selecto.Domain.Check.UnknownKeys do
     tenant: [],
     field: ~w(document_actions label normalize required rules),
     operation: ~w(fields),
-    relationship: ~w(relationships rules table tenant_field),
+    relationship: ~w(max_rows relationships rules table tenant_field),
     constraints: ~w(foreign_keys optimistic_lock),
     foreign_key: ~w(error_code references required source where),
     reference: ~w(field relation tenant_field)
   }
 
+  # Keys that another runtime reads. A domain with one loads, so that it loads everywhere.
+  @elsewhere %{
+    writes: ~w(audit),
+    field: ~w(foreign_key returning),
+    relationship: ~w(allowed_strategies delete_policy host_persisted strategies)
+  }
+
+  # Whether a runtime reads the key, or it belongs to the host.
   @doc false
-  @spec warnings([TenantPaths.domain()]) :: [TenantPaths.warning()]
+  @spec known_anywhere?(atom(), String.t()) :: boolean()
+  def known_anywhere?(kind, key),
+    do: host?(key) or key in known(kind) or key in Map.get(@elsewhere, kind, [])
+
+  defp host?(key), do: String.starts_with?(key, "x-")
+
+  defp known(kind),
+    do: @known[kind] ++ Enum.map(WriteContract.known_keys(kind), &Atom.to_string/1)
+
+  @doc false
+  @spec warnings([TenantPaths.domain()]) :: [map()]
   def warnings(domains) do
-    known =
-      Map.new(@known, fn {kind, keys} ->
-        {kind, MapSet.new(keys ++ Enum.map(WriteContract.known_keys(kind), &Atom.to_string/1))}
-      end)
+    known = Map.new(Map.keys(@known), &{&1, MapSet.new(known(&1))})
 
     for %{document: document, path: path} <- domains,
         {kind, spec, place} <- specs(document),
         key <- Map.keys(object(spec)),
-        not MapSet.member?(known[kind], key) do
+        not MapSet.member?(known[kind], key),
+        not host?(key),
+        kind == :column or known_anywhere?(kind, key) do
       %{
         code: :unknown_domain_key,
         path: path ++ place ++ [key],
         advice: "Selecto does not know the key #{inspect(key)} and ignores it.",
-        suggestion: "Correct the spelling or remove the key."
+        suggestion:
+          if(kind == :column,
+            do: "Correct the spelling or remove the key.",
+            else: "Do not rely on it here, or remove the key."
+          )
       }
     end
   end
 
-  defp specs(document) do
+  # `{kind, spec, place}` of each object with keys of its own.
+  @doc false
+  @spec specs(map()) :: [{atom(), term(), [String.t()]}]
+  def specs(document) do
     relations = for {path, relation} <- relations(document), do: {object(relation), path}
 
     columns =

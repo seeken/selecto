@@ -156,9 +156,12 @@ defmodule Selecto.ScopedJoinTest do
   end
 
   test "correlation stays tenantless when either relation has no declared tenant field" do
-    for path <- [[:source], [:schemas, :customers]] do
+    for {path, options} <- [
+          {[:source], [configure: &SelectoTest.RefusedDomains.refused!/3]},
+          {[:schemas, :customers], []}
+        ] do
       domain = update_in(inferred_domain(), path, &Map.delete(&1, :tenant_field))
-      {sql, []} = domain |> correlated_query(:json_agg) |> Selecto.to_sql()
+      {sql, []} = domain |> correlated_query(:json_agg, [], options) |> Selecto.to_sql()
       assert sql =~ ~s(sub_customers."id" = selecto_root."customer_id")
       refute sql =~ ~s(sub_customers."organization_id" = selecto_root."tenant_id")
     end
@@ -367,11 +370,13 @@ defmodule Selecto.ScopedJoinTest do
     end
   end
 
-  test "a target past a tenantless intermediate relation is paired with the root" do
+  test "a target past a tenantless intermediate relation is refused, or paired with the root" do
     domain =
       update_in(flattened_domain(), [:schemas, :customers], &Map.delete(&1, :tenant_field))
 
-    {sql, []} = domain |> flattened_query(:json_agg) |> Selecto.to_sql()
+    refused = [configure: &SelectoTest.RefusedDomains.refused!/3]
+
+    {sql, []} = domain |> flattened_query(:json_agg, [], refused) |> Selecto.to_sql()
     assert sql =~ ~s(j_customer."id" = selecto_root."customer_id")
     assert sql =~ ~s(sub_child_orders."customer_id" = j_customer."id")
     refute sql =~ ~s(j_customer."organization_id" = selecto_root."tenant_id")
@@ -381,7 +386,7 @@ defmodule Selecto.ScopedJoinTest do
     # A tenant adds only its own condition on the root.
     {sql, [7]} =
       domain
-      |> flattened_query(:json_agg)
+      |> flattened_query(:json_agg, [], refused)
       |> Selecto.with_tenant(%{tenant_id: 7, tenant_field: "tenant_id"})
       |> Selecto.to_sql()
 
@@ -391,7 +396,9 @@ defmodule Selecto.ScopedJoinTest do
 
   test "flattened tenantless final target retains its parent FK without an inferred guard" do
     domain =
-      update_in(flattened_domain(), [:schemas, :child_orders], &Map.delete(&1, :tenant_field))
+      flattened_domain()
+      |> update_in([:schemas, :child_orders], &Map.delete(&1, :tenant_field))
+      |> put_in([:schemas, :customers, :associations, :orders, :ownership], :owned)
 
     {sql, []} = domain |> flattened_query(:count) |> Selecto.to_sql()
     assert sql =~ ~s(j_customer."organization_id" = selecto_root."tenant_id")
@@ -666,8 +673,10 @@ defmodule Selecto.ScopedJoinTest do
   end
 
   defp flattened_query(domain, format, subselect_opts \\ [], configure_opts \\ []) do
+    {configure, configure_opts} = Keyword.pop(configure_opts, :configure, &Selecto.configure!/3)
+
     domain
-    |> Selecto.configure!(:mock_connection, configure_opts)
+    |> configure.(:mock_connection, configure_opts)
     |> Selecto.select(["id"])
     |> Selecto.subselect([
       Map.merge(
@@ -742,8 +751,10 @@ defmodule Selecto.ScopedJoinTest do
   end
 
   defp correlated_query(domain, format, subselect_opts \\ [], configure_opts \\ []) do
+    {configure, configure_opts} = Keyword.pop(configure_opts, :configure, &Selecto.configure!/3)
+
     domain
-    |> Selecto.configure!(:mock_connection, configure_opts)
+    |> configure.(:mock_connection, configure_opts)
     |> Selecto.select(["id"])
     |> Selecto.subselect([
       Map.merge(

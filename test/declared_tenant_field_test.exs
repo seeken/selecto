@@ -73,7 +73,7 @@ defmodule Selecto.DeclaredTenantFieldTest do
         wrong = update_in(domain, @defined, change)
 
         for options <- [[], [validate: false]] do
-          assert {:error, %Selecto.Error{code: :invalid_domain} = error} =
+          assert {:error, %Selecto.Error{code: :invalid_tenant_field} = error} =
                    configure(wrong, connection, options)
 
           if options != [], do: assert(error.message =~ words)
@@ -181,15 +181,21 @@ defmodule Selecto.DeclaredTenantFieldTest do
     {_field, wrong} = pop_in(document, ["source", "tenant_field"])
     assert {:error, error} = wrong |> Jason.encode!() |> Domain.load_json()
     assert error.message =~ ~s(add "tenant_field": "tenant_id" to source)
-    assert [%{code: :invalid_tenant_field}] = error.details.errors
-    assert %{"errors" => [%{"code" => "invalid_tenant_field"}]} = Domain.check(wrong)
+    # Without its tenant column the source is shared too, and leads to the notes.
+    codes = Enum.map(error.details.errors, & &1.code)
+    assert :invalid_tenant_field in codes
+    assert hd(codes) == :shared_to_tenant
+    assert %{"errors" => errors} = Domain.check(wrong)
+    assert "invalid_tenant_field" in Enum.map(errors, & &1["code"])
 
     plain = domain |> Map.delete(:writes) |> update_in([:source], &Map.delete(&1, :tenant_field))
     merged = Selecto.Config.Overlay.merge(plain, %{writes: @tenant})
     assert {:error, error} = configure(merged, connection, validate: false)
     assert error.message =~ ~s(add "tenant_field": "tenant_id" to source)
 
-    extended = Map.put(plain, :extensions, [Extension])
+    # Beside the notes of a tenant the domain would not load before its extension either.
+    alone = plain |> put_in([:source, :associations], %{}) |> Map.put(:joins, %{})
+    extended = Map.put(alone, :extensions, [Extension])
     assert {:error, error} = configure(extended, connection, validate: false)
     assert error.message =~ ~s(add "tenant_field": "tenant_id" to source)
 
