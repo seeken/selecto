@@ -78,8 +78,8 @@ defmodule Selecto.TenantJoinedLimitTest do
             Selecto.select(query, ["note_count"]),
             Selecto.filter(query, Expr.related_exists("items", {"name", "b"}))
           ] do
-        error = assert_raise Selecto.PolicyViolation, fn -> Selecto.to_sql(read) end
-        assert {filter, error.type} == {filter, :missing_tenant_scope}
+        error = assert_raise Selecto.Builder.ScopeRefusal, fn -> Selecto.to_sql(read) end
+        assert {filter, error.reason} == {filter, :missing_tenant_scope}
       end
     end
   end

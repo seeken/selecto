@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Breaking, security: A named query that the domain declares (a CTE or a lateral) is
+  joined to a tenant's row only within that tenant where the host limits the query to
+  several tenants, or leaves the member without a limit. The member must be limited to
+  one tenant, or select its tenant column and compare it with that of the row in its
+  join. Else it is refused with `:missing_tenant_scope`. Before, a row could stand
+  beside a row of another tenant. A second declared tenant column that the host limits
+  counts too. Tenants are compared by their bytes, so `a` and `A` are two.
+  `Selecto.execute` and the other execute calls return the refusal as an error, and
+  `to_sql` raises it.
+- Breaking: a read of a tenant's table that the tenant of the query cannot be carried to
+  returns its refusal. `Selecto.execute` and the other execute calls answer
+  `{:error, %Selecto.Error{code: :missing_tenant_scope}}`, as for a query without its
+  tenant, and `to_sql` raises `Selecto.Builder.ScopeRefusal`. Before, all of them raised
+  `Selecto.PolicyViolation`: code that rescues it has to match the error instead.
 - Added, for the Explorer of `selecto_api`: a subselect takes fields that its rows lead to
   over left or inner joins of to-one associations. Each joined table keeps its own tenant
   limit. A right or full join is refused.

@@ -375,11 +375,11 @@ defmodule Selecto.QueryMemberDataTest do
         |> Selecto.configure!(:compile_only)
         |> Selecto.require_tenant_filter({"name", "Ann"})
 
-      assert_raise Selecto.PolicyViolation, ~r/tenant/, fn ->
+      assert_raise Selecto.Builder.ScopeRefusal, ~r/tenant/, fn ->
         scoped |> Selecto.with_cte(:order_totals) |> Selecto.select(["name"]) |> sql()
       end
 
-      assert_raise Selecto.PolicyViolation, ~r/tenant/, fn ->
+      assert_raise Selecto.Builder.ScopeRefusal, ~r/tenant/, fn ->
         scoped |> Selecto.with_cte(:team_tree) |> Selecto.select(["name"]) |> sql()
       end
 

@@ -359,16 +359,13 @@ defmodule Selecto.QueryMembers.Data do
 
   defp fields_of(relation), do: Enum.map(relation[:fields] || [], &to_string/1)
 
-  # As a nested query of another tenant is refused: an execute call returns the error.
+  # An execute call returns the refusal as an error.
   defp refuse_member!(member, column, own) do
-    ("query member #{member.domain.name} is not held to the #{column} of the row that it is joined to: " <>
-       "bind one value, or select #{own} in the member and compare it with #{column} in its join")
-    |> Selecto.Error.validation_error(%{
-      code: :missing_tenant_scope,
-      domain: member.domain.name,
-      tenant_field: own
-    })
-    |> Selecto.Builder.ScopeRefusal.unsupported!(:missing_tenant_scope)
+    Selecto.Builder.ScopeRefusal.missing_tenant!(
+      "query member #{member.domain.name} is not held to the #{column} of the row that it is joined to: " <>
+        "bind one value, or select #{own} in the member and compare it with #{column} in its join",
+      %{domain: member.domain.name, tenant_field: own}
+    )
   end
 
   @doc false
@@ -424,10 +421,17 @@ defmodule Selecto.QueryMembers.Data do
         Enum.reduce(carried, member, &Selecto.Tenant.require_tenant_filter(&2, &1))
 
       :error ->
-        raise Selecto.PolicyViolation,
-          type: :missing_tenant_scope,
-          message:
-            "query member #{member.domain.name} reads a tenant-scoped relation but the root tenant scope cannot be applied to it"
+        message =
+          "query member #{member.domain.name} reads a tenant-scoped relation but the root tenant scope cannot be applied to it"
+
+        # Selecto.with_lateral/3 makes its own error of what is raised while it checks a body.
+        if root.set[:unfinished],
+          do: raise(Selecto.PolicyViolation, type: :missing_tenant_scope, message: message)
+
+        Selecto.Builder.ScopeRefusal.missing_tenant!(message, %{
+          domain: member.domain.name,
+          tenant_field: to_string(field)
+        })
     end
   end
 

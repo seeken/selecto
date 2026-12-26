@@ -293,11 +293,11 @@ defmodule Selecto.Builder.Association do
         [scope_equality(selecto, bridge, {source_alias, source, to_string(field)})]
 
       true ->
-        raise Selecto.PolicyViolation,
-          type: :missing_tenant_scope,
-          message:
-            "the join table's tenant field #{inspect(to_string(field))} cannot be paired by name " <>
-              "with the tenant columns #{inspect(columns)}"
+        ScopeRefusal.missing_tenant!(
+          "the join table's tenant field #{inspect(to_string(field))} cannot be paired by name " <>
+            "with the tenant columns #{inspect(columns)}",
+          %{tenant_field: to_string(field)}
+        )
     end
   end
 
@@ -402,11 +402,11 @@ defmodule Selecto.Builder.Association do
         )
 
       Selecto.Tenant.unprovable_scope?(selecto) ->
-        raise Selecto.PolicyViolation,
-          type: :missing_tenant_scope,
-          message:
-            "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
-              "and the query's tenant predicate cannot be carried onto it"
+        ScopeRefusal.missing_tenant!(
+          "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
+            "and the query's tenant predicate cannot be carried onto it",
+          %{tenant_field: to_string(field)}
+        )
 
       not Selecto.Tenant.scoped?(selecto) ->
         :ok = Nested.ensure_no_relation!(selecto, target_alias, field)
@@ -436,11 +436,11 @@ defmodule Selecto.Builder.Association do
         )
 
       true ->
-        raise Selecto.PolicyViolation,
-          type: :missing_tenant_scope,
-          message:
-            "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
-              "and the query tenant scope cannot be carried onto it"
+        ScopeRefusal.missing_tenant!(
+          "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
+            "and the query tenant scope cannot be carried onto it",
+          %{tenant_field: to_string(field)}
+        )
     end
   end
 
@@ -455,11 +455,11 @@ defmodule Selecto.Builder.Association do
         []
 
       ids == :undecidable or Selecto.Tenant.domain_tenant_field(selecto) != nil ->
-        raise Selecto.PolicyViolation,
-          type: :missing_tenant_scope,
-          message:
-            "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
-              "and a required filter on a joined relation's tenant cannot be carried onto it"
+        ScopeRefusal.missing_tenant!(
+          "relation tenant field #{inspect(field)} is reached across an untenanted hop " <>
+            "and a required filter on a joined relation's tenant cannot be carried onto it",
+          %{tenant_field: to_string(field)}
+        )
 
       ids == :named ->
         []

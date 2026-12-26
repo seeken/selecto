@@ -21,6 +21,15 @@ defmodule Selecto.Builder.ScopeRefusal do
     raise __MODULE__, message: error.message, reason: reason, error: error
   end
 
+  @doc false
+  # A relation of a tenant that the tenant of the query cannot be held to.
+  @spec missing_tenant!(String.t(), map()) :: no_return()
+  def missing_tenant!(message, details \\ %{}) do
+    message
+    |> Selecto.Error.validation_error(Map.put(details, :code, :missing_tenant_scope))
+    |> unsupported!(:missing_tenant_scope)
+  end
+
   # A LATERAL, unnest or table-function join the adapter cannot render:
   # refused as every lateral refusal is (query_enforcement,
   # reason lateral_unsupported), with the adapter's message.

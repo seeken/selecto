@@ -512,8 +512,19 @@ defmodule Selecto.AssociationTenantPairingTest do
           |> Selecto.Tenant.require_tenant_filter(required)
           |> Selecto.select(["id", "region.accounts.name"])
 
-        error = assert_raise Selecto.PolicyViolation, fn -> Selecto.execute(query) end
-        assert error.type == :missing_tenant_scope
+        for call <- [
+              &Selecto.execute/1,
+              &Selecto.execute_one/1,
+              &Selecto.execute_with_metadata/1,
+              &Selecto.execute_count_with_metadata/1,
+              &Selecto.execute_stream/1,
+              &Selecto.stream_batches/1,
+              &Selecto.explain/1
+            ],
+            do: assert({:error, %Selecto.Error{code: :missing_tenant_scope}} = call.(query))
+
+        error = assert_raise Selecto.Builder.ScopeRefusal, fn -> Selecto.to_sql(query) end
+        assert error.reason == :missing_tenant_scope
       end
     end
   end
