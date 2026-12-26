@@ -19,7 +19,18 @@ defmodule SelectoTest.ParentTypeCases do
       @external_resource SelectoTest.ParentTypeCases.path()
       alias SelectoTest.ParentTypeCases, as: Cases
 
-      for %{"id" => id} = parent_case <- Cases.all()["cases"],
+      for name <- Cases.refused() do
+        @domain name
+        test "the domain #{name} does not load", %{db: db} do
+          assert {:error, %Selecto.Error{code: :invalid_tenant_field}} =
+                   @domain
+                   |> Cases.notes()
+                   |> Selecto.configure(db.connection, adapter: db.adapter)
+        end
+      end
+
+      for %{"id" => id, "domain" => domain} = parent_case <- Cases.all()["cases"],
+          domain not in Cases.refused(),
           way <- Cases.ways(parent_case),
           way in @ways do
         @parent_case parent_case
@@ -89,6 +100,9 @@ defmodule SelectoTest.ParentTypeCases do
 
   def outcome({:ok, _result}), do: :stored
   def outcome({:error, %{type: type}}), do: type
+
+  # Their foreign key names a tenant column that the table's own definition does not declare.
+  def refused, do: ~w(fk_says_tenant fk_vendor_only fk_vendor_plain fk_vendor_where)
 
   def notes(name), do: domain(all()["domains"][name]["notes"], "alone")
 

@@ -301,8 +301,9 @@ defmodule SelectoTest.TableFilterCases do
     8 => [[1, 5], [2, nil]]
   }
 
-  # A shared table is not to lead to a tenant's. Where a domain does it all the same, both
-  # limits hold: the rows are of the order's tenant and within the filter. A host may refuse.
+  # A shared table is not to lead to a tenant's: such a domain does not load. A builder that
+  # is given one all the same holds both limits: the rows are of the order's tenant and
+  # within the filter.
   def past_shared(db, {type, retarget?, caller}) do
     fill(db)
 
@@ -343,7 +344,7 @@ defmodule SelectoTest.TableFilterCases do
     for form <- [& &1, &copied/1] do
       got =
         rows(fn ->
-          query = engine(db, form.(document), tenant)
+          query = part(db, form.(document), tenant)
 
           query =
             if limit,
@@ -357,13 +358,20 @@ defmodule SelectoTest.TableFilterCases do
 
       case got do
         {:error, error} ->
-          assert error.code in [:missing_tenant_scope, :unsupported_feature, :invalid_domain],
+          assert error.code in [:missing_tenant_scope, :unsupported_feature],
                  inspect(error)
 
         rows ->
           assert Enum.sort(rows) == Enum.sort(want)
       end
     end
+  end
+
+  defp part(db, document, tenant) do
+    assert {:error, %Selecto.Error{code: :shared_to_tenant}} = load(document)
+    domain = Selecto.Domain.JsonRuntime.from_document(document)
+    engine = Selecto.configure_part!(domain, db.connection, adapter: db.adapter)
+    if tenant, do: Selecto.with_tenant(engine, tenant), else: engine
   end
 
   # Line 3, of order 2, has a pen too, but is hidden.

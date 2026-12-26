@@ -54,6 +54,9 @@ defmodule SelectoTest.TenantlessChildCases do
     end
   end
 
+  # These domains do not load: two of their parts name the tenant column of one table
+  # differently.
+  @refused :invalid_tenant_field
   @undeclared :foreign_key_tenant_scope_undeclared
   @conflict :foreign_key_tenant_field_conflict
   @ambiguous :foreign_key_relation_ambiguous
@@ -63,8 +66,8 @@ defmodule SelectoTest.TenantlessChildCases do
   def variants do
     [
       {"an association, nobody says", %{}, @undeclared, @undeclared},
-      {"an association, the root says", %{root: true}, @undeclared, @undeclared},
-      {"an association, another child says", %{beside: true}, @undeclared, @undeclared},
+      {"an association, the root says", %{root: true}, @refused, @refused},
+      {"an association, another child says", %{beside: true}, @refused, @refused},
       {"an association, declared", %{schema: "tenant_id"}, :stored, :cardinality_mismatch},
       {"a key, nobody says", %{key: %{}}, @undeclared, @undeclared},
       {"a key, the root says", %{key: %{}, root: true}, @undeclared, @undeclared},
@@ -135,9 +138,13 @@ defmodule SelectoTest.TenantlessChildCases do
     change = %{operation => [row]}
     marks = %{"update" => [%{"id" => 1, "note" => "x", "marks" => change}]}
 
-    orders(options, deep)
-    |> update(%{"note" => "x", "lines" => if(deep, do: marks, else: change)}, 1)
-    |> SelectoUpdato.execute(engine(db, orders(options, deep), options[:filter]))
+    domain = orders(options, deep)
+
+    with {:ok, engine} <- engine(db, domain, options[:filter]) do
+      domain
+      |> update(%{"note" => "x", "lines" => if(deep, do: marks, else: change)}, 1)
+      |> SelectoUpdato.execute(engine)
+    end
   end
 
   def references(db) do
@@ -149,24 +156,29 @@ defmodule SelectoTest.TenantlessChildCases do
   end
 
   def retype(db, options, memo) do
-    memos(options)
-    |> update(%{"parent_type" => "vendor"}, memo)
-    |> SelectoUpdato.execute(engine(db, memos(options), options[:filter]))
+    domain = memos(options)
+
+    with {:ok, engine} <- engine(db, domain, options[:filter]) do
+      domain
+      |> update(%{"parent_type" => "vendor"}, memo)
+      |> SelectoUpdato.execute(engine)
+    end
   end
 
   def retyped(db), do: sql(db, "SELECT id FROM tc_memos WHERE parent_type = 'vendor'")
 
   def outcome({:ok, _result}), do: :stored
   def outcome({:error, %{type: :invalid_domain, details: %{code: code}}}), do: code
+  def outcome({:error, %{code: @refused}}), do: @refused
   def outcome({:error, %{type: type}}), do: type
 
   defp engine(db, domain, filter) do
-    engine = Selecto.configure!(domain, db.connection, adapter: db.adapter)
-
-    case filter do
-      nil -> Selecto.with_tenant(engine, 7)
-      :none -> engine
-      filter -> Selecto.with_tenant(engine, %{required_filters: [{"tenant_id", filter}]})
+    with {:ok, engine} <- Selecto.configure(domain, db.connection, adapter: db.adapter) do
+      case filter do
+        nil -> {:ok, Selecto.with_tenant(engine, 7)}
+        :none -> {:ok, engine}
+        filter -> {:ok, Selecto.with_tenant(engine, %{required_filters: [{"tenant_id", filter}]})}
+      end
     end
   end
 
@@ -206,7 +218,15 @@ defmodule SelectoTest.TenantlessChildCases do
     references = Map.merge(%{relation: "tc_vendors", field: "id"}, key)
     keys = %{"vendor_id" => %{source: :input, references: references}}
 
-    domain(table, ["id", parent, "vendor_id", "note"], nil, %{constraints: %{foreign_keys: keys}})
+    domain =
+      domain(table, ["id", parent, "vendor_id", "note"], nil, %{
+        constraints: %{foreign_keys: keys}
+      })
+
+    # A key that names the tenant column of a table needs a definition that declares it.
+    if key[:tenant_field] == "tenant_id",
+      do: %{domain | schemas: %{"vendor" => vendors("tenant_id")}},
+      else: domain
   end
 
   defp referring(table, parent, options) do
