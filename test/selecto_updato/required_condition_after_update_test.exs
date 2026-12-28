@@ -5,7 +5,7 @@ defmodule SelectoUpdato.RequiredConditionAfterUpdateTest do
   """
   use ExUnit.Case, async: true
 
-  alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.V3.Decode
   alias SelectoUpdato.PortableCommand
 
   @open {"status", "open"}
@@ -54,38 +54,39 @@ defmodule SelectoUpdato.RequiredConditionAfterUpdateTest do
       end
     end
 
-    test "is in the fingerprint, the exported contract and both schema versions" do
+    test "is in the fingerprint, the exported contract and Domain v3" do
       {:ok, contract, _warnings} =
         domain() |> may_leave([:status]) |> SelectoUpdato.domain_contract()
 
       assert inspect(contract, limit: :infinity) =~ ~s(may_leave: ["status"])
 
-      document = %{
-        "schema_version" => 1,
+      v3 = %{
+        "schema_version" => 3,
+        "name" => "tickets",
         "source" => %{
           "source_table" => "tickets",
           "primary_key" => "id",
-          "tenant_field" => "org",
-          "fields" => ["id", "org", "status"],
-          "columns" => Map.new(~w(id org status), &{&1, %{"type" => "string"}})
-        },
-        "schemas" => %{},
-        "writes" => %{
-          "scope" => %{
-            "tenant" => %{"field" => "org", "required" => true},
-            "may_leave" => ["status"]
+          "rows" => %{"tenant" => "org"},
+          "columns" => %{
+            "id" => %{"type" => "string"},
+            "org" => %{"type" => "string"},
+            "status" => %{"type" => "string", "write" => ["update"]}
           }
+        },
+        "required_filters" => [["eq", "status", "open"]],
+        "writes" => %{
+          "update" => %{"may_leave" => ["status"]}
         }
       }
 
-      assert {:ok, %{document: second}} = SchemaV2.migrate(document)
-      assert SchemaV2.validate(second) == []
-      assert second["writes"]["scope"] == %{"may_leave" => ["status"]}
+      assert {:ok, exported} = Selecto.Domain.contract_json(v3)
+      assert exported["writes"]["update"]["may_leave"] == ["status"]
 
-      {_listed, plain} = pop_in(second, ["writes", "scope", "may_leave"])
-      refute SchemaV2.fingerprint(second) == SchemaV2.fingerprint(plain)
+      assert {:ok, loaded} = v3 |> Jason.encode!() |> Selecto.Domain.load_json()
+      assert Selecto.Domain.WriteScope.may_leave(loaded) == ["status"]
 
-      assert SchemaV2.to_version_1(second)["writes"]["scope"]["may_leave"] == ["status"]
+      {_listed, plain} = pop_in(v3, ["writes", "update", "may_leave"])
+      refute Decode.fingerprint(v3) == Decode.fingerprint(plain)
     end
   end
 

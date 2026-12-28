@@ -30,7 +30,7 @@ defmodule Selecto.FieldRulesShapeTest do
           columns: %{id: %{type: :integer}, quantity: %{type: :integer}}
         })
 
-      assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+      assert {:error, diagnostics} = Selecto.Domain.validate_runtime(domain)
       codes = Enum.map(diagnostics.errors, & &1.code)
       assert String.to_existing_atom(c["expected_code"]) in codes
     end
@@ -201,19 +201,32 @@ defmodule Selecto.FieldRulesShapeTest do
       }
     }
 
-    assert {:ok, normalized, _} = Selecto.Domain.validate(domain)
+    assert {:ok, normalized, _} = Selecto.Domain.validate_runtime(domain)
     assert {:ok, raw_contract} = Selecto.Domain.WriteContract.compile(domain)
     assert {:ok, normalized_contract} = Selecto.Domain.WriteContract.compile(normalized)
     assert raw_contract.rules.fingerprint == normalized_contract.rules.fingerprint
 
-    assert {:ok, decoded, _} =
-             domain
-             |> put_in([:writes, :fields, :quantity, :rules], [%{gt: 0}])
-             |> Jason.encode!()
-             |> Jason.decode!()
-             |> Selecto.Domain.validate_json()
+    v3 = %{
+      "schema_version" => 3,
+      "name" => "rules",
+      "source" => %{
+        "source_table" => "rules",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "quantity" => %{
+            "type" => "integer",
+            "write" => ["insert", "update"],
+            "rules" => [%{"gt" => 0}]
+          }
+        }
+      },
+      "writes" => %{"insert" => %{}}
+    }
 
-    assert {:ok, json_rules} = Contract.compile_normalized(decoded)
+    assert {:ok, compiled_v3} = v3 |> Jason.encode!() |> Selecto.Domain.load_json()
+    assert {:ok, json_rules} = Contract.compile(compiled_v3)
     assert json_rules.fingerprint == raw_contract.rules.fingerprint
 
     colocated =

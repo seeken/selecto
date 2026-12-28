@@ -5,24 +5,6 @@ defmodule Selecto.HiddenPathsTest do
   alias Selecto.Domain.Redaction
   alias SelectoDBSQLite.Adapter
 
-  defmodule LookupAdapter do
-    @moduledoc false
-    @base SelectoDBPostgreSQL.Adapter
-
-    def capability(:text_search),
-      do: Map.put(@base.capability(:text_search), :governed_lookup?, true)
-
-    def capability(feature), do: @base.capability(feature)
-    def execute(_connection, _sql, _params, _opts), do: raise("a plan sent a statement")
-    def connect(connection), do: {:ok, connection}
-
-    for {name, arity} <- @base.__info__(:functions),
-        name not in [:capability, :execute, :connect] do
-      args = Macro.generate_arguments(arity, __MODULE__)
-      def unquote(name)(unquote_splicing(args)), do: @base.unquote(name)(unquote_splicing(args))
-    end
-  end
-
   # Two joins to one relation, a nested join to it, a relation that leads back to
   # it, a to-many join, a `through` list and a join with the relation's own id.
 
@@ -297,37 +279,75 @@ defmodule Selecto.HiddenPathsTest do
              ["buyer.last_order.title", "orders.title"]
   end
 
-  test "a co-domain follows the path of its target" do
-    target =
-      domain()
-      |> redact(["buyer.email"])
-      |> Map.put(:query_library, %{
-        projections: %{all: %{fields: ["id", "people.email", "buyer.name"]}}
-      })
-      |> Selecto.configure!(:none, adapter: LookupAdapter, validate: false)
-
-    source = fn field ->
-      Map.put(domain(), :co_domains, %{
-        orders: %{
-          domain: :orders,
-          projection: :all,
-          search: %{fields: [field], mode: :plain},
-          result: %{value_field: "id", label_field: field}
+  test "a Domain v3 document honors hidden_paths on one path and leaves the other readable", %{
+    db: db
+  } do
+    v3_doc = %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "hp_orders",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "title" => %{"type" => "string"},
+          "buyer_id" => %{"type" => "integer"},
+          "seller_id" => %{"type" => "integer"}
+        },
+        "associations" => %{
+          "buyer" => %{
+            "to" => "people",
+            "on" => %{"buyer_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          },
+          "people" => %{
+            "to" => "people",
+            "on" => %{"seller_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          }
         }
-      })
-    end
+      },
+      "schemas" => %{
+        "people" => %{
+          "source_table" => "hp_people",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "label_field" => "name",
+          "lookup" => %{"search" => ["name"]},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "name" => %{"type" => "string"},
+            "email" => %{"type" => "string"}
+          }
+        }
+      },
+      "hidden_paths" => ["buyer.email"]
+    }
 
-    assert %{indices: %{"people.email" => _index}} =
-             Selecto.CoDomain.plan(source.("people.email"), target, :orders, "a")
+    assert {:ok, compiled} = v3_doc |> Jason.encode!() |> Selecto.Domain.load_json()
+    query = configure(compiled, db)
 
-    assert {:error, %Selecto.Error{code: :invalid_co_domain, field: "buyer.email"}} =
-             Selecto.CoDomain.lookup(source.("buyer.email"), target, :orders, "a")
+    refute_readable(query, "buyer.email")
+    assert_readable(query, "people.email")
+
+    # A hidden column on the lookup schema itself is refused by v3 validation.
+    hidden_lookup = put_in(v3_doc, ["schemas", "people", "columns", "name", "hidden"], true)
+    assert {:error, diagnostics} = Selecto.Domain.validate(hidden_lookup)
+    assert Enum.any?(diagnostics.errors, &(&1.code == "hidden_field_used"))
   end
 
   defp condition_errors(domain) do
-    case Selecto.Domain.validate(domain) do
-      {:ok, _domain, _diagnostics} -> []
-      {:error, %{errors: errors}} -> Enum.filter(errors, &(&1.code == :invalid_join_conditions))
+    case Selecto.Domain.normalize(domain) do
+      {:ok, normalized, _diagnostics} ->
+        normalized
+        |> Selecto.Domain.JoinConditions.errors()
+        |> Enum.filter(&(&1.code == :invalid_join_conditions))
+
+      {:error, %{errors: errors}} ->
+        Enum.filter(errors, &(&1.code == :invalid_join_conditions))
     end
   end
 

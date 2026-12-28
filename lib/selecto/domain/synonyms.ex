@@ -4,7 +4,6 @@ defmodule Selecto.Domain.Synonyms do
   ASCII A-Z; authored strings keep their spacing, Unicode and order.
   """
 
-  alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.Shared.Map, as: Maps
 
   @doc "ASCII-only match key, without Unicode folding or normalization."
@@ -152,9 +151,7 @@ defmodule Selecto.Domain.Synonyms do
 
   defp form(%{authored_domain: domain}), do: form(domain)
 
-  defp form(domain) when is_map(domain) do
-    if SchemaV2.version_2?(domain), do: SchemaV2.to_version_1(domain), else: domain
-  end
+  defp form(domain) when is_map(domain), do: domain
 
   defp form(_), do: %{}
 
@@ -189,7 +186,20 @@ defmodule Selecto.Domain.Synonyms do
 
   defp related(domain, association) do
     spec = domain |> value(:source) |> Maps.relation_association(association)
-    entry(value(domain, :schemas), value(spec, :queryable))
+
+    case value(spec, :to) do
+      inline when is_map(inline) ->
+        inline
+
+      "source" ->
+        value(domain, :source)
+
+      target when is_binary(target) ->
+        entry(value(domain, :schemas), target)
+
+      _ ->
+        entry(value(domain, :schemas), value(spec, :queryable))
+    end
   end
 
   defp public?(domain, path, name, relation, column) do
@@ -197,10 +207,13 @@ defmodule Selecto.Domain.Synonyms do
 
     root_redactions =
       strings(Selecto.Domain.Redaction.names(domain)) ++
-        strings(Selecto.Domain.redacted_fields(source)) ++ strings(value(source, :hidden_fields))
+        strings(Selecto.Domain.redacted_fields(source)) ++
+        strings(value(source, :hidden_fields)) ++
+        strings(value(domain, :hidden_paths))
 
     not Selecto.Domain.flag?(value(column, :internal)) and
       not Selecto.Domain.flag?(value(column, :hidden)) and
+      not Selecto.Domain.flag?(value(column, :write_only)) and
       path not in root_redactions and
       name not in strings(Selecto.Domain.redacted_fields(relation))
   end

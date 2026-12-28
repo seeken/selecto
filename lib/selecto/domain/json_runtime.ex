@@ -1,7 +1,6 @@
 defmodule Selecto.Domain.JsonRuntime do
   @moduledoc false
 
-  alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.V3
 
   # Syntax is finite. Identifier dictionary keys and literal payloads are never
@@ -32,55 +31,31 @@ defmodule Selecto.Domain.JsonRuntime do
     multilinestring multipolygon geometrycollection left inner right full star_dimension
     one many belongs_to has_one has_many adjacency_list materialized_path ltree)a
   @enum_map Map.new(@enums, &{Atom.to_string(&1), &1})
-  @directions ~w(asc desc asc_nulls_first asc_nulls_last desc_nulls_first desc_nulls_last)a
-  @direction_map Map.new(@directions, &{Atom.to_string(&1), &1})
 
+  @doc """
+  Compiles a Domain v3 document into a Selecto runtime domain map.
+  Only Domain v3 (`schema_version: 3`) is supported.
+  """
   @spec from_document(map()) :: map()
-  def from_document(document) do
-    cond do
-      V3.Check.version_3?(document) ->
-        V3.Compile.compile!(document)
-
-      SchemaV2.version_2?(document) ->
-        document
-        |> SchemaV2.to_version_1()
-        |> domain()
-        |> Map.put(:domain_fingerprint, SchemaV2.fingerprint(document))
-
-      true ->
-        domain(document)
+  def from_document(document) when is_map(document) do
+    if V3.Check.version_3?(document) do
+      V3.Compile.compile!(document)
+    else
+      raise Selecto.Error.new(
+              :configuration_error,
+              "Only Domain v3 (schema_version: 3) documents are supported",
+              code: :invalid_schema_version,
+              details: %{path: ["schema_version"], pointer: "/schema_version"}
+            )
     end
   end
 
-  defp domain(document) do
-    document
-    |> function_declarations()
-    |> Map.new(fn
-      {"source", value} ->
-        {:source, relation(value)}
-
-      {"schemas", value} ->
-        {:schemas, identifiers(value, &schema/1)}
-
-      {"joins", value} ->
-        {:joins, identifiers(value, &join/1)}
-
-      {key, value} when key in ["columns", "custom_columns", "filters"] ->
-        {key(key), identifiers(value, &metadata/1)}
-
-      {"required_filters", value} ->
-        {:required_filters, filters(value)}
-
-      {"writes", value} ->
-        {:writes, writes(value)}
-
-      {"required_order_by", value} ->
-        {:required_order_by, orders(value)}
-
-      {name, value} ->
-        {key(name), value}
-    end)
-    |> Map.put_new(:schemas, %{})
+  def from_document(_document) do
+    raise Selecto.Error.new(
+            :configuration_error,
+            "Domain document must be a map",
+            code: :invalid_domain
+          )
   end
 
   # Convert only the syntax of a declaration. Names and default values are data.
@@ -132,26 +107,6 @@ defmodule Selecto.Domain.JsonRuntime do
   defp function_type(["array", type]), do: {:array, function_type(type)}
   defp function_type(type), do: Selecto.TypeSystem.declared_type(type)
 
-  # The domains of nested rows stay as authored but for their filters, which a
-  # write reads as the root's.
-  defp writes(%{"relationships" => relationships} = value) when is_map(relationships),
-    do: %{value | "relationships" => identifiers(relationships, &relationship/1)}
-
-  defp writes(value), do: value
-
-  defp relationship(%{"domain" => domain} = value) when is_map(domain) do
-    domain =
-      Map.new(domain, fn
-        {"required_filters", filters} -> {"required_filters", filters(filters)}
-        {"writes", writes} -> {"writes", writes(writes)}
-        entry -> entry
-      end)
-
-    %{value | "domain" => domain}
-  end
-
-  defp relationship(value), do: value
-
   @doc false
   # A relation in the spelling of an Elixir domain.
   def relation(value) when is_map(value) do
@@ -163,20 +118,6 @@ defmodule Selecto.Domain.JsonRuntime do
   end
 
   def relation(value), do: value
-
-  defp schema(value) when is_map(value),
-    do: value |> relation() |> Map.put_new(:redact_fields, [])
-
-  defp schema(value), do: value
-
-  defp join(value) when is_map(value) do
-    Map.new(value, fn
-      {"joins", nested} -> {:joins, identifiers(nested, &join/1)}
-      {name, entry} -> property(name, entry)
-    end)
-  end
-
-  defp join(value), do: value
 
   defp metadata(value) when is_map(value),
     do: Map.new(value, fn {name, entry} -> property(name, entry) end)
@@ -195,47 +136,6 @@ defmodule Selecto.Domain.JsonRuntime do
     do: Map.new(value, fn {id, entry} -> {id, convert.(entry)} end)
 
   defp identifiers(value, _convert), do: value
-
-  defp filters(value) when is_list(value), do: Enum.map(value, &filter/1)
-  defp filters(_value), do: unsupported_filters!()
-
-  defp filter([op | _] = ast)
-       when op in ~w(exists and or not eq ne neq gt gte lt lte is_null not_null in between) do
-    Selecto.Domain.Contract.ComputedPredicates.to_filter(ast)
-  rescue
-    _ -> unsupported_filters!()
-  end
-
-  # The portable validator admits some array forms the native runtime does not.
-  # Refuse them rather than reinterpret logical syntax as a business field.
-  defp filter([head, values]) when head in ["and", "or", "not"] and is_list(values),
-    do: unsupported_filters!()
-
-  defp filter([field, literal]) when is_binary(field), do: {field, literal}
-  defp filter(_value), do: unsupported_filters!()
-
-  @spec unsupported_filters!() :: no_return()
-  defp unsupported_filters! do
-    raise Selecto.Error.new(:configuration_error, "Unsupported JSON required-filter shape",
-            code: :invalid_domain,
-            details: %{path: [:required_filters], reason: :unsupported_json_filter_shape}
-          )
-  end
-
-  defp orders(value) when is_list(value) do
-    Enum.map(value, fn
-      [field, direction] = entry ->
-        case Map.fetch(@direction_map, direction) do
-          {:ok, known} -> {field, known}
-          :error -> entry
-        end
-
-      entry ->
-        entry
-    end)
-  end
-
-  defp orders(value), do: value
 
   defp key(name), do: Map.get(@key_map, name, Map.get(@section_map, name, name))
 end

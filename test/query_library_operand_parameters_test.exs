@@ -41,10 +41,10 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
             {@membership, [[1], [2]]},
             {["not", @membership], [[3], [4]]},
             {["and", [@membership, ["gt", "id", 1]]], [[2]]},
-            {["or", @membership, ["eq", "id", 4]], [[1], [2], [4]]},
+            {["or", [@membership, ["eq", "id", 4]]], [[1], [2], [4]]},
             {["not", ["and", [@membership, ["gt", "id", 1]]]], [[1], [3], [4]]}
           ] do
-        query = segment_query(conn, filter, "name_list")
+        query = segment_query(conn, filter, "array")
         assert Selecto.QueryLibrary.parameterized_fields(query, ["s"]) |> Enum.member?("name")
         assert rows(conn, Selecto.apply_segment(query, "s", names)) == rows, inspect(filter)
       end
@@ -52,7 +52,7 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
 
     test "supplies the list through a segment group", %{conn: conn} do
       segments = %{
-        "members" => segment(@membership, "name_list"),
+        "members" => segment(@membership, "array"),
         "s" => %{"segment_groups" => [%{"operator" => "not", "segments" => ["members"]}]}
       }
 
@@ -67,7 +67,7 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
             {["not", @membership], {:not, {"name", {:in, {:param, "p"}}}}}
           ] do
         assert conn
-               |> segment_query(filter, "name_list")
+               |> segment_query(filter, "array")
                |> Selecto.QueryLibrary.segment_filters(["s"])
                |> Enum.map(&Selecto.Expr.normalize_filter/1) == [expected]
       end
@@ -120,7 +120,7 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
 
       assert_raise ArgumentError, ~r/requires a list/, fn ->
         conn
-        |> segment_query(["in", "name", ["field", "name"]], "string")
+        |> runtime_segment_query(["in", "name", ["field", "name"]], "string")
         |> Selecto.apply_segment("s", %{"p" => "apple"})
       end
     end
@@ -134,11 +134,33 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
     defp segment_query(conn, filter, type),
       do: library_query(conn, %{"s" => segment(filter, type)})
 
+    defp runtime_segment_query(conn, filter, type) do
+      domain = %{
+        name: "Items",
+        source: %{
+          source_table: "items",
+          primary_key: :id,
+          fields: [:id, :name],
+          redact_fields: [],
+          columns: %{id: %{type: :integer}, name: %{type: :string}},
+          associations: %{}
+        },
+        schemas: %{},
+        joins: %{},
+        query_library: %{"segments" => %{"s" => segment(filter, type)}}
+      }
+
+      Selecto.configure!(domain, conn, adapter: SelectoDBSQLite.Adapter)
+      |> Selecto.select(["id"])
+      |> Selecto.order_by(["id"])
+    end
+
     defp library_query(conn, segments) do
       document =
         @cases
         |> hd()
         |> Map.fetch!("document")
+        |> to_v3()
         |> put_in(["query_library", "segments"], segments)
 
       assert {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(document))
@@ -183,7 +205,7 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
     assert {:ok, _} = adapter.execute(conn, "INSERT INTO parents SELECT * FROM items", [], [])
 
     for probe <- @cases do
-      assert {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(probe["document"]))
+      assert {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(to_v3(probe["document"])))
 
       configured =
         Selecto.configure!(domain, conn, adapter: adapter)
@@ -207,5 +229,68 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
         end
       end
     end
+  end
+
+  defp to_v3(doc) do
+    schemas =
+      doc
+      |> Map.get("schemas", %{})
+      |> Map.new(fn {k, rel} -> {k, to_v3_table(rel)} end)
+
+    ql =
+      update_in(doc["query_library"], ["segments"], fn segs ->
+        Map.new(segs, fn {k, seg} ->
+          {k, Map.update(seg, "filters", [], fn fs -> Enum.map(fs, &to_v3_filter/1) end)}
+        end)
+      end)
+
+    base = %{
+      "schema_version" => 3,
+      "name" => String.downcase(doc["name"] || "parameters"),
+      "source" => to_v3_table(doc["source"]),
+      "query_library" => ql
+    }
+
+    if map_size(schemas) > 0, do: Map.put(base, "schemas", schemas), else: base
+  end
+
+  defp to_v3_filter(["not", inner]), do: ["not", to_v3_filter(inner)]
+
+  defp to_v3_filter(["and", items]) when is_list(items),
+    do: ["and", Enum.map(items, &to_v3_filter/1)]
+
+  defp to_v3_filter(["or", items]) when is_list(items),
+    do: ["or", Enum.map(items, &to_v3_filter/1)]
+
+  defp to_v3_filter([op | [first, second | _] = rest])
+       when op in ["and", "or"] and is_list(first) and is_list(second) do
+    [op, Enum.map(rest, &to_v3_filter/1)]
+  end
+
+  defp to_v3_filter(["exists", path, inner]), do: ["exists", path, to_v3_filter(inner)]
+  defp to_v3_filter(other), do: other
+
+  defp to_v3_table(rel) do
+    assocs =
+      rel
+      |> Map.get("associations", %{})
+      |> Map.new(fn {name, assoc} ->
+        {name,
+         %{
+           "to" => assoc["queryable"],
+           "on" => %{assoc["owner_key"] => assoc["related_key"]},
+           "cardinality" => assoc["cardinality"] || "one",
+           "join" => "left"
+         }}
+      end)
+
+    tbl = %{
+      "source_table" => rel["source_table"],
+      "primary_key" => rel["primary_key"],
+      "rows" => "shared",
+      "columns" => rel["columns"]
+    }
+
+    if map_size(assocs) > 0, do: Map.put(tbl, "associations", assocs), else: tbl
   end
 end

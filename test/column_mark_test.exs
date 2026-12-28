@@ -63,35 +63,44 @@ defmodule Selecto.ColumnMarkTest do
     assert is_map_key(fields, "seller.email")
   end
 
-  test "a mark under a path alias refuses the domain" do
+  test "a hidden_paths entry under a path alias refuses the domain" do
     document =
       "none"
       |> Cases.document()
       |> Map.merge(%{
         "path_aliases" => %{"mate" => "buyer.partner"},
-        "columns" => %{"mate.email" => %{"hidden" => true}}
+        "hidden_paths" => ["mate.email"]
       })
 
     assert {:error, %{errors: errors}} = Domain.validate(document)
-    assert Enum.any?(errors, &(&1[:reason] == :path_alias_in_declaration))
+    assert Enum.any?(errors, &(&1.code == "query_field_not_found"))
 
     assert {:error, %{code: :invalid_domain}} = Domain.load_json(Jason.encode!(document))
   end
 
-  test "a required field may be marked where redact_fields may name it", %{db: db} do
+  test "required_order_by and default_selected refuse hidden paths while required_filters may read them",
+       %{db: db} do
     for required <- [
-          %{"required_order_by" => ["buyer.email"]},
-          %{"required_filters" => [["buyer.email", "bob@x"]]},
+          %{"required_order_by" => [["buyer.email", "asc"]]},
           %{"default_selected" => ["buyer.email"]}
         ] do
-      answer = fn withheld ->
-        document = "none" |> Cases.document() |> Map.merge(required) |> Map.merge(withheld)
-        run(db, document, &Selecto.select(&1, ["id"]))
-      end
+      document =
+        "none"
+        |> Cases.document()
+        |> Map.merge(required)
+        |> Map.put("hidden_paths", ["buyer.email"])
 
-      assert answer.(%{"columns" => %{"buyer.email" => %{"hidden" => true}}}) ==
-               answer.(%{"redact_fields" => ["buyer.email"]})
+      assert {:error, %{errors: errors}} = Domain.validate(document)
+      assert Enum.any?(errors, &(&1.code == "hidden_field_used"))
     end
+
+    filtered =
+      "none"
+      |> Cases.document()
+      |> Map.put("required_filters", [["eq", "buyer.email", "bob@x"]])
+      |> Map.put("hidden_paths", ["buyer.email"])
+
+    assert :open == run(db, filtered, &Selecto.select(&1, ["id"]))
   end
 
   defp check(surfaces) do

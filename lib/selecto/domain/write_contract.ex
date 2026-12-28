@@ -253,19 +253,60 @@ defmodule Selecto.Domain.WriteContract do
   defp normalized_domain(%{domain: %{}, schema_version: _} = normalized), do: {:ok, normalized}
   defp normalized_domain(%Selecto{domain: domain}), do: normalized_domain(domain)
 
-  defp normalized_domain(domain) when is_map(domain) do
-    case Domain.validate_part(domain) do
+  defp normalized_domain(%{v3_document: v3} = compiled) when is_map(v3) do
+    case Domain.validate_part(v3) do
       {:ok, normalized, _diagnostics} ->
-        {:ok, normalized}
+        {:ok,
+         %{
+           normalized
+           | domain: compiled,
+             source: Map.get(compiled, :source, normalized.source),
+             schemas: Map.get(compiled, :schemas, normalized.schemas),
+             joins: Map.get(compiled, :joins, normalized.joins),
+             writes: Map.get(compiled, :writes, normalized.writes)
+         }}
 
       {:error, diagnostics} ->
-        message =
-          Enum.find_value(diagnostics.errors, "domain does not satisfy the Selecto contract", fn
-            %{path: [:writes, :scope, :tenant, :required], message: message} -> message
-            _ -> nil
-          end)
+        {:error,
+         Error.new(:invalid_domain, "domain does not satisfy the Selecto contract",
+           details: %{errors: diagnostics.errors}
+         )}
+    end
+  end
 
-        {:error, Error.new(:invalid_domain, message, details: %{errors: diagnostics.errors})}
+  defp normalized_domain(domain) when is_map(domain) do
+    explicit_version = Map.get(domain, "schema_version", Map.get(domain, :schema_version))
+
+    cond do
+      Selecto.Domain.V3.Check.version_3?(domain) ->
+        case Selecto.Domain.V3.Compile.compile(domain, validate: true) do
+          {:ok, compiled} ->
+            normalized_domain(compiled)
+
+          {:error, findings} ->
+            {:error,
+             Error.new(:invalid_domain, "domain does not satisfy the Selecto contract",
+               details: %{errors: findings}
+             )}
+        end
+
+      explicit_version in [1, 2] or Map.has_key?(domain, "schema_version") ->
+        {:error,
+         Error.new(:invalid_domain, "domain does not satisfy the Selecto contract",
+           details: %{
+             errors: [
+               %{
+                 code: :invalid_schema_version,
+                 pointer: "/schema_version",
+                 path: ["schema_version"],
+                 message: "schema_version must be 3"
+               }
+             ]
+           }
+         )}
+
+      true ->
+        validate_runtime_elixir_domain(domain)
     end
   end
 
@@ -274,6 +315,26 @@ defmodule Selecto.Domain.WriteContract do
      Error.new(:invalid_domain, "expected a Selecto domain or configured Selecto value",
        details: %{input: other}
      )}
+  end
+
+  defp validate_runtime_elixir_domain(domain) do
+    case Domain.validate_runtime(domain) do
+      {:ok, normalized, _diagnostics} ->
+        {:ok, normalized}
+
+      {:error, diagnostics} ->
+        contract_validation_error(diagnostics.errors)
+    end
+  end
+
+  defp contract_validation_error(errors) do
+    message =
+      Enum.find_value(errors, "domain does not satisfy the Selecto contract", fn
+        %{path: [:writes, :scope, :tenant, :required], message: message} -> message
+        _ -> nil
+      end)
+
+    {:error, Error.new(:invalid_domain, message, details: %{errors: errors})}
   end
 
   defp explicit_writes(normalized) do

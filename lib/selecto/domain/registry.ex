@@ -25,7 +25,7 @@ defmodule Selecto.Domain.Registry do
   alias Selecto.Domain.Check.TenantPaths
   alias Selecto.Domain.Ref
   alias Selecto.Domain.RegistryError
-  alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.V3
 
   @type id :: atom() | String.t()
   @type context :: map()
@@ -86,15 +86,11 @@ defmodule Selecto.Domain.Registry do
     end
   end
 
-  # A registry may return a schema 2 document. It passes the schema 2 rules and
-  # the portable contract as authored, then resolves to its runtime form, whose
-  # domain_fingerprint is the computed fingerprint: the domain's identity, so
-  # it also stands in for any fingerprint in the registry metadata.
   defp runtime_form(domain, metadata, %Ref{} = ref) do
-    if SchemaV2.document?(domain) do
+    if is_map(domain) and Map.has_key?(domain, "schema_version") do
       case Selecto.Domain.validate(domain) do
         {:ok, _normalized, _diagnostics} ->
-          {:ok, SchemaV2.to_runtime(domain), Map.drop(metadata, [:fingerprint, "fingerprint"])}
+          {:ok, V3.Compile.compile!(domain), Map.drop(metadata, [:fingerprint, "fingerprint"])}
 
         {:error, %{errors: errors}} ->
           registry_error(ref.registry, ref.id, contract_reason(errors), %{errors: errors})

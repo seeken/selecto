@@ -3,8 +3,6 @@ defmodule Selecto.Domain.Check.WriteSettings do
   # The write settings whose meaning is not clear. A misspelt key or a count that cannot be
   # read would be no limit, so a domain with one does not load, with a tenant or without.
 
-  import Selecto.Domain.JsonAdmission, only: [object: 1]
-
   alias Selecto.Domain.Check.UnknownKeys
 
   @most 999_999_999
@@ -180,4 +178,7 @@ defmodule Selecto.Domain.Check.WriteSettings do
 
   defp refusal(code, path, advice, suggestion),
     do: %{code: code, path: path, advice: advice, suggestion: suggestion, refused?: true}
+
+  defp object(value) when is_map(value) and not is_struct(value), do: value
+  defp object(_value), do: %{}
 end

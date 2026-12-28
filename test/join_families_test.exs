@@ -60,15 +60,43 @@ defmodule Selecto.JoinFamiliesTest do
     |> Selecto.to_sql()
   end
 
-  defp stringify(value) when is_map(value),
-    do: Map.new(value, fn {key, v} -> {to_string(key), stringify(v)} end)
-
-  defp stringify(value) when is_list(value), do: Enum.map(value, &stringify/1)
-
-  defp stringify(value) when is_atom(value) and not is_boolean(value) and not is_nil(value),
-    do: Atom.to_string(value)
-
-  defp stringify(value), do: value
+  defp v3_domain(join_type) do
+    %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "customer_id" => %{"type" => "integer"},
+          "name" => %{"type" => "string"},
+          "tenant_id" => %{"type" => "integer"}
+        },
+        "associations" => %{
+          "customer" => %{
+            "to" => "customers",
+            "on" => %{"customer_id" => "id"},
+            "cardinality" => "one",
+            "join" => join_type
+          }
+        }
+      },
+      "schemas" => %{
+        "customers" => %{
+          "source_table" => "customers",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "name" => %{"type" => "string"},
+            "tenant_id" => %{"type" => "integer"}
+          }
+        }
+      }
+    }
+  end
 
   describe "removed and unknown join types refuse on every path" do
     for {type, message} <- [
@@ -81,11 +109,12 @@ defmodule Selecto.JoinFamiliesTest do
       test "#{inspect(type)}" do
         domain = domain(%{type: unquote(type)})
 
-        assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+        assert {:error, diagnostics} = Selecto.Domain.validate_runtime(domain)
         assert [%{code: :unsupported_join_type, message: message}] = diagnostics.errors
         assert message =~ unquote(message)
 
-        assert {:error, _diagnostics} = Selecto.Domain.validate_json(stringify(domain))
+        assert {:error, _diagnostics} =
+                 Selecto.Domain.validate_json(v3_domain(to_string(unquote(type))))
 
         error = assert_raise ArgumentError, fn -> compile(domain) end
         assert error.message =~ "invalid_domain: join :customer"
@@ -97,7 +126,7 @@ defmodule Selecto.JoinFamiliesTest do
       name = "never_an_atom_#{System.unique_integer([:positive])}"
 
       assert {:error, _diagnostics} =
-               Selecto.Domain.validate_json(stringify(domain(%{type: name})))
+               Selecto.Domain.validate_json(v3_domain(name))
 
       assert_raise ArgumentError, fn -> String.to_existing_atom(name) end
     end
@@ -109,7 +138,9 @@ defmodule Selecto.JoinFamiliesTest do
             {%{type: :snowflake_dimension, normalization_joins: [%{table: "regions"}]},
              "normalization_joins"}
           ] do
-        assert {:error, %{errors: [%{message: text}]}} = Selecto.Domain.validate(domain(join))
+        assert {:error, %{errors: [%{message: text}]}} =
+                 Selecto.Domain.validate_runtime(domain(join))
+
         assert text =~ message
         assert_raise ArgumentError, ~r/#{message}/, fn -> compile(domain(join)) end
       end

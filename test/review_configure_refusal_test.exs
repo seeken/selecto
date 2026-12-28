@@ -13,12 +13,12 @@ defmodule Selecto.ReviewConfigureRefusalTest do
   defmodule Registry do
     @behaviour Selecto.Domain.Registry
     @impl true
-    def fetch("sql", _context), do: {:ok, Selecto.ReviewConfigureRefusalTest.domain()}
+    def fetch("sql", _context), do: {:ok, Selecto.ReviewConfigureRefusalTest.v3_domain()}
     def fetch("invalid", _context), do: {:ok, "invalid domain"}
   end
 
   test "native and JSON domain SQL refusals use the safe/bang configuration pair" do
-    {:ok, loaded} = domain() |> Jason.encode!() |> Selecto.Domain.load_json()
+    {:ok, loaded} = v3_domain() |> Jason.encode!() |> Selecto.Domain.load_json()
 
     for domain <- [domain(), loaded] do
       assert {:error, %Error{code: :domain_sql_forbidden, details: %{path: path}} = error} =
@@ -73,7 +73,6 @@ defmodule Selecto.ReviewConfigureRefusalTest do
 
   def domain do
     %{
-      schema_version: 1,
       domain_version: "1.0.0",
       domain_fingerprint: "sha256:configure-refusal",
       name: "Configure refusal",
@@ -87,6 +86,21 @@ defmodule Selecto.ReviewConfigureRefusalTest do
       custom_columns: %{"copied_id" => %{select: "selecto_root.id", type: :integer}},
       schemas: %{},
       joins: %{}
+    }
+  end
+
+  def v3_domain do
+    %{
+      "schema_version" => 3,
+      "domain_version" => "1.0.0",
+      "name" => "configure_refusal",
+      "source" => %{
+        "source_table" => "items",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}}
+      },
+      "annotations" => %{"custom" => %{"sql" => "selecto_root.id"}}
     }
   end
 end

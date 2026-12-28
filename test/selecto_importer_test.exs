@@ -104,7 +104,7 @@ defmodule Selecto.ImporterTest do
   end
 
   test "declared text_case normalizes import values after authored transforms" do
-    authored = put_in(domain(), [:source, :columns, :vin, :text_case], :uppercase)
+    authored = put_in(domain(), ["source", "columns", "vin", "text_case"], "uppercase")
     assert {:ok, importer} = Importer.new(authored)
     assert {:ok, inspection} = Importer.inspect_csv(importer, "VIN\na-1\n")
 
@@ -122,7 +122,7 @@ defmodule Selecto.ImporterTest do
                trusted_values: %{}
              )
 
-    invalid = put_in(authored, [:source, :columns, :vin, :text_case], :title)
+    invalid = put_in(authored, ["source", "columns", "vin", "text_case"], "title")
     assert {:error, _diagnostics} = Selecto.Domain.validate(invalid)
   end
 
@@ -180,61 +180,58 @@ defmodule Selecto.ImporterTest do
 
   defp domain do
     %{
-      schema_version: 1,
-      domain_fingerprint: "sha256:equipment-v1",
-      name: :equipment,
-      source: %{
-        source_table: "equipment",
-        primary_key: :id,
-        fields: [:id, :client_id, :vin, :description],
-        columns: %{
-          id: %{type: :integer},
-          client_id: %{type: :integer},
-          vin: %{type: :string},
-          description: %{type: :string}
-        },
-        associations: %{}
-      },
-      schemas: %{},
-      joins: %{},
-      writes: %{
-        operations: %{insert: %{enabled: true}, update: %{enabled: true}},
-        fields: %{
-          client_id: %{insertable: true, required: true},
-          vin: %{insertable: true, updatable: true},
-          description: %{insertable: true, updatable: true}
+      "schema_version" => 3,
+      "name" => "equipment",
+      "source" => %{
+        "source_table" => "equipment",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "client_id" => %{"type" => "integer", "write" => ["insert"], "required" => true},
+          "vin" => %{"type" => "string", "write" => ["insert", "update"]},
+          "description" => %{"type" => "string", "write" => ["insert", "update"]}
         }
       },
-      actions: %{
-        record_odometer: %{
-          label: "Record odometer",
-          inputs: %{miles: %{label: "Miles", type: :number, required: false}}
+      "writes" => %{
+        "insert" => %{},
+        "update" => %{}
+      },
+      "actions" => %{
+        "record_odometer" => %{
+          "label" => "Record odometer",
+          "host" => %{"command" => "record_odometer"},
+          "inputs" => %{
+            "miles" => %{"label" => "Miles", "type" => "integer", "required" => false}
+          }
         }
       },
-      imports: %{
-        contract_version: 1,
-        enabled: true,
-        field_policy: :declared_only,
-        fields: %{
-          client_id: %{sources: [:trusted], trusted_provider: :current_client_id},
-          vin: %{sources: [:column], transforms: [:trim, :uppercase]},
-          description: %{sources: [:column]}
+      "imports" => %{
+        "contract_version" => 1,
+        "enabled" => true,
+        "field_policy" => "declared_only",
+        "fields" => %{
+          "client_id" => %{"sources" => ["trusted"], "trusted_provider" => "current_client_id"},
+          "vin" => %{"sources" => ["column"], "transforms" => ["trim", "uppercase"]},
+          "description" => %{"sources" => ["column"]}
         },
-        actions: %{
-          record_odometer: %{inputs: %{miles: %{sources: [:column], blank_policy: :omit}}}
+        "actions" => %{
+          "record_odometer" => %{
+            "inputs" => %{"miles" => %{"sources" => ["column"], "blank_policy" => "omit"}}
+          }
         },
-        key_sets: [
+        "key_sets" => [
           %{
-            id: :vin,
-            fields: [:vin],
-            cardinality: :zero_or_one,
-            allowed_on_match: [:update, :skip, :error],
-            allowed_on_missing: [:insert, :skip, :error],
-            default_on_match: :update,
-            default_on_missing: :insert
+            "id" => "vin",
+            "fields" => ["vin"],
+            "cardinality" => "zero_or_one",
+            "allowed_on_match" => ["update", "skip", "error"],
+            "allowed_on_missing" => ["insert", "skip", "error"],
+            "default_on_match" => "update",
+            "default_on_missing" => "insert"
           }
         ],
-        idempotency: %{supported: true}
+        "idempotency" => %{"supported" => true}
       }
     }
   end

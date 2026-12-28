@@ -226,19 +226,52 @@ defmodule Selecto.JoinOnPathTest do
   end
 
   test "a JSON domain is held to the same" do
-    load = fn on ->
-      domain([])
-      |> Map.put(:joins, %{customer: %{type: :left, on: on}})
-      |> Jason.encode!()
-      |> Selecto.Domain.load_json()
+    v3_doc = fn on_map ->
+      %{
+        "schema_version" => 3,
+        "name" => "orders",
+        "source" => %{
+          "source_table" => "orders",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "tenant_id" => %{"type" => "integer"},
+            "customer_id" => %{"type" => "integer"}
+          },
+          "associations" => %{
+            "customer" => %{
+              "to" => "customers",
+              "on" => on_map,
+              "cardinality" => "one",
+              "join" => "left"
+            }
+          }
+        },
+        "schemas" => %{
+          "customers" => %{
+            "source_table" => "customers",
+            "primary_key" => "id",
+            "rows" => "shared",
+            "columns" => %{"id" => %{"type" => "integer"}}
+          }
+        }
+      }
     end
 
-    assert {:ok, _} = load.([%{left: "customer_id", right: "id"}])
+    assert {:ok, _} =
+             v3_doc.(%{"customer_id" => "id"}) |> Jason.encode!() |> Selecto.Domain.load_json()
 
-    for path <- ["region.id", "id"] do
-      assert {:error, error} = load.(on(path))
-      assert error.message =~ "may only repeat the key"
+    for bad_on <- [%{"region.id" => "id"}, %{"missing" => "id"}] do
+      assert {:error, %Selecto.Error{code: :invalid_domain}} =
+               v3_doc.(bad_on) |> Jason.encode!() |> Selecto.Domain.load_json()
     end
+
+    assert {:error, %Selecto.Error{code: :invalid_domain}} =
+             v3_doc.(%{"customer_id" => "id"})
+             |> Map.put("joins", %{"customer" => %{"type" => "left"}})
+             |> Jason.encode!()
+             |> Selecto.Domain.load_json()
   end
 
   test "a query does not replace the key of an association" do

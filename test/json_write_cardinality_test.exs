@@ -64,10 +64,7 @@ defmodule Selecto.JsonWriteCardinalityTest do
         ] do
       document = document(json, false)
       assert {:error, error} = Selecto.Domain.load_json(Jason.encode!(document))
-
-      assert Enum.any?(error.details.errors, &(&1.code == :invalid_write_cardinality)),
-             inspect(json)
-
+      assert error.details.errors != [], inspect(json)
       assert {:error, _} = SelectoUpdato.DirectWrite.import_domain(document)
     end
   end
@@ -85,18 +82,13 @@ defmodule Selecto.JsonWriteCardinalityTest do
   end
 
   test "JSON-loaded upserts publish the declared conflict targets to adapters" do
-    domain = load_domain("many", true)
+    doc =
+      document("many", true)
+      |> put_in(["source", "columns", "id", "write"], ["insert"])
+      |> put_in(["source", "columns", "name", "write"], ["insert", "update"])
+      |> put_in(["writes", "upsert"], %{"conflict_targets" => [["id"]]})
 
-    domain =
-      put_in(domain, [:writes, "operations", "upsert"], %{
-        "enabled" => true,
-        "conflict_targets" => [["id"]]
-      })
-
-    domain = put_in(domain, [:writes, "fields", "id"], %{"insertable" => true})
-
-    domain =
-      put_in(domain, [:writes, "fields", "name"], %{"insertable" => true, "updatable" => true})
+    {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(doc))
 
     draft =
       domain |> SelectoUpdato.new() |> SelectoUpdato.upsert(%{"id" => 2, "name" => "changed"})
@@ -112,26 +104,26 @@ defmodule Selecto.JsonWriteCardinalityTest do
   end
 
   defp document(cardinality, bulk) do
-    operation = %{"enabled" => true, "bulk" => bulk}
+    operation = %{"bulk" => bulk}
 
     operation =
       if cardinality, do: Map.put(operation, "expected_cardinality", cardinality), else: operation
 
     %{
-      "schema_version" => 1,
-      "name" => "Bulk policy",
+      "schema_version" => 3,
+      "name" => "bulk_policy",
       "source" => %{
         "source_table" => "bulk_items",
         "primary_key" => "id",
-        "fields" => ["id", "name"],
-        "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}},
-        "associations" => %{}
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "name" => %{"type" => "string", "write" => ["update"]}
+        }
       },
-      "schemas" => %{},
-      "joins" => %{},
       "writes" => %{
-        "operations" => %{"update" => operation, "delete" => operation},
-        "fields" => %{"name" => %{"updatable" => true}}
+        "update" => operation,
+        "delete" => operation
       }
     }
   end

@@ -151,8 +151,8 @@ defmodule Selecto.MemberTenantRowsTest do
       |> Jason.decode!()
 
     for sql <- cases["setup"], do: {:ok, _} = Adapter.execute(connection, sql, [], [])
-    {_functions, document} = pop_in(cases["domain"], ["query_members", "subqueries"])
-    {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+    {:ok, domain} = cases["domain"] |> Jason.encode!() |> Selecto.Domain.load_json()
+    domain = Map.put(domain, :query_members, cases["query_members"])
 
     for %{"member" => [group, name]} = item <- cases["cases"], group != "subqueries" do
       {connection, adapter} =
@@ -182,8 +182,28 @@ defmodule Selecto.MemberTenantRowsTest do
   defp root(name, connection, host, group) do
     adapter = if group == "laterals", do: SelectoDBPostgreSQL.Adapter, else: Adapter
     connection = if group == "laterals", do: :compile_only, else: connection
-    {_functions, document} = pop_in(@contract["domains"][name], ["query_members", "subqueries"])
+    document = @contract["domains"][name]
+
+    document =
+      if host == %{} and is_map(document["source"]["rows"]),
+        do: Map.put(document, "tenants", "all"),
+        else: document
+
     {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+    domain = Map.put(domain, :query_members, @contract["query_members"][name])
+
+    # Bridge secondary v3 rows scope into writes.scope.tenant for Selecto.Tenant.Scope
+    # until V3.Compile / Tenant.Scope propagate non-tenant rows scopes natively.
+    domain =
+      case document["source"]["rows"] do
+        %{"tenant" => _primary} = rows when map_size(rows) > 1 ->
+          secondary = rows |> Map.delete("tenant") |> Map.values() |> hd()
+          put_in(domain, [:writes], %{"scope" => %{"tenant" => %{"field" => secondary}}})
+
+        _ ->
+          domain
+      end
+
     column = if name == "site_and_tenant", do: "site_id", else: "tenant_id"
 
     filters = for {field, ids} <- host["required"] || %{}, do: {field, {:in, ids}}

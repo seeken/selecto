@@ -1,12 +1,9 @@
-Code.require_file("support/table_filter_cases.exs", __DIR__)
-
 defmodule Selecto.ComposeFiltersTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Domain
 
-  # An overlay adds to required_filters and takes none away. The cases hold for every
-  # runtime.
+  # An overlay adds to required_filters and association where clauses, and takes none away.
   @shared "fixtures/compose_filters.json"
           |> Path.expand(__DIR__)
           |> File.read!()
@@ -22,58 +19,102 @@ defmodule Selecto.ComposeFiltersTest do
         assert {:error, _diagnostics} = composed
       else
         {:ok, %{domain: domain}, _diagnostics} = composed
-        {:ok, contract} = domain |> Map.delete(:schema_version) |> Domain.contract_json()
+        {:ok, contract} = Domain.contract_json(domain)
 
         for {place, filters} <- @shared_case["filters"] do
-          relation =
+          actual =
             case place do
-              "domain" -> contract
-              "source" -> contract["source"]
-              schema -> contract["schemas"][schema]
+              "domain" ->
+                contract["required_filters"] || []
+
+              "owner" ->
+                get_in(contract, ["source", "associations", "owner", "where"]) || []
+
+              "team" ->
+                get_in(contract, ["schemas", "people", "associations", "team", "where"]) || []
             end
 
-          assert {place, relation["required_filters"] || []} == {place, filters}
+          assert {place, actual} == {place, filters}
         end
       end
     end
   end
 
-  test "the domain of a nested write keeps its filters" do
-    {_keys, base} =
-      pop_in(SelectoTest.TableFilterCases.document("writer")["writes"]["constraints"])
-
-    child = ["writes", "relationships", "lines", "domain", "writes", "constraints"]
-    {_keys, base} = pop_in(base, child)
+  test "an owned child association keeps its where filters across overlays" do
+    base = %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "tenant_id" => %{"type" => "integer"}
+        },
+        "associations" => %{
+          "lines" => %{
+            "to" => "lines",
+            "on" => %{"id" => "order_id"},
+            "cardinality" => "many",
+            "join" => "left",
+            "owned" => true,
+            "write" => ["insert", "update"]
+          }
+        }
+      },
+      "schemas" => %{
+        "lines" => %{
+          "source_table" => "order_lines",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "tenant_id" => %{"type" => "integer"},
+            "order_id" => %{"type" => "integer"},
+            "qty" => %{"type" => "integer", "write" => ["insert", "update"]},
+            "state" => %{"type" => "string", "write" => ["insert", "update"]}
+          }
+        }
+      },
+      "writes" => %{"insert" => %{}, "update" => %{}}
+    }
 
     overlay = fn filters ->
-      source = %{"source" => %{"required_filters" => filters}}
-      %{"writes" => %{"relationships" => %{"lines" => %{"domain" => source}}}}
+      %{"source" => %{"associations" => %{"lines" => %{"where" => filters}}}}
     end
 
-    overlays = Enum.map([[["state", "ok"]], [["gt", "qty", 0]], []], overlay)
+    overlays = Enum.map([[["eq", "state", "ok"]], [["gt", "qty", 0]], []], overlay)
     {:ok, %{domain: domain}, _diagnostics} = Domain.compose(base, overlays)
 
-    value = &(Map.get(&2, String.to_atom(&1)) || Map.get(&2, &1))
-    path = ["writes", "relationships", "lines", "domain", "source", "required_filters"]
-    assert Enum.reduce(path, domain, value) == [["state", "ok"], ["gt", "qty", 0]]
+    assert get_in(domain, ["source", "associations", "lines", "where"]) == [
+             ["eq", "state", "ok"],
+             ["gt", "qty", 0]
+           ]
 
-    assert {:error, _diagnostics} = Domain.compose(base, [overlay.(nil)])
+    base_with_where =
+      put_in(base, ["source", "associations", "lines", "where"], [["eq", "state", "ok"]])
+
+    assert {:error, _diagnostics} = Domain.compose(base_with_where, [overlay.(nil)])
   end
 
-  test "an overlay written in Elixir adds to the filters of a JSON domain" do
+  test "layered overlays combine required_filters and association where without removing any" do
     overlay = %{
-      required_filters: [{"total", {:<, 100}}],
-      source: %{required_filters: [{"total", 5}]},
-      schemas: %{people: %{required_filters: [{"age", 18}]}}
+      "required_filters" => [["lt", "total", 100]],
+      "source" => %{"associations" => %{"owner" => %{"where" => [["eq", "age", 18]]}}}
     }
 
     {:ok, %{domain: domain}, _diagnostics} = Domain.compose(@shared["base"], [overlay])
-    value = &(Map.get(&1, to_string(&2)) || Map.get(&1, &2))
-    source = value.(domain, :source)
-    people = domain |> value.(:schemas) |> value.(:people)
 
-    assert value.(domain, :required_filters) == [["gt", "total", 0], {"total", {:<, 100}}]
-    assert value.(source, :required_filters) == [["status", "open"], {"total", 5}]
-    assert value.(people, :required_filters) == [["state", "active"], {"age", 18}]
+    assert domain["required_filters"] == [
+             ["gt", "total", 0],
+             ["eq", "status", "open"],
+             ["lt", "total", 100]
+           ]
+
+    assert get_in(domain, ["source", "associations", "owner", "where"]) == [
+             ["eq", "state", "active"],
+             ["eq", "age", 18]
+           ]
   end
 end

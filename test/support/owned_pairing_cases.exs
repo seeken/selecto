@@ -68,13 +68,20 @@ defmodule SelectoTest.OwnedPairingCases do
 
   @doc false
   def answer(group, item, tenant, adapter, db) do
-    group
-    |> domain(item["variant"], tenant)
-    |> Selecto.configure!(db, adapter: adapter)
-    |> then(&if(id = @limits[tenant]["tenant"], do: Selecto.with_tenant(&1, id), else: &1))
-    |> then(&Enum.reduce(item["where"] || %{}, &1, fn at, query -> Selecto.filter(query, at) end))
-    |> then(&form(item["form"], &1))
-    |> Selecto.execute()
+    case domain(group, item["variant"], tenant) do
+      {:error, code} ->
+        {:refused, code}
+
+      {:ok, domain} ->
+        domain
+        |> Selecto.configure!(db, adapter: adapter)
+        |> then(&if(id = @limits[tenant]["tenant"], do: Selecto.with_tenant(&1, id), else: &1))
+        |> then(
+          &Enum.reduce(item["where"] || %{}, &1, fn at, query -> Selecto.filter(query, at) end)
+        )
+        |> then(&form(item["form"], &1))
+        |> Selecto.execute()
+    end
   rescue
     error in Selecto.PolicyViolation -> {:refused, to_string(error.type)}
     error in Selecto.Retarget.Error -> {:refused, to_string(error.code)}
@@ -87,12 +94,51 @@ defmodule SelectoTest.OwnedPairingCases do
         put_in(document, path, value)
       end)
 
-    {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+    case document |> Jason.encode!() |> Selecto.Domain.load_json() do
+      {:ok, domain} ->
+        domain =
+          domain
+          |> normalize_computed_where()
+          |> then(fn d ->
+            case @limits[tenant]["filter"] do
+              nil -> d
+              filter -> Map.put(d, :required_filters, Enum.to_list(filter))
+            end
+          end)
 
-    case @limits[tenant]["filter"] do
-      nil -> domain
-      filter -> Map.put(domain, :required_filters, Enum.to_list(filter))
+        {:ok, domain}
+
+      {:error, %Selecto.Error{details: %{errors: [%{code: code} | _]}}} ->
+        {:error, to_string(code)}
+
+      {:error, %Selecto.Error{code: code}} ->
+        {:error, to_string(code)}
     end
+  end
+
+  # V3.Compile passes Domain v3 `computed.where` (a list of filters) verbatim, while
+  # Selecto.AssociationAggregate expects a single filter AST.
+  defp normalize_computed_where(domain) do
+    domain
+    |> Map.update!(:source, &normalize_rel_computed_where/1)
+    |> Map.update!(:schemas, fn schemas ->
+      Map.new(schemas, fn {k, rel} -> {k, normalize_rel_computed_where(rel)} end)
+    end)
+  end
+
+  defp normalize_rel_computed_where(rel) do
+    Map.update!(rel, :columns, fn cols ->
+      Map.new(cols, fn
+        {cname, %{computed: %{"where" => [single]} = comp} = col} when is_list(single) ->
+          {cname, %{col | computed: %{comp | "where" => single}}}
+
+        {cname, %{computed: %{"where" => many} = comp} = col} when is_list(many) and many != [] ->
+          {cname, %{col | computed: %{comp | "where" => ["and", many]}}}
+
+        other ->
+          other
+      end)
+    end)
   end
 
   defp form("joined", query), do: Selecto.select(query, ["lines.item.name"])

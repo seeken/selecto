@@ -2,8 +2,8 @@ Code.require_file("support/table_filter_cases.exs", __DIR__)
 
 defmodule Selecto.TableFiltersTest do
   @moduledoc """
-  `required_filters` on `source` and on a schema: what a domain may state, and where a
-  read refuses. The adapters' own tests compare the rows (`SelectoTest.TableFilterCases`).
+  Domain v3 `required_filters`, association `where`, and native Elixir table-level
+  `required_filters`: what a domain may state, and where a read refuses.
   """
   use ExUnit.Case, async: true
 
@@ -23,14 +23,11 @@ defmodule Selecto.TableFiltersTest do
         "refused" ->
           assert {:error, %Selecto.Error{} = error} = Cases.load(document)
           assert error.code == :invalid_domain
-          assert Enum.any?(error.details.errors, &filters?/1), inspect(error)
+          expected = @item["code"]
+          assert Enum.any?(error.details.errors, &(&1.code == expected)), inspect(error)
       end
     end
   end
-
-  # A list of fixed values has other faults here as well.
-  defp filters?(%{code: code, path: path}),
-    do: code == :invalid_required_filter and "required_filters" in Enum.map(path, &to_string/1)
 
   test "the filter of a domain written in Elixir is checked too" do
     {:ok, domain} = Cases.load(Cases.document("shop"))
@@ -52,22 +49,14 @@ defmodule Selecto.TableFiltersTest do
     assert compile(domain, ["id", "customer.name"]) =~ ~r/selecto_rows\."?state"? = ANY/
   end
 
-  test "a nested domain is checked as well" do
-    path = [
-      "writes",
-      "relationships",
-      "lines",
-      "domain",
-      "schemas",
-      "products",
-      "required_filters"
-    ]
-
-    document = Cases.changed(Cases.document("writer"), [[path, [["colour", "red"]]]])
+  test "a nested owned association's where clause is checked as well" do
+    path = ["source", "associations", "lines", "where"]
+    document = Cases.changed(Cases.document("writer"), [[path, [["eq", "colour", "red"]]]])
     assert {:error, %Selecto.Error{details: %{errors: errors}}} = Cases.load(document)
 
-    assert Enum.any?(errors, fn %{path: found} = error ->
-             filters?(error) and Enum.take(Enum.map(found, &to_string/1), length(path)) == path
+    assert Enum.any?(errors, fn %{code: code, pointer: ptr} ->
+             code == "query_field_not_found" and
+               String.starts_with?(ptr, "/source/associations/lines/where")
            end)
   end
 
@@ -79,6 +68,7 @@ defmodule Selecto.TableFiltersTest do
 
   test "a join that only names a table with filters is refused" do
     {:ok, domain} = Cases.load(Cases.document("shop"))
+    domain = put_in(domain, [:schemas, "customers", :required_filters], [{"state", "active"}])
 
     query =
       domain
@@ -97,10 +87,12 @@ defmodule Selecto.TableFiltersTest do
 
   test "a sample is taken of the table, before its rows are left out" do
     {:ok, domain} = Cases.load(Cases.document("open_shop"))
+    domain = put_in(domain, [:source, :required_filters], [{"status", "open"}])
 
     {sql, _params} =
       domain
       |> engine()
+      |> Selecto.with_tenant(7)
       |> Selecto.select(["id"])
       |> Selecto.tablesample(percent: 10, seed: 42)
       |> Selecto.to_sql()
@@ -108,20 +100,22 @@ defmodule Selecto.TableFiltersTest do
     assert sql =~ ~r/SELECT \* FROM "?tf_orders"? selecto_rows tablesample.* where/i
   end
 
-  test "the check names join tables that take no filter" do
-    warnings = fn document ->
-      for %{"code" => "join_table_unfiltered", "path" => path} <-
-            Check.check(document)["warnings"],
-          do: path
-    end
-
+  test "Domain v3 check accepts join tables with or without where and validates through.where" do
     document = Cases.document("shop")
     through = ["source", "associations", "tags", "through"]
-    assert warnings.(document) == [through]
 
-    limited = put_in(document, through ++ ["where"], %{"state" => "ok"})
-    assert warnings.(limited) == []
-    assert warnings.(Cases.document("empty")) == []
+    assert Check.check(document)["valid"] == true
+
+    limited = put_in(document, through ++ ["where"], [["eq", "state", "ok"]])
+    assert Check.check(limited)["valid"] == true
+
+    invalid = put_in(document, through ++ ["where"], [["eq", "missing_col", "ok"]])
+    refute Check.check(invalid)["valid"]
+
+    assert Enum.any?(
+             Check.check(invalid)["errors"],
+             &(&1["code"] == "query_field_not_found")
+           )
   end
 
   test "a filter compares with fixed values, not with another column" do
@@ -165,7 +159,9 @@ defmodule Selecto.TableFiltersTest do
     do: Selecto.configure!(domain, Context.new(SelectoDBPostgreSQL.Adapter, :compile_only))
 
   defp compile(domain, fields) do
-    {sql, _params} = domain |> engine() |> Selecto.select(fields) |> Selecto.to_sql()
+    query = domain |> engine()
+    query = if Map.get(domain, :tenant_required), do: Selecto.with_tenant(query, 7), else: query
+    {sql, _params} = query |> Selecto.select(fields) |> Selecto.to_sql()
     sql
   end
 end

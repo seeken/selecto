@@ -21,18 +21,14 @@
    ],
    "domains": {
     "orders": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "orders",
      "source": {
       "source_table": "orders",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "maker_id",
-       "kind_id",
-       "amount"
-      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
       "columns": {
        "id": {
         "type": "integer",
@@ -55,40 +51,46 @@
         "nullable": true
        }
       },
+      "field_order": [
+       "id",
+       "tenant_id",
+       "maker_id",
+       "kind_id",
+       "amount"
+      ],
       "associations": {
        "kind": {
-        "queryable": "kinds",
-        "field": "kind",
-        "owner_key": "kind_id",
-        "related_key": "id",
-        "cardinality": "one"
+        "to": "kinds",
+        "on": {
+         "kind_id": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
        },
        "lines": {
-        "queryable": "lines",
-        "field": "lines",
-        "owner_key": "id",
-        "related_key": "order_id",
+        "to": "lines",
+        "on": {
+         "id": "order_id"
+        },
         "cardinality": "many",
-        "ownership": "owned"
+        "join": "left",
+        "owned": true
        },
        "notes": {
-        "queryable": "notes",
-        "field": "notes",
-        "owner_key": "id",
-        "related_key": "order_id",
-        "cardinality": "many"
+        "to": "notes",
+        "on": {
+         "id": "order_id"
+        },
+        "cardinality": "many",
+        "join": "left"
        }
-      },
-      "tenant_field": "tenant_id"
+      }
      },
      "schemas": {
       "kinds": {
        "source_table": "kinds",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "code"
-       ],
+       "rows": "shared",
        "columns": {
         "id": {
          "type": "integer",
@@ -99,16 +101,15 @@
          "nullable": true
         }
        },
-       "associations": {}
+       "field_order": [
+        "id",
+        "code"
+       ]
       },
       "lines": {
        "source_table": "lines",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "order_id",
-        "n"
-       ],
+       "rows": "owned",
        "columns": {
         "id": {
          "type": "integer",
@@ -123,25 +124,27 @@
          "nullable": true
         }
        },
+       "field_order": [
+        "id",
+        "order_id",
+        "n"
+       ],
        "associations": {
         "marks": {
-         "queryable": "marks",
-         "field": "marks",
-         "owner_key": "id",
-         "related_key": "line_id",
+         "to": "marks",
+         "on": {
+          "id": "line_id"
+         },
          "cardinality": "many",
-         "ownership": "owned"
+         "join": "left",
+         "owned": true
         }
        }
       },
       "marks": {
        "source_table": "marks",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "line_id",
-        "n"
-       ],
+       "rows": "owned",
        "columns": {
         "id": {
          "type": "integer",
@@ -156,16 +159,16 @@
          "nullable": true
         }
        },
-       "associations": {}
+       "field_order": [
+        "id",
+        "line_id",
+        "n"
+       ]
       },
       "notes": {
        "source_table": "notes",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "order_id",
-        "n"
-       ],
+       "rows": "shared",
        "columns": {
         "id": {
          "type": "integer",
@@ -180,211 +183,23 @@
          "nullable": true
         }
        },
-       "associations": {}
-      }
-     },
-     "joins": {
-      "kind": {
-       "type": "left"
-      },
-      "lines": {
-       "type": "left"
-      }
-     },
-     "query_members": {
-      "ctes": {
-       "lines_parent_cte": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "id",
-         "related_key": "order_id",
-         "type": "left"
-        }
-       },
-       "lines_other_cte": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "maker_id",
-         "related_key": "id",
-         "type": "left"
-        }
-       },
-       "notes_parent_cte": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "id",
-         "related_key": "order_id",
-         "type": "left"
-        }
-       },
-       "notes_other_cte": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "maker_id",
-         "related_key": "id",
-         "type": "left"
-        }
-       }
-      },
-      "subqueries": {
-       "lines_parent_subquery": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "id",
-          "right": "order_id"
-         }
-        ]
-       },
-       "lines_other_subquery": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "maker_id",
-          "right": "id"
-         }
-        ]
-       },
-       "notes_parent_subquery": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "id",
-          "right": "order_id"
-         }
-        ]
-       },
-       "notes_other_subquery": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "maker_id",
-          "right": "id"
-         }
-        ]
-       }
-      },
-      "laterals": {
-       "lines_parent_lateral": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "order_id": "id"
-        },
-        "join_type": "left"
-       },
-       "lines_other_lateral": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "id": "maker_id"
-        },
-        "join_type": "left"
-       },
-       "notes_parent_lateral": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "order_id": "id"
-        },
-        "join_type": "left"
-       },
-       "notes_other_lateral": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "id": "maker_id"
-        },
-        "join_type": "left"
-       }
+       "field_order": [
+        "id",
+        "order_id",
+        "n"
+       ]
       }
      }
     },
     "makers": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "makers",
      "source": {
       "source_table": "makers",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "code",
-       "n",
-       "kind_id"
-      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
       "columns": {
        "id": {
         "type": "integer",
@@ -407,22 +222,22 @@
         "nullable": true
        }
       },
-      "associations": {},
-      "tenant_field": "tenant_id"
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "tenant_id",
+       "code",
+       "n",
+       "kind_id"
+      ]
+     }
     },
     "kinds": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "kinds",
      "source": {
       "source_table": "kinds",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "code"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -433,22 +248,19 @@
         "nullable": true
        }
       },
-      "associations": {}
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "code"
+      ]
+     }
     },
     "lines": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "lines",
      "source": {
       "source_table": "lines",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "order_id",
-       "n"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -463,22 +275,20 @@
         "nullable": true
        }
       },
-      "associations": {}
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "order_id",
+       "n"
+      ]
+     }
     },
     "marks": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "marks",
      "source": {
       "source_table": "marks",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "line_id",
-       "n"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -493,22 +303,20 @@
         "nullable": true
        }
       },
-      "associations": {}
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "line_id",
+       "n"
+      ]
+     }
     },
     "notes": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "notes",
      "source": {
       "source_table": "notes",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "order_id",
-       "n"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -523,10 +331,128 @@
         "nullable": true
        }
       },
-      "associations": {}
+      "field_order": [
+       "id",
+       "order_id",
+       "n"
+      ]
+     }
+    }
+   },
+   "query_members": {
+    "orders": {
+     "ctes": {
+      "lines_parent_cte": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "id",
+        "related_key": "order_id",
+        "type": "left"
+       }
+      },
+      "lines_other_cte": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "maker_id",
+        "related_key": "id",
+        "type": "left"
+       }
+      },
+      "notes_parent_cte": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "id",
+        "related_key": "order_id",
+        "type": "left"
+       }
+      },
+      "notes_other_cte": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "maker_id",
+        "related_key": "id",
+        "type": "left"
+       }
+      }
      },
-     "schemas": {},
-     "joins": {}
+     "laterals": {
+      "lines_parent_lateral": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "order_id": "id"
+       },
+       "join_type": "left"
+      },
+      "lines_other_lateral": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "id": "maker_id"
+       },
+       "join_type": "left"
+      },
+      "notes_parent_lateral": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "order_id": "id"
+       },
+       "join_type": "left"
+      },
+      "notes_other_lateral": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "id": "maker_id"
+       },
+       "join_type": "left"
+      }
+     }
     }
    }
   },
@@ -551,18 +477,14 @@
    ],
    "domains": {
     "orders": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "orders",
      "source": {
       "source_table": "orders",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "maker_id",
-       "kind_id",
-       "amount"
-      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
       "columns": {
        "id": {
         "type": "integer",
@@ -585,40 +507,46 @@
         "nullable": true
        }
       },
+      "field_order": [
+       "id",
+       "tenant_id",
+       "maker_id",
+       "kind_id",
+       "amount"
+      ],
       "associations": {
        "kind": {
-        "queryable": "kinds",
-        "field": "kind",
-        "owner_key": "kind_id",
-        "related_key": "id",
-        "cardinality": "one"
+        "to": "kinds",
+        "on": {
+         "kind_id": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
        },
        "lines": {
-        "queryable": "lines",
-        "field": "lines",
-        "owner_key": "id",
-        "related_key": "order_id",
+        "to": "lines",
+        "on": {
+         "id": "order_id"
+        },
         "cardinality": "many",
-        "ownership": "owned"
+        "join": "left",
+        "owned": true
        },
        "notes": {
-        "queryable": "notes",
-        "field": "notes",
-        "owner_key": "id",
-        "related_key": "order_id",
-        "cardinality": "many"
+        "to": "notes",
+        "on": {
+         "id": "order_id"
+        },
+        "cardinality": "many",
+        "join": "left"
        }
-      },
-      "tenant_field": "tenant_id"
+      }
      },
      "schemas": {
       "kinds": {
        "source_table": "kinds",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "code"
-       ],
+       "rows": "shared",
        "columns": {
         "id": {
          "type": "integer",
@@ -629,16 +557,15 @@
          "nullable": true
         }
        },
-       "associations": {}
+       "field_order": [
+        "id",
+        "code"
+       ]
       },
       "lines": {
        "source_table": "lines",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "order_id",
-        "n"
-       ],
+       "rows": "owned",
        "columns": {
         "id": {
          "type": "integer",
@@ -653,25 +580,27 @@
          "nullable": true
         }
        },
+       "field_order": [
+        "id",
+        "order_id",
+        "n"
+       ],
        "associations": {
         "marks": {
-         "queryable": "marks",
-         "field": "marks",
-         "owner_key": "id",
-         "related_key": "line_id",
+         "to": "marks",
+         "on": {
+          "id": "line_id"
+         },
          "cardinality": "many",
-         "ownership": "owned"
+         "join": "left",
+         "owned": true
         }
        }
       },
       "marks": {
        "source_table": "marks",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "line_id",
-        "n"
-       ],
+       "rows": "owned",
        "columns": {
         "id": {
          "type": "integer",
@@ -686,16 +615,16 @@
          "nullable": true
         }
        },
-       "associations": {}
+       "field_order": [
+        "id",
+        "line_id",
+        "n"
+       ]
       },
       "notes": {
        "source_table": "notes",
        "primary_key": "id",
-       "fields": [
-        "id",
-        "order_id",
-        "n"
-       ],
+       "rows": "shared",
        "columns": {
         "id": {
          "type": "integer",
@@ -710,211 +639,23 @@
          "nullable": true
         }
        },
-       "associations": {}
-      }
-     },
-     "joins": {
-      "kind": {
-       "type": "left"
-      },
-      "lines": {
-       "type": "left"
-      }
-     },
-     "query_members": {
-      "ctes": {
-       "lines_parent_cte": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "id",
-         "related_key": "order_id",
-         "type": "left"
-        }
-       },
-       "lines_other_cte": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "maker_id",
-         "related_key": "id",
-         "type": "left"
-        }
-       },
-       "notes_parent_cte": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "id",
-         "related_key": "order_id",
-         "type": "left"
-        }
-       },
-       "notes_other_cte": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "join": {
-         "owner_key": "maker_id",
-         "related_key": "id",
-         "type": "left"
-        }
-       }
-      },
-      "subqueries": {
-       "lines_parent_subquery": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "id",
-          "right": "order_id"
-         }
-        ]
-       },
-       "lines_other_subquery": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "maker_id",
-          "right": "id"
-         }
-        ]
-       },
-       "notes_parent_subquery": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "id",
-          "right": "order_id"
-         }
-        ]
-       },
-       "notes_other_subquery": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "type": "left",
-        "on": [
-         {
-          "left": "maker_id",
-          "right": "id"
-         }
-        ]
-       }
-      },
-      "laterals": {
-       "lines_parent_lateral": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "order_id": "id"
-        },
-        "join_type": "left"
-       },
-       "lines_other_lateral": {
-        "source": "lines",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "id": "maker_id"
-        },
-        "join_type": "left"
-       },
-       "notes_parent_lateral": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "order_id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "order_id": "id"
-        },
-        "join_type": "left"
-       },
-       "notes_other_lateral": {
-        "source": "notes",
-        "query": {
-         "select": [
-          "id",
-          "n"
-         ]
-        },
-        "correlations": {
-         "id": "maker_id"
-        },
-        "join_type": "left"
-       }
+       "field_order": [
+        "id",
+        "order_id",
+        "n"
+       ]
       }
      }
     },
     "makers": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "makers",
      "source": {
       "source_table": "makers",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "code",
-       "n",
-       "kind_id"
-      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
       "columns": {
        "id": {
         "type": "integer",
@@ -937,22 +678,22 @@
         "nullable": true
        }
       },
-      "associations": {},
-      "tenant_field": "tenant_id"
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "tenant_id",
+       "code",
+       "n",
+       "kind_id"
+      ]
+     }
     },
     "kinds": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "kinds",
      "source": {
       "source_table": "kinds",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "code"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -963,22 +704,19 @@
         "nullable": true
        }
       },
-      "associations": {}
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "code"
+      ]
+     }
     },
     "lines": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "lines",
      "source": {
       "source_table": "lines",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "order_id",
-       "n"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -993,22 +731,20 @@
         "nullable": true
        }
       },
-      "associations": {}
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "order_id",
+       "n"
+      ]
+     }
     },
     "marks": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "marks",
      "source": {
       "source_table": "marks",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "line_id",
-       "n"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -1023,22 +759,20 @@
         "nullable": true
        }
       },
-      "associations": {}
-     },
-     "schemas": {},
-     "joins": {}
+      "field_order": [
+       "id",
+       "line_id",
+       "n"
+      ]
+     }
     },
     "notes": {
-     "schema_version": 1,
+     "schema_version": 3,
      "name": "notes",
      "source": {
       "source_table": "notes",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "order_id",
-       "n"
-      ],
+      "rows": "shared",
       "columns": {
        "id": {
         "type": "integer",
@@ -1053,10 +787,128 @@
         "nullable": true
        }
       },
-      "associations": {}
+      "field_order": [
+       "id",
+       "order_id",
+       "n"
+      ]
+     }
+    }
+   },
+   "query_members": {
+    "orders": {
+     "ctes": {
+      "lines_parent_cte": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "id",
+        "related_key": "order_id",
+        "type": "left"
+       }
+      },
+      "lines_other_cte": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "maker_id",
+        "related_key": "id",
+        "type": "left"
+       }
+      },
+      "notes_parent_cte": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "id",
+        "related_key": "order_id",
+        "type": "left"
+       }
+      },
+      "notes_other_cte": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "join": {
+        "owner_key": "maker_id",
+        "related_key": "id",
+        "type": "left"
+       }
+      }
      },
-     "schemas": {},
-     "joins": {}
+     "laterals": {
+      "lines_parent_lateral": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "order_id": "id"
+       },
+       "join_type": "left"
+      },
+      "lines_other_lateral": {
+       "source": "lines",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "id": "maker_id"
+       },
+       "join_type": "left"
+      },
+      "notes_parent_lateral": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "order_id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "order_id": "id"
+       },
+       "join_type": "left"
+      },
+      "notes_other_lateral": {
+       "source": "notes",
+       "query": {
+        "select": [
+         "id",
+         "n"
+        ]
+       },
+       "correlations": {
+        "id": "maker_id"
+       },
+       "join_type": "left"
+      }
+     }
     }
    }
   }

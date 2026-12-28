@@ -16,22 +16,18 @@ defmodule Selecto.Domain do
   alias Selecto.Domain.Compose
   alias Selecto.Domain.CompositionContract
   alias Selecto.Domain.ConsumerProjectionRelease
-  alias Selecto.Domain.Contract
-  alias Selecto.Domain.Contract.Shared.Core
   alias Selecto.Domain.Diagnostics
   alias Selecto.Domain.EditorNormalization
   alias Selecto.Domain.Inspector
-  alias Selecto.Domain.JsonRuntime
   alias Selecto.Domain.NestedCapabilityMatrix
   alias Selecto.Domain.Projector
-  alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.Sections
   alias Selecto.Domain.Shared.Map, as: MapHelpers
   alias Selecto.Domain.Shorthand
   alias Selecto.Domain.V3
   alias Selecto.Domain.Values
 
-  @current_schema_version 1
+  @current_schema_version 3
   @map_sections [
     :source,
     :schemas,
@@ -103,12 +99,7 @@ defmodule Selecto.Domain do
   """
   @spec normalize(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
   def normalize(domain) when is_map(domain) do
-    # Schema 2 goes through validate/1: Elixir domains used schema_version 2
-    # for their own projection sections before specification 3.0, so
-    # normalize/1 keeps reading them as before.
-    if not SchemaV2.version_2?(domain) and top_level_tenant?(domain),
-      do: {:error, top_level_tenant_diagnostics()},
-      else: normalize_version_1(domain)
+    normalize_authored(domain)
   end
 
   def normalize(_domain) do
@@ -125,39 +116,7 @@ defmodule Selecto.Domain do
     {:error, diagnostics}
   end
 
-  defp version_1_form(domain) do
-    domain
-    |> SchemaV2.to_version_1()
-    |> Map.put("domain_fingerprint", SchemaV2.fingerprint(domain))
-  end
-
-  # A top-level tenant is schema 2's; on any other document it would be
-  # ignored and the domain loaded without its tenant, so it refuses.
-  defp top_level_tenant?(domain),
-    do: Map.has_key?(domain, "tenant") or Map.has_key?(domain, :tenant)
-
-  defp top_level_tenant_diagnostics do
-    Diagnostics.new(
-      errors: [
-        %{
-          code: :unknown_domain_key,
-          path: ["tenant"],
-          keys: ["tenant"],
-          message: "a top-level tenant needs schema_version 2"
-        }
-      ]
-    )
-  end
-
-  defp schema_v2_diagnostics(errors) do
-    Diagnostics.new(
-      errors: Enum.map(errors, &schema_v2_error/1),
-      schema_version: 2,
-      schema_version_inferred: false
-    )
-  end
-
-  defp normalize_version_1(domain) do
+  defp normalize_authored(domain) do
     {:ok, normalized, diagnostics} = normalize_lowered(domain)
 
     case Selecto.Rule.FieldRules.lower(normalized.domain) do
@@ -178,32 +137,6 @@ defmodule Selecto.Domain do
         {:error, %{diagnostics | errors: diagnostics.errors ++ errors}}
     end
   end
-
-  defp collect_version_1(domain) do
-    {:ok, normalized, diagnostics} = normalize_lowered(domain)
-
-    case Selecto.Rule.FieldRules.collect(normalized.domain) do
-      {:ok, lowered, origins, errors, locations} ->
-        result =
-          normalized_domain(
-            domain,
-            lowered,
-            normalized.schema_version,
-            normalized.domain_version,
-            normalized.domain_fingerprint,
-            normalized.sections
-          )
-
-        {:ok, result |> Map.put(:rule_origins, origins) |> maybe_rule_locations(locations),
-         %{diagnostics | errors: diagnostics.errors ++ errors}}
-
-      {:error, errors} ->
-        {:ok, normalized, %{diagnostics | errors: diagnostics.errors ++ errors}}
-    end
-  end
-
-  defp maybe_rule_locations(result, locations) when map_size(locations) == 0, do: result
-  defp maybe_rule_locations(result, locations), do: Map.put(result, :rule_locations, locations)
 
   defp normalize_lowered(domain) do
     {schema_version, schema_version_inferred, schema_version_warnings} = schema_version(domain)
@@ -297,9 +230,8 @@ defmodule Selecto.Domain do
   defp description_text(description) when is_binary(description), do: description
   defp description_text(_description), do: nil
 
-  defp metadata_form(domain) do
-    if SchemaV2.version_2?(domain), do: SchemaV2.to_version_1(domain), else: domain
-  end
+  defp metadata_form(%{v3_document: doc}) when is_map(doc), do: doc
+  defp metadata_form(domain), do: domain
 
   # The column definition of a root field or a one-hop association field.
   defp field_column(domain, field) do
@@ -313,11 +245,25 @@ defmodule Selecto.Domain do
       [association, name] ->
         root = MapHelpers.map_value(domain, :source)
         association_spec = MapHelpers.relation_association(root, association)
-        schema_id = MapHelpers.map_value(association_spec, :queryable)
         schemas = MapHelpers.map_value(domain, :schemas)
 
-        schemas
-        |> fetch_domain_entry(schema_id)
+        target_relation =
+          case MapHelpers.map_value(association_spec, :to) do
+            inline when is_map(inline) ->
+              inline
+
+            "source" ->
+              root
+
+            target_id when is_binary(target_id) ->
+              fetch_domain_entry(schemas, target_id)
+
+            _ ->
+              schema_id = MapHelpers.map_value(association_spec, :queryable)
+              fetch_domain_entry(schemas, schema_id)
+          end
+
+        target_relation
         |> MapHelpers.map_value(:columns)
         |> fetch_domain_entry(name)
 
@@ -370,58 +316,71 @@ defmodule Selecto.Domain do
   defp fetch_domain_entry(_, _), do: nil
 
   @doc """
-  Normalizes an authored domain and validates it against the schema-v1 contract.
+  Validates a Domain v3 (`schema_version: 3`) document.
 
-  Runtime configuration uses `Selecto.DomainValidator` for its authored-map
-  checks. Domain producers should use this function as the portable contract
-  boundary in addition to runtime validation.
-
-  A domain declaring `schema_version: 2` is checked against the domain schema 2
-  rules (`Selecto.Domain.SchemaV2.validate/1`, errors carry the rule code and
-  path) and then against the schema-v1 contract on its version 1 form
-  (`Selecto.Domain.SchemaV2.to_version_1/1`); the normalized domain is that
-  version 1 form and the diagnostics report `schema_version: 2`. A schema 1
-  domain validates exactly as before: `Selecto.Domain.SchemaV2.migrate/1`
-  reports `:domain_schema_deprecated` with its schema 2 form.
-
+  Only Domain v3 is supported; v1/v2 or non-map inputs return `{:error, diagnostics}`
+  with `:invalid_schema_version` or `:invalid_domain`.
   """
   @spec validate(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
-  def validate(domain) do
-    if V3.Check.version_3?(domain) do
-      validate_version_3(domain)
+  def validate(domain) when is_map(domain) and not is_struct(domain) do
+    raw = Map.get(domain, :v3_document, domain)
+
+    if V3.Check.version_3?(raw) do
+      validate_version_3(raw)
     else
-      validated = validate_part(domain)
-
-      case {TenantPaths.errors(domain), validated} do
-        {[], validated} ->
-          validated
-
-        {errors, {:ok, _normalized, diagnostics}} ->
-          {:error, %{diagnostics | errors: errors}}
-
-        {errors, {:error, diagnostics}} ->
-          {:error, Map.update!(diagnostics, :errors, &TenantPaths.first(errors, &1, domain))}
-      end
+      {:error,
+       Diagnostics.new(
+         errors: [
+           %{
+             code: :invalid_schema_version,
+             pointer: "/schema_version",
+             path: ["schema_version"],
+             message: "schema_version must be 3"
+           }
+         ],
+         schema_version: Map.get(raw, "schema_version", Map.get(raw, :schema_version)),
+         schema_version_inferred: false
+       )}
     end
+  end
+
+  def validate(_domain) do
+    {:error,
+     Diagnostics.new(
+       errors: [
+         %{
+           code: :invalid_domain,
+           pointer: "",
+           path: [],
+           message: "Selecto domains must be maps"
+         }
+       ]
+     )}
   end
 
   defp validate_version_3(domain) do
     case V3.Check.check(domain) do
       [] ->
+        sections = Sections.classify_top_level_keys(domain)
+        fingerprint = V3.Decode.fingerprint(domain)
+
         diagnostics =
           Diagnostics.new(
             warnings: V3.Check.warnings(domain),
+            sections: sections,
             schema_version: 3,
             schema_version_inferred: false
           )
 
         {:ok,
-         %{
-           schema_version: 3,
-           domain: domain,
-           authored_domain: domain,
-           domain_fingerprint: V3.Decode.fingerprint(domain)
-         }, diagnostics}
+         normalized_domain(
+           domain,
+           domain,
+           3,
+           domain_version(domain),
+           fingerprint,
+           sections
+         ), diagnostics}
 
       findings ->
         {:error,
@@ -434,124 +393,59 @@ defmodule Selecto.Domain do
   end
 
   @doc false
-  # Why the paths between the tables of a whole domain refuse it, for a host that loads
-  # domains without `validate/1`.
   @spec path_errors(term()) :: [map()]
   def path_errors(domain), do: TenantPaths.errors(domain)
 
   @doc false
-  # The same without the paths between tenants, for a domain that may be nested in another
-  # one: only the whole domain shows whose rows an owned child has.
   @spec validate_part(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
-  def validate_part(domain) do
-    result =
-      if SchemaV2.version_2?(domain) do
-        validate_version_2(domain)
-      else
-        validate_version_1(domain)
-      end
+  def validate_part(domain), do: validate(domain)
 
-    nested_errors = native_nested_errors(domain)
+  @doc false
+  # Validates an internal Elixir runtime domain map (without an explicit v1/v2
+  # schema_version) or a Domain v3 document for runtime subsystems (WriteContract,
+  # Choices, CompositionContract). Explicit v1/v2 documents are always refused.
+  @spec validate_runtime(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
+  def validate_runtime(domain) when is_map(domain) and not is_struct(domain) do
+    explicit_version = Map.get(domain, "schema_version", Map.get(domain, :schema_version))
 
-    case result do
-      {:ok, _, _} when nested_errors == [] ->
-        result
+    cond do
+      V3.Check.version_3?(domain) ->
+        validate_version_3(domain)
 
-      {:ok, _, diagnostics} ->
-        {:error, %{diagnostics | errors: nested_errors}}
+      explicit_version in [1, 2] or Map.has_key?(domain, "schema_version") ->
+        validate(domain)
 
-      {:error, diagnostics} ->
-        {:error, %{diagnostics | errors: diagnostics.errors ++ nested_errors}}
-    end
-  end
-
-  # Each nested declaration is a domain root under the admission table's D.
-  # Contract.Writes validates the relationship itself without recursing again.
-  defp native_nested_errors(domain) when is_map(domain) do
-    writes = Core.map_value(domain, :writes)
-
-    relationships =
-      if is_map(writes), do: Core.map_value(writes, :relationships)
-
-    if is_map(relationships) do
-      Enum.flat_map(relationships, fn {name, spec} ->
-        child = if is_map(spec), do: Core.map_value(spec, :domain)
-
-        if is_map(child) do
-          case validate_part(child) do
-            {:ok, _, _} ->
-              []
-
-            {:error, diagnostics} ->
-              Enum.map(diagnostics.errors, fn error ->
-                Map.update(
-                  error,
-                  :path,
-                  [:writes, :relationships, name, :domain],
-                  &([:writes, :relationships, name, :domain] ++ &1)
-                )
-              end)
-          end
+      true ->
+        with {:ok, normalized, diagnostics} <- normalize(domain),
+             [] <- diagnostics.errors,
+             :ok <- Selecto.Domain.Contract.validate(normalized) do
+          {:ok, normalized, diagnostics}
         else
-          []
+          {:error, %Diagnostics{} = diagnostics} ->
+            {:error, diagnostics}
+
+          {:error, errors} when is_list(errors) ->
+            {:error, Diagnostics.new(errors: errors)}
+
+          errors when is_list(errors) ->
+            {:error, Diagnostics.new(errors: errors)}
         end
-      end)
-    else
-      []
     end
   end
 
-  defp native_nested_errors(_), do: []
-
-  # Schema 2: its own rules first, then the schema-v1 contract on the version 1
-  # form it maps to. The normalized domain is that version 1 form.
-  defp validate_version_2(domain) do
-    case SchemaV2.validate(domain) do
-      [] ->
-        # The computed fingerprint is the domain's identity, so the version 1
-        # form carries it as domain_fingerprint.
-        case validate_version_1(version_1_form(domain)) do
-          {:ok, normalized, diagnostics} -> {:ok, normalized, version_2_diagnostics(diagnostics)}
-          {:error, diagnostics} -> {:error, version_2_diagnostics(diagnostics)}
-        end
-
-      errors ->
-        {:error, schema_v2_diagnostics(errors)}
-    end
-  end
-
-  defp version_2_diagnostics(diagnostics), do: %{diagnostics | schema_version: 2}
-
-  defp schema_v2_error(%{code: code, path: path}) do
-    %{code: code, path: path, message: "domain schema 2 rule #{code} failed at #{inspect(path)}"}
-  end
+  def validate_runtime(other), do: validate(other)
 
   @doc """
-  Decode and validate a JSON domain document without I/O or connection setup.
+  Decode, validate, and compile a Domain v3 (`schema_version: 3`) JSON document
+  without I/O or connection setup.
 
-  Uses the closed canonical key tables and returns an authored runtime domain
-  accepted by `Selecto.configure/3`. Dynamic identifiers and literal values
-  remain strings; only finite syntax keys and enumerations become atoms.
-  Invalid JSON, domain declarations, or unsupported runtime filter shapes
-  return a `Selecto.Error`.
+  Returns a compiled runtime domain map accepted by `Selecto.configure/3`.
+  Only Domain v3 is supported; invalid JSON, duplicate object keys, non-v3
+  schema versions, domain errors, or unknown extensions return a `Selecto.Error`.
   """
   @spec load_json(binary()) :: {:ok, map()} | {:error, Selecto.Error.t()}
   def load_json(json) when is_binary(json) do
-    if v3_json?(json) do
-      load_json_v3(json)
-    else
-      case Selecto.Domain.Check.collect(json) do
-        {:ok, document, _normalized, _warnings} ->
-          {:ok, JsonRuntime.from_document(document)}
-
-        {:error, errors, _document, _warnings} ->
-          {:error,
-           Selecto.Error.new(:configuration_error, json_load_message(errors),
-             code: json_load_error_code(errors),
-             details: %{errors: Enum.map(errors, &Map.take(&1, [:code, :path]))}
-           )}
-      end
-    end
+    load_json_v3(json)
   rescue
     exception ->
       errors = Selecto.Domain.Check.unexpected_errors(exception, __STACKTRACE__)
@@ -565,17 +459,6 @@ defmodule Selecto.Domain do
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
 
-  defp v3_json?(json) do
-    case :json.decode(json) do
-      doc when is_map(doc) -> V3.Check.version_3?(doc)
-      _ -> false
-    end
-  rescue
-    _ -> false
-  catch
-    _, _ -> false
-  end
-
   defp load_json_v3(json) do
     with {:ok, doc} <- V3.Decode.decode(json),
          [] <- V3.Check.check(doc),
@@ -583,66 +466,48 @@ defmodule Selecto.Domain do
       {:ok, compiled}
     else
       {:error, %{} = finding} ->
+        code =
+          if String.contains?(finding.message, "malformed"),
+            do: :invalid_json,
+            else: :invalid_domain
+
         {:error,
          Selecto.Error.new(:configuration_error, "Invalid domain document: #{finding.message}",
-           code: :invalid_domain,
+           code: code,
            details: %{errors: [finding]}
          )}
 
       {:error, findings} when is_list(findings) ->
-        code =
-          if Enum.any?(findings, &(&1.code == "unsupported_feature")),
-            do: :unsupported_feature,
-            else: :invalid_domain
-
-        {:error,
-         Selecto.Error.new(:configuration_error, "Invalid domain document",
-           code: code,
-           details: %{errors: findings}
-         )}
+        {:error, v3_load_error(findings)}
 
       findings when is_list(findings) ->
-        {:error,
-         Selecto.Error.new(:configuration_error, "Invalid domain document",
-           code: :invalid_domain,
-           details: %{errors: findings}
-         )}
+        {:error, v3_load_error(findings)}
     end
   end
 
-  # Which line to add for a tenant column that only the write settings name, which path in
-  # the `on` of a join is not read, and what is wrong with a path between tenants.
-  defp json_load_message(errors) do
-    lines =
-      for %{code: code, message: message} = error <- errors,
-          code in [:invalid_tenant_field, :invalid_join_conditions] or error[:refused?] == true,
-          do: message
+  defp v3_load_error(findings) do
+    code =
+      cond do
+        Enum.any?(findings, &(&1.code == "invalid_schema_version")) -> :invalid_schema_version
+        Enum.any?(findings, &(&1.code == "unsupported_feature")) -> :unsupported_feature
+        true -> :invalid_domain
+      end
 
-    Enum.join(["Invalid domain document" | Enum.uniq(lines)], ": ")
-  end
-
-  defp json_load_error_code(errors) do
-    if Enum.any?(errors, &(Map.get(&1, :reason) == :invalid_json)),
-      do: :invalid_json,
-      else: TenantPaths.code(errors)
+    Selecto.Error.new(:configuration_error, "Invalid domain document",
+      code: code,
+      details: %{errors: findings}
+    )
   end
 
   @doc """
-  Checks bounded authored JSON (text or a string-keyed object) offline.
-
-  Uses the JSON loader's collector. Returns the domain-check v1 wire result;
-  `adapter_config: config` adds static adapter diagnostics separately. No I/O,
-  database, module discovery or publication is performed.
+  Checks a Domain v3 document (JSON text or string-keyed map) offline.
+  `adapter_config: config` adds static adapter diagnostics separately.
   """
   @spec check(term(), keyword()) :: map()
   defdelegate check(document, opts \\ []), to: Selecto.Domain.Check
 
   @doc """
   Checks a static adapter configuration (JSON text or a string-keyed object).
-
-  Returns the domain-check v1 error findings array. An empty array admits the
-  configuration. This performs no module loading, database access or I/O and
-  uses the same input limits and adapter checks as `check/2`'s `adapter_config`.
   """
   @spec check_adapter_config(term()) :: [map()]
   def check_adapter_config(config) do
@@ -652,88 +517,35 @@ defmodule Selecto.Domain do
   end
 
   @doc """
-  Validates a schema-v1 JSON domain document: the canonical JSON v1 parser.
-
-  `document` is the domain as decoded from JSON (string keys). It is
-  `validate/1` with the key tables of `contract_keys/0` closed: any other key
-  at the top level, on the root `source`, on a `schemas` relation, on an
-  association, its `through` or a join, a `through` that is not an object, and
-  a join type outside `left`, `inner`, `star_dimension`, `right` and `full`
-  (case-insensitive) refuse with code `:invalid_domain` and a `reason`
-  (`:unknown_domain_key`, `:invalid_through`, `:unsupported_join_type`).
-
-  Native (atom-map) authoring keeps `validate/1`, which also admits Selecto's
-  native join sugar and its keys (dimension and snowflake_dimension, which
-  are star dimensions; self_join, a left association join; full_outer_join, a
-  full join; tagging; the PostgreSQL adjacency-list hierarchical join),
-  relation `source_schema` and Ecto-style `through` lists. The removed types
-  (cross_join, the raw-SQL lateral_join, conditional_join, materialized_path
-  and closure_table hierarchies, snowflake `normalization_joins` lists)
-  refuse on both paths with `:unsupported_join_type`.
-  A schema 2 document is validated by `validate/1` (its own rules).
+  Validates a Domain v3 JSON document (binary JSON string or decoded map).
+  Only Domain v3 (`schema_version: 3`) is supported.
   """
   @spec validate_json(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
-  def validate_json(document) do
-    if is_map(document) and V3.Check.version_3?(document) do
-      validate_version_3(document)
-    else
-      case Selecto.Domain.Check.collect(document) do
-        {:ok, _document, normalized, warnings} ->
-          {:ok, normalized, Diagnostics.new(warnings: warnings)}
+  def validate_json(input) when is_binary(input) do
+    case V3.Decode.decode(input) do
+      {:ok, doc} ->
+        validate(doc)
 
-        {:error, errors, _document, warnings} ->
-          {:error, Diagnostics.new(errors: errors, warnings: warnings)}
-      end
+      {:error, finding} ->
+        {:error, Diagnostics.new(errors: [finding])}
     end
+  end
+
+  def validate_json(document) do
+    validate(document)
   end
 
   @doc false
-  def validate_json_contract(document) do
-    with {:ok, normalized, diagnostics} <- collect_version_1(document) do
-      normalized = Map.put(normalized, :json_admission, true)
-      version_1_result(normalized, diagnostics, Contract.errors(normalized))
-    end
-  end
-
-  defp validate_version_1(domain) do
-    with {:ok, normalized, diagnostics} <-
-           if(is_map(domain) and not top_level_tenant?(domain),
-             do: collect_version_1(domain),
-             else: normalize(domain)
-           ) do
-      version_1_result(normalized, diagnostics, Contract.errors(normalized))
-    end
-  end
-
-  defp version_1_result(normalized, diagnostics, []) do
-    # `Selecto.configure/3` refuses such a domain, so nothing may publish one.
-    errors =
-      diagnostics.errors ++ Selecto.Domain.LookupVisibility.errors(normalized.authored_domain)
-
-    if errors == [] do
-      {:ok, normalized, diagnostics}
-    else
-      {:error, %{diagnostics | errors: errors}}
-    end
-  end
-
-  defp version_1_result(_normalized, diagnostics, errors) do
-    # Action shape checks also run during field-rule lowering. Keep one native
-    # diagnostic for identical findings, preserving distinct details at a path.
-    errors = Enum.uniq(diagnostics.errors ++ errors)
-
-    {:error, %{diagnostics | errors: errors}}
-  end
+  def validate_json_contract(document), do: validate_json(document)
 
   @doc """
   Returns the domain's canonical contract as JSON data, with JSON booleans at
   its flag positions.
 
-  `domain` is an authored domain map (atom- or string-keyed, schema 1 or 2) or
-  a configured `%Selecto{}`. The result is the string-keyed canonical form
-  `validate/1` normalizes to (a schema 2 document exports its schema 1 form),
-  ready to encode, for example with `Selecto.Domain.SchemaV2.jcs/1`. Atoms
-  become strings and tuples arrays.
+  `domain` is an authored Domain v3 map (`schema_version: 3`) or a configured
+  `%Selecto{}` compiled from a Domain v3 document. The result is the
+  string-keyed canonical JSON form, ready to encode with
+  `Selecto.Domain.V3.Decode.jcs/1`. Atoms become strings and tuples arrays.
 
   Flag positions hold `true`/`false`: a flag written as `0`/`1` (or any value)
   is exported by the portable truth test, where `false`, `nil`, `0`, `""` and
@@ -1029,8 +841,10 @@ defmodule Selecto.Domain do
     do: MapHelpers.put_section(domain, :domain_version, domain_version)
 
   def domain_fingerprint(domain) do
-    if SchemaV2.version_2?(domain),
-      do: SchemaV2.computed_fingerprint(domain),
+    raw = Map.get(domain, :v3_document, domain)
+
+    if V3.Check.version_3?(raw),
+      do: V3.Decode.fingerprint(raw),
       else: declared_domain_fingerprint(domain)
   end
 

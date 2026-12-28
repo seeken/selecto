@@ -88,8 +88,110 @@ defmodule Selecto.QueryMemberDataTest do
     {sql, params}
   end
 
-  test "data members validate with the canonical contract" do
-    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(domain())
+  test "data members validate with the runtime contract and Domain v3 derived tables" do
+    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate_runtime(domain())
+    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(v3_derived_domain(20))
+  end
+
+  defp v3_derived_domain(max_depth) do
+    %{
+      "schema_version" => 3,
+      "name" => "people",
+      "source" => %{
+        "source_table" => "people",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "name" => %{"type" => "string"},
+          "team_id" => %{"type" => "integer"}
+        },
+        "associations" => %{
+          "order_totals" => %{
+            "to" => "order_totals",
+            "on" => %{"id" => "person_id"},
+            "cardinality" => "one",
+            "join" => "left"
+          },
+          "team_tree" => %{
+            "to" => "team_tree",
+            "on" => %{"team_id" => "id"},
+            "cardinality" => "one",
+            "join" => "inner"
+          }
+        }
+      },
+      "schemas" => %{
+        "orders" => %{
+          "source_table" => "orders",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "person_id" => %{"type" => "integer"},
+            "total" => %{"type" => "decimal"},
+            "state" => %{"type" => "string"}
+          }
+        },
+        "teams" => %{
+          "source_table" => "teams",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "parent_id" => %{"type" => "integer"},
+            "name" => %{"type" => "string"}
+          }
+        },
+        "order_totals" => %{
+          "query" => %{
+            "from" => "orders",
+            "where" => [["ne", "state", "void"]],
+            "group_by" => ["person_id"],
+            "select" => [
+              "person_id",
+              %{"as" => "orders", "aggregate" => "count"},
+              %{"as" => "spent", "aggregate" => "sum", "field" => "total"}
+            ]
+          },
+          "primary_key" => "person_id",
+          "columns" => %{
+            "person_id" => %{"type" => "integer"},
+            "orders" => %{"type" => "bigint"},
+            "spent" => %{"type" => "decimal"}
+          }
+        },
+        "team_tree" => %{
+          "query" => %{
+            "from" => "teams",
+            "select" => [
+              "id",
+              "parent_id",
+              "name",
+              %{"as" => "depth", "value" => ["literal", 0]}
+            ],
+            "where" => [["is_null", "parent_id"]],
+            "repeat" => %{
+              "on" => %{"id" => "parent_id"},
+              "select" => [
+                "id",
+                "parent_id",
+                "name",
+                %{"as" => "depth", "value" => ["add", ["previous", "depth"], ["literal", 1]]}
+              ],
+              "max_depth" => max_depth
+            }
+          },
+          "primary_key" => "id",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "parent_id" => %{"type" => "integer"},
+            "name" => %{"type" => "string"},
+            "depth" => %{"type" => "integer"}
+          }
+        }
+      }
+    }
   end
 
   test "runtime member identifiers obey the bounded interner's byte limit" do
@@ -228,7 +330,7 @@ defmodule Selecto.QueryMemberDataTest do
       }
     }
 
-    assert {:error, _} = Selecto.Domain.validate(domain(bad))
+    assert {:error, _} = Selecto.Domain.validate_runtime(domain(bad))
 
     assert_raise Selecto.Advanced.LateralJoin.CorrelationError,
                  ~r/selection needs :value or a supported :aggregate/,
@@ -252,7 +354,7 @@ defmodule Selecto.QueryMemberDataTest do
       }
     }
 
-    assert {:error, _} = Selecto.Domain.validate(domain(bad))
+    assert {:error, _} = Selecto.Domain.validate_runtime(domain(bad))
   end
 
   describe "recursion depth" do
@@ -280,10 +382,14 @@ defmodule Selecto.QueryMemberDataTest do
     test "a recursive member declares its own max_depth" do
       {sql, _params} = team_tree_sql(%{max_depth: 7})
       assert sql =~ "team_tree.selecto_depth < 7"
-      assert {:ok, _, _} = Selecto.Domain.validate(domain(%{ctes: %{t: tree_member(7)}}))
+      assert {:ok, _, _} = Selecto.Domain.validate_runtime(domain(%{ctes: %{t: tree_member(7)}}))
+      assert {:ok, _, _} = Selecto.Domain.validate(v3_derived_domain(7))
 
       for bad <- [0, 10_001, "7"] do
-        assert {:error, _} = Selecto.Domain.validate(domain(%{ctes: %{t: tree_member(bad)}}))
+        assert {:error, _} =
+                 Selecto.Domain.validate_runtime(domain(%{ctes: %{t: tree_member(bad)}}))
+
+        assert {:error, _} = Selecto.Domain.validate(v3_derived_domain(bad))
       end
     end
 

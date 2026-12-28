@@ -38,7 +38,6 @@ defmodule Selecto.PathAliases do
       (`:path_alias_in_declaration`).
   """
 
-  alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.Shared.Map, as: Maps
   alias Selecto.Domain.Synonyms
 
@@ -135,8 +134,6 @@ defmodule Selecto.PathAliases do
   @spec errors(term()) :: [map()]
   def errors(domain) do
     if declared?(domain) do
-      domain = if SchemaV2.version_2?(domain), do: SchemaV2.to_version_1(domain), else: domain
-
       case Maps.map_value(domain, :path_aliases) do
         declared when is_map(declared) and not is_struct(declared) ->
           alias_errors(domain, declared) ++ declaration_errors(domain, declared)

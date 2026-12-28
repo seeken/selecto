@@ -3,8 +3,7 @@ defmodule Selecto.ComposeWithheldTest do
 
   alias Selecto.Domain
 
-  # Composing keeps every name that a layer before withheld. The cases hold for
-  # every runtime.
+  # Composing keeps every name that a layer before withheld.
   @shared "fixtures/compose_withheld.json"
           |> Path.expand(__DIR__)
           |> File.read!()
@@ -14,38 +13,55 @@ defmodule Selecto.ComposeWithheldTest do
     @shared_case shared_case
 
     test name do
-      {:ok, composed, _diagnostics} =
-        Domain.compose(@shared["base"], @shared_case["overlays"])
+      result = Domain.compose(@shared["base"], @shared_case["overlays"])
 
-      # The normalized form of a JSON domain has its version in both spellings.
-      {:ok, contract} = composed.domain |> Map.delete(:schema_version) |> Domain.contract_json()
-      {:ok, selecto} = Domain.load_json(Jason.encode!(contract))
+      if @shared_case["refused"] do
+        assert {:error, _diagnostics} = result
+      else
+        {:ok, composed, _diagnostics} = result
+        {:ok, contract} = Domain.contract_json(composed.domain)
+        {:ok, selecto} = Domain.load_json(Jason.encode!(contract))
 
-      readable =
-        selecto |> Selecto.configure!(nil) |> Selecto.available_fields() |> Map.keys() |> texts()
+        readable =
+          selecto
+          |> Selecto.configure!(nil)
+          |> Selecto.available_fields()
+          |> Map.keys()
+          |> texts()
 
-      assert Enum.sort(@shared["fields"] -- readable) == Enum.sort(@shared_case["withheld"])
+        assert Enum.sort(@shared["fields"] -- readable) == Enum.sort(@shared_case["withheld"])
 
-      for {schema, names} <- @shared_case["lists"] || %{} do
-        assert contract["schemas"][schema]["redact_fields"] == names
+        for {schema, names} <- @shared_case["hidden_columns"] || %{} do
+          hidden =
+            contract["schemas"][schema]["columns"]
+            |> Enum.filter(fn {_name, col} -> col["hidden"] == true end)
+            |> Enum.map(fn {name, _col} -> name end)
+            |> Enum.sort()
+
+          assert hidden == Enum.sort(names)
+        end
+
+        if paths = @shared_case["hidden_paths"] do
+          assert contract["hidden_paths"] == paths
+        end
       end
     end
   end
 
-  test "redact_fields of the source and of a schema add up over the layers" do
+  test "redact_fields of the source and of a schema add up over native overlay layers" do
     layers =
       for {source, schema} <- [{:note, :name}, {"total", "badge"}],
           do: %{
-            source: %{redact_fields: [source]},
-            schemas: %{"people" => %{"redact_fields" => [schema]}}
+            redact_fields: [source],
+            schemas: %{people: %{redact_fields: [schema]}}
           }
 
     base = domain(%{redact_fields: [:cost]}, %{redact_fields: [:ssn]})
 
-    {:ok, composed, _diagnostics} = Domain.compose(base, layers)
+    merged = Enum.reduce(layers, base, &Selecto.Config.Overlay.merge(&2, &1))
 
-    assert texts(composed.domain.source.redact_fields) == ~w(cost note total)
-    assert texts(composed.domain.schemas.people.redact_fields) == ~w(ssn name badge)
+    assert texts(merged.source.redact_fields) == ~w(cost note total)
+    assert texts(merged.schemas.people.redact_fields) == ~w(ssn name badge)
   end
 
   defmodule RedactingExtension do

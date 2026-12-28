@@ -196,7 +196,6 @@ defmodule Selecto.Domain.CompositionFixtures do
 
   defp domain(table, columns, relationships) do
     %{
-      schema_version: 1,
       domain_version: "1.0.0",
       domain_fingerprint: "sha256:#{table}-fixture-v1",
       name: table,
@@ -222,7 +221,6 @@ defmodule Selecto.Domain.CompositionFixtures do
 
   defp child_domain(table, columns, relationships \\ %{}) do
     %{
-      schema_version: 1,
       name: table,
       source: %{
         source_table: table,

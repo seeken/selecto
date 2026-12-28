@@ -8,13 +8,33 @@ defmodule Selecto.AnalyticsTest do
     domain =
       domain(%{type: :decimal, unit: %{"kind" => "Currency", "code" => "usd"}, behavior: "FLOW"})
 
-    assert {:ok, normalized, _} = Domain.validate(domain)
+    assert {:ok, normalized, _} = Domain.validate_runtime(domain)
     assert normalized.source.columns.amount.unit == %{kind: :currency, code: "USD"}
     assert normalized.source.columns.amount.behavior == :flow
     assert {:ok, contract, _} = Domain.query_contract(normalized)
 
     assert %{unit: %{kind: :currency, code: "USD"}, behavior: :flow} =
              Enum.find(contract.fields, &(&1.id == "amount"))
+
+    v3 = %{
+      "schema_version" => 3,
+      "name" => "quantitative",
+      "source" => %{
+        "source_table" => "measurements",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "amount" => %{
+            "type" => "decimal",
+            "unit" => %{"kind" => "currency", "code" => "USD"},
+            "behavior" => "flow"
+          }
+        }
+      }
+    }
+
+    assert {:ok, _, _} = Domain.validate(v3)
   end
 
   test "rejects malformed and non-numeric quantitative annotations" do
@@ -25,8 +45,31 @@ defmodule Selecto.AnalyticsTest do
           %{type: :decimal, behavior: :unknown},
           %{type: :decimal, unit: nil}
         ] do
-      assert {:error, diagnostics} = Domain.validate(domain(column))
+      assert {:error, diagnostics} = Domain.validate_runtime(domain(column))
       assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_quantitative_column))
+    end
+
+    for bad_col <- [
+          %{
+            "type" => "decimal",
+            "unit" => %{"kind" => "mass", "code" => "kg", "scale" => "whole"}
+          },
+          %{"type" => "decimal", "behavior" => "unknown"},
+          %{"type" => "decimal", "unit" => nil}
+        ] do
+      v3 = %{
+        "schema_version" => 3,
+        "name" => "quantitative",
+        "source" => %{
+          "source_table" => "measurements",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{"id" => %{"type" => "integer"}, "amount" => bad_col}
+        }
+      }
+
+      assert {:error, diagnostics} = Domain.validate(v3)
+      assert diagnostics.errors != []
     end
   end
 

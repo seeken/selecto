@@ -137,8 +137,36 @@ defmodule Selecto.DomainCatalogDriftTest do
     assert {:ok, _} = CatalogDrift.check(domain, %{orders: %{id: "INTEGER"}})
   end
 
+  defp v3_domain do
+    %{
+      "schema_version" => 3,
+      "name" => "catalog_orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "total" => %{"type" => "decimal"},
+          "created_at" => %{"type" => "utc_datetime"}
+        }
+      },
+      "schemas" => %{
+        "items" => %{
+          "source_table" => "items",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "bigint"},
+            "quantity" => %{"type" => "integer"}
+          }
+        }
+      }
+    }
+  end
+
   test "JSON-loaded domains use the same comparison" do
-    json = domain() |> Map.put(:schema_version, 1) |> Jason.encode!()
+    json = v3_domain() |> Jason.encode!()
     assert {:ok, domain} = Selecto.Domain.load_json(json)
     assert {:ok, %{drift: []}} = CatalogDrift.check(domain, catalog())
   end
@@ -441,7 +469,7 @@ defmodule Selecto.DomainCatalogDriftTest do
 
       domain_path = Path.join(directory, "domain.json")
       catalog_path = Path.join(directory, "catalog.json")
-      File.write!(domain_path, Jason.encode!(Map.put(domain(), :schema_version, 1)))
+      File.write!(domain_path, Jason.encode!(v3_domain()))
       File.write!(catalog_path, Jason.encode!(catalog()))
 
       %{

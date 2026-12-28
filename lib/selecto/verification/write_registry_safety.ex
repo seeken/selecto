@@ -37,7 +37,7 @@ defmodule Selecto.Verification.WriteRegistrySafety do
       {:ok, normalized, _diagnostics} = Domain.normalize(domain)
 
       dimensions
-      |> Map.put(:validation, Domain.validate(domain))
+      |> Map.put(:validation, Domain.validate_runtime(domain))
       |> Map.put(:authored_compilation, WriteContract.compile(domain))
       |> Map.put(:normalized_compilation, WriteContract.compile(normalized))
     end

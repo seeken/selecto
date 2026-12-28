@@ -8,8 +8,6 @@ defmodule Selecto.Domain.Check.TenantPaths do
   # tenants. A path may go from a tenant's table or a child to a shared table, never from a
   # shared table to a tenant's.
 
-  import Selecto.Domain.JsonAdmission, only: [object: 1, version: 1]
-
   alias Selecto.Domain.Check.Document
   alias Selecto.Domain.Check.OwnerKey
   alias Selecto.Domain.Check.WriteSettings
@@ -1120,4 +1118,10 @@ defmodule Selecto.Domain.Check.TenantPaths do
   # `false` as a tenant field says that there is none.
   defp name(name) when is_binary(name) and name != "", do: name
   defp name(_name), do: nil
+
+  defp object(value) when is_map(value) and not is_struct(value), do: value
+  defp object(_value), do: %{}
+
+  defp version(%{"schema_version" => v}) when is_integer(v), do: v
+  defp version(_document), do: 1
 end

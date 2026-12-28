@@ -24,14 +24,32 @@ defmodule Selecto.FieldPolicy do
     authorize = Keyword.get(opts, :authorize, fn _request -> %{status: :enabled} end)
 
     with true <- is_function(authorize, 1),
-         {:ok, normalized, _diagnostics} <- Domain.validate(domain) do
-      {:ok, %__MODULE__{domain: normalized, authorize: authorize}}
+         {:ok, normalized, _diagnostics} <- Domain.validate(domain),
+         {:ok, compiled} <- compile_v3_domain(normalized) do
+      {:ok, %__MODULE__{domain: compiled, authorize: authorize}}
     else
       false ->
         invalid("field policy authorize must be a one-arity function")
 
       {:error, diagnostics} ->
         invalid("field policy requires a valid Selecto domain", %{diagnostics: diagnostics})
+    end
+  end
+
+  defp compile_v3_domain(normalized) do
+    case Domain.V3.Compile.compile(normalized.domain) do
+      {:ok, compiled} ->
+        {:ok,
+         %{
+           normalized
+           | domain: compiled,
+             source: Map.get(compiled, :source, normalized.source),
+             schemas: Map.get(compiled, :schemas, normalized.schemas),
+             writes: Map.get(compiled, :writes, normalized.writes)
+         }}
+
+      {:error, findings} ->
+        {:error, Domain.Diagnostics.new(errors: findings, schema_version: 3)}
     end
   end
 
@@ -288,22 +306,50 @@ defmodule Selecto.FieldPolicy do
   defp field_definition(domain, field) do
     parts = String.split(field, ".")
     source = domain.source || %{}
+    hidden_paths = hidden_paths(domain)
 
     case parts do
       [name] ->
-        column_definition(source, name, true)
+        column_definition(source, name, true, field in hidden_paths)
 
       [association, name] ->
         assoc = fetch(get(source, :associations), association)
-        schema = if is_map(assoc), do: fetch(domain.schemas || %{}, get(assoc, :queryable))
-        column_definition(schema, name, false)
+        schema = associated_schema(domain, source, assoc)
+        column_definition(schema, name, false, field in hidden_paths)
 
       _ ->
         invalid("field policy references an unknown field", %{field: field})
     end
   end
 
-  defp column_definition(container, name, root?) do
+  defp associated_schema(domain, source, assoc) when is_map(assoc) do
+    case get(assoc, :to) do
+      inline when is_map(inline) ->
+        inline
+
+      "source" ->
+        source
+
+      target when is_binary(target) ->
+        fetch(domain.schemas || %{}, target)
+
+      _ ->
+        fetch(domain.schemas || %{}, get(assoc, :queryable))
+    end
+  end
+
+  defp associated_schema(_domain, _source, _assoc), do: nil
+
+  defp hidden_paths(domain) do
+    v3_doc = get(domain.domain, :v3_document) || domain.authored_domain || %{}
+
+    case get(v3_doc, :hidden_paths) do
+      list when is_list(list) -> Enum.map(list, &to_string/1)
+      _ -> []
+    end
+  end
+
+  defp column_definition(container, name, root?, path_hidden?) do
     column = if is_map(container), do: fetch(get(container, :columns), name)
 
     if is_map(column) do
@@ -313,7 +359,11 @@ defmodule Selecto.FieldPolicy do
          type: id(get(column, :type) || :string),
          label: get(column, :label),
          options: get(column, :options),
-         internal?: Selecto.Domain.flag?(get(column, :internal))
+         internal?:
+           path_hidden? or
+             Selecto.Domain.flag?(get(column, :internal)) or
+             Selecto.Domain.flag?(get(column, :hidden)) or
+             Selecto.Domain.flag?(get(column, :write_only))
        }}
     else
       invalid("field policy references an unknown field", %{field: name})

@@ -16,7 +16,7 @@ defmodule Selecto.AssociationOwnershipTest do
       domain = put_in(domain(), place ++ [:ownership], word)
       assert {:ok, engine} = configure(domain)
       assert get_in(engine.domain, place ++ [:ownership]) == word
-      assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(domain)
+      assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate_runtime(domain)
       assert Ownership.owned?(get_in(domain, place))
     end
   end
@@ -43,7 +43,7 @@ defmodule Selecto.AssociationOwnershipTest do
 
       # The check does not depend on validation, and the other ways in have it too.
       assert {name, refusal(domain, validate: false)} == {name, path}
-      assert {:error, %{errors: errors}} = Selecto.Domain.validate(domain)
+      assert {:error, %{errors: errors}} = Selecto.Domain.validate_runtime(domain)
       assert {name, true} == {name, Enum.any?(errors, &(&1.path == path))}
     end
   end
@@ -159,14 +159,45 @@ defmodule Selecto.AssociationOwnershipTest do
   end
 
   test "JSON keeps the word" do
-    document = own(@lines, "owned") |> Jason.encode!() |> Jason.decode!()
+    document = %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{"id" => %{"type" => "integer"}, "tenant_id" => %{"type" => "integer"}},
+        "associations" => %{
+          "lines" => %{
+            "to" => "lines",
+            "on" => %{"id" => "order_id"},
+            "cardinality" => "many",
+            "join" => "left",
+            "owned" => true
+          }
+        }
+      },
+      "schemas" => %{
+        "lines" => %{
+          "source_table" => "lines",
+          "primary_key" => "id",
+          "rows" => "owned",
+          "columns" => %{"id" => %{"type" => "integer"}, "order_id" => %{"type" => "integer"}}
+        }
+      }
+    }
 
     assert :ok == admitted(document)
-    assert {:ok, _engine} = configure(own(@lines, "owned"))
+    assert {:ok, _engine} = configure(document)
 
-    path = ["source", "associations", "lines", "ownership"]
+    path = ["source", "associations", "lines", "owned"]
     assert {:error, _errors} = admitted(put_in(document, path, "mine"))
     assert {:error, _errors} = admitted(put_in(document, path, nil))
+
+    assert {:error, _errors} =
+             admitted(
+               update_in(document, ["source", "associations", "lines"], &Map.delete(&1, "owned"))
+             )
   end
 
   defp admitted(document) do
@@ -191,7 +222,6 @@ defmodule Selecto.AssociationOwnershipTest do
 
   defp domain do
     %{
-      schema_version: 1,
       domain_version: "1",
       name: "Orders",
       source: relation("orders", :tenant_id, %{lines: child(:lines, :order_id)}),

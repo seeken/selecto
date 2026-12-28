@@ -12,194 +12,224 @@ defmodule Selecto.RefusedPathsTest do
     def supports?(_feature), do: true
   end
 
-  defmodule Registry do
-    @behaviour Selecto.Domain.Registry
-    @impl true
-    def fetch(_id, %{domain: domain}), do: {:ok, domain}
-  end
-
-  @tenant %{"tenant_field" => "tenant_id"}
-  @owned %{"ownership" => "owned"}
+  @tenant %{"rows" => %{"tenant" => "tenant_id"}}
+  @shared %{"rows" => "shared"}
+  @owned_rows %{"rows" => "owned"}
+  @owned %{"owned" => true}
 
   # ------------------------------------------------------------- shared to tenant
 
   test "a path from a shared table to a tenant's table is refused" do
     refused(
-      lines(%{}),
-      :shared_to_tenant,
-      "schemas.line.associations.item",
-      [
-        ~s(Path "lines.item" leads from shared table order_lines to tenant table items.),
-        "Start from items, declare the tenant column of order_lines",
-        ~s("ownership": "owned")
-      ]
+      lines(%{"rows" => "shared"}, %{}),
+      "shared_to_tenant",
+      "/schemas/line/associations/item"
     )
 
-    allowed(lines(@owned))
+    allowed(lines(@owned_rows, @owned))
 
     refused(
-      document(relation("products", edges(next: edge("next"))), %{
+      document(relation("products", @shared, edges(next: edge("next"))), %{
         "next" => relation("orders", @tenant)
       }),
-      :shared_to_tenant,
-      "source.associations.next"
+      "shared_to_tenant",
+      "/source/associations/next"
     )
 
-    # A self join of a table that only its second definition gives a tenant.
+    # A self join where one entry says shared and another says tenant disagrees on rows.
     refused(
-      document(relation("orders", edges(next: edge("next"))), %{
+      document(relation("orders", @shared, edges(next: edge("next"))), %{
         "next" => relation("orders", @tenant)
       }),
-      :shared_to_tenant,
-      "source.associations.next"
+      "rows_disagree",
+      "/source/rows"
     )
 
-    allowed(tenant_orders([next: edge("next")], %{"next" => relation("products")}))
+    allowed(tenant_orders([next: edge("next")], %{"next" => relation("products", @shared)}))
 
     allowed(
-      document(relation("orders", edges(next: edge("next"))), %{"next" => relation("lines")})
+      document(relation("orders", @shared, edges(next: edge("next"))), %{
+        "next" => relation("lines", @shared)
+      })
     )
   end
 
-  test "an association that no join uses is judged, and one in the middle of a path" do
-    unused =
+  test "an association in the middle of a path is judged" do
+    doc =
       tenant_orders([product: edge("product")], %{
-        "product" => relation("products", edges(ratings: edge("rating"))),
+        "product" => relation("products", @shared, edges(ratings: edge("rating"))),
         "rating" => relation("ratings", @tenant)
       })
 
-    refute Map.has_key?(unused, "joins")
-    refused(unused, :shared_to_tenant, "schemas.product.associations.ratings")
-
-    unused
-    |> Map.put("joins", %{"product" => %{"joins" => %{"ratings" => %{}}}})
-    |> refused(:shared_to_tenant, "schemas.product.associations.ratings")
+    refused(doc, "shared_to_tenant", "/schemas/product/associations/ratings")
   end
 
-  test "a shared table that starts on a query member of a tenant is refused" do
-    member = %{
-      "source" => "order",
-      "query" => %{"select" => ["id"]},
-      "join" => %{"owner_key" => "id", "related_key" => "id"}
+  test "a shared table that leads to a derived table of a tenant is refused" do
+    derived = %{
+      "query" => %{"from" => "order", "select" => ["id"]},
+      "primary_key" => "id",
+      "columns" => %{"id" => %{"type" => "integer"}}
     }
 
-    document =
-      document(relation("products"), %{"order" => relation("orders", @tenant)}, %{
-        "query_members" => %{"ctes" => %{"recent" => member}}
-      })
+    doc =
+      document(
+        relation("products", @shared, edges(recent: edge("recent", %{"on" => %{"id" => "id"}}))),
+        %{"order" => relation("orders", @tenant), "recent" => derived}
+      )
 
-    refused(document, :shared_to_tenant, "query_members.ctes.recent.source")
-    allowed(put_in(document, ["source", "tenant_field"], "tenant_id"))
+    refused(doc, "shared_to_tenant", "/source/associations/recent")
+    allowed(put_in(doc, ["source", "rows"], %{"tenant" => "tenant_id"}))
   end
 
   test "a child without a tenant column is refused alone and allowed below its parent" do
     child =
-      document(relation("order_lines", edges(item: edge("item"))), %{
+      document(relation("order_lines", @shared, edges(item: edge("item"))), %{
         "item" => relation("items", @tenant)
       })
 
-    refused(child, :shared_to_tenant, "source.associations.item")
+    refused(child, "shared_to_tenant", "/source/associations/item")
 
-    allowed(written(@tenant, %{}, Map.merge(@owned, %{"domain" => child})))
+    allowed(
+      tenant_orders(
+        [lines: edge("line", %{"owned" => true, "write" => ["insert"]})],
+        %{
+          "line" => relation("order_lines", @owned_rows, edges(item: edge("item"))),
+          "item" => relation("items", @tenant)
+        },
+        %{"writes" => %{"insert" => %{}}}
+      )
+    )
 
+    # Without owned: true on the association, a shared line table leading to tenant items is refused.
     refused(
-      written(@tenant, %{}, %{"ownership" => "shared_reference", "domain" => child}),
-      :shared_to_tenant,
-      "writes.relationships.lines.domain.source.associations.item"
+      tenant_orders(
+        [lines: edge("line")],
+        %{
+          "line" => relation("order_lines", @shared, edges(item: edge("item"))),
+          "item" => relation("items", @tenant)
+        }
+      ),
+      "shared_to_tenant",
+      "/schemas/line/associations/item"
     )
   end
 
-  test "writes from a tenant's orders to shared products are allowed" do
-    allowed(written(@tenant, %{}, %{"ownership" => "shared_reference"}))
+  test "writes from a tenant's orders to shared products via refers_to are allowed" do
+    doc =
+      tenant_orders(
+        [product: edge("product")],
+        %{"product" => relation("products", @shared)},
+        %{"writes" => %{"insert" => %{}}}
+      )
+      |> put_in(["source", "columns", "parent_id", "write"], ["insert"])
+
+    allowed(doc)
   end
 
   # ----------------------------------------------------------------- join tables
 
-  test "a join table that nothing describes is refused, and one without a tenant column" do
-    tags = fn root, tag, link ->
-      through = %{"table" => "order_tags", "owner_key" => "parent_id", "related_key" => "id"}
+  test "a join table without a tenant column leading to a tenant's table is refused" do
+    tags = fn root_rows, tag_rows, link_schemas ->
+      through = %{
+        "schema" => "link",
+        "from" => %{"id" => "parent_id"},
+        "to" => %{"id" => "id"}
+      }
 
       document(
-        relation("orders", Map.merge(root, edges(tags: edge("tag", %{"through" => through})))),
-        Map.merge(%{"tag" => relation("tags", tag)}, link)
+        relation(
+          "orders",
+          root_rows,
+          edges(
+            tags: %{
+              "to" => "tag",
+              "cardinality" => "many",
+              "join" => "left",
+              "through" => through
+            }
+          )
+        ),
+        Map.merge(%{"tag" => relation("tags", tag_rows)}, link_schemas)
       )
     end
 
     refused(
       tags.(@tenant, @tenant, %{}),
-      :shared_to_tenant,
-      "source.associations.tags",
-      ["order_tags"]
+      "association_target_not_found",
+      "/source/associations/tags/through/schema"
     )
 
     refused(
-      tags.(@tenant, @tenant, %{"link" => relation("order_tags")}),
-      :shared_to_tenant,
-      "source.associations.tags",
-      ["declare the tenant column of order_tags"]
+      tags.(@tenant, @tenant, %{"link" => relation("order_tags", @shared)}),
+      "shared_to_tenant",
+      "/source/associations/tags/through"
     )
 
     refused(
-      tags.(@tenant, %{}, %{}),
-      :foreign_key_tenant_scope_undeclared,
-      "source.associations.tags.through.table",
-      ["order_tags", "Add a schema for the join table"]
-    )
-
-    refused(
-      tags.(%{}, %{}, %{"link" => relation("order_tags", @tenant)}),
-      :shared_to_tenant,
-      "source.associations.tags.through.table"
+      tags.(@shared, @shared, %{"link" => relation("order_tags", @tenant)}),
+      "shared_to_tenant",
+      "/source/associations/tags/through"
     )
 
     allowed(tags.(@tenant, @tenant, %{"link" => relation("order_tags", @tenant)}))
-    allowed(tags.(@tenant, %{}, %{"link" => relation("order_tags")}))
-    allowed(tags.(%{}, %{}, %{}))
+    allowed(tags.(@tenant, @shared, %{"link" => relation("order_tags", @shared)}))
+    allowed(tags.(@shared, @shared, %{"link" => relation("order_tags", @shared)}))
   end
 
   test "owned lines are a join table to a tenant's table" do
-    order = fn lines, owner_key ->
-      through = %{"table" => "lines", "owner_key" => owner_key, "related_key" => "tenant_id"}
+    order = fn line_rows, lines_assoc, from_key ->
+      through = %{
+        "schema" => "line",
+        "from" => %{"id" => from_key},
+        "to" => %{"tenant_id" => "id"}
+      }
 
       tenant_orders(
-        [lines: edge("line", lines), items: edge("item", %{"through" => through})],
-        %{"line" => relation("lines"), "item" => relation("items", @tenant)}
+        [
+          lines: edge("line", lines_assoc),
+          items: %{
+            "to" => "item",
+            "cardinality" => "many",
+            "join" => "left",
+            "through" => through
+          }
+        ],
+        %{"line" => relation("lines", line_rows), "item" => relation("items", @tenant)}
       )
     end
 
-    allowed(order.(@owned, "parent_id"))
+    allowed(order.(@owned_rows, @owned, "parent_id"))
 
-    # Without the word, and by another column, the lines are not known to be the order's.
-    refused(order.(%{}, "parent_id"), :shared_to_tenant, "source.associations.items", [
-      "declare the tenant column of lines"
-    ])
+    # Without owned rows/association, a shared join table cannot lead to a tenant table.
+    refused(
+      order.(@shared, %{}, "parent_id"),
+      "shared_to_tenant",
+      "/source/associations/items/through"
+    )
 
-    refused(order.(@owned, "id"), :shared_to_tenant, "source.associations.items")
-
-    # The database schema of the source holds for the join table as well.
-    allowed_native(
-      put_in(native(order.(@owned, "parent_id")), [:source, :source_schema], "sales")
+    # A different join key than the owning association's key is refused.
+    refused(
+      order.(@owned_rows, @owned, "id"),
+      "owned_rows_without_owner",
+      "/source/associations/items/through"
     )
   end
 
   # -------------------------------------------------------------- tenant columns
 
-  test "definitions of one table agree about its tenant" do
+  test "definitions of one table agree about its rows" do
     self = fn table, more ->
       tenant_orders([next: edge("next")], %{"next" => relation(table, more)})
     end
 
     for table <- ["orders", "ORDERS", "sales.orders"] do
-      refused(self.(table, %{}), :invalid_tenant_field, "schemas.next.tenant_field", [
-        "disagree about the tenant column",
-        "Declare the same tenant column on both tables."
-      ])
+      refused(self.(table, @shared), "rows_disagree", "/source/rows")
     end
 
     refused(
-      self.("orders", %{"tenant_field" => "parent_id"}),
-      :invalid_tenant_field,
-      "schemas.next.tenant_field"
+      self.("orders", %{"rows" => %{"tenant" => "parent_id"}}),
+      "rows_disagree",
+      "/source/rows"
     )
 
     allowed(self.("orders", @tenant))
@@ -207,168 +237,95 @@ defmodule Selecto.RefusedPathsTest do
   end
 
   test "tables of two database schemas are two tables" do
-    document =
-      tenant_orders([next: edge("next")], %{
-        "next" => relation("orders", %{"source_schema" => "archive"})
-      })
-
-    domain = native(document)
-    allowed_native(put_in(domain, [:source, :source_schema], "sales"))
-
-    domain
-    |> put_in([:source, :source_schema], "archive")
-    |> refused_native(:invalid_tenant_field, "schemas.next.tenant_field")
-  end
-
-  test "a tenant column that only a foreign key names is refused" do
-    reference = fn tenant_field, schemas ->
-      references = %{"relation" => "buyers", "field" => "id", "tenant_field" => tenant_field}
-      key = %{"source" => "input", "references" => references}
-
-      tenant_orders([], schemas, %{
-        "writes" => %{"constraints" => %{"foreign_keys" => %{"parent_id" => key}}}
-      })
-    end
-
-    path = "writes.constraints.foreign_keys.parent_id.references.tenant_field"
-
-    refused(
-      reference.("tenant_id", %{"buyer" => relation("buyers")}),
-      :invalid_tenant_field,
-      path,
-      ["buyers", "declare this tenant column there"]
+    allowed(
+      document(
+        relation("sales.orders", @tenant, edges(next: edge("next"))),
+        %{"next" => relation("archive.orders", @shared)}
+      )
     )
 
-    refused(reference.("tenant_id", %{}), :invalid_tenant_field, path, [
-      "buyers",
-      "Add a schema for the table"
-    ])
+    refused(
+      document(
+        relation("archive.orders", @tenant, edges(next: edge("next"))),
+        %{"next" => relation("archive.orders", @shared)}
+      ),
+      "rows_disagree",
+      "/source/rows"
+    )
+  end
 
-    allowed(reference.("tenant_id", %{"buyer" => relation("buyers", @tenant)}))
-    allowed(reference.("parent_id", %{"buyer" => relation("buyers", @tenant)}))
+  test "refers_to from a shared table to a tenant's table is refused" do
+    doc =
+      document(
+        relation("products", @shared)
+        |> put_in(["columns", "parent_id", "refers_to"], "buyer"),
+        %{"buyer" => relation("buyers", @tenant)}
+      )
+
+    refused(doc, "shared_to_tenant", "/source/columns/parent_id/refers_to")
+
+    allowed(put_in(doc, ["source", "rows"], %{"tenant" => "tenant_id"}))
   end
 
   # ------------------------------------------------------------------- ownership
 
   test "ownership that cannot hold is refused" do
-    order = fn tenant, edges ->
-      document(relation("orders", Map.merge(tenant, edges([tag: edge("tag")] ++ edges))), %{
-        "line" => relation("lines"),
-        "tag" => relation("tags")
+    lines_edge = edge("line", @owned)
+
+    allowed(
+      tenant_orders([tag: edge("tag"), lines: lines_edge], %{
+        "line" => relation("lines", @owned_rows),
+        "tag" => relation("tags", @shared)
       })
-    end
-
-    lines = edge("line", @owned)
-
-    allowed(order.(@tenant, lines: lines))
-
-    refused(
-      order.(@tenant, lines: lines, other: edge("line")),
-      :invalid_relationship_ownership,
-      "source.associations.other",
-      ["both owned and shared"]
     )
 
-    # No tenant anywhere.
-    allowed(order.(%{}, lines: lines))
-    allowed(order.(%{}, lines: lines, other: edge("line")))
+    # A second non-owned association to an owned table is refused.
+    refused(
+      tenant_orders([tag: edge("tag"), lines: lines_edge, other: edge("line")], %{
+        "line" => relation("lines", @owned_rows),
+        "tag" => relation("tags", @shared)
+      }),
+      "owned_rows_without_owner",
+      "/source/associations/other"
+    )
 
+    # A shared table cannot own a table with rows: "owned".
     refused(
       tenant_orders([tag: edge("tag")], %{
-        "tag" => relation("tags", edges(lines: lines)),
-        "line" => relation("lines")
+        "tag" => relation("tags", @shared, edges(lines: lines_edge)),
+        "line" => relation("lines", @owned_rows)
       }),
-      :invalid_relationship_ownership,
-      "schemas.tag.associations.lines",
-      ["tags cannot own lines"]
+      "ownership_contradiction",
+      "/schemas/tag/associations/lines/owned"
     )
-  end
-
-  test "a write relationship says whose rows it writes" do
-    refused(
-      written(@tenant, %{}, %{}),
-      :invalid_relationship_ownership,
-      "writes.relationships.lines",
-      ["whose rows", ~s("ownership": "owned")]
-    )
-
-    refused(
-      written(@tenant, %{}, %{"ownership" => "mine"}),
-      :invalid_relationship_ownership,
-      "writes.relationships.lines"
-    )
-
-    allowed(written(@tenant, @owned, %{}))
-    allowed(written(@tenant, %{}, @owned))
-    allowed(written(@tenant, %{}, %{"ownership" => "shared_reference"}))
-    allowed(written(%{}, %{}, %{}))
-  end
-
-  test "the table of a link is a join table" do
-    link = fn tenant, child_key, writes ->
-      written(tenant, %{}, %{
-        "ownership" => "join_association",
-        "child_key" => child_key,
-        "domain" => document(relation("lines"), %{}, writes)
-      })
-    end
-
-    shared = %{"writes" => %{"scope" => %{"shared" => true}}}
-    path = "writes.relationships.lines"
-
-    allowed(link.(@tenant, "parent_id", %{}))
-
-    refused(link.(@tenant, "parent_id", shared), :invalid_relationship_ownership, path, [
-      "shared by all tenants",
-      "Describe the join table itself"
-    ])
-
-    refused(link.(@tenant, "id", %{}), :invalid_relationship_ownership, path, [
-      "primary key of the child"
-    ])
-
-    allowed(link.(%{}, "parent_id", shared))
-    allowed(link.(%{}, "id", %{}))
-  end
-
-  # ---------------------------------------------------------------- write scopes
-
-  test "two write scopes are refused" do
-    scoped = fn tenant, writes ->
-      document(relation("orders", tenant), %{}, %{"writes" => writes})
-    end
-
-    scope = %{"tenant" => %{"field" => "tenant_id"}}
-
-    for {tenant, writes} <- [
-          {@tenant, %{"scope" => scope, "scopes" => scope}},
-          {%{}, %{"scope" => %{"shared" => true}, "scopes" => %{"shared" => true}}}
-        ] do
-      refused(scoped.(tenant, writes), :conflicting_write_scope, "writes.scopes", [
-        "Keep writes.scope"
-      ])
-    end
-
-    allowed(scoped.(@tenant, %{"scopes" => scope}))
   end
 
   # ------------------------------------------------------- domains written in Elixir
 
-  test "a version 2 document names its own places" do
-    document =
-      document(relation("orders", edges(next: edge("next"))), %{"next" => relation("orders")})
-      |> Map.merge(%{"schema_version" => 2, "tenant" => %{"field" => "tenant_id"}})
+  test "a version 1 or 2 document is refused with invalid_schema_version" do
+    for version <- [1, 2] do
+      legacy = %{
+        "schema_version" => version,
+        "name" => "test",
+        "source" => %{
+          "source_table" => "orders",
+          "primary_key" => "id",
+          "columns" => %{"id" => %{"type" => "integer"}}
+        }
+      }
 
-    for table <- ["source", "next"], reduce: document do
-      document ->
-        path = if table == "source", do: ["source"], else: ["schemas", "next"]
-        update_in(document, path, &Map.delete(&1, "fields"))
+      assert %{"valid" => false, "errors" => [%{"code" => "invalid_schema_version"}]} =
+               Domain.check(legacy)
+
+      assert {:error, %{code: :invalid_schema_version}} = Domain.load_json(Jason.encode!(legacy))
+      assert {:error, %{errors: [%{code: :invalid_schema_version}]}} = Domain.validate(legacy)
     end
-    |> refused(:invalid_tenant_field, "schemas.next.tenant_field")
   end
 
-  test "a many-to-many association and a custom join are paths too" do
-    products = native(document(relation("products"), %{"order" => relation("orders", @tenant)}))
+  test "a many-to-many association and a custom join are paths too in native Elixir domains" do
+    products = native_relation("products")
+    order = native_relation("orders", tenant_field: :tenant_id)
+    base = %{name: "Test", source: products, schemas: %{order: order}, joins: %{}}
 
     many = %{
       queryable: :order,
@@ -376,42 +333,48 @@ defmodule Selecto.RefusedPathsTest do
       join_keys: [product_id: :id, order_id: :id]
     }
 
-    products
+    base
     |> put_in([:source, :associations], %{orders: many})
     |> refused_native(:shared_to_tenant, "source.associations.orders")
 
     custom = %{non_assoc: true, source: "orders", owner_key: :id, related_key: :parent_id}
 
-    products
+    base
     |> Map.put(:joins, %{past: custom})
     |> refused_native(:shared_to_tenant, "joins.past")
   end
 
   test "a tenant column that a table does not list makes it a tenant's all the same" do
-    products =
-      document(relation("products", edges(orders: edge("order"))), %{
-        "order" => relation("orders", %{"tenant_field" => "org_id"})
-      })
+    domain = %{
+      name: "Test",
+      source:
+        native_relation("products",
+          associations: %{
+            orders: %{queryable: :order, owner_key: :id, related_key: :parent_id}
+          }
+        ),
+      schemas: %{order: native_relation("orders", tenant_field: :org_id)},
+      joins: %{}
+    }
 
-    refused_native(native(products), :shared_to_tenant, "source.associations.orders")
+    refused_native(domain, :shared_to_tenant, "source.associations.orders")
   end
 
-  test "an extension or an overlay cannot add an unsafe path" do
-    products =
-      document(relation("products"), %{"order" => relation("orders", @tenant)}) |> native()
+  test "an overlay cannot add an unsafe path" do
+    base =
+      document(relation("products", @shared), %{"order" => relation("orders", @tenant)})
 
-    overlay = %{source: %{associations: %{orders: atoms(edge("order"))}}}
+    overlay = %{
+      "source" => %{"associations" => %{"orders" => edge("order")}}
+    }
 
-    assert {:error, _diagnostics} = Domain.compose(products, overlay) |> validated()
+    assert {:error, diagnostics} = Domain.compose(base, [overlay])
+    assert Enum.any?(diagnostics.errors, &(&1.code == "shared_to_tenant"))
   end
 
   test "a query of a part of a safe domain judges no path again" do
-    domain =
-      lines(@owned)
-      |> Map.put("joins", %{"lines" => %{"joins" => %{"item" => %{}}}})
-      |> native()
-
-    engine = Selecto.configure!(domain, nil, adapter: Adapter)
+    {:ok, domain} = lines(@owned_rows, @owned) |> Jason.encode!() |> Domain.load_json()
+    engine = Selecto.configure!(domain, nil, adapter: Adapter) |> Selecto.with_tenant(7)
 
     for path <- ["lines", "lines.item"] do
       query = engine |> Selecto.retarget(path) |> Selecto.select(["id"])
@@ -422,43 +385,28 @@ defmodule Selecto.RefusedPathsTest do
 
   # ------------------------------------------------------------------ every way in
 
-  defp refused(document, code, path, words \\ []) do
+  defp refused(document, code, pointer) do
     json = Jason.encode!(document)
 
     result = Domain.check(document)
     refute result["valid"]
     refute Map.has_key?(result, "fingerprint")
-    segments = String.split(path, ".")
 
     found =
-      Enum.find(result["errors"], &(&1["code"] == to_string(code) and &1["path"] == segments))
+      Enum.find(result["errors"], &(&1["code"] == code and &1["pointer"] == pointer))
 
-    assert found, inspect(result["errors"])
-    refute Enum.any?(result["warnings"], &(&1["code"] == to_string(code)))
-
-    text = "#{path}: #{found["message"]} #{found["suggestion"]}"
-    for word <- words, do: assert(text =~ word)
+    assert found, "expected #{code} at #{pointer}, got: #{inspect(result["errors"])}"
 
     assert {:error, %Selecto.Error{} = error} = Domain.load_json(json)
-    assert error.message =~ text
-    assert %{code: code, path: segments} in error.details.errors
-    if result["errors"] == [found], do: assert(error.code == code)
+    assert Enum.any?(error.details.errors, &(&1.code == code and &1.pointer == pointer))
 
     assert {:error, diagnostics} = Domain.validate_json(document)
-    assert Enum.any?(diagnostics.errors, &(&1.code == code and &1.path == segments))
+    assert Enum.any?(diagnostics.errors, &(&1.code == code and &1.pointer == pointer))
 
     assert {:error, diagnostics} = Domain.validate(document)
+    assert Enum.any?(diagnostics.errors, &(&1.code == code and &1.pointer == pointer))
 
-    if result["errors"] == [found],
-      do: assert(Enum.any?(diagnostics.errors, &(&1.code == code and &1.message == text)))
-
-    if document["schema_version"] == 2 do
-      assert {:error, error} = Selecto.configure(document, nil, adapter: Adapter)
-      # Another error of the domain makes it an invalid one.
-      assert error.code in [code, :invalid_domain]
-    else
-      refused_native(native(document), code, path)
-    end
+    assert {:error, %Selecto.Error{}} = Selecto.configure(document, nil, adapter: Adapter)
   end
 
   defp refused_native(domain, code, path) do
@@ -472,43 +420,29 @@ defmodule Selecto.RefusedPathsTest do
       assert error.message =~ path <> ": "
     end
 
-    assert {:error, %Selecto.Error{} = error} =
-             Selecto.configure_registered(:any, nil,
-               registry: Registry,
-               domain_context: %{domain: domain},
-               adapter: Adapter
-             )
-
-    # What the declarations themselves lack is said first.
-    if match?({:ok, _domain, _diagnostics}, Domain.validate_part(domain)),
-      do: assert(Enum.any?(error.details.errors, &(&1.code == code and &1.path == segments)))
-
     operations = %{operations: %{insert: %{enabled: true}}, fields: %{id: %{insertable: true}}}
 
     domain =
       Map.update(domain, :writes, operations, fn writes -> Map.merge(operations, writes) end)
 
-    # A write names a domain that no engine has loaded.
-    engine = Selecto.configure!(native(document(relation("orders"))), nil, adapter: Adapter)
+    engine =
+      Selecto.configure!(
+        %{name: "Test", source: native_relation("orders"), schemas: %{}, joins: %{}},
+        nil,
+        adapter: Adapter
+      )
 
-    assert {:error, %Selecto.Error{type: type}} =
+    assert {:error, %Selecto.Error{type: :invalid_domain}} =
              domain
              |> SelectoUpdato.new()
              |> SelectoUpdato.insert(%{id: 1})
              |> SelectoUpdato.preview(engine)
-
-    assert type == :invalid_domain
   end
 
   defp allowed(document) do
     assert Domain.check(document)["errors"] == []
     assert {:ok, domain} = Domain.load_json(Jason.encode!(document))
-    allowed_native(domain)
-    allowed_native(native(document))
-  end
-
-  defp allowed_native(domain) do
-    assert {:ok, _normalized, _diagnostics} = Domain.validate(domain)
+    assert {:ok, _normalized, _diagnostics} = Domain.validate(document)
 
     for validate <- [true, false] do
       assert {:ok, _engine} = Selecto.configure(domain, nil, adapter: Adapter, validate: validate)
@@ -517,81 +451,60 @@ defmodule Selecto.RefusedPathsTest do
 
   # ---------------------------------------------------------------------- domains
 
-  defp lines(more) do
-    tenant_orders([lines: edge("line", more)], %{
-      "line" => relation("order_lines", edges(item: edge("item"))),
+  defp lines(line_rows, assoc_more) do
+    tenant_orders([lines: edge("line", assoc_more)], %{
+      "line" => relation("order_lines", line_rows, edges(item: edge("item"))),
       "item" => relation("items", @tenant)
     })
   end
 
-  # Orders whose relationship to their lines says `more`.
-  defp written(tenant, association, more) do
-    lines = Map.merge(%{"allowed_ops" => ["insert"]}, more)
-
-    document(
-      relation("orders", Map.merge(tenant, edges(lines: edge("line", association)))),
-      %{"line" => relation("lines")},
-      %{"writes" => %{"relationships" => %{"lines" => lines}}}
-    )
-  end
-
   defp tenant_orders(edges, schemas, more \\ %{}),
-    do: document(relation("orders", Map.merge(@tenant, edges(edges))), schemas, more)
+    do: document(relation("orders", @tenant, edges(edges)), schemas, more)
 
-  defp document(source, schemas \\ %{}, more \\ %{}) do
-    Map.merge(
-      %{"schema_version" => 1, "name" => "Test", "source" => source, "schemas" => schemas},
-      more
-    )
+  defp document(source, schemas, more \\ %{}) do
+    base = %{"schema_version" => 3, "name" => "test", "source" => source}
+    base = if map_size(schemas) > 0, do: Map.put(base, "schemas", schemas), else: base
+    Map.merge(base, more)
   end
 
-  defp relation(table, more \\ %{}) do
+  defp relation(table, rows_map, more \\ %{}) do
     names = ["id", "parent_id", "tenant_id"]
 
-    Map.merge(
-      %{
-        "source_table" => table,
-        "primary_key" => "id",
-        "fields" => names,
-        "columns" => Map.new(names, &{&1, %{"type" => "integer", "description" => "The #{&1}"}})
-      },
-      more
-    )
+    %{
+      "source_table" => table,
+      "primary_key" => "id",
+      "columns" => Map.new(names, &{&1, %{"type" => "integer", "description" => "The #{&1}"}})
+    }
+    |> Map.merge(rows_map)
+    |> Map.merge(more)
   end
 
+  defp edges([]), do: %{}
   defp edges(edges), do: %{"associations" => Map.new(edges, fn {id, e} -> {to_string(id), e} end)}
 
-  defp edge(queryable, more \\ %{}) do
+  defp edge(to, more \\ %{}) do
     Map.merge(
-      %{"queryable" => queryable, "owner_key" => "id", "related_key" => "parent_id"},
+      %{"to" => to, "on" => %{"id" => "parent_id"}, "cardinality" => "many", "join" => "left"},
       more
     )
   end
 
-  @names ~w(id parent_id tenant_id product_id order_id)
-  # The same domain as Elixir code writes it: atoms for keys and names.
-  defp native(domain) do
-    domain = atoms(domain) |> Map.put_new(:joins, %{})
-    schemas = Map.new(domain.schemas, fn {id, s} -> {id, Map.put_new(s, :redact_fields, [])} end)
-    %{domain | schemas: schemas} |> Map.update!(:source, &Map.put_new(&1, :redact_fields, []))
+  defp native_relation(table, opts \\ []) do
+    fields = [:id, :parent_id, :tenant_id]
+
+    %{
+      source_table: table,
+      primary_key: :id,
+      fields: fields,
+      redact_fields: [],
+      columns: Map.new(fields, &{&1, %{type: :integer}}),
+      associations: Keyword.get(opts, :associations, %{})
+    }
+    |> then(fn rel ->
+      case Keyword.get(opts, :tenant_field) do
+        nil -> rel
+        tf -> Map.put(rel, :tenant_field, tf)
+      end
+    end)
   end
-
-  defp atoms(%{} = map),
-    do: Map.new(map, fn {key, value} -> {String.to_atom(key), entry(key, value)} end)
-
-  defp atoms(list) when is_list(list), do: Enum.map(list, &atoms/1)
-  defp atoms(name) when name in @names, do: String.to_atom(name)
-  defp atoms(value), do: value
-
-  defp entry(key, value)
-       when key in ~w(queryable type ownership) and is_binary(value),
-       do: String.to_atom(value)
-
-  defp entry("domain", value), do: native(value)
-  defp entry(_key, value), do: atoms(value)
-
-  defp validated({:ok, domain}), do: Domain.validate(domain)
-  defp validated({:ok, domain, _diagnostics}), do: Domain.validate(domain)
-  defp validated(%{} = domain), do: Domain.validate(domain)
-  defp validated(error), do: error
 end

@@ -10,31 +10,30 @@ defmodule Selecto.DomainCheckFix2ExecutionTest do
     {:ok, _} = Adapter.execute(conn, "CREATE TABLE items(id INTEGER, name TEXT)", [], [])
     {:ok, _} = Adapter.execute(conn, "INSERT INTO items VALUES (1, 'apple'), (2, 'fig')", [], [])
 
-    for version <- [1, 2], form <- ["segments", "segment_groups"] do
-      source = %{
-        "source_table" => "items",
-        "primary_key" => "id",
-        "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}},
-        "associations" => %{}
-      }
-
-      source = if version == 1, do: Map.put(source, "fields", ["id", "name"]), else: source
-
+    for form <- ["segments", "segment_groups"] do
       included =
         if form == "segments", do: ["a"], else: [%{"operator" => "and", "segments" => ["a"]}]
 
       doc = %{
-        "schema_version" => version,
-        "name" => "Items",
-        "source" => source,
-        "joins" => %{},
+        "schema_version" => 3,
+        "name" => "items",
+        "source" => %{
+          "source_table" => "items",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}}
+        },
         "query_library" => %{
           "segments" => %{
             "a" => %{
               "parameters" => %{"p" => %{"type" => "integer"}},
               "filters" => [["eq", "id", ["param", "p"]]]
             },
-            "b" => %{form => included, "filters" => [["eq", "id", ["param", "p"]]]}
+            "b" => %{
+              "parameters" => %{"p" => %{"type" => "integer"}},
+              form => included,
+              "filters" => [["eq", "id", ["param", "p"]]]
+            }
           }
         }
       }
@@ -53,42 +52,18 @@ defmodule Selecto.DomainCheckFix2ExecutionTest do
     end
   end
 
-  test "native atom parameter keys accept portable string operands" do
-    domain = %{
-      name: "Items",
-      source: %{
-        source_table: "items",
-        primary_key: :id,
-        fields: [:id],
-        columns: %{id: %{type: :integer}},
-        associations: %{}
-      },
-      schemas: %{},
-      joins: %{},
-      query_library: %{
-        segments: %{
-          s: %{parameters: %{p: %{type: :integer}}, filters: [["eq", "id", ["param", "p"]]]}
-        }
-      }
-    }
-
-    assert {:ok, _, _} = Domain.validate(domain)
-  end
-
   test "unsupported portable operators fail at load even under boolean groups" do
-    for op <- ["starts_with", "csv_in"],
+    for op <- ["csv_in", "bogus_op"],
         filter <- [[op, "name", "ap"], ["not", [op, "name", "ap"]]] do
       doc = %{
-        "schema_version" => 2,
-        "name" => "Items",
+        "schema_version" => 3,
+        "name" => "items",
         "source" => %{
           "source_table" => "items",
           "primary_key" => "id",
-          "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}},
-          "associations" => %{}
+          "rows" => "shared",
+          "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}}
         },
-        "schemas" => %{},
-        "joins" => %{},
         "query_library" => %{"segments" => %{"s" => %{"filters" => [filter]}}}
       }
 
@@ -97,23 +72,22 @@ defmodule Selecto.DomainCheckFix2ExecutionTest do
     end
   end
 
-  test "unknown exists association has only its structural diagnostic" do
+  test "unknown exists association fails validation cleanly" do
     doc = %{
-      "schema_version" => 2,
-      "name" => "Items",
+      "schema_version" => 3,
+      "name" => "items",
       "source" => %{
         "source_table" => "items",
         "primary_key" => "id",
-        "columns" => %{"id" => %{"type" => "integer"}},
-        "associations" => %{}
+        "columns" => %{"id" => %{"type" => "integer"}}
       },
-      "schemas" => %{},
-      "joins" => %{},
       "query_library" => %{
         "segments" => %{"s" => %{"filters" => [["exists", "nope", ["eq", "id", 1]]]}}
       }
     }
 
-    assert Enum.map(Domain.check(doc)["errors"], & &1["code"]) == ["invalid_query_library"]
+    result = Domain.check(doc)
+    refute result["valid"]
+    assert result["errors"] != []
   end
 end

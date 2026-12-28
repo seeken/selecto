@@ -127,7 +127,7 @@ defmodule Selecto.Domain.CompositionContract do
   end
 
   defp normalized(input) do
-    case Domain.validate(input) do
+    case Domain.validate_runtime(input) do
       {:ok, normalized, diagnostics} -> {:ok, normalized, diagnostics}
       {:error, diagnostics} -> {:error, diagnostics.errors}
     end

@@ -413,7 +413,7 @@ defmodule Selecto.Domain.ContractVerification do
   end
 
   defp normalize_input(domain) do
-    case Domain.validate(domain) do
+    case Domain.validate_runtime(domain) do
       {:ok, normalized, _diagnostics} -> {:ok, normalized}
       {:error, diagnostics} -> {:error, diagnostics}
     end

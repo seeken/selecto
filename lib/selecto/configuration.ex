@@ -17,7 +17,6 @@ defmodule Selecto.Configuration do
   alias Selecto.Domain.Check.TenantPaths
   alias Selecto.Domain.Contract
   alias Selecto.Domain.Relations
-  alias Selecto.Domain.SchemaV2
   alias Selecto.Domain.SharedTables
   alias Selecto.Domain.Shorthand.Computed
   alias Selecto.Domain.TableFilters
@@ -329,19 +328,12 @@ defmodule Selecto.Configuration do
       is_map(domain) and Map.has_key?(domain, "schema_version") and V3.Check.version_3?(domain) ->
         V3.Compile.compile!(domain, validate: true)
 
-      SchemaV2.document?(domain) ->
-        case SchemaV2.validate(domain) do
-          [] ->
-            SchemaV2.to_runtime(domain)
-
-          errors ->
-            raise Selecto.DomainValidator.ValidationError,
-              message:
-                "Domain schema 2 validation failed:\n" <>
-                  Enum.map_join(errors, "\n", fn %{code: code, path: path} ->
-                    "  - #{code} at #{inspect(path)}"
-                  end)
-        end
+      is_map(domain) and Map.has_key?(domain, "schema_version") ->
+        raise Selecto.DomainValidator.ValidationError,
+          message: "Only Domain v3 (schema_version: 3) documents are supported",
+          errors: [
+            %{code: :invalid_schema_version, pointer: "/schema_version", path: ["schema_version"]}
+          ]
 
       true ->
         domain

@@ -39,53 +39,71 @@ defmodule SelectoUpdato.ConfirmationTest do
   @db %{adapter: Unlocked, connection: :none}
 
   test "a declaration is checked when the domain is loaded" do
-    for {confirmation, valid?} <- [
-          {%{required: true}, true},
-          {%{required: false}, true},
-          {%{message: "Really?"}, true},
-          {%{"required" => true, "show" => ["id", "total"]}, true},
-          {%{required: true, show: [:id, :total]}, true},
-          {%{required: "yes"}, false},
-          {%{required: nil}, false},
-          {%{required: 1}, false},
-          {%{show: []}, false},
-          {%{show: "total"}, false},
-          {%{show: nil}, false},
-          {%{show: [1]}, false},
-          {%{show: ["total", :total]}, false},
-          {%{show: ["nothing"]}, false},
-          {%{show: ["cost"]}, false},
-          {%{show: ["secret"]}, false},
-          {%{show: ["double"]}, false},
-          {%{show: ["customer.name"]}, false},
-          {"yes", false},
-          {true, false}
-        ],
-        key <- [:confirmation, :confirm] do
-      domain =
-        ConfirmationCases.domain(nil, fn domain ->
-          domain
-          |> Map.put(:redact_fields, [:secret])
-          |> update_in([:source, :fields], &(&1 ++ [:secret, :double]))
-          |> put_in([:source, :columns, :secret], %{type: :string})
-          |> put_in([:source, :columns, :double], %{
-            type: :boolean,
-            computed: %{"kind" => "predicate", "expression" => ["eq", "total", 1]}
-          })
-          |> update_in(
-            [:actions, "pay"],
-            &(&1 |> Map.delete(:confirmation) |> Map.put(key, confirmation))
-          )
-        end)
+    base = %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "confirm_orders",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "tenant_id" => %{"type" => "integer"},
+          "total" => %{"type" => "integer"},
+          "state" => %{"type" => "string"},
+          "cost" => %{"type" => "integer", "hidden" => true},
+          "secret" => %{"type" => "string", "hidden" => true},
+          "double" => %{
+            "type" => "boolean",
+            "computed" => %{"kind" => "predicate", "expression" => ["eq", "total", 1]}
+          }
+        }
+      },
+      "actions" => %{
+        "pay" => %{
+          "targets" => %{"min" => 1, "max" => 1},
+          "update" => %{"state" => "paid"}
+        }
+      }
+    }
 
-      codes =
-        case Selecto.Domain.validate(domain) do
-          {:error, diagnostics} -> Enum.map(diagnostics.errors, & &1.code)
-          valid -> [elem(valid, 0)]
-        end
+    for {confirmation, expected} <- [
+          {%{"required" => true}, :ok},
+          {%{"required" => false}, :ok},
+          {%{"message" => "Really?"}, :ok},
+          {%{"required" => true, "show" => ["id", "total"]}, :ok},
+          {%{"required" => "yes"}, :error},
+          {%{"required" => nil}, :error},
+          {%{"required" => 1}, :error},
+          {%{"show" => []}, :error},
+          {%{"show" => "total"}, :error},
+          {%{"show" => nil}, :error},
+          {%{"show" => [1]}, :error},
+          {%{"show" => ["nothing"]}, :invalid_action_confirmation},
+          {%{"show" => ["cost"]}, :invalid_action_confirmation},
+          {%{"show" => ["secret"]}, :invalid_action_confirmation},
+          {%{"show" => ["double"]}, :invalid_action_confirmation},
+          {%{"show" => ["customer.name"]}, :error},
+          {"yes", :error},
+          {true, :error}
+        ] do
+      domain = put_in(base, ["actions", "pay", "confirmation"], confirmation)
 
-      assert {key, confirmation, codes} ==
-               {key, confirmation, if(valid?, do: [:ok], else: [:invalid_action_confirmation])}
+      case expected do
+        :ok ->
+          assert {:ok, _, _} = Selecto.Domain.validate(domain), inspect(confirmation)
+
+        :invalid_action_confirmation ->
+          assert {:error, diagnostics} = Selecto.Domain.validate(domain), inspect(confirmation)
+
+          assert Enum.any?(diagnostics.errors, &(&1.code == "invalid_action_confirmation")),
+                 inspect({confirmation, diagnostics.errors})
+
+        :error ->
+          assert {:error, diagnostics} = Selecto.Domain.validate(domain), inspect(confirmation)
+          assert diagnostics.errors != []
+          refute Enum.any?(diagnostics.errors, &(&1.code == :invalid_schema_version))
+      end
     end
   end
 

@@ -3,8 +3,6 @@ defmodule Selecto.Domain.Check.UnknownKeys do
   # The keys of columns and of `writes`, and the advice of the domain check about those that
   # do nothing here. `WriteSettings` refuses a key of `writes` that no runtime knows.
 
-  import Selecto.Domain.JsonAdmission, only: [object: 1, relations: 1]
-
   alias Selecto.Domain.Check.TenantPaths
   alias SelectoUpdato.WriteContract
 
@@ -131,5 +129,19 @@ defmodule Selecto.Domain.Check.UnknownKeys do
 
     [{:writes, writes, ["writes"]}, {:constraints, constraints, ["writes", "constraints"]}] ++
       scopes ++ registries ++ foreign_keys
+  end
+
+  defp object(value) when is_map(value) and not is_struct(value), do: value
+  defp object(_value), do: %{}
+
+  defp relations(document) do
+    source = if is_map(document["source"]), do: [{["source"], document["source"]}], else: []
+
+    schemas =
+      for {name, schema} <- object(document["schemas"]),
+          is_map(schema),
+          do: {["schemas", name], schema}
+
+    source ++ schemas
   end
 end

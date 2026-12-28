@@ -176,17 +176,60 @@ defmodule Selecto.DeclaredTenantFieldTest do
   test "JSON, an overlay, an extension and a retarget are held to the same",
        %{connection: connection} do
     domain = name_in([:writes, :scope, :tenant, :field])
-    {:ok, document} = Domain.contract_json(domain)
-    assert {:ok, _domain} = document |> Jason.encode!() |> Domain.load_json()
-    {_field, wrong} = pop_in(document, ["source", "tenant_field"])
-    assert {:error, error} = wrong |> Jason.encode!() |> Domain.load_json()
-    assert error.message =~ ~s(add "tenant_field": "tenant_id" to source)
-    # Without its tenant column the source is shared too, and leads to the notes.
-    codes = Enum.map(error.details.errors, & &1.code)
-    assert :invalid_tenant_field in codes
-    assert hd(codes) == :shared_to_tenant
-    assert %{"errors" => errors} = Domain.check(wrong)
-    assert "invalid_tenant_field" in Enum.map(errors, & &1["code"])
+
+    v3_doc = %{
+      "schema_version" => 3,
+      "name" => "people",
+      "source" => %{
+        "source_table" => "people",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "tenant_id" => %{"type" => "integer"},
+          "site_id" => %{"type" => "integer"}
+        },
+        "associations" => %{
+          "notes" => %{
+            "to" => "note",
+            "on" => %{"id" => "person_id"},
+            "cardinality" => "many",
+            "join" => "left",
+            "owned" => true,
+            "write" => ["insert"]
+          }
+        }
+      },
+      "schemas" => %{
+        "note" => %{
+          "source_table" => "notes",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "tenant_id" => %{"type" => "integer"},
+            "site_id" => %{"type" => "integer"},
+            "person_id" => %{"type" => "integer"}
+          }
+        }
+      },
+      "writes" => %{"insert" => %{}}
+    }
+
+    assert {:ok, ^v3_doc} = Domain.contract_json(v3_doc)
+    assert {:ok, _domain} = v3_doc |> Jason.encode!() |> Domain.load_json()
+
+    {_rows, undeclared} = pop_in(v3_doc, ["source", "rows"])
+    assert {:error, _error} = undeclared |> Jason.encode!() |> Domain.load_json()
+    assert %{"errors" => errors} = Domain.check(undeclared)
+    assert "rows_undeclared" in Enum.map(errors, & &1["code"])
+
+    # A shared source leading to a tenant table is refused with shared_to_tenant.
+    shared_root = put_in(v3_doc, ["source", "rows"], "shared")
+    assert {:error, error} = shared_root |> Jason.encode!() |> Domain.load_json()
+    assert Enum.any?(error.details.errors, &(&1.code == "shared_to_tenant"))
+    assert %{"errors" => shared_errors} = Domain.check(shared_root)
+    assert "shared_to_tenant" in Enum.map(shared_errors, & &1["code"])
 
     plain = domain |> Map.delete(:writes) |> update_in([:source], &Map.delete(&1, :tenant_field))
     merged = Selecto.Config.Overlay.merge(plain, %{writes: @tenant})

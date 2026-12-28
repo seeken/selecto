@@ -566,7 +566,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
         validators: [{:host_callback, :unsafe}]
       })
 
-    assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+    assert {:error, diagnostics} = Selecto.Domain.validate_runtime(domain)
 
     assert Enum.any?(
              diagnostics.errors,

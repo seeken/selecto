@@ -136,17 +136,26 @@ defmodule Selecto.QueryTenantPairsTest do
   end
 
   defp root(world, name, host, {connection, adapter}) do
-    {_functions, document} =
-      if name == "orders",
-        do: pop_in(world["domains"][name], ["query_members", "subqueries"]),
-        else: {nil, world["domains"][name]}
+    document = world["domains"][name]
+
+    document =
+      if host == "none" and is_map(document["source"]["rows"]),
+        do: Map.put(document, "tenants", "all"),
+        else: document
 
     {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+
+    domain =
+      case get_in(world, ["query_members", name]) do
+        nil -> domain
+        members -> Map.put(domain, :query_members, members)
+      end
+
     query = Selecto.configure!(domain, connection, adapter: adapter, validate: false)
     [first | _] = tenants = world["tenants"]
 
     cond do
-      host == "none" or document["source"]["tenant_field"] == nil ->
+      host == "none" or not is_map(document["source"]["rows"]) ->
         query
 
       host == "two" ->

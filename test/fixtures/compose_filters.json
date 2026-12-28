@@ -1,140 +1,70 @@
 {
   "base": {
-    "schema_version": 1,
-    "name": "Orders",
+    "schema_version": 3,
+    "name": "orders",
     "source": {
       "source_table": "orders",
       "primary_key": "id",
-      "fields": [
-        "id",
-        "owner_id",
-        "status",
-        "total"
-      ],
+      "rows": "shared",
       "columns": {
-        "id": {
-          "type": "integer"
-        },
-        "owner_id": {
-          "type": "integer"
-        },
-        "status": {
-          "type": "string"
-        },
-        "total": {
-          "type": "integer"
-        }
+        "id": {"type": "integer"},
+        "owner_id": {"type": "integer"},
+        "status": {"type": "string"},
+        "total": {"type": "integer"}
       },
       "associations": {
         "owner": {
-          "queryable": "people",
-          "field": "owner",
-          "owner_key": "owner_id",
-          "related_key": "id"
+          "to": "people",
+          "on": {"owner_id": "id"},
+          "cardinality": "one",
+          "join": "left",
+          "where": [["eq", "state", "active"]]
         }
-      },
-      "required_filters": [
-        [
-          "status",
-          "open"
-        ]
-      ]
+      }
     },
     "schemas": {
       "people": {
         "source_table": "people",
         "primary_key": "id",
-        "fields": [
-          "id",
-          "team_id",
-          "state",
-          "age"
-        ],
+        "rows": "shared",
         "columns": {
-          "id": {
-            "type": "integer"
-          },
-          "team_id": {
-            "type": "integer"
-          },
-          "state": {
-            "type": "string"
-          },
-          "age": {
-            "type": "integer"
-          }
+          "id": {"type": "integer"},
+          "team_id": {"type": "integer"},
+          "state": {"type": "string"},
+          "age": {"type": "integer"}
         },
         "associations": {
           "team": {
-            "queryable": "teams",
-            "field": "team",
-            "owner_key": "team_id",
-            "related_key": "id"
+            "to": "teams",
+            "on": {"team_id": "id"},
+            "cardinality": "one",
+            "join": "left"
           }
-        },
-        "required_filters": [
-          [
-            "state",
-            "active"
-          ]
-        ]
+        }
       },
       "teams": {
         "source_table": "teams",
         "primary_key": "id",
-        "fields": [
-          "id",
-          "state"
-        ],
+        "rows": "shared",
         "columns": {
-          "id": {
-            "type": "integer"
-          },
-          "state": {
-            "type": "string"
-          }
-        },
-        "associations": {}
+          "id": {"type": "integer"},
+          "state": {"type": "string"}
+        }
       }
     },
-    "joins": {},
     "required_filters": [
-      [
-        "gt",
-        "total",
-        0
-      ]
+      ["gt", "total", 0],
+      ["eq", "status", "open"]
     ]
   },
   "cases": [
     {
       "name": "an overlay that names no filter keeps those of the base",
-      "overlays": [
-        {
-          "filters": {}
-        }
-      ],
+      "overlays": [{"filters": {}}],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ]
-        ],
-        "teams": []
+        "domain": [["gt", "total", 0], ["eq", "status", "open"]],
+        "owner": [["eq", "state", "active"]],
+        "team": []
       }
     },
     {
@@ -142,431 +72,116 @@
       "overlays": [
         {
           "required_filters": [],
-          "source": {
-            "required_filters": []
-          },
-          "schemas": {
-            "people": {
-              "required_filters": []
-            }
-          }
+          "source": {"associations": {"owner": {"where": []}}}
         }
       ],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ]
-        ],
-        "teams": []
+        "domain": [["gt", "total", 0], ["eq", "status", "open"]],
+        "owner": [["eq", "state", "active"]],
+        "team": []
       }
     },
     {
-      "name": "the filters of a schema add to those of the base",
+      "name": "the where filters of an association add to those of the base",
       "overlays": [
         {
-          "schemas": {
-            "people": {
-              "required_filters": [
-                [
-                  "gte",
-                  "age",
-                  18
-                ]
-              ]
-            }
-          }
+          "source": {"associations": {"owner": {"where": [["gte", "age", 18]]}}}
         }
       ],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ],
-          [
-            "gte",
-            "age",
-            18
-          ]
-        ],
-        "teams": []
+        "domain": [["gt", "total", 0], ["eq", "status", "open"]],
+        "owner": [["eq", "state", "active"], ["gte", "age", 18]],
+        "team": []
       }
     },
     {
       "name": "another value for the same column is one more filter",
       "overlays": [
         {
-          "schemas": {
-            "people": {
-              "required_filters": [
-                [
-                  "state",
-                  "gone"
-                ]
-              ]
-            }
-          }
+          "source": {"associations": {"owner": {"where": [["eq", "state", "gone"]]}}}
         }
       ],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ],
-          [
-            "state",
-            "gone"
-          ]
-        ],
-        "teams": []
-      }
-    },
-    {
-      "name": "the filters of the source add to those of the base",
-      "overlays": [
-        {
-          "source": {
-            "required_filters": [
-              [
-                "lt",
-                "total",
-                100
-              ]
-            ]
-          }
-        }
-      ],
-      "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ],
-          [
-            "lt",
-            "total",
-            100
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ]
-        ],
-        "teams": []
+        "domain": [["gt", "total", 0], ["eq", "status", "open"]],
+        "owner": [["eq", "state", "active"], ["eq", "state", "gone"]],
+        "team": []
       }
     },
     {
       "name": "the domain's own filters add to those of the base",
-      "overlays": [
-        {
-          "required_filters": [
-            [
-              "lt",
-              "total",
-              100
-            ]
-          ]
-        }
-      ],
+      "overlays": [{"required_filters": [["lt", "total", 100]]}],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ],
-          [
-            "lt",
-            "total",
-            100
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ]
-        ],
-        "teams": []
+        "domain": [["gt", "total", 0], ["eq", "status", "open"], ["lt", "total", 100]],
+        "owner": [["eq", "state", "active"]],
+        "team": []
       }
     },
     {
       "name": "each later layer adds to those before it",
       "overlays": [
-        {
-          "schemas": {
-            "people": {
-              "required_filters": [
-                [
-                  "gte",
-                  "age",
-                  18
-                ]
-              ]
-            }
-          }
-        },
-        {
-          "schemas": {
-            "people": {
-              "required_filters": [
-                [
-                  "lt",
-                  "age",
-                  99
-                ]
-              ]
-            }
-          }
-        }
+        {"source": {"associations": {"owner": {"where": [["gte", "age", 18]]}}}},
+        {"source": {"associations": {"owner": {"where": [["lt", "age", 99]]}}}}
       ],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ],
-          [
-            "gte",
-            "age",
-            18
-          ],
-          [
-            "lt",
-            "age",
-            99
-          ]
-        ],
-        "teams": []
+        "domain": [["gt", "total", 0], ["eq", "status", "open"]],
+        "owner": [["eq", "state", "active"], ["gte", "age", 18], ["lt", "age", 99]],
+        "team": []
       }
     },
     {
       "name": "a filter stated twice is there once",
       "overlays": [
         {
-          "schemas": {
-            "people": {
-              "required_filters": [
-                [
-                  "state",
-                  "active"
-                ],
-                [
-                  "gte",
-                  "age",
-                  18
-                ]
-              ]
+          "source": {
+            "associations": {
+              "owner": {"where": [["eq", "state", "active"], ["gte", "age", 18]]}
             }
           }
         }
       ],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ],
-          [
-            "gte",
-            "age",
-            18
-          ]
-        ],
-        "teams": []
+        "domain": [["gt", "total", 0], ["eq", "status", "open"]],
+        "owner": [["eq", "state", "active"], ["gte", "age", 18]],
+        "team": []
       }
     },
     {
-      "name": "a schema without filters takes the overlay's",
+      "name": "an association without where takes the overlay's",
       "overlays": [
         {
           "schemas": {
-            "teams": {
-              "required_filters": [
-                [
-                  "state",
-                  "active"
-                ]
-              ]
+            "people": {
+              "associations": {
+                "team": {"where": [["eq", "state", "active"]]}
+              }
             }
           }
         }
       ],
       "filters": {
-        "domain": [
-          [
-            "gt",
-            "total",
-            0
-          ]
-        ],
-        "source": [
-          [
-            "status",
-            "open"
-          ]
-        ],
-        "people": [
-          [
-            "state",
-            "active"
-          ]
-        ],
-        "teams": [
-          [
-            "state",
-            "active"
-          ]
-        ]
+        "domain": [["gt", "total", 0], ["eq", "status", "open"]],
+        "owner": [["eq", "state", "active"]],
+        "team": [["eq", "state", "active"]]
       }
     },
     {
       "name": "null is no list of filters: domain",
-      "overlays": [
-        {
-          "required_filters": null
-        }
-      ],
+      "overlays": [{"required_filters": null}],
       "refused": true
     },
     {
       "name": "an object is no list of filters: domain",
-      "overlays": [
-        {
-          "required_filters": {}
-        }
-      ],
+      "overlays": [{"required_filters": {}}],
       "refused": true
     },
     {
-      "name": "null is no list of filters: source",
-      "overlays": [
-        {
-          "source": {
-            "required_filters": null
-          }
-        }
-      ],
+      "name": "null is no list of filters: association where",
+      "overlays": [{"source": {"associations": {"owner": {"where": null}}}}],
       "refused": true
     },
     {
-      "name": "an object is no list of filters: source",
-      "overlays": [
-        {
-          "source": {
-            "required_filters": {}
-          }
-        }
-      ],
-      "refused": true
-    },
-    {
-      "name": "null is no list of filters: schema",
-      "overlays": [
-        {
-          "schemas": {
-            "people": {
-              "required_filters": null
-            }
-          }
-        }
-      ],
-      "refused": true
-    },
-    {
-      "name": "an object is no list of filters: schema",
-      "overlays": [
-        {
-          "schemas": {
-            "people": {
-              "required_filters": {}
-            }
-          }
-        }
-      ],
+      "name": "an object is no list of filters: association where",
+      "overlays": [{"source": {"associations": {"owner": {"where": {}}}}}],
       "refused": true
     }
   ]

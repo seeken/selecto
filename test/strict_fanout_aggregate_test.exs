@@ -228,11 +228,56 @@ defmodule Selecto.StrictFanoutAggregateTest do
 
   test "JSON-loaded many cardinality is retained at the compiler boundary" do
     document =
-      domain()
-      |> update_in([:source, :associations], &Map.delete(&1, :tags))
-      |> update_in([:source, :associations, :team], &Map.delete(&1, :type))
-      |> update_in([:joins], &Map.delete(&1, :tags))
-      |> Map.put(:schema_version, 1)
+      %{
+        "schema_version" => 3,
+        "name" => "fanout_orders",
+        "source" => %{
+          "source_table" => "orders",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "total" => %{"type" => "decimal"},
+            "team_id" => %{"type" => "integer"}
+          },
+          "associations" => %{
+            "items" => %{
+              "to" => "items",
+              "on" => %{"id" => "order_id"},
+              "cardinality" => "many",
+              "join" => "left"
+            },
+            "team" => %{
+              "to" => "team",
+              "on" => %{"team_id" => "id"},
+              "cardinality" => "one",
+              "join" => "left"
+            }
+          }
+        },
+        "schemas" => %{
+          "items" => %{
+            "source_table" => "items",
+            "primary_key" => "id",
+            "rows" => "shared",
+            "columns" => %{
+              "id" => %{"type" => "integer"},
+              "order_id" => %{"type" => "integer"},
+              "quantity" => %{"type" => "integer"}
+            }
+          },
+          "team" => %{
+            "source_table" => "teams",
+            "primary_key" => "id",
+            "rows" => "shared",
+            "columns" => %{
+              "id" => %{"type" => "integer"},
+              "total" => %{"type" => "decimal"},
+              "name" => %{"type" => "string"}
+            }
+          }
+        }
+      }
       |> Jason.encode!()
 
     assert {:ok, domain} = Selecto.Domain.load_json(document)

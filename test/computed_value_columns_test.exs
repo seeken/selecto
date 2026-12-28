@@ -76,7 +76,6 @@ defmodule Selecto.ComputedValueColumnsTest do
     cols = columns(extra)
 
     %{
-      schema_version: 1,
       name: "Orders",
       source: %{
         source_table: "orders",
@@ -102,13 +101,92 @@ defmodule Selecto.ComputedValueColumnsTest do
     }
   end
 
+  defp v3_domain(extra \\ %{}) do
+    base_cols = %{
+      "id" => %{"type" => "integer"},
+      "person_id" => %{"type" => "integer"},
+      "state" => %{"type" => "string"},
+      "total" => %{"type" => "decimal"},
+      "payload" => %{"type" => "json"},
+      "buyer" => %{
+        "type" => "string",
+        "computed" => %{
+          "kind" => "expression",
+          "expression" => [
+            "coalesce",
+            ["field", "person.nickname"],
+            ["field", "person.name"],
+            ["literal", "Unassigned"]
+          ]
+        }
+      },
+      "order_band" => %{
+        "type" => "string",
+        "computed" => %{
+          "kind" => "expression",
+          "expression" => [
+            "case",
+            [["gte", "total", 20], ["literal", "large"]],
+            [["eq", "state", "orphan"], ["literal", "orphan"]],
+            ["else", ["literal", "standard"]]
+          ]
+        }
+      },
+      "half_total" => %{
+        "type" => "decimal",
+        "computed" => %{
+          "kind" => "expression",
+          "expression" => ["divide", ["field", "total"], ["literal", 2]]
+        }
+      },
+      "first_sku" => %{
+        "type" => "string",
+        "computed" => %{
+          "kind" => "expression",
+          "expression" => ["json_text", "payload", ["items", "0", "sku"]]
+        }
+      }
+    }
+
+    %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => Map.merge(base_cols, extra),
+        "associations" => %{
+          "person" => %{
+            "to" => "person",
+            "on" => %{"person_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          }
+        }
+      },
+      "schemas" => %{
+        "person" => %{
+          "source_table" => "people",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "name" => %{"type" => "string"},
+            "nickname" => %{"type" => "string"}
+          }
+        }
+      }
+    }
+  end
+
   defp sql(query) do
     {sql, _aliases, params} = Selecto.gen_sql(query, [])
     {sql, params}
   end
 
   test "value expressions validate as part of the canonical contract" do
-    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(domain())
+    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(v3_domain())
   end
 
   test "coalesce across an association introduces its join and binds the literal" do
@@ -208,54 +286,91 @@ defmodule Selecto.ComputedValueColumnsTest do
   end
 
   defp rejected?(extra) do
-    match?({:error, _}, Selecto.Domain.validate(domain(extra)))
+    case Selecto.Domain.validate(v3_domain(extra)) do
+      {:error, %{errors: errors}} ->
+        errors != [] and not Enum.any?(errors, &(&1.code == :invalid_schema_version))
+
+      _ ->
+        false
+    end
   end
 
   test "unsafe or ill-typed value expressions fail closed" do
     assert rejected?(%{
-             bad: %{type: :string, computed: %{kind: :expression, expression: ["sql", "now()"]}}
-           })
-
-    assert rejected?(%{
-             bad: %{type: :string, computed: %{kind: :expression, expression: ["literal", nil]}}
-           })
-
-    assert rejected?(%{
-             bad: %{
-               type: :string,
-               computed: %{kind: :expression, expression: ["cast", ["field", "id"], "bytea"]}
+             "bad" => %{
+               "type" => "string",
+               "computed" => %{"kind" => "expression", "expression" => ["sql", "now()"]}
              }
            })
 
     assert rejected?(%{
-             bad: %{
-               type: :string,
-               computed: %{kind: :expression, expression: ["json_text", "payload", ["a'b"]]}
+             "bad" => %{
+               "type" => "string",
+               "computed" => %{"kind" => "expression", "expression" => ["literal", %{}]}
              }
            })
 
     assert rejected?(%{
-             bad: %{
-               type: :string,
-               computed: %{kind: :expression, expression: ["upper", ["field", "total"]]}
+             "bad" => %{
+               "type" => "string",
+               "computed" => %{
+                 "kind" => "expression",
+                 "expression" => ["cast", ["field", "id"], "bytea"]
+               }
              }
            })
 
     assert rejected?(%{
-             bad: %{
-               type: :integer,
-               computed: %{kind: :expression, expression: ["field", "state"]}
+             "bad" => %{
+               "type" => "string",
+               "computed" => %{
+                 "kind" => "expression",
+                 "expression" => ["json_text", "state", ["k"]]
+               }
              }
            })
 
     assert rejected?(%{
-             loop_a: %{
-               type: :string,
-               computed: %{kind: :expression, expression: ["upper", ["field", "loop_b"]]}
+             "bad" => %{
+               "type" => "string",
+               "computed" => %{
+                 "kind" => "expression",
+                 "expression" => ["json_text", "payload", []]
+               }
+             }
+           })
+
+    assert rejected?(%{
+             "bad" => %{
+               "type" => "string",
+               "computed" => %{
+                 "kind" => "expression",
+                 "expression" => ["upper", ["field", "total"]]
+               }
+             }
+           })
+
+    assert rejected?(%{
+             "bad" => %{
+               "type" => "integer",
+               "computed" => %{"kind" => "expression", "expression" => ["field", "state"]}
+             }
+           })
+
+    assert rejected?(%{
+             "loop_a" => %{
+               "type" => "string",
+               "computed" => %{
+                 "kind" => "expression",
+                 "expression" => ["upper", ["field", "loop_b"]]
+               }
              },
-             loop_b: %{
-               type: :string,
-               computed: %{kind: :expression, expression: ["lower", ["field", "loop_a"]]}
+             "loop_b" => %{
+               "type" => "string",
+               "computed" => %{
+                 "kind" => "expression",
+                 "expression" => ["lower", ["field", "loop_a"]]
+               }
              }
            })
   end

@@ -10,32 +10,6 @@ defmodule Selecto.Domain.Contract.Relations do
   @relation_required_keys [:primary_key, :fields, :columns]
   @instant_storage_types [:utc_datetime, :utc_datetime_usec]
 
-  @doc false
-  # These declarations do not require a constructed domain. The JSON loader
-  # evaluates them even when schema-v2 shape prevents execution conversion.
-  def raw_json_errors(document) do
-    schemas = Selecto.Domain.JsonAdmission.object(document["schemas"])
-
-    Enum.flat_map(Selecto.Domain.JsonAdmission.relations(document), fn {path, relation} ->
-      if is_map(relation) do
-        column_errors = validate_relation_columns([], :source, relation, path)
-        computed = ComputedPredicates.validate([], relation, schemas)
-
-        computed =
-          Enum.map(computed, fn error ->
-            Map.update!(error, :path, fn
-              [:source | tail] -> path ++ tail
-              location -> location
-            end)
-          end)
-
-        column_errors ++ computed
-      else
-        []
-      end
-    end)
-  end
-
   def validate(errors, source, schemas) do
     errors
     |> validate_relation(:source, source, [:source])

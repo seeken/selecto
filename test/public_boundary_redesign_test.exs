@@ -65,24 +65,22 @@ defmodule Selecto.PublicBoundaryRedesignTest do
 
   test "JSON loader validates the closed parser and configures an executable domain" do
     json = %{
-      "schema_version" => 1,
-      "name" => "Loader",
+      "schema_version" => 3,
+      "name" => "loader",
       "source" => %{
         "source_table" => "items",
         "primary_key" => "id",
-        "fields" => ["id"],
-        "columns" => %{"id" => %{"type" => "integer"}},
-        "associations" => %{}
-      },
-      "schemas" => %{},
-      "joins" => %{}
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}}
+      }
     }
 
     assert {:ok, loaded} = Selecto.Domain.load_json(Jason.encode!(json))
     assert {:ok, engine} = Selecto.configure(loaded, :fixture, adapter: Adapter)
     assert {:ok, {[[1]], ["id"], ["id"]}} = engine |> Selecto.select(["id"]) |> Selecto.execute()
 
-    assert {:error, %Error{code: :unknown_domain_key}} =
+    assert {:error,
+            %Error{code: :invalid_domain, details: %{errors: [%{code: "unknown_domain_key"}]}}} =
              Selecto.Domain.load_json(Jason.encode!(Map.put(json, "invented", 1)))
 
     assert {:error, %Error{code: :invalid_json}} = Selecto.Domain.load_json("{invalid")

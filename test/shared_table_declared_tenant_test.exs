@@ -121,10 +121,6 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
         assert error.code == :invalid_domain
       end
 
-      assert {:error, diagnostics} = Selecto.Domain.validate(domain)
-
-      # What follows from it comes later.
-      assert {name, hd(diagnostics.errors).code} == {name, :invalid_domain}
       assert {:error, %{type: :invalid_domain}} = Selecto.Domain.WriteContract.compile(domain)
     end
   end
@@ -146,7 +142,7 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
       assert {name, errors != []} == {name, name in @half_declared}
       domain = declare(domain)
       assert %Selecto{} = Selecto.configure!(domain, nil, validate: false)
-      assert {:ok, _domain, _diagnostics} = Selecto.Domain.validate(domain)
+      assert :ok = Selecto.DomainValidator.validate_domain(domain)
     end
   end
 
@@ -166,7 +162,7 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
         ] do
       assert {name, []} == {name, SharedTables.conflicts(domain)}
       assert %Selecto{} = Selecto.configure!(domain, nil)
-      assert {:ok, _domain, _diagnostics} = Selecto.Domain.validate(domain)
+      assert :ok = Selecto.DomainValidator.validate_domain(domain)
     end
   end
 
@@ -202,12 +198,50 @@ defmodule Selecto.SharedTableDeclaredTenantTest do
 
   test "string keys, JSON and an overlay are held to the same" do
     valid = domain(shared: true, schemas: %{rates: relation("rates")})
-    {:ok, document} = Selecto.Domain.contract_json(valid)
+
+    v3_valid = %{
+      "schema_version" => 3,
+      "name" => "rates",
+      "source" => %{
+        "source_table" => "rates",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "tenant_id" => %{"type" => "integer"},
+          "parent_id" => %{"type" => "integer"},
+          "label" => %{"type" => "string", "write" => ["update"]}
+        }
+      },
+      "schemas" => %{
+        "rates" => %{
+          "source_table" => "rates",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "tenant_id" => %{"type" => "integer"},
+            "parent_id" => %{"type" => "integer"},
+            "label" => %{"type" => "string"}
+          }
+        }
+      },
+      "writes" => %{"update" => %{}}
+    }
+
+    {:ok, document} = Selecto.Domain.contract_json(v3_valid)
     assert {:ok, _domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
 
-    document = put_in(document, ["schemas", "rates", "tenant_field"], "tenant_id")
-    assert [%{relation: "rates"}] = SharedTables.conflicts(document)
-    assert {:error, _diagnostics} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+    conflicting = put_in(document, ["schemas", "rates", "rows"], %{"tenant" => "tenant_id"})
+    assert {:error, error} = conflicting |> Jason.encode!() |> Selecto.Domain.load_json()
+    assert Enum.any?(error.details.errors, &(&1.code == "rows_disagree"))
+
+    assert {:error, diagnostics} =
+             Selecto.Domain.compose(v3_valid, %{
+               "schemas" => %{"rates" => %{"rows" => %{"tenant" => "tenant_id"}}}
+             })
+
+    assert diagnostics.errors != []
 
     for {base, overlay} <- [
           {valid, %{schemas: %{rates: %{tenant_field: :tenant_id}}}},

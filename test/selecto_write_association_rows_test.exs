@@ -117,11 +117,21 @@ defmodule Selecto.WriteAssociationRowsTest do
     assert {:ok, graph, _context} =
              domain
              |> Cases.domain("graph", false)
+             |> strip_schema_version()
              |> Cases.operation(write, "graph")
              |> PortableCommand.compile(context: %{tenant_id: 7})
 
     graph
   end
+
+  defp strip_schema_version(map) when is_map(map) and not is_struct(map) do
+    map
+    |> Map.drop(["schema_version", :schema_version])
+    |> Map.new(fn {k, v} -> {k, strip_schema_version(v)} end)
+  end
+
+  defp strip_schema_version(list) when is_list(list), do: Enum.map(list, &strip_schema_version/1)
+  defp strip_schema_version(other), do: other
 
   defp child_command(graph) do
     [_root, %{rows: [%{command: command}]}] = graph.nodes

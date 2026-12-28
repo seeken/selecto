@@ -56,17 +56,14 @@
     "INSERT INTO op_items VALUES (1,7,'mine'),(2,8,'theirs'),(3,8,'unused')"
    ],
    "domain": {
-    "schema_version": 1,
-    "name": "Orders",
+    "schema_version": 3,
+    "name": "orders",
     "source": {
      "source_table": "op_orders",
      "primary_key": "id",
-     "fields": [
-      "id",
-      "tenant_id",
-      "item_id",
-      "their_lines"
-     ],
+     "rows": {
+      "tenant": "tenant_id"
+     },
      "columns": {
       "id": {
        "type": "integer"
@@ -86,41 +83,46 @@
         "field": "id",
         "default": 0,
         "where": [
-         "eq",
-         "item.name",
-         "theirs"
+         [
+          "eq",
+          "item.name",
+          "theirs"
+         ]
         ]
        }
       }
      },
+     "field_order": [
+      "id",
+      "tenant_id",
+      "item_id",
+      "their_lines"
+     ],
      "associations": {
       "lines": {
-       "queryable": "lines",
-       "owner_key": "id",
-       "related_key": "order_id",
+       "to": "lines",
+       "on": {
+        "id": "order_id"
+       },
        "cardinality": "many",
-       "ownership": "owned"
+       "join": "left",
+       "owned": true
       },
       "item": {
-       "queryable": "item",
-       "owner_key": "item_id",
-       "related_key": "id",
-       "cardinality": "one"
+       "to": "item",
+       "on": {
+        "item_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left"
       }
-     },
-     "redact_fields": [],
-     "tenant_field": "tenant_id"
+     }
     },
     "schemas": {
      "lines": {
       "source_table": "op_lines",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "order_id",
-       "item_id",
-       "items"
-      ],
+      "rows": "owned",
       "columns": {
        "id": {
         "type": "integer"
@@ -141,37 +143,44 @@
         }
        }
       },
+      "field_order": [
+       "id",
+       "order_id",
+       "item_id",
+       "items"
+      ],
       "associations": {
        "item": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "one"
+        "to": "item",
+        "on": {
+         "item_id": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
        },
        "parts": {
-        "queryable": "parts",
-        "owner_key": "id",
-        "related_key": "line_id",
+        "to": "parts",
+        "on": {
+         "id": "line_id"
+        },
         "cardinality": "many",
-        "ownership": "owned"
+        "join": "left",
+        "owned": true
        },
        "all_items": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "many"
+        "to": "item",
+        "on": {
+         "item_id": "id"
+        },
+        "cardinality": "many",
+        "join": "left"
        }
-      },
-      "redact_fields": []
+      }
      },
      "parts": {
       "source_table": "op_parts",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "line_id",
-       "item_id"
-      ],
+      "rows": "owned",
       "columns": {
        "id": {
         "type": "integer"
@@ -183,24 +192,28 @@
         "type": "integer"
        }
       },
+      "field_order": [
+       "id",
+       "line_id",
+       "item_id"
+      ],
       "associations": {
        "item": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "one"
+        "to": "item",
+        "on": {
+         "item_id": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
        }
-      },
-      "redact_fields": []
+      }
      },
      "item": {
       "source_table": "op_items",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "name"
-      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
       "columns": {
        "id": {
         "type": "integer"
@@ -212,30 +225,11 @@
         "type": "string"
        }
       },
-      "associations": {},
-      "redact_fields": [],
-      "tenant_field": "tenant_id"
-     }
-    },
-    "joins": {
-     "lines": {
-      "type": "left",
-      "joins": {
-       "item": {
-        "type": "left"
-       },
-       "parts": {
-        "type": "left",
-        "joins": {
-         "item": {
-          "type": "left"
-         }
-        }
-       }
-      }
-     },
-     "item": {
-      "type": "left"
+      "field_order": [
+       "id",
+       "tenant_id",
+       "name"
+      ]
      }
     }
    },
@@ -243,11 +237,11 @@
     "right item": [
      [
       [
-       "joins",
+       "schemas",
        "lines",
-       "joins",
+       "associations",
        "item",
-       "type"
+       "join"
       ],
       "right"
      ]
@@ -255,9 +249,10 @@
     "right lines": [
      [
       [
-       "joins",
+       "source",
+       "associations",
        "lines",
-       "type"
+       "join"
       ],
       "right"
      ]
@@ -265,9 +260,10 @@
     "right own item": [
      [
       [
-       "joins",
+       "source",
+       "associations",
        "item",
-       "type"
+       "join"
       ],
       "right"
      ]
@@ -275,11 +271,11 @@
     "full item": [
      [
       [
-       "joins",
+       "schemas",
        "lines",
-       "joins",
+       "associations",
        "item",
-       "type"
+       "join"
       ],
       "full"
      ]
@@ -287,9 +283,10 @@
     "full lines": [
      [
       [
-       "joins",
+       "source",
+       "associations",
        "lines",
-       "type"
+       "join"
       ],
       "full"
      ]
@@ -297,9 +294,10 @@
     "full own item": [
      [
       [
-       "joins",
+       "source",
+       "associations",
        "item",
-       "type"
+       "join"
       ],
       "full"
      ]
@@ -337,7 +335,12 @@
        ]
       ]
      },
-     "name": "joined"
+     "name": "joined",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "joined two",
@@ -379,7 +382,12 @@
        ]
       ]
      },
-     "name": "joined two"
+     "name": "joined two",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "joined filter",
@@ -391,7 +399,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "joined filter"
+     "name": "joined filter",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "computed count",
@@ -415,7 +428,12 @@
        ]
       ]
      },
-     "name": "computed count"
+     "name": "computed count",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "joined aggregate",
@@ -439,7 +457,12 @@
        ]
       ]
      },
-     "name": "joined aggregate"
+     "name": "joined aggregate",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "exists",
@@ -451,7 +474,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "exists"
+     "name": "exists",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "exists in exists",
@@ -463,7 +491,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "exists in exists"
+     "name": "exists in exists",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "exists on a joined field",
@@ -475,7 +508,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "exists on a joined field"
+     "name": "exists on a joined field",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "exists two",
@@ -487,7 +525,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "exists two"
+     "name": "exists two",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "not exists",
@@ -511,7 +554,12 @@
        ]
       ]
      },
-     "name": "not exists"
+     "name": "not exists",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "collection",
@@ -574,7 +622,12 @@
        ]
       ]
      },
-     "name": "collection"
+     "name": "collection",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "collection two",
@@ -664,7 +717,12 @@
        ]
       ]
      },
-     "name": "collection two"
+     "name": "collection two",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "retarget item",
@@ -1006,7 +1064,12 @@
        ]
       ]
      },
-     "name": "orders with items"
+     "name": "orders with items",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "orders with items",
@@ -1043,7 +1106,12 @@
        ]
       ]
      },
-     "name": "orders with items, right item"
+     "name": "orders with items, right item",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "orders with items",
@@ -1092,7 +1160,14 @@
        ]
       ]
      },
-     "name": "orders with items, right lines"
+     "name": "orders with items, right lines",
+     "refused": {
+      "*": {
+       "none": "owned_rows_unmatched",
+       "7": "owned_rows_unmatched",
+       "7,8": "owned_rows_unmatched"
+      }
+     }
     },
     {
      "form": "orders with own item",
@@ -1120,7 +1195,12 @@
        ]
       ]
      },
-     "name": "orders with own item, right own item"
+     "name": "orders with own item, right own item",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "retarget lines, joined",
@@ -1299,7 +1379,12 @@
        ]
       ]
      },
-     "name": "orders with items, full item"
+     "name": "orders with items, full item",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "orders with items",
@@ -1348,7 +1433,14 @@
        ]
       ]
      },
-     "name": "orders with items, full lines"
+     "name": "orders with items, full lines",
+     "refused": {
+      "*": {
+       "none": "owned_rows_unmatched",
+       "7": "owned_rows_unmatched",
+       "7,8": "owned_rows_unmatched"
+      }
+     }
     },
     {
      "form": "orders with own item",
@@ -1389,7 +1481,12 @@
        ]
       ]
      },
-     "name": "orders with own item, full own item"
+     "name": "orders with own item, full own item",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "retarget lines, joined",
@@ -1536,1964 +1633,6 @@
    ]
   },
   {
-   "name": "two tenant columns, lines without either",
-   "about": [
-    "Orders have a tenant and a site. Order 1 of site 70 has a line, and that line a part, which name an item of site 80 of the same tenant.",
-    "The lines have neither."
-   ],
-   "tables": [
-    "os_orders",
-    "os_lines",
-    "os_parts",
-    "os_items"
-   ],
-   "setup": [
-    "DROP TABLE IF EXISTS os_orders",
-    "DROP TABLE IF EXISTS os_lines",
-    "DROP TABLE IF EXISTS os_parts",
-    "DROP TABLE IF EXISTS os_items",
-    "CREATE TABLE os_orders (id INT PRIMARY KEY, tenant_id INT, site_id INT)",
-    "CREATE TABLE os_lines (id INT PRIMARY KEY, order_id INT, tenant_id INT, item_id INT)",
-    "CREATE TABLE os_parts (id INT PRIMARY KEY, line_id INT, item_id INT)",
-    "CREATE TABLE os_items (id INT PRIMARY KEY, tenant_id INT, site_id INT, name VARCHAR(20))",
-    "INSERT INTO os_orders VALUES (1,7,70),(2,7,80),(3,8,70)",
-    "INSERT INTO os_lines VALUES (1,1,7,1),(2,1,7,2),(3,2,7,2)",
-    "INSERT INTO os_parts VALUES (1,1,1),(2,1,2),(3,3,2)",
-    "INSERT INTO os_items VALUES (1,7,70,'mine'),(2,7,80,'theirs')"
-   ],
-   "domain": {
-    "schema_version": 1,
-    "name": "Orders",
-    "source": {
-     "source_table": "os_orders",
-     "primary_key": "id",
-     "fields": [
-      "id",
-      "tenant_id",
-      "site_id"
-     ],
-     "redact_fields": [],
-     "columns": {
-      "id": {
-       "type": "integer"
-      },
-      "tenant_id": {
-       "type": "integer"
-      },
-      "site_id": {
-       "type": "integer"
-      }
-     },
-     "associations": {
-      "lines": {
-       "queryable": "lines",
-       "owner_key": "id",
-       "related_key": "order_id",
-       "cardinality": "many",
-       "ownership": "owned"
-      }
-     },
-     "tenant_field": "tenant_id"
-    },
-    "schemas": {
-     "lines": {
-      "source_table": "os_lines",
-      "primary_key": "id",
-      "fields": [
-       "id",
-       "order_id",
-       "item_id"
-      ],
-      "redact_fields": [],
-      "columns": {
-       "id": {
-        "type": "integer"
-       },
-       "order_id": {
-        "type": "integer"
-       },
-       "item_id": {
-        "type": "integer"
-       }
-      },
-      "associations": {
-       "item": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "one"
-       },
-       "parts": {
-        "queryable": "parts",
-        "owner_key": "id",
-        "related_key": "line_id",
-        "cardinality": "many",
-        "ownership": "owned"
-       }
-      }
-     },
-     "parts": {
-      "source_table": "os_parts",
-      "primary_key": "id",
-      "fields": [
-       "id",
-       "line_id",
-       "item_id"
-      ],
-      "redact_fields": [],
-      "columns": {
-       "id": {
-        "type": "integer"
-       },
-       "line_id": {
-        "type": "integer"
-       },
-       "item_id": {
-        "type": "integer"
-       }
-      },
-      "associations": {
-       "item": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "one"
-       }
-      }
-     },
-     "item": {
-      "source_table": "os_items",
-      "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "site_id",
-       "name"
-      ],
-      "redact_fields": [],
-      "columns": {
-       "id": {
-        "type": "integer"
-       },
-       "tenant_id": {
-        "type": "integer"
-       },
-       "site_id": {
-        "type": "integer"
-       },
-       "name": {
-        "type": "string"
-       }
-      },
-      "associations": {},
-      "tenant_field": "site_id"
-     }
-    },
-    "joins": {
-     "lines": {
-      "type": "left",
-      "joins": {
-       "item": {
-        "type": "left"
-       },
-       "parts": {
-        "type": "left",
-        "joins": {
-         "item": {
-          "type": "left"
-         }
-        }
-       }
-      }
-     }
-    },
-    "writes": {
-     "scope": {
-      "tenant": {
-       "field": "site_id",
-       "satisfied_by": [
-        "trusted_context"
-       ]
-      }
-     },
-     "operations": {
-      "update": {
-       "enabled": true
-      }
-     },
-     "fields": {
-      "tenant_id": {
-       "updatable": false
-      }
-     }
-    }
-   },
-   "variants": {},
-   "cases": [
-    {
-     "form": "joined",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "joined"
-    },
-    {
-     "form": "joined two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ],
-       [
-        null
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ],
-       [
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ],
-       [
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "joined two"
-    },
-    {
-     "form": "joined filter",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "joined filter"
-    },
-    {
-     "form": "exists",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "exists"
-    },
-    {
-     "form": "exists in exists",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "exists in exists"
-    },
-    {
-     "form": "exists on a joined field",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "exists on a joined field"
-    },
-    {
-     "form": "exists two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "exists two"
-    },
-    {
-     "form": "collection",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        [
-         {
-          "id": 1,
-          "item": [
-           {
-            "name": "mine"
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "item": []
-         }
-        ]
-       ]
-      ],
-      "7": [
-       [
-        [
-         {
-          "id": 1,
-          "item": [
-           {
-            "name": "mine"
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "item": []
-         }
-        ]
-       ]
-      ],
-      "7 at 70": [
-       [
-        [
-         {
-          "id": 1,
-          "item": [
-           {
-            "name": "mine"
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "item": []
-         }
-        ]
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "collection"
-    },
-    {
-     "form": "collection two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        [
-         {
-          "id": 1,
-          "parts": [
-           {
-            "id": 1,
-            "item": [
-             {
-              "name": "mine"
-             }
-            ]
-           },
-           {
-            "id": 2,
-            "item": []
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "parts": []
-         }
-        ]
-       ]
-      ],
-      "7": [
-       [
-        [
-         {
-          "id": 1,
-          "parts": [
-           {
-            "id": 1,
-            "item": [
-             {
-              "name": "mine"
-             }
-            ]
-           },
-           {
-            "id": 2,
-            "item": []
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "parts": []
-         }
-        ]
-       ]
-      ],
-      "7 at 70": [
-       [
-        [
-         {
-          "id": 1,
-          "parts": [
-           {
-            "id": 1,
-            "item": [
-             {
-              "name": "mine"
-             }
-            ]
-           },
-           {
-            "id": 2,
-            "item": []
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "parts": []
-         }
-        ]
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "collection two"
-    },
-    {
-     "form": "retarget item",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget item"
-    },
-    {
-     "form": "retarget item two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget item two"
-    },
-    {
-     "form": "retarget lines, joined",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        2,
-        null
-       ]
-      ],
-      "7": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        2,
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        2,
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "missing_tenant_scope"
-      },
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget lines, joined"
-    },
-    {
-     "form": "retarget lines, filter",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "missing_tenant_scope"
-      },
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget lines, filter"
-    },
-    {
-     "form": "retarget lines, exists",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "missing_tenant_scope"
-      },
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget lines, exists"
-    },
-    {
-     "form": "retarget lines, collection",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        1,
-        [
-         {
-          "name": "mine"
-         }
-        ]
-       ],
-       [
-        2,
-        []
-       ]
-      ],
-      "7": [
-       [
-        1,
-        [
-         {
-          "name": "mine"
-         }
-        ]
-       ],
-       [
-        2,
-        []
-       ]
-      ],
-      "7 at 70": [
-       [
-        1,
-        [
-         {
-          "name": "mine"
-         }
-        ]
-       ],
-       [
-        2,
-        []
-       ]
-      ]
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "missing_tenant_scope"
-      },
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget lines, collection"
-    },
-    {
-     "form": "retarget parts, joined",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "missing_tenant_scope"
-      },
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget parts, joined"
-    },
-    {
-     "form": "orders with items",
-     "rows": {
-      "none": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ],
-       [
-        2,
-        "theirs"
-       ],
-       [
-        3,
-        null
-       ]
-      ],
-      "7": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ],
-       [
-        2,
-        "theirs"
-       ]
-      ],
-      "7 at 70": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ]
-      ],
-      "7,8": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ],
-       [
-        2,
-        "theirs"
-       ],
-       [
-        3,
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope",
-       "7,8": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope",
-       "7,8": "missing_tenant_scope"
-      }
-     },
-     "name": "orders with items"
-    }
-   ]
-  },
-  {
-   "name": "two tenant columns, lines with the tenant",
-   "about": [
-    "Orders have a tenant and a site. Order 1 of site 70 has a line, and that line a part, which name an item of site 80 of the same tenant.",
-    "The lines have the tenant and not the site."
-   ],
-   "tables": [
-    "os_orders",
-    "os_lines",
-    "os_parts",
-    "os_items"
-   ],
-   "setup": [
-    "DROP TABLE IF EXISTS os_orders",
-    "DROP TABLE IF EXISTS os_lines",
-    "DROP TABLE IF EXISTS os_parts",
-    "DROP TABLE IF EXISTS os_items",
-    "CREATE TABLE os_orders (id INT PRIMARY KEY, tenant_id INT, site_id INT)",
-    "CREATE TABLE os_lines (id INT PRIMARY KEY, order_id INT, tenant_id INT, item_id INT)",
-    "CREATE TABLE os_parts (id INT PRIMARY KEY, line_id INT, item_id INT)",
-    "CREATE TABLE os_items (id INT PRIMARY KEY, tenant_id INT, site_id INT, name VARCHAR(20))",
-    "INSERT INTO os_orders VALUES (1,7,70),(2,7,80),(3,8,70)",
-    "INSERT INTO os_lines VALUES (1,1,7,1),(2,1,7,2),(3,2,7,2)",
-    "INSERT INTO os_parts VALUES (1,1,1),(2,1,2),(3,3,2)",
-    "INSERT INTO os_items VALUES (1,7,70,'mine'),(2,7,80,'theirs')"
-   ],
-   "domain": {
-    "schema_version": 1,
-    "name": "Orders",
-    "source": {
-     "source_table": "os_orders",
-     "primary_key": "id",
-     "fields": [
-      "id",
-      "tenant_id",
-      "site_id"
-     ],
-     "redact_fields": [],
-     "columns": {
-      "id": {
-       "type": "integer"
-      },
-      "tenant_id": {
-       "type": "integer"
-      },
-      "site_id": {
-       "type": "integer"
-      }
-     },
-     "associations": {
-      "lines": {
-       "queryable": "lines",
-       "owner_key": "id",
-       "related_key": "order_id",
-       "cardinality": "many",
-       "ownership": "owned"
-      }
-     },
-     "tenant_field": "tenant_id"
-    },
-    "schemas": {
-     "lines": {
-      "source_table": "os_lines",
-      "primary_key": "id",
-      "fields": [
-       "id",
-       "order_id",
-       "item_id",
-       "tenant_id"
-      ],
-      "redact_fields": [],
-      "columns": {
-       "id": {
-        "type": "integer"
-       },
-       "order_id": {
-        "type": "integer"
-       },
-       "item_id": {
-        "type": "integer"
-       },
-       "tenant_id": {
-        "type": "integer"
-       }
-      },
-      "associations": {
-       "item": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "one"
-       },
-       "parts": {
-        "queryable": "parts",
-        "owner_key": "id",
-        "related_key": "line_id",
-        "cardinality": "many",
-        "ownership": "owned"
-       }
-      },
-      "tenant_field": "tenant_id"
-     },
-     "parts": {
-      "source_table": "os_parts",
-      "primary_key": "id",
-      "fields": [
-       "id",
-       "line_id",
-       "item_id"
-      ],
-      "redact_fields": [],
-      "columns": {
-       "id": {
-        "type": "integer"
-       },
-       "line_id": {
-        "type": "integer"
-       },
-       "item_id": {
-        "type": "integer"
-       }
-      },
-      "associations": {
-       "item": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "one"
-       }
-      }
-     },
-     "item": {
-      "source_table": "os_items",
-      "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "site_id",
-       "name"
-      ],
-      "redact_fields": [],
-      "columns": {
-       "id": {
-        "type": "integer"
-       },
-       "tenant_id": {
-        "type": "integer"
-       },
-       "site_id": {
-        "type": "integer"
-       },
-       "name": {
-        "type": "string"
-       }
-      },
-      "associations": {},
-      "tenant_field": "site_id"
-     }
-    },
-    "joins": {
-     "lines": {
-      "type": "left",
-      "joins": {
-       "item": {
-        "type": "left"
-       },
-       "parts": {
-        "type": "left",
-        "joins": {
-         "item": {
-          "type": "left"
-         }
-        }
-       }
-      }
-     }
-    },
-    "writes": {
-     "scope": {
-      "tenant": {
-       "field": "site_id",
-       "satisfied_by": [
-        "trusted_context"
-       ]
-      }
-     },
-     "operations": {
-      "update": {
-       "enabled": true
-      }
-     },
-     "fields": {
-      "tenant_id": {
-       "updatable": false
-      }
-     }
-    }
-   },
-   "variants": {},
-   "cases": [
-    {
-     "form": "joined",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "joined"
-    },
-    {
-     "form": "joined two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ],
-       [
-        null
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ],
-       [
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ],
-       [
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "joined two"
-    },
-    {
-     "form": "joined filter",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "joined filter"
-    },
-    {
-     "form": "exists",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "exists"
-    },
-    {
-     "form": "exists in exists",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "exists in exists"
-    },
-    {
-     "form": "exists on a joined field",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "exists on a joined field"
-    },
-    {
-     "form": "exists two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "exists two"
-    },
-    {
-     "form": "collection",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        [
-         {
-          "id": 1,
-          "item": [
-           {
-            "name": "mine"
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "item": []
-         }
-        ]
-       ]
-      ],
-      "7": [
-       [
-        [
-         {
-          "id": 1,
-          "item": [
-           {
-            "name": "mine"
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "item": []
-         }
-        ]
-       ]
-      ],
-      "7 at 70": [
-       [
-        [
-         {
-          "id": 1,
-          "item": [
-           {
-            "name": "mine"
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "item": []
-         }
-        ]
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "collection"
-    },
-    {
-     "form": "collection two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        [
-         {
-          "id": 1,
-          "parts": [
-           {
-            "id": 1,
-            "item": [
-             {
-              "name": "mine"
-             }
-            ]
-           },
-           {
-            "id": 2,
-            "item": []
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "parts": []
-         }
-        ]
-       ]
-      ],
-      "7": [
-       [
-        [
-         {
-          "id": 1,
-          "parts": [
-           {
-            "id": 1,
-            "item": [
-             {
-              "name": "mine"
-             }
-            ]
-           },
-           {
-            "id": 2,
-            "item": []
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "parts": []
-         }
-        ]
-       ]
-      ],
-      "7 at 70": [
-       [
-        [
-         {
-          "id": 1,
-          "parts": [
-           {
-            "id": 1,
-            "item": [
-             {
-              "name": "mine"
-             }
-            ]
-           },
-           {
-            "id": 2,
-            "item": []
-           }
-          ]
-         },
-         {
-          "id": 2,
-          "parts": []
-         }
-        ]
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "collection two"
-    },
-    {
-     "form": "retarget item",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "retarget item"
-    },
-    {
-     "form": "retarget item two",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget item two"
-    },
-    {
-     "form": "retarget lines, joined",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        2,
-        null
-       ]
-      ],
-      "7": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        2,
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        2,
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "perl": {
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "retarget lines, joined"
-    },
-    {
-     "form": "retarget lines, filter",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "perl": {
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "retarget lines, filter"
-    },
-    {
-     "form": "retarget lines, exists",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [],
-      "7": [],
-      "7 at 70": []
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "perl": {
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "retarget lines, exists"
-    },
-    {
-     "form": "retarget lines, collection",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        1,
-        [
-         {
-          "name": "mine"
-         }
-        ]
-       ],
-       [
-        2,
-        []
-       ]
-      ],
-      "7": [
-       [
-        1,
-        [
-         {
-          "name": "mine"
-         }
-        ]
-       ],
-       [
-        2,
-        []
-       ]
-      ],
-      "7 at 70": [
-       [
-        1,
-        [
-         {
-          "name": "mine"
-         }
-        ]
-       ],
-       [
-        2,
-        []
-       ]
-      ]
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "perl": {
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      }
-     },
-     "name": "retarget lines, collection"
-    },
-    {
-     "form": "retarget parts, joined",
-     "where": {
-      "id": 1
-     },
-     "rows": {
-      "none": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ],
-      "7 at 70": [
-       [
-        "mine"
-       ],
-       [
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "go": {
-       "none": "missing_tenant_scope",
-       "7": "missing_tenant_scope",
-       "7 at 70": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain"
-      },
-      "perl": {
-       "7": "missing_tenant_scope"
-      },
-      "typescript": {
-       "7": "missing_tenant_scope"
-      }
-     },
-     "name": "retarget parts, joined"
-    },
-    {
-     "form": "orders with items",
-     "rows": {
-      "none": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ],
-       [
-        2,
-        "theirs"
-       ],
-       [
-        3,
-        null
-       ]
-      ],
-      "7": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ],
-       [
-        2,
-        "theirs"
-       ]
-      ],
-      "7 at 70": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ]
-      ],
-      "7,8": [
-       [
-        1,
-        "mine"
-       ],
-       [
-        1,
-        null
-       ],
-       [
-        2,
-        "theirs"
-       ],
-       [
-        3,
-        null
-       ]
-      ]
-     },
-     "refused": {
-      "perl": {
-       "7": "missing_tenant_scope",
-       "7,8": "missing_tenant_scope"
-      },
-      "elixir": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain",
-       "7,8": "invalid_domain"
-      },
-      "typescript": {
-       "none": "invalid_domain",
-       "7": "invalid_domain",
-       "7 at 70": "invalid_domain",
-       "7,8": "invalid_domain"
-      }
-     },
-     "name": "orders with items"
-    }
-   ]
-  },
-  {
    "name": "ids that repeat for each tenant",
    "about": [
     "Order 5, item 5 and note 1 exist for tenant 7 and for tenant 8. The order is named by its code."
@@ -3519,17 +1658,14 @@
     "INSERT INTO rk_notes VALUES (1,7,5,'mine'),(1,8,5,'theirs')"
    ],
    "domain": {
-    "schema_version": 1,
-    "name": "Orders",
+    "schema_version": 3,
+    "name": "orders",
     "source": {
      "source_table": "rk_orders",
      "primary_key": "code",
-     "fields": [
-      "id",
-      "tenant_id",
-      "code"
-     ],
-     "redact_fields": [],
+     "rows": {
+      "tenant": "tenant_id"
+     },
      "columns": {
       "id": {
        "type": "integer"
@@ -3541,34 +1677,37 @@
        "type": "string"
       }
      },
+     "field_order": [
+      "id",
+      "tenant_id",
+      "code"
+     ],
      "associations": {
       "lines": {
-       "queryable": "lines",
-       "owner_key": "code",
-       "related_key": "order_code",
+       "to": "lines",
+       "on": {
+        "code": "order_code"
+       },
        "cardinality": "many",
-       "ownership": "owned",
+       "join": "left",
+       "owned": true,
        "key_compare": "same"
       },
       "notes": {
-       "queryable": "notes",
-       "owner_key": "id",
-       "related_key": "order_id",
-       "cardinality": "many"
+       "to": "notes",
+       "on": {
+        "id": "order_id"
+       },
+       "cardinality": "many",
+       "join": "left"
       }
-     },
-     "tenant_field": "tenant_id"
+     }
     },
     "schemas": {
      "lines": {
       "source_table": "rk_lines",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "order_code",
-       "item_id"
-      ],
-      "redact_fields": [],
+      "rows": "owned",
       "columns": {
        "id": {
         "type": "integer"
@@ -3580,25 +1719,28 @@
         "type": "integer"
        }
       },
+      "field_order": [
+       "id",
+       "order_code",
+       "item_id"
+      ],
       "associations": {
        "item": {
-        "queryable": "item",
-        "owner_key": "item_id",
-        "related_key": "id",
-        "cardinality": "one"
+        "to": "item",
+        "on": {
+         "item_id": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
        }
       }
      },
      "notes": {
       "source_table": "rk_notes",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "order_id",
-       "name"
-      ],
-      "redact_fields": [],
+      "rows": {
+       "tenant": "tenant_id"
+      },
       "columns": {
        "id": {
         "type": "integer"
@@ -3613,18 +1755,19 @@
         "type": "string"
        }
       },
-      "associations": {},
-      "tenant_field": "tenant_id"
+      "field_order": [
+       "id",
+       "tenant_id",
+       "order_id",
+       "name"
+      ]
      },
      "item": {
       "source_table": "rk_items",
       "primary_key": "id",
-      "fields": [
-       "id",
-       "tenant_id",
-       "name"
-      ],
-      "redact_fields": [],
+      "rows": {
+       "tenant": "tenant_id"
+      },
       "columns": {
        "id": {
         "type": "integer"
@@ -3636,21 +1779,11 @@
         "type": "string"
        }
       },
-      "associations": {},
-      "tenant_field": "tenant_id"
-     }
-    },
-    "joins": {
-     "lines": {
-      "type": "left",
-      "joins": {
-       "item": {
-        "type": "left"
-       }
-      }
-     },
-     "notes": {
-      "type": "left"
+      "field_order": [
+       "id",
+       "tenant_id",
+       "name"
+      ]
      }
     }
    },
@@ -3678,7 +1811,12 @@
        ]
       ]
      },
-     "name": "joined"
+     "name": "joined",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "joined filter",
@@ -3690,7 +1828,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "joined filter"
+     "name": "joined filter",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "exists",
@@ -3702,7 +1845,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "exists"
+     "name": "exists",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "collection",
@@ -3753,7 +1901,12 @@
        ]
       ]
      },
-     "name": "collection"
+     "name": "collection",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "notes joined",
@@ -3777,7 +1930,12 @@
        ]
       ]
      },
-     "name": "notes joined"
+     "name": "notes joined",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "notes exists",
@@ -3789,7 +1947,12 @@
       "7": [],
       "7,8": []
      },
-     "name": "notes exists"
+     "name": "notes exists",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "notes collection",
@@ -3825,7 +1988,12 @@
        ]
       ]
      },
-     "name": "notes collection"
+     "name": "notes collection",
+     "refused": {
+      "elixir": {
+       "none": "tenant_scope_missing"
+      }
+     }
     },
     {
      "form": "retarget item",

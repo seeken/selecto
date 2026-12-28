@@ -111,7 +111,7 @@ defmodule SelectoUpdato.WriteContractReuseTest do
   end
 
   test "a normalized domain whose columns are not a map is not written" do
-    {:ok, normalized, _warnings} = Selecto.Domain.validate(domain())
+    {:ok, normalized, _warnings} = Selecto.Domain.validate_runtime(domain())
     broken = put_in(normalized, [:source, :columns], nil)
 
     for operation <- [insert(normalized, %{name: "new"}), update(normalized, %{name: "renamed"})] do

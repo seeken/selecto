@@ -29,6 +29,7 @@ defmodule Selecto.Importer do
   @spec new(term(), keyword()) :: {:ok, t()} | {:error, Error.t()}
   def new(domain, opts \\ []) do
     with {:ok, normalized, _diagnostics} <- Domain.validate(domain),
+         {:ok, normalized} <- compile_v3_writes(normalized),
          imports when is_map(imports) <- normalized.imports,
          true <- get(imports, :enabled) == true,
          {:ok, limits} <- limits(opts) do
@@ -51,6 +52,20 @@ defmodule Selecto.Importer do
 
       _ ->
         invalid(:import_not_enabled, "This domain does not publish an importer contract")
+    end
+  end
+
+  defp compile_v3_writes(normalized) do
+    case Domain.V3.Compile.compile(normalized.domain) do
+      {:ok, compiled} ->
+        {:ok,
+         %{
+           normalized
+           | writes: Map.get(compiled, :writes, normalized.writes)
+         }}
+
+      {:error, findings} ->
+        {:error, Domain.Diagnostics.new(errors: findings, schema_version: 3)}
     end
   end
 

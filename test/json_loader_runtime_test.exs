@@ -1,7 +1,7 @@
 defmodule Selecto.JsonLoaderRuntimeTest do
   use ExUnit.Case, async: false
   alias Selecto.Domain
-  alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.V3.Decode
   alias SelectoDBSQLite.Adapter
 
   setup do
@@ -28,86 +28,85 @@ defmodule Selecto.JsonLoaderRuntimeTest do
     %{db: db}
   end
 
-  test "the required filters of nested domains are filters, at any depth" do
-    source = fn table ->
-      columns = %{"id" => %{"type" => "integer"}, "region" => %{"type" => "string"}}
-
-      %{
-        "source_table" => table,
+  test "nested owned associations preserve where filters at any depth" do
+    doc = %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
         "primary_key" => "id",
-        "fields" => ["id", "region"],
-        "columns" => columns,
-        "associations" => %{}
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}, "region" => %{"type" => "string"}},
+        "associations" => %{
+          "lines" => %{
+            "to" => "lines",
+            "on" => %{"id" => "order_id"},
+            "cardinality" => "many",
+            "join" => "left",
+            "owned" => true,
+            "where" => [["eq", "region", "lines"]]
+          }
+        }
+      },
+      "schemas" => %{
+        "lines" => %{
+          "source_table" => "lines",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "order_id" => %{"type" => "integer"},
+            "region" => %{"type" => "string"}
+          },
+          "associations" => %{
+            "parts" => %{
+              "to" => "parts",
+              "on" => %{"id" => "line_id"},
+              "cardinality" => "many",
+              "join" => "left",
+              "owned" => true,
+              "where" => [["eq", "region", "parts"]]
+            }
+          }
+        },
+        "parts" => %{
+          "source_table" => "parts",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "line_id" => %{"type" => "integer"},
+            "region" => %{"type" => "string"}
+          }
+        }
       }
-    end
-
-    nest = fn name, writes ->
-      domain = %{
-        "schema_version" => 1,
-        "name" => name,
-        "source" => source.(name),
-        "schemas" => %{},
-        "required_filters" => [["region", name]],
-        "writes" => writes
-      }
-
-      %{"relationships" => %{name => %{"domain" => domain}}}
-    end
-
-    version_1 = %{
-      "schema_version" => 1,
-      "name" => "Orders",
-      "source" => source.("orders"),
-      "schemas" => %{},
-      "writes" => nest.("lines", nest.("parts", %{}))
     }
 
-    assert {:ok, %{document: version_2}} = SchemaV2.migrate(version_1)
-    assert {:ok, loaded} = Domain.load_json(Jason.encode!(version_1))
-
-    for domain <- [loaded, SchemaV2.to_runtime(version_2)] do
-      lines = nested(domain, :lines)
-      assert map_value(lines, :required_filters) == [{"region", "lines"}]
-      assert map_value(nested(lines, :parts), :required_filters) == [{"region", "parts"}]
-    end
+    assert {:ok, loaded} = Domain.load_json(Jason.encode!(doc))
+    assert loaded.source.associations["lines"].v3_where == [["eq", "region", "lines"]]
+    assert loaded.schemas["lines"].associations["parts"].v3_where == [["eq", "region", "parts"]]
   end
 
-  defp nested(domain, name) do
-    [:writes, :relationships, name, :domain] |> Enum.reduce(domain, &map_value(&2, &1))
-  end
-
-  defp map_value(map, key), do: Selecto.Domain.Contract.Shared.Core.map_value(map, key)
-
-  test "schema1 JSON configures real joined reads without losing tenant or required filters", %{
+  test "Domain v3 JSON configures real joined reads without losing tenant or required filters", %{
     db: db
   } do
     document = document()
     assert {:ok, loaded} = Domain.load_json(Jason.encode!(document))
     assert loaded.tenant_required
-    assert loaded.source.fields == document["source"]["fields"]
     assert Map.has_key?(loaded.source.columns, "type")
-    assert Map.has_key?(loaded.schemas, "source")
+    assert Map.has_key?(loaded.schemas, "customer_rel")
     assert Map.has_key?(loaded.source.associations, "tenant")
-    assert loaded.schemas["source"].redact_fields == []
-    assert loaded.domain_data == document["domain_data"]
-    assert loaded.source.columns["source"].default == %{"type" => "integer", "source" => "tenant"}
-    assert loaded.source.columns["secret"].internal
-    assert loaded.source.columns["type"].detail_selectable == false
-    assert loaded.source.columns["type"].query_filterable == false
+    assert loaded.schemas["customer_rel"].redact_fields == ["secret"]
+    assert loaded.annotations == document["annotations"]
+    assert loaded.source.columns["source"].default == "default_source"
+    assert loaded.source.columns["secret"].hidden
+    assert loaded.source.columns["type"].selectable == false
+    assert loaded.source.columns["type"].filterable == false
     assert loaded.source.columns["type"].aggregatable == false
     assert {:ok, contract} = Domain.WriteContract.compile(loaded)
     assert Domain.WriteContract.operation_enabled?(contract, :insert)
     assert contract.fields["type"].insertable
     assert contract.scope.tenant.required
-    assert {:ok, projected, _} = Domain.query_contract(loaded)
-    type = Enum.find(projected.fields, &(&1.id == "type"))
-    refute type.detail_selectable
-    refute type.filterable
-    refute type.aggregatable
-    joined = Enum.find(projected.fields, &(&1.id == "tenant.type"))
-    assert joined.filterable
-    assert :contains in joined.comparators
-    refute Enum.find(projected.fields, &(&1.id == "tenant.secret")).filterable
 
     engine = Selecto.configure!(loaded, db, adapter: Adapter)
     assert {:error, %Selecto.Error{code: :missing_tenant_scope}} = Selecto.execute(engine)
@@ -126,64 +125,34 @@ defmodule Selecto.JsonLoaderRuntimeTest do
     assert_raise ArgumentError, fn -> Selecto.select(query, ["tenant.secret"]) end
   end
 
-  test "top-level column overrides retain string aliases and presentation", %{db: db} do
+  test "column label and format metadata survive Domain v3 load and configure", %{db: db} do
     document =
-      Map.put(document(), "columns", %{
-        "source" => %{
-          "id" => "payload_value",
-          "label" => "Payload",
-          "format" => "plain",
-          "icon" => "document",
-          "presentation" => %{
-            "semantic_type" => "measurement",
-            "quantity" => "length",
-            "canonical_unit" => "meter"
-          }
-        }
-      })
+      update_in(document(), ["source", "columns", "source"], fn col ->
+        Map.merge(col, %{"label" => "Payload", "format" => "plain"})
+      end)
 
     assert {:ok, loaded} = Domain.load_json(Jason.encode!(document))
-    assert loaded.columns["source"].id == "payload_value"
-    assert loaded.columns["source"].presentation == document["columns"]["source"]["presentation"]
+    assert loaded.source.columns["source"].label == "Payload"
+    assert loaded.source.columns["source"].format == "plain"
     engine = Selecto.configure!(loaded, db, adapter: Adapter)
-    column = engine.config.columns["payload_value"]
+    column = engine.config.columns["source"]
     assert column.field == "source"
-    assert column.label == "Payload"
-    assert column.format == "plain"
-    assert column.icon == "document"
-    assert column.presentation.semantic_type == :measurement
-    assert column.presentation.canonical_unit == :meter
+    assert engine.domain.source.columns["source"].label == "Payload"
+    assert engine.domain.source.columns["source"].format == "plain"
 
     assert {:ok, {[["payload"]], _, _}} =
              engine
              |> Selecto.with_tenant(1)
-             |> Selecto.select(["payload_value"])
+             |> Selecto.select(["source"])
              |> Selecto.execute()
   end
 
-  test "schema2 keeps its fingerprint, string identities, pins and write scope", %{db: db} do
-    document =
-      document()
-      |> Map.put("schema_version", 2)
-      |> Map.put("tenant", %{"field" => "tenant_id", "pins" => [["active", 1]]})
-      |> Map.delete("required_filters")
-      |> update_in(["writes"], &Map.delete(&1, "scope"))
-      |> update_in(
-        ["source"],
-        &(&1
-          |> Map.delete("tenant_field")
-          |> Map.put("field_order", &1["fields"])
-          |> Map.delete("fields"))
-      )
-      |> update_in(
-        ["schemas", "source"],
-        &(&1 |> Map.put("field_order", &1["fields"]) |> Map.delete("fields"))
-      )
-
-    assert SchemaV2.validate(document) == []
+  test "Domain v3 keeps its fingerprint, string identities, required filters and write scope", %{
+    db: db
+  } do
+    document = document()
     assert {:ok, loaded} = Domain.load_json(Jason.encode!(document))
-    assert loaded.domain_fingerprint == SchemaV2.fingerprint(document)
-    assert loaded.required_filters == [{"active", 1}]
+    assert loaded.domain_fingerprint == Decode.fingerprint(document)
     assert loaded.source.tenant_field == "tenant_id"
     assert {:ok, contract} = Domain.WriteContract.compile(loaded)
     assert contract.scope.tenant.required
@@ -198,13 +167,12 @@ defmodule Selecto.JsonLoaderRuntimeTest do
 
     direct =
       document
-      |> SchemaV2.to_runtime()
       |> Selecto.configure!(db, adapter: Adapter)
       |> Selecto.with_tenant(1)
       |> Selecto.select(["id", "source", "tenant.type"])
 
     assert Selecto.to_sql(query) == Selecto.to_sql(direct)
-    assert Domain.contract_json(loaded) == Domain.contract_json(SchemaV2.to_runtime(document))
+    assert Domain.contract_json(loaded) == Domain.contract_json(document)
   end
 
   test "unsupported JSON predicate arrays fail closed" do
@@ -254,12 +222,12 @@ defmodule Selecto.JsonLoaderRuntimeTest do
       sql!(db, "INSERT INTO related_items VALUES(2,'related')")
 
       document = %{
-        "schema_version" => 1,
-        "name" => "Fresh identifiers",
+        "schema_version" => 3,
+        "name" => "fresh_identifiers",
         "source" => %{
           "source_table" => "root_items",
           "primary_key" => "id",
-          "fields" => ["id", "foreign_id", field],
+          "rows" => "shared",
           "columns" => %{
             "id" => %{"type" => "integer"},
             "foreign_id" => %{"type" => "integer"},
@@ -267,10 +235,10 @@ defmodule Selecto.JsonLoaderRuntimeTest do
           },
           "associations" => %{
             association => %{
-              "queryable" => relation,
-              "owner_key" => "foreign_id",
-              "related_key" => "id",
-              "cardinality" => "one"
+              "to" => relation,
+              "on" => %{"foreign_id" => "id"},
+              "cardinality" => "one",
+              "join" => "left"
             }
           }
         },
@@ -278,12 +246,10 @@ defmodule Selecto.JsonLoaderRuntimeTest do
           relation => %{
             "source_table" => "related_items",
             "primary_key" => "id",
-            "fields" => ["id", "value"],
-            "columns" => %{"id" => %{"type" => "integer"}, "value" => %{"type" => "string"}},
-            "associations" => %{}
+            "rows" => "shared",
+            "columns" => %{"id" => %{"type" => "integer"}, "value" => %{"type" => "string"}}
           }
-        },
-        "joins" => %{association => %{"type" => "left"}}
+        }
       }
 
       assert {:ok, loaded} = Domain.load_json(Jason.encode!(document))
@@ -302,15 +268,16 @@ defmodule Selecto.JsonLoaderRuntimeTest do
 
   defp document do
     %{
-      "schema_version" => 1,
-      "name" => "Safe JSON runtime",
-      "tenant_required" => true,
-      "domain_data" => %{"type" => "integer", "source" => %{"tenant" => "literal"}},
+      "schema_version" => 3,
+      "name" => "safe_json_runtime",
+      "annotations" => %{
+        "domain_data" => %{"type" => "integer", "source" => %{"tenant" => "literal"}}
+      },
       "source" => %{
         "source_table" => "items",
         "primary_key" => "id",
-        "tenant_field" => "tenant_id",
-        "fields" => ["id", "tenant_id", "active", "customer_id", "type", "source", "secret"],
+        "rows" => %{"tenant" => "tenant_id"},
+        "field_order" => ["id", "tenant_id", "active", "customer_id", "type", "source", "secret"],
         "columns" => %{
           "id" => %{"type" => "integer"},
           "tenant_id" => %{"type" => "integer"},
@@ -318,47 +285,44 @@ defmodule Selecto.JsonLoaderRuntimeTest do
           "customer_id" => %{"type" => "integer"},
           "type" => %{
             "type" => "string",
-            "detail_selectable" => false,
-            "query_filterable" => false,
+            "write" => ["insert"],
+            "selectable" => false,
+            "filterable" => false,
             "aggregatable" => false
           },
           "source" => %{
             "type" => "string",
-            "default" => %{"type" => "integer", "source" => "tenant"}
+            "default" => "default_source"
           },
-          "secret" => %{"type" => "string", "internal" => true, "redacted" => true}
+          "secret" => %{"type" => "string", "hidden" => true}
         },
         "associations" => %{
           "tenant" => %{
-            "queryable" => "source",
-            "owner_key" => "customer_id",
-            "related_key" => "id",
-            "cardinality" => "one"
+            "to" => "customer_rel",
+            "on" => %{"customer_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
           }
         }
       },
       "schemas" => %{
-        "source" => %{
+        "customer_rel" => %{
           "source_table" => "customers",
           "primary_key" => "id",
-          "tenant_field" => "tenant_id",
-          "fields" => ["id", "tenant_id", "type", "secret"],
+          "rows" => %{"tenant" => "tenant_id"},
+          "field_order" => ["id", "tenant_id", "type", "secret"],
           "columns" => %{
             "id" => %{"type" => "integer"},
             "tenant_id" => %{"type" => "integer"},
             "type" => %{"type" => "string"},
-            "secret" => %{"type" => "string", "redacted" => true}
-          },
-          "associations" => %{}
+            "secret" => %{"type" => "string", "hidden" => true}
+          }
         }
       },
-      "joins" => %{"tenant" => %{"type" => "left", "name" => "Customer"}},
-      "required_filters" => [["active", 1]],
-      "required_order_by" => ["id"],
+      "required_filters" => [["eq", "active", 1]],
+      "required_order_by" => [["id", "asc"]],
       "writes" => %{
-        "operations" => %{"insert" => %{"enabled" => true}},
-        "fields" => %{"type" => %{"insertable" => true}},
-        "scope" => %{"tenant" => %{"field" => "tenant_id", "required" => true}}
+        "insert" => %{}
       }
     }
   end

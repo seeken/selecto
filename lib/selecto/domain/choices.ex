@@ -283,7 +283,7 @@ defmodule Selecto.Domain.Choices do
   end
 
   defp normalized_domain(domain) when is_map(domain) do
-    case Selecto.Domain.validate(domain) do
+    case Selecto.Domain.validate_runtime(domain) do
       {:ok, normalized, _diagnostics} ->
         {:ok, normalized}
 

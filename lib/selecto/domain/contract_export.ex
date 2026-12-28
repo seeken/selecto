@@ -7,8 +7,8 @@ defmodule Selecto.Domain.ContractExport do
 
   alias Selecto.Domain
   alias Selecto.Domain.Diagnostics
-  alias Selecto.Domain.JsonV1
   alias Selecto.Domain.SharedTables
+  alias Selecto.Domain.V3.JSONSchema
 
   @column_flags ~w(hidden internal redacted nullable selectable filterable sortable groupable
                    detail_selectable query_filterable aggregatable)
@@ -19,20 +19,49 @@ defmodule Selecto.Domain.ContractExport do
   @editor_field_flags ~w(required nullable readonly)
 
   @spec contract_keys() :: %{atom() => [String.t()]}
-  def contract_keys, do: JsonV1.tables()
+  def contract_keys do
+    schema = JSONSchema.schema("domain.v3.schema.json") || %{}
+    defs = Map.get(schema, "$defs", %{})
+    top = schema |> Map.get("properties", %{}) |> Map.keys() |> Enum.sort()
+    table = defs |> get_in(["table", "properties"]) |> sorted_keys()
+    assoc = defs |> get_in(["association", "properties"]) |> sorted_keys()
+    through = defs |> get_in(["through", "properties"]) |> sorted_keys()
+
+    join_types =
+      defs |> get_in(["association", "properties", "join", "enum"]) || ~w(left inner right full)
+
+    %{
+      top_level: top,
+      source: table,
+      relation: table,
+      association: assoc,
+      join: assoc,
+      through: through,
+      join_types: join_types
+    }
+  end
+
+  defp sorted_keys(map) when is_map(map), do: map |> Map.keys() |> Enum.sort()
+  defp sorted_keys(_), do: []
 
   @spec contract_json(map()) :: {:ok, map()} | {:error, Diagnostics.t()}
+  def contract_json(%Selecto{domain: %{v3_document: v3}}) when is_map(v3),
+    do: contract_json(v3)
+
   def contract_json(%Selecto{domain: domain, config: config}) when is_map(domain),
     do: domain |> SharedTables.put_word(config[:shared_words] || []) |> contract_json()
+
+  def contract_json(%{v3_document: v3}) when is_map(v3),
+    do: contract_json(v3)
 
   def contract_json(domain) when is_map(domain) and not is_struct(domain) do
     domain = Map.delete(domain, :shared_schemas)
 
     with :ok <- unambiguous(domain, []),
          {:ok, authored} <- json(domain),
-         {:ok, normalized, _diagnostics} <- Domain.validate(flags(authored)),
+         {:ok, normalized, _diagnostics} <- Domain.validate(authored),
          {:ok, canonical} <- json(normalized.domain) do
-      {:ok, flags(canonical)}
+      {:ok, canonical}
     end
   end
 

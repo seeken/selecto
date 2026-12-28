@@ -29,8 +29,10 @@ defmodule Selecto.Domain.V3.Check do
   @doc "Reports whether a map declares `schema_version` 3."
   @spec version_3?(term()) :: boolean()
   def version_3?(doc) when is_map(doc) and not is_struct(doc) do
-    version = Map.get(doc, "schema_version", Map.get(doc, :schema_version))
-    Decode.json_number?(version) and Decode.exact_rat(version) == {3, 1}
+    case Map.fetch(doc, "schema_version") do
+      {:ok, version} -> Decode.json_number?(version) and Decode.exact_rat(version) == {3, 1}
+      :error -> false
+    end
   end
 
   def version_3?(_), do: false

@@ -29,43 +29,61 @@ defmodule Selecto.AssociationCatchupTest do
       assert {:ok, _} = SelectoDBSQLite.Adapter.execute(conn, sql, [], [])
     end
 
-    int = %{type: :integer}
+    int = %{"type" => "integer"}
 
     aggregate = %{
-      type: :integer,
-      computed: %{
-        kind: :association_aggregate,
-        association: "lines",
-        function: "sum",
-        field: "amount",
-        default: 0,
-        through_owner_keys: ["primary_owner", "alternate_owner"],
-        through_exclude_owner_field: "line_id"
+      "type" => "integer",
+      "computed" => %{
+        "kind" => "association_aggregate",
+        "association" => "lines",
+        "function" => "sum",
+        "field" => "amount",
+        "default" => 0,
+        "through_owner_keys" => ["primary_owner", "alternate_owner"],
+        "through_exclude_owner_field" => "line_id"
       }
     }
 
     edge = %{
-      queryable: :lines,
-      owner_key: :id,
-      related_key: :id,
-      cardinality: :many,
-      through: %{table: "memberships", owner_key: :primary_owner, related_key: :line_id}
+      "to" => "lines",
+      "cardinality" => "many",
+      "join" => "left",
+      "through" => %{
+        "schema" => "memberships",
+        "from" => %{"id" => "primary_owner"},
+        "to" => %{"line_id" => "id"}
+      }
     }
 
     domain = %{
-      name: "Owners",
-      source: relation("owners", %{id: int, total: aggregate}, %{lines: edge}),
-      schemas: %{
-        lines: relation("lines", %{id: int, amount: int}),
-        memberships:
-          relation("memberships", %{
-            id: int,
-            line_id: int,
-            primary_owner: int,
-            alternate_owner: int
-          })
+      "schema_version" => 3,
+      "name" => "owners",
+      "source" => %{
+        "source_table" => "owners",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => int, "total" => aggregate},
+        "associations" => %{"lines" => edge}
       },
-      joins: %{lines: %{type: :left}}
+      "schemas" => %{
+        "lines" => %{
+          "source_table" => "lines",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{"id" => int, "amount" => int}
+        },
+        "memberships" => %{
+          "source_table" => "memberships",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => int,
+            "line_id" => int,
+            "primary_owner" => int,
+            "alternate_owner" => int
+          }
+        }
+      }
     }
 
     assert {:ok, _, _} = Selecto.Domain.validate(domain)

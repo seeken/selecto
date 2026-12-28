@@ -1006,10 +1006,11 @@ defmodule Selecto.Domain.Projector do
   def import_contract(normalized) do
     imports = Map.get(normalized, :imports, %{})
     writes = Map.get(normalized, :writes, %{})
+    source = Map.get(normalized, :source, %{})
     actions = Map.get(normalized, :actions, %{})
 
     fields =
-      import_fields(imports, writes)
+      import_fields(imports, writes, source)
 
     import_actions =
       import_actions(imports, actions)
@@ -1091,16 +1092,19 @@ defmodule Selecto.Domain.Projector do
       MapHelpers.has_key_variant?(member, :recursive_query)
   end
 
-  defp import_fields(imports, writes) do
+  defp import_fields(imports, writes, source) do
+    source_columns = MapHelpers.map_value(source, :columns) || %{}
+
     imports
     |> MapHelpers.map_value(:fields)
     |> case do
       value when is_map(value) ->
         Enum.into(value, %{}, fn {field, spec} ->
           write = fetch_registry_entry(MapHelpers.map_value(writes, :fields), field)
+          column = fetch_registry_entry(source_columns, field)
 
           write_on =
-            import_write_operations(write)
+            import_write_operations(write, column)
 
           projected =
             spec
@@ -1165,11 +1169,32 @@ defmodule Selecto.Domain.Projector do
     end
   end
 
-  defp import_write_operations(write) do
-    [
-      if(MapHelpers.map_value(write, :insertable) == true, do: :insert),
-      if(MapHelpers.map_value(write, :updatable) == true, do: :update)
-    ]
-    |> Enum.reject(&is_nil/1)
+  defp import_write_operations(write, column) when is_map(write) do
+    ops =
+      [
+        if(MapHelpers.map_value(write, :insertable) == true, do: :insert),
+        if(MapHelpers.map_value(write, :updatable) == true, do: :update)
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    if ops == [], do: v3_column_write_operations(column), else: ops
   end
+
+  defp import_write_operations(_write, column), do: v3_column_write_operations(column)
+
+  defp v3_column_write_operations(column) when is_map(column) do
+    case MapHelpers.map_value(column, :write) do
+      list when is_list(list) ->
+        [
+          if("insert" in list or :insert in list, do: :insert),
+          if("update" in list or :update in list or "fill" in list or :fill in list, do: :update)
+        ]
+        |> Enum.reject(&is_nil/1)
+
+      _ ->
+        []
+    end
+  end
+
+  defp v3_column_write_operations(_column), do: []
 end

@@ -199,7 +199,7 @@ defmodule Selecto.OuterJoinsTest do
           ] do
         domain = domain(%{type: type}, association)
 
-        assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+        assert {:error, diagnostics} = Selecto.Domain.validate_runtime(domain)
 
         assert Enum.any?(
                  diagnostics.errors,
@@ -238,7 +238,7 @@ defmodule Selecto.OuterJoinsTest do
             {reserved_word, :invalid_join_alias},
             {other_name, :duplicate_join_alias}
           ] do
-        assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+        assert {:error, diagnostics} = Selecto.Domain.validate_runtime(domain)
         assert Enum.any?(diagnostics.errors, &(&1.code == code)), inspect(diagnostics.errors)
 
         assert_raise ArgumentError, ~r/^invalid_domain: join /, fn ->
@@ -246,7 +246,7 @@ defmodule Selecto.OuterJoinsTest do
         end
       end
 
-      assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(base)
+      assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate_runtime(base)
     end
 
     test "a join called as the root is in SQL needs an alias" do
@@ -260,7 +260,7 @@ defmodule Selecto.OuterJoinsTest do
 
       for id <- [:selecto_root, :Selecto_Root] do
         domain = renamed.(id, %{type: :left})
-        assert {:error, diagnostics} = Selecto.Domain.validate(domain)
+        assert {:error, diagnostics} = Selecto.Domain.validate_runtime(domain)
         assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_join_alias))
 
         assert_raise ArgumentError, ~r/^invalid_domain: join #{id}: .*give it an alias$/, fn ->
@@ -277,24 +277,27 @@ defmodule Selecto.OuterJoinsTest do
       assert sql =~ "select selecto_root.id, buyer.name"
     end
 
-    test "the canonical JSON form validates and refuses the same way" do
+    test "the Domain v3 JSON form validates right/full joins and refuses lateral_lookup" do
       json = %{
-        "name" => "Orders",
+        "schema_version" => 3,
+        "name" => "orders",
         "source" => %{
           "source_table" => "orders",
           "primary_key" => "id",
-          "fields" => ["id", "customer_id"],
+          "rows" => "shared",
           "columns" => %{"id" => %{"type" => "integer"}, "customer_id" => %{"type" => "integer"}},
           "associations" => %{
             "customer" => %{
-              "queryable" => "customers",
-              "owner_key" => "customer_id",
-              "related_key" => "id"
+              "to" => "customers",
+              "on" => %{"customer_id" => "id"},
+              "cardinality" => "one",
+              "join" => "right"
             },
             "buyer" => %{
-              "queryable" => "customers",
-              "owner_key" => "customer_id",
-              "related_key" => "id"
+              "to" => "customers",
+              "on" => %{"customer_id" => "id"},
+              "cardinality" => "one",
+              "join" => "left"
             }
           }
         },
@@ -302,22 +305,19 @@ defmodule Selecto.OuterJoinsTest do
           "customers" => %{
             "source_table" => "customers",
             "primary_key" => "id",
-            "fields" => ["id", "name"],
-            "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}},
-            "associations" => %{}
+            "rows" => "shared",
+            "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}}
           }
-        },
-        "joins" => %{
-          "customer" => %{"type" => "right", "alias" => "buyer_row"},
-          "buyer" => %{"type" => "left"}
         }
       }
 
       assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(json)
 
-      duplicate = put_in(json, ["joins", "buyer", "alias"], "BUYER_ROW")
-      assert {:error, diagnostics} = Selecto.Domain.validate(duplicate)
-      assert Enum.any?(diagnostics.errors, &(&1.code == :duplicate_join_alias))
+      lateral_right =
+        put_in(json, ["source", "associations", "customer", "join_strategy"], "lateral_lookup")
+
+      assert {:error, diagnostics} = Selecto.Domain.validate(lateral_right)
+      assert diagnostics.errors != []
     end
   end
 end

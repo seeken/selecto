@@ -5,7 +5,7 @@ defmodule SelectoUpdato.SharedTableTest do
   """
   use ExUnit.Case, async: true
 
-  alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.V3.Decode
 
   defmodule Overlay do
     use Selecto.Config.OverlayDSL
@@ -58,26 +58,36 @@ defmodule SelectoUpdato.SharedTableTest do
     end
   end
 
-  test "it is in the contracts, the fingerprint and both schema versions" do
+  test "it is in the contracts, the fingerprint and Domain v3" do
     {:ok, contract, _warnings} = SelectoUpdato.domain_contract(shared())
     assert inspect(contract, limit: :infinity) =~ "shared: true"
 
-    {:ok, document} = Selecto.Domain.contract_json(shared())
-    assert document["writes"]["scope"] == %{"shared" => true}
+    v3 = %{
+      "schema_version" => 3,
+      "name" => "countries",
+      "source" => %{
+        "source_table" => "countries",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "name" => %{"type" => "string", "write" => ["insert", "update"]},
+          "org" => %{"type" => "integer"}
+        }
+      },
+      "writes" => %{"insert" => %{}, "update" => %{}}
+    }
+
+    assert {:ok, document} = Selecto.Domain.contract_json(v3)
+    assert document["source"]["rows"] == "shared"
     assert {:ok, loaded} = document |> Jason.encode!() |> Selecto.Domain.load_json()
     assert compiled(loaded) == {:ok, true}
 
-    {:ok, %{document: second}} = SchemaV2.migrate(Map.put(document, "schema_version", 1))
-    assert SchemaV2.validate(second) == []
-    assert SchemaV2.to_version_1(second)["writes"]["scope"] == %{"shared" => true}
-    assert {:ok, loaded} = second |> Jason.encode!() |> Selecto.Domain.load_json()
-    assert compiled(loaded) == {:ok, true}
+    tenant = put_in(v3, ["source", "rows"], %{"tenant" => "org"})
+    refute Decode.fingerprint(v3) == Decode.fingerprint(tenant)
 
-    {_mark, plain} = pop_in(second, ["writes", "scope", "shared"])
-    refute SchemaV2.fingerprint(second) == SchemaV2.fingerprint(plain)
-
-    tenant = Map.put(second, "tenant", %{"field" => "org"})
-    assert {:error, _diagnostics} = tenant |> Jason.encode!() |> Selecto.Domain.load_json()
+    undeclared = update_in(v3, ["source"], &Map.delete(&1, "rows"))
+    assert {:error, _error} = undeclared |> Jason.encode!() |> Selecto.Domain.load_json()
   end
 
   test "the overlay DSL states it and the fields that a row may leave" do

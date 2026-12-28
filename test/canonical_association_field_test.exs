@@ -3,7 +3,6 @@ defmodule Selecto.CanonicalAssociationFieldTest do
 
   defp domain(association) do
     %{
-      schema_version: 1,
       name: "Orders",
       source: %{
         source_table: "orders",
@@ -27,6 +26,35 @@ defmodule Selecto.CanonicalAssociationFieldTest do
     }
   end
 
+  defp v3_domain do
+    %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}, "person_id" => %{"type" => "integer"}},
+        "associations" => %{
+          "person" => %{
+            "to" => "person",
+            "on" => %{"person_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          }
+        }
+      },
+      "schemas" => %{
+        "person" => %{
+          "source_table" => "people",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}}
+        }
+      }
+    }
+  end
+
   defp sql(domain) do
     {sql, _aliases, _params} =
       domain
@@ -38,7 +66,7 @@ defmodule Selecto.CanonicalAssociationFieldTest do
   end
 
   test "a canonical association without field validates and queries through its key" do
-    domain = domain(%{queryable: :person, owner_key: :person_id, related_key: :id})
+    domain = v3_domain()
 
     assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(domain)
     assert sql(domain) =~ "left join people"

@@ -39,17 +39,24 @@ defmodule Selecto.CoreCleanupFixesTest do
     }
   end
 
-  test "composition invokes the supplied normalizer for final composed domain" do
-    fun = fn domain ->
-      send(self(), {:normalized, domain})
-      {:ok, %{domain: domain}, %{errors: [], warnings: []}}
-    end
+  test "composition applies Domain v3 overlays and refuses non-v3 maps" do
+    base = %{
+      "schema_version" => 3,
+      "name" => "owners",
+      "label" => "Base",
+      "source" => %{
+        "source_table" => "owners",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}}
+      }
+    }
 
-    assert {:ok, %{domain: %{name: "Composed"}}, _} =
-             Compose.compose(%{name: "Base"}, [%{name: "Composed"}], fun)
+    assert {:ok, %{schema_version: 3, domain: %{"label" => "Composed"}}, _} =
+             Compose.compose(base, [%{"label" => "Composed"}])
 
-    assert_receive {:normalized, %{name: "Base"}}
-    assert_receive {:normalized, %{name: "Composed"}}
+    assert {:error, %{errors: [%{code: :invalid_schema_version}]}} =
+             Compose.compose(%{name: "Base"}, [%{name: "Composed"}])
   end
 
   test "computed owner compilation configures and validates once per compile context" do

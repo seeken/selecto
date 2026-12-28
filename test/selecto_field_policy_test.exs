@@ -66,39 +66,46 @@ defmodule Selecto.FieldPolicyTest do
 
   defp domain do
     %{
-      schema_version: 1,
-      name: :orders,
-      source: %{
-        source_table: "orders",
-        primary_key: :id,
-        fields: [:id, :status, :amount, :secret, :customer_id],
-        columns: %{
-          id: %{type: :integer, label: "Order ID"},
-          status: %{type: :string},
-          amount: %{type: :decimal},
-          secret: %{type: :string, internal: true},
-          customer_id: %{type: :integer}
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer", "label" => "Order ID"},
+          "status" => %{
+            "type" => "string",
+            "write" => ["insert", "update"],
+            "required" => true
+          },
+          "amount" => %{"type" => "decimal", "write" => ["insert", "update"]},
+          "secret" => %{"type" => "string", "hidden" => true},
+          "customer_id" => %{"type" => "integer"}
         },
-        associations: %{
-          customer: %{queryable: :customers, owner_key: :customer_id, related_key: :id}
+        "associations" => %{
+          "customer" => %{
+            "to" => "customers",
+            "on" => %{"customer_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          }
         }
       },
-      schemas: %{
-        customers: %{
-          source_table: "customers",
-          primary_key: :id,
-          fields: [:id, :name],
-          columns: %{id: %{type: :integer}, name: %{type: :string, label: "Customer"}},
-          associations: %{}
+      "schemas" => %{
+        "customers" => %{
+          "source_table" => "customers",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "name" => %{"type" => "string", "label" => "Customer"}
+          }
         }
       },
-      joins: %{customer: %{type: :left}},
-      writes: %{
-        operations: %{insert: %{enabled: true}, update: %{enabled: true}},
-        fields: %{
-          status: %{insertable: true, updatable: true, required: true},
-          amount: %{insertable: true, updatable: true}
-        }
+      "writes" => %{
+        "insert" => %{},
+        "update" => %{}
       }
     }
   end

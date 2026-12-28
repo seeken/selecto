@@ -91,7 +91,12 @@ defmodule Selecto.WriteReferenceConditionsTest do
   end
 
   test "the governed entry point answers the same" do
-    engine = Selecto.configure!(Cases.notes("choice"), {self(), %{}}, adapter: OtherAdapter)
+    engine =
+      Selecto.configure!(
+        strip_schema_version(Cases.notes("choice")),
+        {self(), %{}},
+        adapter: OtherAdapter
+      )
 
     assert {:error, %{type: :write_capability_missing}} =
              %{"parent_type" => "vendor"}
@@ -104,6 +109,7 @@ defmodule Selecto.WriteReferenceConditionsTest do
   test "an upsert needs the check for the row that it may update" do
     upsert = fn values ->
       Cases.notes("choice")
+      |> strip_schema_version()
       |> SelectoUpdato.new()
       |> SelectoUpdato.upsert(Map.put(values, "tenant_id", 7))
       |> SelectoUpdato.conflict_target([:tenant_id, :id])
@@ -236,6 +242,7 @@ defmodule Selecto.WriteReferenceConditionsTest do
 
   defp insert(values) do
     Cases.notes("choice_fk_customers")
+    |> strip_schema_version()
     |> SelectoUpdato.new()
     |> SelectoUpdato.insert(Map.merge(%{"id" => 100, "tenant_id" => 7}, values))
   end
@@ -247,6 +254,7 @@ defmodule Selecto.WriteReferenceConditionsTest do
 
   defp update(values, domain \\ "choice") do
     Cases.notes(domain)
+    |> strip_schema_version()
     |> SelectoUpdato.new()
     |> SelectoUpdato.update(values)
     |> SelectoUpdato.filter({"id", 10})
@@ -263,6 +271,7 @@ defmodule Selecto.WriteReferenceConditionsTest do
     assert {:ok, %Graph{} = graph, _context} =
              Cases.all()["domains"]["choice"]["customers"]
              |> Cases.domain("graph", false)
+             |> strip_schema_version()
              |> SelectoUpdato.new()
              |> SelectoUpdato.update(%{"name" => "x", "notes" => notes})
              |> SelectoUpdato.filter({"id", 1})
@@ -270,4 +279,13 @@ defmodule Selecto.WriteReferenceConditionsTest do
 
     graph
   end
+
+  defp strip_schema_version(map) when is_map(map) and not is_struct(map) do
+    map
+    |> Map.drop(["schema_version", :schema_version])
+    |> Map.new(fn {k, v} -> {k, strip_schema_version(v)} end)
+  end
+
+  defp strip_schema_version(list) when is_list(list), do: Enum.map(list, &strip_schema_version/1)
+  defp strip_schema_version(other), do: other
 end

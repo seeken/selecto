@@ -138,14 +138,13 @@ defmodule Selecto.PathAliasesTest do
       assert Domain.path_aliases(domain) == %{@alias => @path}
     end
 
-    for %{"name" => name, "reason" => reason, "set" => set} <- @cases["refused"] do
+    for %{"name" => name, "code" => code, "set" => set} <- @cases["refused"] do
       @set set
-      @reason String.to_atom(reason)
+      @code code
 
       test "#{name}" do
-        assert @reason in Enum.map(Selecto.PathAliases.errors(contract(@set)), & &1.reason)
         assert {:error, diagnostics} = Domain.validate_json(contract(@set))
-        assert @reason in Enum.map(diagnostics.errors, &Map.get(&1, :reason))
+        assert @code in Enum.map(diagnostics.errors, & &1.code)
 
         assert {:error, %{code: :invalid_domain}} =
                  Domain.load_json(Jason.encode!(contract(@set)))
@@ -154,8 +153,9 @@ defmodule Selecto.PathAliasesTest do
 
     for %{"name" => name, "set" => set} <- @cases["accepted"] do
       @set set
+
       test "but not #{name}" do
-        assert Selecto.PathAliases.errors(contract(@set)) == []
+        assert {:ok, _normalized, _diagnostics} = Domain.validate_json(contract(@set))
         assert {:ok, _domain} = Domain.load_json(Jason.encode!(contract(@set)))
       end
     end
@@ -542,7 +542,7 @@ defmodule Selecto.PathAliasesTest do
              )
 
       assert {:ok, _composed, _diagnostics} =
-               Domain.compose(domain(), [%{path_aliases: %{boss: @path}}])
+               Domain.compose(contract(), [%{"path_aliases" => %{"boss" => @path}}])
     end
   end
 end

@@ -4,7 +4,6 @@ defmodule Selecto.Domain.Check.Document do
   # document, also for a domain written in Elixir. One that is a document stays as it is.
 
   alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Domain.SchemaV2
 
   @doc false
   @spec build(term()) :: map()
@@ -13,8 +12,7 @@ defmodule Selecto.Domain.Check.Document do
     plain = plain(domain)
 
     plain
-    # In Elixir, `schema_version: 2` does not say that it is a version 2 document.
-    |> then(&if(SchemaV2.document?(domain), do: &1, else: Map.delete(&1, "schema_version")))
+    |> Map.delete("schema_version")
     |> Map.merge(%{
       "source" => relation(plain["source"]),
       "schemas" => registry(plain["schemas"], &relation/1),

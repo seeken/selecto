@@ -4,22 +4,21 @@ defmodule Selecto.SubselectJsonDomainTest do
   # JSON-loaded domains key their schemas by string. The "schema.field" string
   # form must find them even when the schema name is also an existing atom.
   @domain_json Jason.encode!(%{
-                 "schema_version" => 1,
-                 "name" => "Orders",
+                 "schema_version" => 3,
+                 "name" => "orders",
                  "source" => %{
                    "source_table" => "orders",
                    "primary_key" => "id",
-                   "fields" => ["id", "total"],
+                   "rows" => "shared",
                    "columns" => %{
                      "id" => %{"type" => "integer"},
                      "total" => %{"type" => "decimal"}
                    },
                    "associations" => %{
                      "lines" => %{
-                       "queryable" => "lines",
-                       "field" => "lines",
-                       "owner_key" => "id",
-                       "related_key" => "order_id",
+                       "to" => "lines",
+                       "on" => %{"id" => "order_id"},
+                       "join" => "left",
                        "cardinality" => "many"
                      }
                    }
@@ -28,17 +27,15 @@ defmodule Selecto.SubselectJsonDomainTest do
                    "lines" => %{
                      "source_table" => "order_lines",
                      "primary_key" => "id",
-                     "fields" => ["id", "order_id", "sku", "quantity"],
+                     "rows" => "shared",
                      "columns" => %{
                        "id" => %{"type" => "integer"},
                        "order_id" => %{"type" => "integer"},
                        "sku" => %{"type" => "string"},
                        "quantity" => %{"type" => "integer"}
-                     },
-                     "associations" => %{}
+                     }
                    }
-                 },
-                 "joins" => %{"lines" => %{"type" => "left"}}
+                 }
                })
 
   setup do

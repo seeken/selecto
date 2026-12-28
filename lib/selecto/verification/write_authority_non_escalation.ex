@@ -95,7 +95,7 @@ defmodule Selecto.Verification.WriteAuthorityNonEscalation do
   defp normalize(_state), do: :disabled
 
   defp validate(%{phase: :normalized} = state) do
-    {:next, %{state | phase: :validated, validation: Domain.validate(state.authored)},
+    {:next, %{state | phase: :validated, validation: Domain.validate_runtime(state.authored)},
      %{phase: :validated}}
   end
 

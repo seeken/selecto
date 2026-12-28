@@ -74,11 +74,34 @@ defmodule Selecto.RedactedColumnTest do
     for field <- ~w(label shown maker.name), do: assert(field in columns, field)
     for field <- ~w(secret token maker.code), do: refute(field in columns, field)
 
-    # The authored domain, and so its contract, keeps the flag.
+    # The authored domain keeps the flag; Domain v3 exports hidden columns via contract_json/1.
     assert selecto.domain.source.columns.token.redacted == true
-    assert {:ok, contract} = Domain.contract_json(selecto)
-    assert contract["source"]["columns"]["token"]["redacted"] == true
-    assert contract["source"]["redact_fields"] == ["secret"]
+
+    v3 = %{
+      "schema_version" => 3,
+      "name" => "redaction",
+      "source" => %{
+        "source_table" => "redaction_items",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "label" => %{"type" => "string"},
+          "secret" => %{"type" => "string", "hidden" => true},
+          "token" => %{"type" => "string", "hidden" => true}
+        }
+      }
+    }
+
+    v3_selecto = configure(v3)
+    v3_columns = Map.keys(v3_selecto.config.columns) |> Enum.map(&to_string/1)
+    assert "label" in v3_columns
+    refute "secret" in v3_columns
+    refute "token" in v3_columns
+
+    assert {:ok, contract} = Domain.contract_json(v3_selecto)
+    assert contract["source"]["columns"]["token"]["hidden"] == true
+    assert contract["source"]["columns"]["secret"]["hidden"] == true
   end
 
   test "flags follow the portable truth test" do

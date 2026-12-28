@@ -23,7 +23,7 @@ defmodule Selecto.PerlAlignmentTest do
     buckets = [%{label: "later", min: "10"}, %{label: "early", min: "-2", max: "9"}]
     computed = %{kind: :bucket, field: "id", buckets: buckets}
     authored = put_in(domain(), [:source, :columns, :band], %{type: :string, computed: computed})
-    assert {:ok, normalized, _} = Selecto.Domain.validate(authored)
+    assert {:ok, normalized, _} = Selecto.Domain.validate_runtime(authored)
 
     assert normalized.source.columns.band.computed.expression == [
              "case",
@@ -80,13 +80,28 @@ defmodule Selecto.PerlAlignmentTest do
 
   test "bare query library ordering refuses full construction with a stable diagnostic" do
     authored = Map.put(domain(), :query_library, %{orderings: %{bare: %{order_by: ["id"]}}})
-    # Metadata retains its existing admission; executable construction is stricter.
-    assert {:ok, _, _} = Selecto.Domain.validate(authored)
+    # Runtime metadata retains its existing admission; executable construction is stricter.
+    assert {:ok, _, _} = Selecto.Domain.validate_runtime(authored)
     assert {:error, errors} = Selecto.DomainValidator.validate_domain(authored)
     assert Enum.any?(errors, &(&1.code == :invalid_query_library))
 
     assert_raise Selecto.Error, fn ->
       Selecto.configure!(authored, :compile_only)
     end
+
+    # Domain v3 rejects bare ordering entries upfront at Domain.validate/1.
+    v3_bare = %{
+      "schema_version" => 3,
+      "name" => "alignment",
+      "source" => %{
+        "source_table" => "records",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}}
+      },
+      "query_library" => %{"orderings" => %{"bare" => %{"order_by" => ["id"]}}}
+    }
+
+    assert {:error, _} = Selecto.Domain.validate(v3_bare)
   end
 end

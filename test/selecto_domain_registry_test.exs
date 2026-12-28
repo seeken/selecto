@@ -2,6 +2,7 @@ defmodule Selecto.DomainRegistryTest do
   use ExUnit.Case, async: true
 
   alias Selecto.Domain.{Ref, Registry, RegistryError}
+  alias Selecto.Domain.V3.Decode
 
   defmodule OrdersRegistry do
     @behaviour Registry
@@ -21,7 +22,7 @@ defmodule Selecto.DomainRegistryTest do
   defmodule GeneratedDomain do
     use Registry, id: "generated"
 
-    def domain, do: Selecto.DomainRegistryTest.domain("Generated")
+    def domain, do: Selecto.DomainRegistryTest.domain("generated")
   end
 
   defmodule BareMapRegistry do
@@ -33,55 +34,52 @@ defmodule Selecto.DomainRegistryTest do
   defmodule InvalidDomainRegistry do
     @behaviour Registry
     @impl true
-    def fetch(_id, _context), do: {:ok, %{name: "Invalid"}}
+    def fetch(_id, _context), do: {:ok, %{"schema_version" => 3, "name" => "invalid"}}
   end
 
-  defmodule AliasedJoinRegistry do
-    use Registry, id: "aliased_join"
+  defmodule AssociatedDomainRegistry do
+    use Registry, id: "associated_orders"
 
     def domain do
-      Selecto.DomainRegistryTest.domain()
-      |> put_in([:source, :fields], [:id, :customer_id])
-      |> put_in([:source, :columns], %{
-        id: %{type: :integer},
-        customer_id: %{type: :integer}
+      Selecto.DomainRegistryTest.domain("associated_orders")
+      |> put_in(["source", "columns"], %{
+        "id" => %{"type" => "integer"},
+        "customer_id" => %{"type" => "integer"}
       })
-      |> put_in([:source, :associations], %{
-        customer: %{
-          queryable: :customers,
-          field: :customer,
-          owner_key: :customer_id,
-          related_key: :id
+      |> put_in(["source", "associations"], %{
+        "customer" => %{
+          "to" => "customers",
+          "on" => %{"customer_id" => "id"},
+          "join" => "left",
+          "cardinality" => "one"
         }
       })
-      |> Map.put(:schemas, %{
-        customers: %{
-          source_table: "customers",
-          primary_key: :id,
-          fields: [:id, :name],
-          columns: %{id: %{type: :integer}, name: %{type: :string}},
-          associations: %{}
+      |> Map.put("schemas", %{
+        "customers" => %{
+          "source_table" => "customers",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{"id" => %{"type" => "integer"}, "name" => %{"type" => "string"}}
         }
       })
-      |> Map.put(:joins, %{customer: %{type: :star_dimension, display_field: :name}})
-      |> Map.put(:default_selected, [:id, "customer.name", "customer_display"])
+      |> Map.put("default_selected", ["id", "customer.name"])
     end
   end
 
   test "resolves a named domain with validated provenance" do
     assert {:ok, domain, %Ref{} = ref} = Registry.resolve(OrdersRegistry, "orders")
-    assert domain.name == "Orders"
+    assert domain.name == "orders"
     assert ref.id == "orders"
     assert ref.registry == OrdersRegistry
     assert ref.version == "1.0.0"
-    assert ref.fingerprint == "sha256:orders"
+    assert ref.fingerprint == Decode.fingerprint(domain())
     assert ref.metadata == %{source: :test_registry}
   end
 
   test "generated single-domain registries accept atom/string identity without creating atoms" do
     assert GeneratedDomain.domain_id() == "generated"
     assert %Ref{id: "generated", registry: GeneratedDomain} = GeneratedDomain.domain_ref()
-    assert {:ok, %{name: "Generated"}, _ref} = Registry.resolve(GeneratedDomain, :generated)
+    assert {:ok, %{name: "generated"}, _ref} = Registry.resolve(GeneratedDomain, :generated)
   end
 
   test "generated registry ids must be stable atoms or non-empty strings" do
@@ -95,9 +93,11 @@ defmodule Selecto.DomainRegistryTest do
     end
   end
 
-  test "portable validation recognizes runtime join aliases" do
-    assert {:ok, domain, _ref} = Registry.resolve(AliasedJoinRegistry, "aliased_join")
-    assert domain.default_selected == [:id, "customer.name", "customer_display"]
+  test "portable Domain v3 validation resolves associated domains cleanly" do
+    assert {:ok, domain, _ref} =
+             Registry.resolve(AssociatedDomainRegistry, "associated_orders")
+
+    assert domain.default_selected == ["id", "customer.name"]
   end
 
   test "unknown and forbidden domains fail closed" do
@@ -123,7 +123,7 @@ defmodule Selecto.DomainRegistryTest do
         mode: :strict
       )
 
-    assert Selecto.domain(selecto).name == "Orders"
+    assert Selecto.domain(selecto).name == "orders"
     assert %Ref{id: "orders", registry: OrdersRegistry} = Selecto.domain_ref(selecto)
 
     assert_raise ArgumentError, ~r/require validation/, fn ->
@@ -143,21 +143,17 @@ defmodule Selecto.DomainRegistryTest do
     end
   end
 
-  def domain(name \\ "Orders") do
+  def domain(name \\ "orders") do
     %{
-      schema_version: 1,
-      domain_version: "1.0.0",
-      domain_fingerprint: "sha256:orders",
-      name: name,
-      source: %{
-        source_table: "orders",
-        primary_key: :id,
-        fields: [:id],
-        columns: %{id: %{type: :integer}},
-        associations: %{}
-      },
-      schemas: %{},
-      joins: %{}
+      "schema_version" => 3,
+      "domain_version" => "1.0.0",
+      "name" => name,
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}}
+      }
     }
   end
 end

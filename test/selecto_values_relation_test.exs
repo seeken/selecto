@@ -4,7 +4,8 @@ defmodule Selecto.ValuesRelationTest do
   alias Selecto.Domain
 
   test "values-backed schema joins compile a bound CTE in declared field order" do
-    assert {:ok, _, _} = Domain.validate(domain())
+    assert {:ok, _, _} = Domain.validate(v3_domain())
+    assert {:ok, _, _} = Domain.validate_runtime(domain())
 
     selecto =
       domain()
@@ -21,16 +22,26 @@ defmodule Selecto.ValuesRelationTest do
   test "values rows reject missing, unknown, and nonscalar fields" do
     for row <- [%{id: "A"}, %{id: "A", name: "Active", extra: 1}, %{id: "A", name: []}] do
       invalid = put_in(domain(), [:schemas, :status, :values], [row])
-      assert {:error, diagnostics} = Domain.validate(invalid)
+      assert {:error, diagnostics} = Domain.validate_runtime(invalid)
       assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_relation_values_row))
     end
 
+    for row <- [%{"id" => "A", "name" => "Active", "extra" => 1}, %{"id" => "A", "name" => []}] do
+      invalid_v3 = put_in(v3_domain(), ["schemas", "status", "values"], [row])
+      assert {:error, diagnostics} = Domain.validate(invalid_v3)
+      assert diagnostics.errors != []
+    end
+
     invalid = put_in(domain(), [:schemas, :status, :source_table], "statuses")
-    assert {:error, diagnostics} = Domain.validate(invalid)
+    assert {:error, diagnostics} = Domain.validate_runtime(invalid)
     assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_relation_source))
 
+    invalid_v3 = put_in(v3_domain(), ["schemas", "status", "source_table"], "statuses")
+    assert {:error, diagnostics} = Domain.validate(invalid_v3)
+    assert diagnostics.errors != []
+
     invalid = put_in(domain(), [:schemas, :status, :fields], [%{bad: :field}])
-    assert {:error, diagnostics} = Domain.validate(invalid)
+    assert {:error, diagnostics} = Domain.validate_runtime(invalid)
     assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_relation_values))
   end
 
@@ -42,19 +53,19 @@ defmodule Selecto.ValuesRelationTest do
         display_fallback: :dimension_key
       })
 
-    assert {:ok, _, _} = Domain.validate(valid)
+    assert {:ok, _, _} = Domain.validate_runtime(valid)
 
     invalid = put_in(valid, [:schemas, :status, :columns, :name, :type], :integer)
-    assert {:error, diagnostics} = Domain.validate(invalid)
+    assert {:error, diagnostics} = Domain.validate_runtime(invalid)
     assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_display_fallback))
 
     invalid = put_in(valid, [:joins, :status, :type], :left)
-    assert {:error, diagnostics} = Domain.validate(invalid)
+    assert {:error, diagnostics} = Domain.validate_runtime(invalid)
     assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_display_fallback))
   end
 
   test "one-to-one values association publishes labeled owner foreign-key options" do
-    assert {:ok, normalized, _} = Domain.validate(domain())
+    assert {:ok, normalized, _} = Domain.validate_runtime(domain())
 
     assert Domain.values_foreign_keys(domain()) == %{
              "status_id" => %{
@@ -77,8 +88,14 @@ defmodule Selecto.ValuesRelationTest do
     assert owner.options == [%{value: "A", label: "A"}, %{value: "P", label: "P"}]
 
     bad = put_in(domain(), [:schemas, :status, :values, Access.at(0), :id], nil)
-    assert {:error, diagnostics} = Domain.validate(bad)
+    assert {:error, diagnostics} = Domain.validate_runtime(bad)
     assert Enum.any?(diagnostics.errors, &(&1.code == :null_values_foreign_key))
+
+    bad_v3 =
+      put_in(v3_domain(), ["schemas", "status", "values", Access.at(0)], %{"name" => "Active"})
+
+    assert {:error, diagnostics} = Domain.validate(bad_v3)
+    assert Enum.any?(diagnostics.errors, &(&1.code == "derived_key_not_unique"))
   end
 
   test "values-backed lookup executes against an in-memory SQLite table" do
@@ -147,7 +164,6 @@ defmodule Selecto.ValuesRelationTest do
 
   defp domain do
     %{
-      schema_version: 1,
       name: :items,
       source: %{
         source_table: "items",
@@ -174,6 +190,34 @@ defmodule Selecto.ValuesRelationTest do
         }
       },
       joins: %{status: %{type: :left}}
+    }
+  end
+
+  defp v3_domain do
+    %{
+      "schema_version" => 3,
+      "name" => "items",
+      "source" => %{
+        "source_table" => "items",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}, "status_id" => %{"type" => "string"}},
+        "associations" => %{
+          "status" => %{
+            "to" => "status",
+            "on" => %{"status_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          }
+        }
+      },
+      "schemas" => %{
+        "status" => %{
+          "primary_key" => "id",
+          "columns" => %{"id" => %{"type" => "string"}, "name" => %{"type" => "string"}},
+          "values" => [%{"id" => "A", "name" => "Active"}, %{"id" => "P", "name" => "Pending"}]
+        }
+      }
     }
   end
 end

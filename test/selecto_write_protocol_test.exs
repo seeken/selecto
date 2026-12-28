@@ -894,7 +894,7 @@ defmodule Selecto.WriteProtocolTest do
           {:org_id, :unknown_foreign_key_tenant_field}
         ] do
       reference = %{relation: "accounts", field: :id, tenant_field: tenant_field}
-      assert {:error, diagnostics} = Selecto.Domain.validate(with_reference.(reference))
+      assert {:error, diagnostics} = Selecto.Domain.validate_runtime(with_reference.(reference))
 
       assert Enum.any?(
                diagnostics.errors,

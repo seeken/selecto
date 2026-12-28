@@ -1,8 +1,8 @@
 defmodule SelectoTest.ColumnMarkCases do
   @moduledoc false
-  # A `hidden`, `internal` or `redacted` mark in the domain's own `columns` withholds that
-  # path. The domains, the uses and their outcomes are in column_mark_cases.json. The tests
-  # of a package load this file and give a function for each surface that it has.
+  # Domain v3 `hidden: true` columns and `hidden_paths` withhold those paths from
+  # every query surface. The domains, the uses and their outcomes are in
+  # column_mark_cases.json.
   #
   # A surface is `fn document, field -> :open | :not_listed | {:refused, answer} end`.
 
@@ -40,28 +40,27 @@ defmodule SelectoTest.ColumnMarkCases do
   defp expected?("loads", answer, _document, _case, _run), do: answer == :open
   defp expected?("not_listed", answer, _document, _case, _run), do: answer == :not_listed
 
-  # As the same surface answers for the field in `redact_fields`.
-  defp expected?("refused", answer, document, %{"field" => field}, run) do
-    listed = Map.put(document["base"], "redact_fields", [field])
-    match?({:refused, _}, answer) and answer == run.(listed, field)
-  end
+  defp expected?("refused", answer, _document, _case, _run),
+    do: match?({:refused, _}, answer)
 
-  # As it answers for a name that is no field.
   defp expected?("unknown", answer, document, %{"field" => field}, run) do
     match?({:refused, _}, answer) and
       named(answer, field) == named(run.(document["base"], field <> "_x"), field <> "_x")
   end
 
-  defp expected?("invalid_redact_field", answer, document, mark_case, run) do
-    [name] = Map.keys(document["domains"][mark_case["domain"]]["columns"])
-    listed = Map.put(document["base"], "redact_fields", [name])
-    match?({:refused, _}, answer) and answer == run.(listed, nil)
-  end
+  defp expected?("invalid_redact_field", answer, _document, _mark_case, _run),
+    do: match?({:refused, _}, answer)
 
   defp named(answer, field), do: answer |> inspect() |> String.replace(field, "FIELD")
 
   def document(document \\ all(), name),
-    do: Map.merge(document["base"], document["domains"][name])
+    do: deep_merge(document["base"], document["domains"][name])
+
+  defp deep_merge(left, right) when is_map(left) and is_map(right) do
+    Map.merge(left, right, fn _k, v1, v2 -> deep_merge(v1, v2) end)
+  end
+
+  defp deep_merge(_left, right), do: right
 
   @doc "The statements that make the tables with their rows."
   def tables do
@@ -84,7 +83,9 @@ defmodule SelectoTest.ColumnMarkCases do
   end
 
   defp stored(relation) do
-    for name <- relation["fields"],
+    order = relation["field_order"] || relation["fields"] || Map.keys(relation["columns"])
+
+    for name <- order,
         column = relation["columns"][name],
         not is_map_key(column, "computed"),
         do: {name, column["type"]}

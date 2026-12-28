@@ -1,66 +1,159 @@
 defmodule Selecto.SharedTableWriteTest do
   use ExUnit.Case, async: true
 
-  # `tenant_field: false` on a table is enough for a row that refers to it: the reference
-  # need not say it again. Every runtime has these cases.
+  # In Domain v3, `rows: "shared"` declares that all tenants share a table so a
+  # tenant-scoped table may reference it directly; a tenant-scoped reference must
+  # pair the tenant scope (`on_scopes: ["tenant"]`), and an undeclared table does
+  # not load.
 
   alias Selecto.Domain
   alias Selecto.Runtime.Context
 
-  @file_name Path.expand("fixtures/shared_table_write_cases.json", __DIR__)
-  @external_resource @file_name
-  @shared @file_name |> File.read!() |> Jason.decode!()
+  defp base_orders(product_schema, assoc_extra \\ %{}) do
+    %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{
+          "id" => %{"type" => "integer", "write" => ["insert"]},
+          "tenant_id" => %{"type" => "integer"},
+          "product_id" => %{"type" => "integer", "write" => ["insert", "update"]}
+        },
+        "associations" => %{
+          "product" =>
+            Map.merge(
+              %{
+                "to" => "product",
+                "on" => %{"product_id" => "id"},
+                "join" => "left",
+                "cardinality" => "one"
+              },
+              assoc_extra
+            )
+        }
+      },
+      "schemas" => %{
+        "product" => product_schema
+      },
+      "writes" => %{"insert" => %{}, "update" => %{}}
+    }
+  end
 
-  for %{"id" => id} = shared <- @shared["cases"] do
-    @shared_case shared
-    test "shared table: #{id}" do
-      %{"document" => document, "write" => write, "expect" => expect} = @shared_case
-      loaded = document |> Jason.encode!() |> Domain.load_json()
+  defp shared_product do
+    %{
+      "source_table" => "products",
+      "primary_key" => "id",
+      "rows" => "shared",
+      "columns" => %{"id" => %{"type" => "integer"}, "code" => %{"type" => "integer"}}
+    }
+  end
 
-      if expect == "does not load" do
-        assert {:error, error} = loaded
-        assert to_string(error.code) == @shared_case["code"]
-      else
-        assert {:ok, domain} = loaded
-        adapter = SelectoDBPostgreSQL.Adapter
+  defp tenant_product do
+    %{
+      "source_table" => "products",
+      "primary_key" => "id",
+      "rows" => %{"tenant" => "tenant_id"},
+      "columns" => %{
+        "id" => %{"type" => "integer"},
+        "tenant_id" => %{"type" => "integer"},
+        "code" => %{"type" => "integer"}
+      }
+    }
+  end
 
-        {:ok, engine} =
-          Selecto.configure(domain, Context.new(adapter, :compile_only), adapter: adapter)
+  test "a tenant-scoped write referencing a shared table loads and compiles from both domain and engine" do
+    doc = base_orders(shared_product())
+    assert {:ok, domain} = doc |> Jason.encode!() |> Domain.load_json()
 
-        # A host may make the write from its domain or from that of its engine.
-        for domain <- [domain, Selecto.domain(engine)] do
-          case compile(domain, write) do
-            {:ok, _command, _context} ->
-              assert expect == "taken"
+    adapter = SelectoDBPostgreSQL.Adapter
 
-            {:error, error} ->
-              assert expect == "refused", inspect(error)
-              assert error.details.code == :foreign_key_tenant_scope_undeclared
-          end
-        end
-      end
+    {:ok, engine} =
+      Selecto.configure(domain, Context.new(adapter, :compile_only), adapter: adapter)
+
+    for target <- [domain, Selecto.domain(engine)] do
+      insert_op =
+        target
+        |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+        |> SelectoUpdato.insert(%{"id" => 1, "product_id" => 2})
+
+      assert {:ok, _command, _context} = SelectoUpdato.PortableCommand.compile(insert_op)
+
+      update_op =
+        target
+        |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+        |> SelectoUpdato.update(%{"product_id" => 3})
+        |> SelectoUpdato.filter({"id", 1})
+        |> SelectoUpdato.expected_cardinality({:exactly, 1})
+
+      assert {:ok, _command, _context} = SelectoUpdato.PortableCommand.compile(update_op)
     end
   end
 
-  defp compile(domain, %{"assignments" => assignments} = write) do
-    operation = SelectoUpdato.new(domain, tenant: %{tenant_id: @shared["tenant"]})
+  test "a tenant-scoped reference automatically pairs the tenant scope and carries the tenant FK guard" do
+    doc = base_orders(tenant_product())
+    assert {:ok, domain} = doc |> Jason.encode!() |> Domain.load_json()
 
-    operation =
-      case write do
-        %{"child" => child} ->
-          rows = %{"create" => [child["assignments"]]}
-          SelectoUpdato.insert(operation, Map.put(assignments, child["relationship"], rows))
+    insert_op =
+      domain
+      |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+      |> SelectoUpdato.insert(%{"id" => 1, "product_id" => 2})
 
-        %{"operation" => "insert"} ->
-          SelectoUpdato.insert(operation, assignments)
+    assert {:ok, command, _context} = SelectoUpdato.PortableCommand.compile(insert_op)
 
-        %{"operation" => "update", "id" => id} ->
-          operation
-          |> SelectoUpdato.update(assignments)
-          |> SelectoUpdato.filter({"id", id})
-          |> SelectoUpdato.expected_cardinality({:exactly, 1})
-      end
+    assert Enum.any?(command.metadata.foreign_key_guards, fn guard ->
+             guard.field == "product_id" and guard.relation == "products" and
+               guard.tenant_field == "tenant_id" and guard.tenant_value == 7
+           end)
+  end
 
-    SelectoUpdato.PortableCommand.compile(operation)
+  test "an association to a table with an invalid tenant scope column does not load" do
+    bad_product = put_in(tenant_product(), ["rows", "tenant"], "missing_tenant_col")
+    doc = base_orders(bad_product)
+
+    assert {:error, %Selecto.Error{code: :invalid_domain}} =
+             doc |> Jason.encode!() |> Domain.load_json()
+  end
+
+  test "an association to a table with undeclared rows does not load" do
+    undeclared = Map.delete(shared_product(), "rows")
+    doc = base_orders(undeclared)
+
+    assert {:error, %Selecto.Error{code: :invalid_domain}} =
+             doc |> Jason.encode!() |> Domain.load_json()
+  end
+
+  test "a shared table cannot join into a tenant-scoped table" do
+    shared_to_tenant = %{
+      "schema_version" => 3,
+      "name" => "products",
+      "source" => %{
+        "source_table" => "products",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{"id" => %{"type" => "integer"}, "order_id" => %{"type" => "integer"}},
+        "associations" => %{
+          "order" => %{
+            "to" => "orders",
+            "on" => %{"order_id" => "id"},
+            "join" => "left",
+            "cardinality" => "one"
+          }
+        }
+      },
+      "schemas" => %{
+        "orders" => %{
+          "source_table" => "orders",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{"id" => %{"type" => "integer"}, "tenant_id" => %{"type" => "integer"}}
+        }
+      }
+    }
+
+    assert {:error, %Selecto.Error{code: :invalid_domain}} =
+             shared_to_tenant |> Jason.encode!() |> Domain.load_json()
   end
 end

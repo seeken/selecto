@@ -11,7 +11,8 @@ defmodule Selecto.DataRulesAuthoringGuideTest do
   for scenario <- @scenarios do
     @scenario scenario
     test "guide #{scenario["id"]}: #{scenario["title"]}" do
-      assert {:ok, normalized, _} = Selecto.Domain.validate_json(@scenario["domain"])
+      domain = Map.delete(@scenario["domain"], "schema_version")
+      assert {:ok, normalized, _} = Selecto.Domain.validate_runtime(domain)
       assert {:ok, contract} = Contract.compile_normalized(normalized)
 
       for c <- @scenario["cases"] do
@@ -45,5 +46,35 @@ defmodule Selecto.DataRulesAuthoringGuideTest do
         if Map.has_key?(c, "values"), do: assert(result["values"] == c["values"])
       end
     end
+  end
+
+  test "Domain v3 column rules load, lower, and evaluate identically" do
+    v3 = %{
+      "schema_version" => 3,
+      "name" => "positive_quantity",
+      "source" => %{
+        "source_table" => "guide_01",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "quantity" => %{
+            "type" => "integer",
+            "write" => ["insert"],
+            "rules" => [%{"gt" => 0, "message" => "Quantity must be greater than zero."}]
+          }
+        }
+      },
+      "writes" => %{"insert" => %{}}
+    }
+
+    assert {:ok, compiled} = Selecto.Domain.load_json(Jason.encode!(v3))
+    assert {:ok, contract} = Contract.compile(compiled)
+
+    assert %{disposition: :passed} =
+             Evaluator.evaluate(contract, :candidate, %{quantity: 1}, operation: :insert)
+
+    assert %{disposition: :failed, outcomes: [%{code: :numeric_bound}]} =
+             Evaluator.evaluate(contract, :candidate, %{quantity: 0}, operation: :insert)
   end
 end

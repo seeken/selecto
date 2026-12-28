@@ -69,7 +69,7 @@ defmodule Selecto.ComputedShorthandTest do
   defp computed(normalized, field), do: normalized.source.columns[field].computed
 
   defp refusal(extra) do
-    case Selecto.Domain.validate(domain(extra)) do
+    case Selecto.Domain.validate_runtime(domain(extra)) do
       {:ok, _normalized, _diagnostics} -> :accepted
       {:error, diagnostics} -> Enum.map(diagnostics.errors, & &1.code)
     end
@@ -77,7 +77,7 @@ defmodule Selecto.ComputedShorthandTest do
 
   describe "expansion" do
     test "temporal_delta normalizes into days_between, with or without unit" do
-      assert {:ok, normalized, _} = Selecto.Domain.validate(domain())
+      assert {:ok, normalized, _} = Selecto.Domain.validate_runtime(domain())
 
       assert computed(normalized, :lead_days) == %{
                kind: :expression,
@@ -93,7 +93,7 @@ defmodule Selecto.ComputedShorthandTest do
     end
 
     test "bucket normalizes into a case over inclusive ranges, in the order written" do
-      assert {:ok, normalized, _} = Selecto.Domain.validate(domain())
+      assert {:ok, normalized, _} = Selecto.Domain.validate_runtime(domain())
 
       assert computed(normalized, :lead_bucket) == %{
                kind: :expression,
@@ -118,7 +118,7 @@ defmodule Selecto.ComputedShorthandTest do
       band = %{kind: :bucket, field: "lead_days", buckets: [%{label: "Week", min: 0, max: 6}]}
 
       assert {:ok, normalized, _} =
-               Selecto.Domain.validate(domain(%{band: %{type: :string, computed: band}}))
+               Selecto.Domain.validate_runtime(domain(%{band: %{type: :string, computed: band}}))
 
       assert computed(normalized, :band).expression ==
                [
@@ -150,8 +150,8 @@ defmodule Selecto.ComputedShorthandTest do
     end
 
     test "the expanded form normalizes back unchanged" do
-      {:ok, normalized, _} = Selecto.Domain.validate(domain())
-      {:ok, again, _} = Selecto.Domain.validate(%{domain() | source: normalized.source})
+      {:ok, normalized, _} = Selecto.Domain.validate_runtime(domain())
+      {:ok, again, _} = Selecto.Domain.validate_runtime(%{domain() | source: normalized.source})
       assert again.source.columns == normalized.source.columns
     end
 
@@ -159,6 +159,116 @@ defmodule Selecto.ComputedShorthandTest do
       buckets = for i <- 0..49, do: %{label: "b#{i}", min: i, max: i}
       bucket = %{type: :string, computed: %{kind: :bucket, field: "id", buckets: buckets}}
       assert refusal(%{band: bucket}) == :accepted
+    end
+  end
+
+  describe "Domain v3 computed shorthand" do
+    defp v3_domain(extra \\ %{}) do
+      base_cols = %{
+        "id" => %{"type" => "integer"},
+        "event_id" => %{"type" => "integer"},
+        "purchased_at" => %{"type" => "naive_datetime"},
+        "refunded_on" => %{"type" => "date"},
+        "lead_days" => %{
+          "type" => "integer",
+          "computed" => %{
+            "kind" => "temporal_delta",
+            "from" => "purchased_at",
+            "to" => "event.starts_on",
+            "unit" => "day"
+          }
+        },
+        "lead_bucket" => %{
+          "type" => "string",
+          "computed" => %{
+            "kind" => "bucket",
+            "field" => "lead_days",
+            "otherwise" => "Unknown",
+            "buckets" => [
+              %{"label" => "After the start", "max" => -1},
+              %{"label" => "0-6 days", "min" => 0, "max" => 6},
+              %{"label" => "7-29 days", "min" => 7, "max" => 29},
+              %{"label" => "30+ days", "min" => 30}
+            ]
+          }
+        }
+      }
+
+      %{
+        "schema_version" => 3,
+        "name" => "tickets",
+        "source" => %{
+          "source_table" => "tickets",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => Map.merge(base_cols, extra),
+          "associations" => %{
+            "event" => %{
+              "to" => "event",
+              "on" => %{"event_id" => "id"},
+              "cardinality" => "one",
+              "join" => "left"
+            }
+          }
+        },
+        "schemas" => %{
+          "event" => %{
+            "source_table" => "events",
+            "primary_key" => "id",
+            "rows" => "shared",
+            "columns" => %{
+              "id" => %{"type" => "integer"},
+              "name" => %{"type" => "string"},
+              "starts_on" => %{"type" => "date"}
+            }
+          }
+        }
+      }
+    end
+
+    test "validates and compiles temporal_delta and bucket in Domain v3" do
+      assert {:ok, _, _} = Selecto.Domain.validate(v3_domain())
+      assert {:ok, compiled} = Selecto.Domain.load_json(Jason.encode!(v3_domain()))
+
+      {sql, _aliases, params} =
+        compiled
+        |> Selecto.configure!(:compile_only)
+        |> Selecto.select(["id", "lead_days", "lead_bucket"])
+        |> Selecto.gen_sql([])
+
+      assert sql =~ "CASE WHEN"
+      assert "Unknown" in params
+    end
+
+    test "refuses invalid bucket bounds and non-date temporal_delta in Domain v3" do
+      bad_bucket = %{
+        "bad" => %{
+          "type" => "string",
+          "computed" => %{
+            "kind" => "bucket",
+            "field" => "id",
+            "buckets" => [%{"label" => "a", "min" => 5, "max" => 1}]
+          }
+        }
+      }
+
+      assert {:error, %{errors: errors}} = Selecto.Domain.validate(v3_domain(bad_bucket))
+      assert Enum.any?(errors, &(&1.code == "invalid_bucket"))
+
+      bad_delta = %{
+        "bad" => %{
+          "type" => "integer",
+          "computed" => %{
+            "kind" => "temporal_delta",
+            "from" => "id",
+            "to" => "refunded_on",
+            "unit" => "day"
+          }
+        }
+      }
+
+      assert {:error, %{errors: errors}} = Selecto.Domain.validate(v3_domain(bad_delta))
+      assert Enum.any?(errors, &(&1.code == "value_type_mismatch"))
     end
   end
 

@@ -374,30 +374,49 @@ defmodule Selecto.QueryLibraryTest do
   end
 
   test "domain normalization and query-contract projection retain the portable library" do
-    assert {:ok, normalized, diagnostics} = Selecto.Domain.validate(domain())
+    assert {:ok, normalized, diagnostics} = Selecto.Domain.validate_runtime(domain())
     assert diagnostics.unknown_sections == []
     assert normalized.query.query_library == Definitions.query_library()
 
     assert {:ok, query_contract, _diagnostics} = Selecto.Domain.query_contract(domain())
     assert query_contract.query_library == Definitions.query_library()
+
+    assert {:ok, v3_norm, _} = Selecto.Domain.validate(v3_domain())
+    assert Map.has_key?(v3_norm.query.query_library, "segments")
   end
 
   test "domain validation rejects missing fields and missing composed definitions" do
     invalid =
       put_in(domain(), [:query_library, :projections, :broken], %{fields: [:missing_field]})
 
-    assert {:error, diagnostics} = Selecto.Domain.validate(invalid)
+    assert {:error, diagnostics} = Selecto.Domain.validate_runtime(invalid)
 
     assert Enum.any?(diagnostics.errors, fn error ->
              error.code == :query_field_not_found and
                error.path == [:query_library, :projections, :broken, :fields, 0]
            end)
 
+    invalid_v3 =
+      put_in(v3_domain(), ["query_library", "projections", "broken"], %{
+        "fields" => ["missing_field"]
+      })
+
+    assert {:error, diagnostics} = Selecto.Domain.validate(invalid_v3)
+    assert Enum.any?(diagnostics.errors, &(&1.code == "query_field_not_found"))
+
     invalid =
       put_in(domain(), [:query_library, :views, :broken], %{segments: [:missing_segment]})
 
-    assert {:error, diagnostics} = Selecto.Domain.validate(invalid)
+    assert {:error, diagnostics} = Selecto.Domain.validate_runtime(invalid)
     assert Enum.any?(diagnostics.errors, &(&1.code == :query_definition_not_found))
+
+    invalid_v3 =
+      put_in(v3_domain(), ["query_library", "views", "broken"], %{
+        "segments" => ["missing_segment"]
+      })
+
+    assert {:error, diagnostics} = Selecto.Domain.validate(invalid_v3)
+    assert Enum.any?(diagnostics.errors, &(&1.code == "query_library_not_found"))
 
     invalid =
       put_in(
@@ -406,7 +425,7 @@ defmodule Selecto.QueryLibraryTest do
         [:missing_projection]
       )
 
-    assert {:error, diagnostics} = Selecto.Domain.validate(invalid)
+    assert {:error, diagnostics} = Selecto.Domain.validate_runtime(invalid)
     assert Enum.any?(diagnostics.errors, &(&1.code == :query_projection_not_found))
   end
 
@@ -418,8 +437,18 @@ defmodule Selecto.QueryLibraryTest do
         [%{operator: :and, segments: [:active_priority_projects]}]
       )
 
-    assert {:error, diagnostics} = Selecto.Domain.validate(segment_cycle)
+    assert {:error, diagnostics} = Selecto.Domain.validate_runtime(segment_cycle)
     assert Enum.any?(diagnostics.errors, &(&1.code == :query_segment_cycle))
+
+    v3_seg_cycle =
+      put_in(
+        v3_domain(),
+        ["query_library", "segments", "active_projects", "segment_groups"],
+        [%{"operator" => "and", "segments" => ["active_priority_projects"]}]
+      )
+
+    assert {:error, diagnostics} = Selecto.Domain.validate(v3_seg_cycle)
+    assert Enum.any?(diagnostics.errors, &(&1.code == "query_library_cycle"))
 
     projection_cycle =
       put_in(
@@ -428,8 +457,18 @@ defmodule Selecto.QueryLibraryTest do
         [:project_summary]
       )
 
-    assert {:error, diagnostics} = Selecto.Domain.validate(projection_cycle)
+    assert {:error, diagnostics} = Selecto.Domain.validate_runtime(projection_cycle)
     assert Enum.any?(diagnostics.errors, &(&1.code == :query_projection_cycle))
+
+    v3_proj_cycle =
+      put_in(
+        v3_domain(),
+        ["query_library", "projections", "project_identity", "projections"],
+        ["project_summary"]
+      )
+
+    assert {:error, diagnostics} = Selecto.Domain.validate(v3_proj_cycle)
+    assert Enum.any?(diagnostics.errors, &(&1.code == "query_library_cycle"))
 
     invalid_xor =
       put_in(
@@ -438,8 +477,51 @@ defmodule Selecto.QueryLibraryTest do
         [%{operator: :xor, segments: [:active_projects]}]
       )
 
-    assert {:error, diagnostics} = Selecto.Domain.validate(invalid_xor)
+    assert {:error, diagnostics} = Selecto.Domain.validate_runtime(invalid_xor)
     assert Enum.any?(diagnostics.errors, &(&1.code == :invalid_query_segment_group))
+  end
+
+  defp v3_domain do
+    %{
+      "schema_version" => 3,
+      "name" => "projects",
+      "source" => %{
+        "source_table" => "projects",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "name" => %{"type" => "string"},
+          "status" => %{"type" => "string"},
+          "priority" => %{"type" => "integer"},
+          "visible" => %{"type" => "boolean"},
+          "inserted_at" => %{"type" => "utc_datetime"}
+        }
+      },
+      "required_filters" => [["eq", "visible", true]],
+      "query_library" => %{
+        "segments" => %{
+          "active_projects" => %{"filters" => [["eq", "status", "active"]]},
+          "active_priority_projects" => %{
+            "segment_groups" => [%{"operator" => "and", "segments" => ["active_projects"]}]
+          }
+        },
+        "projections" => %{
+          "project_identity" => %{"fields" => ["id", "name"]},
+          "project_summary" => %{"projections" => ["project_identity"]}
+        },
+        "orderings" => %{
+          "highest_priority" => %{"order_by" => [["priority", "desc"], ["id", "asc"]]}
+        },
+        "views" => %{
+          "active_project_summaries" => %{
+            "segments" => ["active_priority_projects"],
+            "projection" => "project_summary",
+            "ordering" => "highest_priority"
+          }
+        }
+      }
+    }
   end
 
   test "segment and ordering introspection reuse native resolution without host predicates" do

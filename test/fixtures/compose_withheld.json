@@ -1,25 +1,24 @@
 {
   "base": {
-    "schema_version": 1,
-    "name": "Orders",
+    "schema_version": 3,
+    "name": "orders",
     "source": {
       "source_table": "orders",
       "primary_key": "id",
-      "fields": ["id", "owner_id", "total", "cost", "note"],
+      "rows": "shared",
       "columns": {
         "id": {"type": "integer"},
         "owner_id": {"type": "integer"},
         "total": {"type": "decimal"},
-        "cost": {"type": "decimal"},
+        "cost": {"type": "decimal", "hidden": true},
         "note": {"type": "string"}
       },
-      "redact_fields": ["cost"],
       "associations": {
         "owner": {
-          "queryable": "people",
-          "field": "owner",
-          "owner_key": "owner_id",
-          "related_key": "id"
+          "to": "people",
+          "on": {"owner_id": "id"},
+          "cardinality": "one",
+          "join": "left"
         }
       }
     },
@@ -27,41 +26,36 @@
       "people": {
         "source_table": "people",
         "primary_key": "id",
-        "fields": ["id", "team_id", "name", "phone", "ssn", "badge"],
+        "rows": "shared",
         "columns": {
           "id": {"type": "integer"},
           "team_id": {"type": "integer"},
           "name": {"type": "string"},
           "phone": {"type": "string"},
-          "ssn": {"type": "string"},
+          "ssn": {"type": "string", "hidden": true},
           "badge": {"type": "string"}
         },
-        "redact_fields": ["ssn"],
         "associations": {
           "team": {
-            "queryable": "teams",
-            "field": "team",
-            "owner_key": "team_id",
-            "related_key": "id"
+            "to": "teams",
+            "on": {"team_id": "id"},
+            "cardinality": "one",
+            "join": "left"
           }
         }
       },
       "teams": {
         "source_table": "teams",
         "primary_key": "id",
-        "fields": ["id", "title", "budget"],
+        "rows": "shared",
         "columns": {
           "id": {"type": "integer"},
           "title": {"type": "string"},
           "budget": {"type": "decimal"}
-        },
-        "associations": {}
+        }
       }
     },
-    "joins": {
-      "owner": {"type": "left", "joins": {"team": {"type": "left"}}}
-    },
-    "redact_fields": ["owner.phone"]
+    "hidden_paths": ["owner.phone"]
   },
   "fields": [
     "id", "total", "cost", "note",
@@ -75,53 +69,58 @@
       "withheld": ["cost", "owner.phone", "owner.ssn"]
     },
     {
-      "name": "a schema's list adds to the base's",
-      "overlays": [{"schemas": {"people": {"redact_fields": ["name"]}}}],
+      "name": "a schema's hidden column adds to the base's",
+      "overlays": [{"schemas": {"people": {"columns": {"name": {"hidden": true}}}}}],
       "withheld": ["cost", "owner.phone", "owner.ssn", "owner.name"],
-      "lists": {"people": ["ssn", "name"]}
+      "hidden_columns": {"people": ["name", "ssn"]}
     },
     {
       "name": "each later layer adds to those before it",
       "overlays": [
-        {"schemas": {"people": {"redact_fields": ["name"]}}},
-        {"schemas": {"people": {"redact_fields": ["badge"]}}}
+        {"schemas": {"people": {"columns": {"name": {"hidden": true}}}}},
+        {"schemas": {"people": {"columns": {"badge": {"hidden": true}}}}}
       ],
       "withheld": ["cost", "owner.phone", "owner.ssn", "owner.name", "owner.badge"],
-      "lists": {"people": ["ssn", "name", "badge"]}
+      "hidden_columns": {"people": ["badge", "name", "ssn"]}
     },
     {
-      "name": "a name listed twice is there once",
-      "overlays": [{"schemas": {"people": {"redact_fields": ["ssn", "name"]}}}],
-      "withheld": ["cost", "owner.phone", "owner.ssn", "owner.name"],
-      "lists": {"people": ["ssn", "name"]}
+      "name": "a hidden path listed twice is there once",
+      "overlays": [{"hidden_paths": ["owner.phone", "owner.badge"]}],
+      "withheld": ["cost", "owner.phone", "owner.ssn", "owner.badge"],
+      "hidden_paths": ["owner.phone", "owner.badge"]
     },
     {
-      "name": "an empty list removes no name",
-      "overlays": [
-        {
-          "redact_fields": [],
-          "source": {"redact_fields": []},
-          "schemas": {"people": {"redact_fields": []}}
-        }
-      ],
+      "name": "an empty hidden_paths removes no path",
+      "overlays": [{"hidden_paths": []}],
       "withheld": ["cost", "owner.phone", "owner.ssn"],
-      "lists": {"people": ["ssn"]}
+      "hidden_paths": ["owner.phone"]
     },
     {
-      "name": "a schema without a list takes the overlay's",
-      "overlays": [{"schemas": {"teams": {"redact_fields": ["budget"]}}}],
+      "name": "a schema without hidden columns takes the overlay's",
+      "overlays": [{"schemas": {"teams": {"columns": {"budget": {"hidden": true}}}}}],
       "withheld": ["cost", "owner.phone", "owner.ssn", "owner.team.budget"],
-      "lists": {"people": ["ssn"], "teams": ["budget"]}
+      "hidden_columns": {"people": ["ssn"], "teams": ["budget"]}
     },
     {
-      "name": "the source's list adds to the base's",
-      "overlays": [{"source": {"redact_fields": ["note"]}}],
+      "name": "the source's hidden column adds to the base's",
+      "overlays": [{"source": {"columns": {"note": {"hidden": true}}}}],
       "withheld": ["cost", "note", "owner.phone", "owner.ssn"]
     },
     {
-      "name": "the domain's own list adds to the base's",
-      "overlays": [{"redact_fields": ["total", "owner.team.title"]}],
-      "withheld": ["cost", "total", "owner.phone", "owner.ssn", "owner.team.title"]
+      "name": "the domain's own hidden_paths adds to the base's",
+      "overlays": [{"hidden_paths": ["owner.team.title"]}],
+      "withheld": ["cost", "owner.phone", "owner.ssn", "owner.team.title"],
+      "hidden_paths": ["owner.phone", "owner.team.title"]
+    },
+    {
+      "name": "an overlay cannot unhide a hidden column",
+      "overlays": [{"schemas": {"people": {"columns": {"ssn": {"hidden": false}}}}}],
+      "refused": true
+    },
+    {
+      "name": "an overlay cannot drop hidden_paths",
+      "overlays": [{"hidden_paths": null}],
+      "refused": true
     }
   ]
 }

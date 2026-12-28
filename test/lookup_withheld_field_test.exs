@@ -116,16 +116,61 @@ defmodule Selecto.LookupWithheldFieldTest do
   end
 
   test "validation reports what configuring the domain refuses" do
-    invalid = fn domain ->
-      assert {:error, diagnostics} = Selecto.Domain.validate(domain)
-      Enum.map(diagnostics.errors, & &1.code)
-    end
-
-    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(domain())
+    assert Selecto.Domain.LookupVisibility.errors(domain()) == []
 
     for mark <- @marks do
-      assert :choice_source_redacted_field in invalid.(withheld("owner.name", mark)), "#{mark}"
+      codes =
+        "owner.name"
+        |> withheld(mark)
+        |> Selecto.Domain.LookupVisibility.errors()
+        |> Enum.map(& &1.code)
+
+      assert :choice_source_redacted_field in codes, "#{mark}"
     end
+
+    # Domain v3 lookup validation via Selecto.Domain.validate/1
+    v3_base = %{
+      "schema_version" => 3,
+      "name" => "tasks",
+      "source" => %{
+        "source_table" => "tasks",
+        "primary_key" => "id",
+        "rows" => "shared",
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "owner_id" => %{"type" => "integer", "write" => ["insert", "update"]}
+        },
+        "associations" => %{
+          "owner" => %{
+            "to" => "people",
+            "on" => %{"owner_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          }
+        }
+      },
+      "schemas" => %{
+        "people" => %{
+          "source_table" => "staff",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "label_field" => "name",
+          "lookup" => %{"search" => ["name"]},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "name" => %{"type" => "string"},
+            "email" => %{"type" => "string"}
+          }
+        }
+      },
+      "writes" => %{"insert" => %{}, "update" => %{}}
+    }
+
+    assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate(v3_base)
+
+    v3_hidden = put_in(v3_base, ["schemas", "people", "columns", "name", "hidden"], true)
+    assert {:error, diagnostics} = Selecto.Domain.validate(v3_hidden)
+    assert Enum.any?(diagnostics.errors, &(&1.code == "hidden_field_used"))
   end
 
   test "a lookup that names a withheld field is refused, however it is withheld" do

@@ -106,26 +106,89 @@ defmodule Selecto.AssociationJoinConditionsTest do
   end
 
   defp errors(domain) do
-    case Selecto.Domain.validate(domain) do
+    case Selecto.Domain.validate_runtime(domain) do
       {:ok, _normalized, _diagnostics} -> []
       {:error, diagnostics} -> diagnostics.errors
     end
   end
 
-  defp stringify(value) when is_map(value),
-    do: Map.new(value, fn {key, v} -> {to_string(key), stringify(v)} end)
-
-  defp stringify(value) when is_list(value), do: Enum.map(value, &stringify/1)
-
-  defp stringify(value) when is_atom(value) and not is_boolean(value) and not is_nil(value),
-    do: Atom.to_string(value)
-
-  defp stringify(value), do: value
+  defp v3_domain do
+    %{
+      "schema_version" => 3,
+      "name" => "orders",
+      "source" => %{
+        "source_table" => "orders",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{
+          "id" => %{"type" => "integer"},
+          "product_id" => %{"type" => "integer"},
+          "ordered_on" => %{"type" => "date"},
+          "code" => %{"type" => "string"},
+          "quantity" => %{"type" => "integer"},
+          "tenant_id" => %{"type" => "integer"}
+        },
+        "associations" => %{
+          "price" => %{
+            "to" => "prices",
+            "on" => %{"product_id" => "product_id"},
+            "cardinality" => "one",
+            "join" => "left",
+            "where" => [
+              ["lte", "valid_from", ["this", "ordered_on"]],
+              ["or", [["is_null", "valid_to"], ["gt", "valid_to", ["this", "ordered_on"]]]],
+              ["ne", "code", ["this", "code"]]
+            ]
+          }
+        }
+      },
+      "schemas" => %{
+        "prices" => %{
+          "source_table" => "prices",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "product_id" => %{"type" => "integer"},
+            "currency_id" => %{"type" => "integer"},
+            "valid_from" => %{"type" => "date"},
+            "valid_to" => %{"type" => "date"},
+            "amount" => %{"type" => "decimal"},
+            "code" => %{"type" => "string"},
+            "published" => %{"type" => "boolean"},
+            "tenant_id" => %{"type" => "integer"}
+          },
+          "associations" => %{
+            "currency" => %{
+              "to" => "currencies",
+              "on" => %{"currency_id" => "id"},
+              "cardinality" => "one",
+              "join" => "left",
+              "where" => [
+                ["or", [["is_null", "since"], ["lte", "since", ["this", "valid_from"]]]]
+              ]
+            }
+          }
+        },
+        "currencies" => %{
+          "source_table" => "currencies",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{
+            "id" => %{"type" => "integer"},
+            "since" => %{"type" => "date"},
+            "label" => %{"type" => "string"},
+            "tenant_id" => %{"type" => "integer"}
+          }
+        }
+      }
+    }
+  end
 
   describe "validation" do
-    test "a valid list validates natively and as strict JSON" do
+    test "a valid list validates natively and as Domain v3 JSON" do
       assert [] == errors(domain())
-      assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate_json(stringify(domain()))
+      assert {:ok, _normalized, _diagnostics} = Selecto.Domain.validate_json(v3_domain())
     end
 
     test "each rule refuses with invalid_join_conditions at the association path" do
@@ -298,19 +361,19 @@ defmodule Selecto.AssociationJoinConditionsTest do
   end
 
   describe "contract_json" do
-    test "open exports as a JSON boolean and the rest keeps its form" do
-      assert {:ok, contract} = Selecto.Domain.contract_json(domain())
+    test "Domain v3 association where with this exports intact" do
+      assert {:ok, contract} = Selecto.Domain.contract_json(v3_domain())
 
-      assert contract["source"]["associations"]["price"]["conditions"] == [
-               %{"left" => "ordered_on", "op" => "gte", "right" => "valid_from"},
-               %{"left" => "ordered_on", "op" => "LT", "right" => "valid_to", "open" => true},
-               %{"left" => "code", "op" => "ne", "right" => "code"}
+      assert contract["source"]["associations"]["price"]["where"] == [
+               ["lte", "valid_from", ["this", "ordered_on"]],
+               ["or", [["is_null", "valid_to"], ["gt", "valid_to", ["this", "ordered_on"]]]],
+               ["ne", "code", ["this", "code"]]
              ]
 
-      assert [%{"open" => true}] =
-               contract["schemas"]["prices"]["associations"]["currency"]["conditions"]
+      assert [["or", [["is_null", "since"], ["lte", "since", ["this", "valid_from"]]]]] =
+               contract["schemas"]["prices"]["associations"]["currency"]["where"]
 
-      assert "conditions" in Selecto.Domain.contract_keys().association
+      assert "where" in Selecto.Domain.contract_keys().association
     end
   end
 end
