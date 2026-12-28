@@ -1,0 +1,1014 @@
+defmodule Selecto.Domain.V3.SQL do
+  @moduledoc """
+  Shared parameterized SQL compilation helpers for Domain v3 runtime modules
+  (`Lookup`, `Query`, `Write`). Works across SQLite, PostgreSQL, and any
+  `Selecto.DB.Adapter`.
+  """
+
+  alias Selecto.Domain.V3.Check
+
+  @cmp_ops %{
+    "eq" => "=",
+    "ne" => "<>",
+    "neq" => "<>",
+    "lt" => "<",
+    "lte" => "<=",
+    "gt" => ">",
+    "gte" => ">="
+  }
+
+  @doc "Quotes a SQL identifier using the adapter."
+  @spec quote_ident(module(), String.t()) :: String.t()
+  def quote_ident(adapter, name) do
+    if function_exported?(adapter, :quote_identifier, 1) do
+      adapter.quote_identifier(name)
+    else
+      escaped = name |> to_string() |> String.replace("\"", "\"\"")
+      "\"#{escaped}\""
+    end
+  end
+
+  @doc "Builds a qualified `\"alias\".\"column\"` SQL reference."
+  @spec qualified(module(), String.t(), String.t()) :: String.t()
+  def qualified(adapter, alias_name, col) do
+    quote_ident(adapter, alias_name) <> "." <> quote_ident(adapter, col)
+  end
+
+  @doc "Appends a parameter value (converting booleans for SQLite) and returns `{placeholder, params}`."
+  @spec bind(module(), term(), [term()]) :: {String.t(), [term()]}
+  def bind(adapter, value, params) do
+    encoded = encode_param(adapter, value)
+    next_params = params ++ [encoded]
+    ph = placeholder(adapter, length(next_params))
+    {ph, next_params}
+  end
+
+  @doc "Encodes a scalar Elixir value for binding on `adapter`."
+  @spec encode_param(module(), term()) :: term()
+  def encode_param(adapter, value) when is_boolean(value) do
+    if postgres?(adapter), do: value, else: if(value, do: 1, else: 0)
+  end
+
+  def encode_param(_adapter, value), do: value
+
+  @doc "Returns the positional placeholder for `index` (1-based) on `adapter`."
+  @spec placeholder(module(), pos_integer()) :: String.t()
+  def placeholder(adapter, index) do
+    if function_exported?(adapter, :placeholder, 1) do
+      adapter.placeholder(index)
+    else
+      "?"
+    end
+  end
+
+  @doc "Builds a case-insensitive LIKE comparison SQL expression."
+  @spec like_ci(module(), String.t(), String.t()) :: String.t()
+  def like_ci(adapter, lhs, ph) do
+    if postgres?(adapter) do
+      "(#{lhs} ILIKE #{ph} ESCAPE '!')"
+    else
+      "(LOWER(#{lhs}) LIKE LOWER(#{ph}) ESCAPE '!')"
+    end
+  end
+
+  @doc "Escapes LIKE metacharacters (`!`, `%`, `_`) using `!` escape."
+  @spec escape_like(String.t()) :: String.t()
+  def escape_like(word) do
+    word
+    |> String.replace("!", "!!")
+    |> String.replace("%", "!%")
+    |> String.replace("_", "!_")
+  end
+
+  @doc """
+  Maps Domain v3 direction names to explicit SQL `ORDER BY` direction + NULLS clause,
+  matching `domain-v3.md` / `results_test.go` identically across SQLite and PostgreSQL:
+  - `asc` -> `ASC NULLS FIRST`
+  - `asc_nulls_first` -> `ASC NULLS FIRST`
+  - `asc_nulls_last` -> `ASC NULLS LAST`
+  - `desc` -> `DESC NULLS LAST`
+  - `desc_nulls_first` -> `DESC NULLS FIRST`
+  - `desc_nulls_last` -> `DESC NULLS LAST`
+  """
+  @spec order_direction_sql(String.t()) :: String.t()
+  def order_direction_sql("asc"), do: "ASC NULLS FIRST"
+  def order_direction_sql("asc_nulls_first"), do: "ASC NULLS FIRST"
+  def order_direction_sql("asc_nulls_last"), do: "ASC NULLS LAST"
+  def order_direction_sql("desc"), do: "DESC NULLS LAST"
+  def order_direction_sql("desc_nulls_first"), do: "DESC NULLS FIRST"
+  def order_direction_sql("desc_nulls_last"), do: "DESC NULLS LAST"
+  def order_direction_sql(_), do: "ASC NULLS FIRST"
+
+  @doc "Wraps a SQL condition in strict 2-valued truth `(CASE WHEN (cond) THEN 1 ELSE 0 END = 1)`."
+  @spec truth_sql(String.t()) :: String.t()
+  def truth_sql(cond_sql), do: "(CASE WHEN (#{cond_sql}) THEN 1 ELSE 0 END = 1)"
+
+  @doc "Fetches caller scope value by scope name (`\"tenant\"` or secondary scope)."
+  @spec scope_val(map(), String.t()) :: term()
+  def scope_val(caller, "tenant"), do: Map.get(caller, "tenant")
+
+  def scope_val(caller, name) do
+    case Map.get(caller, "scopes") do
+      scopes when is_map(scopes) ->
+        if Map.has_key?(scopes, name), do: Map.get(scopes, name), else: Map.get(caller, name)
+
+      _ ->
+        Map.get(caller, name)
+    end
+  end
+
+  @doc "Executes a parameterized query on `adapter` and `connection`."
+  @spec query(module(), term(), String.t(), [term()]) :: {:ok, map()} | {:error, term()}
+  def query(adapter, connection, sql, params) do
+    adapter.execute(connection, sql, params, [])
+  end
+
+  @doc """
+  Compiles a Domain v3 filter AST node into `{sql, params, seq}` over `table_id`
+  aliased as `alias_name`.
+
+  Options:
+  - `:way` - optional lookup way map `%{column: ..., path: ..., where: [...]}`
+  - `:key_col` - primary key column name when `way.column` maps to `alias.key_col`
+  - `:context` - optional map for `["context", name]` operands
+  """
+  @spec compile_filter(
+          module(),
+          map(),
+          map(),
+          term(),
+          String.t(),
+          String.t(),
+          keyword(),
+          [term()],
+          non_neg_integer()
+        ) :: {String.t(), [term()], non_neg_integer()}
+  def compile_filter(adapter, d, caller, node, table_id, alias_name, opts, params, seq)
+      when is_list(node) and length(node) >= 1 do
+    way = Keyword.get(opts, :way, %{column: "", path: "", where: []})
+    key_col = Keyword.get(opts, :key_col, "")
+    context = Keyword.get(opts, :context, %{})
+    op = Enum.at(node, 0)
+
+    cond do
+      op in ["and", "or"] ->
+        items =
+          case node do
+            [_, list] when is_list(list) ->
+              if list == [] or is_list(hd(list)), do: list, else: Enum.drop(node, 1)
+
+            _ ->
+              Enum.drop(node, 1)
+          end
+
+        if items == [] do
+          {if(op == "and", do: "1=1", else: "1=0"), params, seq}
+        else
+          {parts, params, seq} =
+            Enum.reduce(items, {[], params, seq}, fn item, {acc, p, s} ->
+              {sql, p2, s2} =
+                compile_filter(adapter, d, caller, item, table_id, alias_name, opts, p, s)
+
+              {acc ++ [sql], p2, s2}
+            end)
+
+          joiner = if op == "and", do: " AND ", else: " OR "
+          {"(" <> Enum.join(parts, joiner) <> ")", params, seq}
+        end
+
+      op == "not" ->
+        {inner_sql, params, seq} =
+          compile_filter(
+            adapter,
+            d,
+            caller,
+            Enum.at(node, 1),
+            table_id,
+            alias_name,
+            opts,
+            params,
+            seq
+          )
+
+        {"(NOT (#{inner_sql}))", params, seq}
+
+      op == "exists" ->
+        compile_exists_node(
+          adapter,
+          d,
+          caller,
+          node,
+          table_id,
+          alias_name,
+          way,
+          context,
+          params,
+          seq
+        )
+
+      true ->
+        {lhs, params, seq} =
+          compile_field_ref(
+            adapter,
+            d,
+            caller,
+            to_string(Enum.at(node, 1)),
+            table_id,
+            alias_name,
+            way,
+            key_col,
+            context,
+            params,
+            seq
+          )
+
+        compile_predicate_op(
+          adapter,
+          d,
+          caller,
+          op,
+          lhs,
+          node,
+          table_id,
+          alias_name,
+          way,
+          key_col,
+          context,
+          params,
+          seq
+        )
+    end
+  end
+
+  def compile_filter(_adapter, _d, _caller, _node, _table_id, _alias_name, _opts, params, seq) do
+    {"1=1", params, seq}
+  end
+
+  defp compile_predicate_op(
+         _adapter,
+         _d,
+         _caller,
+         "is_null",
+         lhs,
+         _node,
+         _tid,
+         _al,
+         _way,
+         _kc,
+         _ctx,
+         params,
+         seq
+       ) do
+    {"(#{lhs} IS NULL)", params, seq}
+  end
+
+  defp compile_predicate_op(
+         _adapter,
+         _d,
+         _caller,
+         "not_null",
+         lhs,
+         _node,
+         _tid,
+         _al,
+         _way,
+         _kc,
+         _ctx,
+         params,
+         seq
+       ) do
+    {"(#{lhs} IS NOT NULL)", params, seq}
+  end
+
+  defp compile_predicate_op(
+         adapter,
+         _d,
+         _caller,
+         op,
+         lhs,
+         node,
+         _tid,
+         _al,
+         _way,
+         _kc,
+         _ctx,
+         params,
+         seq
+       )
+       when op in ["in", "not_in"] do
+    vals =
+      case Enum.at(node, 2) do
+        list when is_list(list) -> list
+        _ -> []
+      end
+
+    if vals == [] do
+      {if(op == "in", do: "(1=0)", else: "(1=1)"), params, seq}
+    else
+      {phs, params} =
+        Enum.reduce(vals, {[], params}, fn v, {acc, p} ->
+          {ph, p2} = bind(adapter, v, p)
+          {acc ++ [ph], p2}
+        end)
+
+      kw = if op == "in", do: "IN", else: "NOT IN"
+      {"(#{lhs} #{kw} (" <> Enum.join(phs, ", ") <> "))", params, seq}
+    end
+  end
+
+  defp compile_predicate_op(
+         adapter,
+         d,
+         caller,
+         op,
+         lhs,
+         node,
+         table_id,
+         alias_name,
+         way,
+         key_col,
+         context,
+         params,
+         seq
+       )
+       when is_map_key(@cmp_ops, op) do
+    sql_op = Map.fetch!(@cmp_ops, op)
+    rhs_raw = Enum.at(node, 2)
+
+    {rhs, params, seq} =
+      case rhs_raw do
+        ["field", fname] when is_binary(fname) ->
+          compile_field_ref(
+            adapter,
+            d,
+            caller,
+            fname,
+            table_id,
+            alias_name,
+            way,
+            key_col,
+            context,
+            params,
+            seq
+          )
+
+        ["context", cname] when is_binary(cname) ->
+          {ph, p2} = bind(adapter, Map.get(context, cname), params)
+          {ph, p2, seq}
+
+        val ->
+          {ph, p2} = bind(adapter, val, params)
+          {ph, p2, seq}
+      end
+
+    {"(#{lhs} #{sql_op} #{rhs})", params, seq}
+  end
+
+  defp compile_predicate_op(
+         adapter,
+         _d,
+         _caller,
+         op,
+         lhs,
+         node,
+         _tid,
+         _al,
+         _way,
+         _kc,
+         _ctx,
+         params,
+         seq
+       )
+       when op in [
+              "text_contains_ci",
+              "ilike",
+              "like",
+              "starts_with",
+              "ends_with",
+              "starts_with_ci",
+              "ends_with_ci",
+              "text_contains"
+            ] do
+    raw = to_string(Enum.at(node, 2) || "")
+
+    {pattern, ci?} =
+      case op do
+        "text_contains_ci" -> {"%" <> escape_like(raw) <> "%", true}
+        "text_contains" -> {"%" <> escape_like(raw) <> "%", false}
+        "starts_with_ci" -> {escape_like(raw) <> "%", true}
+        "starts_with" -> {escape_like(raw) <> "%", false}
+        "ends_with_ci" -> {"%" <> escape_like(raw), true}
+        "ends_with" -> {"%" <> escape_like(raw), false}
+        "ilike" -> {raw, true}
+        "like" -> {raw, false}
+      end
+
+    {ph, params} = bind(adapter, pattern, params)
+
+    sql =
+      if ci? do
+        like_ci(adapter, lhs, ph)
+      else
+        "(#{lhs} LIKE #{ph} ESCAPE '!')"
+      end
+
+    {sql, params, seq}
+  end
+
+  defp compile_predicate_op(
+         _adapter,
+         _d,
+         _caller,
+         op,
+         _lhs,
+         _node,
+         _tid,
+         _al,
+         _way,
+         _kc,
+         _ctx,
+         _params,
+         _seq
+       ) do
+    raise Selecto.Error.new(:configuration_error, "Unsupported v3 filter operator #{op}",
+            code: :unsupported_feature
+          )
+  end
+
+  defp compile_exists_node(
+         adapter,
+         d,
+         caller,
+         node,
+         table_id,
+         alias_name,
+         way,
+         context,
+         params,
+         seq
+       ) do
+    epath = to_string(Enum.at(node, 1) || "")
+    inner = if length(node) > 2, do: Enum.at(node, 2), else: nil
+    way_path = Map.get(way, :path, "")
+    rel = epath <> "."
+
+    rel =
+      if way_path != "" and String.starts_with?(rel, way_path) do
+        String.replace_prefix(rel, way_path, "")
+      else
+        rel
+      end
+      |> String.trim_trailing(".")
+
+    {guards, params, seq} =
+      if way_path != "" do
+        compile_way_guards(adapter, d, caller, table_id, alias_name, way, context, params, seq)
+      else
+        {[], params, seq}
+      end
+
+    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+    if rel == "" do
+      {conds, params, seq} =
+        if inner != nil do
+          {isql, p2, s2} =
+            compile_filter(
+              adapter,
+              d,
+              caller,
+              inner,
+              table_id,
+              alias_name,
+              empty_opts,
+              params,
+              seq
+            )
+
+          {guards ++ [truth_sql(isql)], p2, s2}
+        else
+          {guards, params, seq}
+        end
+
+      sql = if conds == [], do: "(1=1)", else: "(" <> Enum.join(conds, " AND ") <> ")"
+      {sql, params, seq}
+    else
+      steps = rel |> String.split(".") |> Enum.reject(&(&1 == ""))
+
+      {ex_sql, params, seq} =
+        compile_exists_chain(
+          adapter,
+          d,
+          caller,
+          table_id,
+          alias_name,
+          steps,
+          inner,
+          context,
+          params,
+          seq
+        )
+
+      sql =
+        if guards == [],
+          do: ex_sql,
+          else: "(" <> Enum.join(guards ++ [ex_sql], " AND ") <> ")"
+
+      {sql, params, seq}
+    end
+  end
+
+  defp compile_exists_chain(
+         adapter,
+         d,
+         caller,
+         cur_tbl,
+         cur_alias,
+         [step | rest],
+         inner,
+         context,
+         params,
+         seq
+       ) do
+    a = d.tables |> Map.get(cur_tbl, %{}) |> Map.get("associations", %{}) |> Map.get(step, %{})
+    next_tbl = Check.leads_to(d, cur_tbl, step)
+    seq = seq + 1
+    next_al = "__lx#{seq}"
+
+    rel_sql =
+      quote_ident(adapter, Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl))
+
+    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+    on_conds =
+      a
+      |> Map.get("on", %{})
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.map(fn {here, there} ->
+        qualified(adapter, cur_alias, here) <>
+          " = " <> qualified(adapter, next_al, to_string(there))
+      end)
+
+    {scope_conds, params} =
+      Check.scopes(d, next_tbl)
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.reduce({[], params}, fn {sc, scol}, {acc, p} ->
+        {ph, p2} = bind(adapter, scope_val(caller, sc), p)
+        {acc ++ [qualified(adapter, next_al, to_string(scol)) <> " = " <> ph], p2}
+      end)
+
+    {where_conds, params, seq} =
+      a
+      |> Map.get("where", [])
+      |> Enum.reduce({[], params, seq}, fn wf, {acc, p, s} ->
+        {wsql, p2, s2} =
+          compile_filter(adapter, d, caller, wf, next_tbl, next_al, empty_opts, p, s)
+
+        {acc ++ [truth_sql(wsql)], p2, s2}
+      end)
+
+    {tail_conds, params, seq} =
+      cond do
+        rest != [] ->
+          {sub_sql, p2, s2} =
+            compile_exists_chain(
+              adapter,
+              d,
+              caller,
+              next_tbl,
+              next_al,
+              rest,
+              inner,
+              context,
+              params,
+              seq
+            )
+
+          {[sub_sql], p2, s2}
+
+        inner != nil ->
+          {isql, p2, s2} =
+            compile_filter(adapter, d, caller, inner, next_tbl, next_al, empty_opts, params, seq)
+
+          {[truth_sql(isql)], p2, s2}
+
+        true ->
+          {[], params, seq}
+      end
+
+    all_conds = on_conds ++ scope_conds ++ where_conds ++ tail_conds
+
+    sql =
+      "EXISTS (SELECT 1 FROM #{rel_sql} AS #{quote_ident(adapter, next_al)}" <>
+        if(all_conds == [], do: "", else: " WHERE " <> Enum.join(all_conds, " AND ")) <> ")"
+
+    {sql, params, seq}
+  end
+
+  @doc "Compiles a field reference (including dotted 1-to-1 paths, computed predicates, and lookup way guards)."
+  @spec compile_field_ref(
+          module(),
+          map(),
+          map(),
+          String.t(),
+          String.t(),
+          String.t(),
+          map(),
+          String.t(),
+          map(),
+          [term()],
+          non_neg_integer()
+        ) :: {String.t(), [term()], non_neg_integer()}
+  def compile_field_ref(
+        adapter,
+        d,
+        caller,
+        fld,
+        table_id,
+        alias_name,
+        way,
+        key_col,
+        context,
+        params,
+        seq
+      ) do
+    way_col = Map.get(way, :column, "")
+    way_path = Map.get(way, :path, "")
+
+    if way_col != "" and fld == way_col do
+      {qualified(adapter, alias_name, key_col), params, seq}
+    else
+      rel =
+        if way_path != "" and String.starts_with?(fld, way_path) do
+          String.replace_prefix(fld, way_path, "")
+        else
+          fld
+        end
+
+      {way_guards, params, seq} =
+        if way_path != "" do
+          compile_way_guards(adapter, d, caller, table_id, alias_name, way, context, params, seq)
+        else
+          {[], params, seq}
+        end
+
+      if not String.contains?(rel, ".") do
+        cmeta = d.tables |> Map.get(table_id, %{}) |> Map.get("columns", %{}) |> Map.get(rel)
+
+        {col_sql, params, seq} =
+          if way_path == "" and is_map(cmeta) and is_map(Map.get(cmeta, "computed")) do
+            compile_computed_column(
+              adapter,
+              d,
+              caller,
+              cmeta["computed"],
+              table_id,
+              alias_name,
+              context,
+              params,
+              seq
+            )
+          else
+            {qualified(adapter, alias_name, rel), params, seq}
+          end
+
+        sql =
+          if way_guards == [] do
+            col_sql
+          else
+            "(CASE WHEN (" <> Enum.join(way_guards, " AND ") <> ") THEN #{col_sql} ELSE NULL END)"
+          end
+
+        {sql, params, seq}
+      else
+        parts = String.split(rel, ".")
+        leaf = List.last(parts)
+        hops = Enum.slice(parts, 0..-2//1)
+        empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+        {from_parts, where_parts, cur_tbl, cur_alias, params, seq} =
+          Enum.reduce(hops, {[], way_guards, table_id, alias_name, params, seq}, fn step,
+                                                                                    {fp, wp, ct,
+                                                                                     ca, p, s} ->
+            a = d.tables |> Map.get(ct, %{}) |> Map.get("associations", %{}) |> Map.get(step, %{})
+            next_tbl = Check.leads_to(d, ct, step)
+            s = s + 1
+            next_al = "__ls#{s}"
+
+            rel_sql =
+              quote_ident(
+                adapter,
+                Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl)
+              )
+
+            on_conds =
+              a
+              |> Map.get("on", %{})
+              |> Enum.sort_by(&elem(&1, 0))
+              |> Enum.map(fn {here, there} ->
+                qualified(adapter, ca, here) <>
+                  " = " <> qualified(adapter, next_al, to_string(there))
+              end)
+
+            {scope_conds, p} =
+              Check.scopes(d, next_tbl)
+              |> Enum.sort_by(&elem(&1, 0))
+              |> Enum.reduce({[], p}, fn {sc, scol}, {acc, p_acc} ->
+                {ph, p2} = bind(adapter, scope_val(caller, sc), p_acc)
+                {acc ++ [qualified(adapter, next_al, to_string(scol)) <> " = " <> ph], p2}
+              end)
+
+            {where_conds, p, s} =
+              a
+              |> Map.get("where", [])
+              |> Enum.reduce({[], p, s}, fn wf, {acc, p_acc, s_acc} ->
+                {wsql, p2, s2} =
+                  compile_filter(
+                    adapter,
+                    d,
+                    caller,
+                    wf,
+                    next_tbl,
+                    next_al,
+                    empty_opts,
+                    p_acc,
+                    s_acc
+                  )
+
+                {acc ++ [truth_sql(wsql)], p2, s2}
+              end)
+
+            conds = on_conds ++ scope_conds ++ where_conds
+
+            if fp == [] do
+              {["#{rel_sql} AS #{quote_ident(adapter, next_al)}"], wp ++ conds, next_tbl, next_al,
+               p, s}
+            else
+              join_clause =
+                "INNER JOIN #{rel_sql} AS #{quote_ident(adapter, next_al)} ON " <>
+                  Enum.join(conds, " AND ")
+
+              {fp ++ [join_clause], wp, next_tbl, next_al, p, s}
+            end
+          end)
+
+        {leaf_sql, params, seq} =
+          compile_field_ref(
+            adapter,
+            d,
+            caller,
+            leaf,
+            cur_tbl,
+            cur_alias,
+            %{column: "", path: "", where: []},
+            "",
+            context,
+            params,
+            seq
+          )
+
+        sub =
+          "SELECT #{leaf_sql} FROM " <>
+            Enum.join(from_parts, " ") <>
+            if(where_parts == [], do: "", else: " WHERE " <> Enum.join(where_parts, " AND ")) <>
+            " LIMIT 1"
+
+        {"(#{sub})", params, seq}
+      end
+    end
+  end
+
+  defp compile_computed_column(
+         adapter,
+         d,
+         caller,
+         %{"kind" => "predicate", "expression" => expr},
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       ) do
+    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+    {pred, params, seq} =
+      compile_filter(adapter, d, caller, expr, table_id, alias_name, empty_opts, params, seq)
+
+    {"(#{pred})", params, seq}
+  end
+
+  defp compile_computed_column(
+         adapter,
+         d,
+         caller,
+         %{"kind" => "expression", "expression" => expr},
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       ) do
+    compile_value_expr(adapter, d, caller, expr, table_id, alias_name, context, params, seq)
+  end
+
+  defp compile_computed_column(
+         adapter,
+         _d,
+         _caller,
+         _other,
+         _table_id,
+         alias_name,
+         _context,
+         params,
+         seq
+       ) do
+    {qualified(adapter, alias_name, "id"), params, seq}
+  end
+
+  defp compile_value_expr(
+         adapter,
+         _d,
+         _caller,
+         ["literal", val | _],
+         _tid,
+         _al,
+         _ctx,
+         params,
+         seq
+       ) do
+    {ph, params} = bind(adapter, val, params)
+    {ph, params, seq}
+  end
+
+  defp compile_value_expr(
+         adapter,
+         d,
+         caller,
+         ["field", path],
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       ) do
+    compile_field_ref(
+      adapter,
+      d,
+      caller,
+      path,
+      table_id,
+      alias_name,
+      %{column: "", path: "", where: []},
+      "",
+      context,
+      params,
+      seq
+    )
+  end
+
+  defp compile_value_expr(
+         adapter,
+         d,
+         caller,
+         ["lower", arg],
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       ) do
+    {inner, params, seq} =
+      compile_value_expr(adapter, d, caller, arg, table_id, alias_name, context, params, seq)
+
+    {"LOWER(#{inner})", params, seq}
+  end
+
+  defp compile_value_expr(
+         adapter,
+         d,
+         caller,
+         ["upper", arg],
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       ) do
+    {inner, params, seq} =
+      compile_value_expr(adapter, d, caller, arg, table_id, alias_name, context, params, seq)
+
+    {"UPPER(#{inner})", params, seq}
+  end
+
+  defp compile_value_expr(
+         adapter,
+         d,
+         caller,
+         ["concat" | args],
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       ) do
+    {parts, params, seq} =
+      Enum.reduce(args, {[], params, seq}, fn arg, {acc, p, s} ->
+        {sql, p2, s2} =
+          compile_value_expr(adapter, d, caller, arg, table_id, alias_name, context, p, s)
+
+        {acc ++ [sql], p2, s2}
+      end)
+
+    {"(" <> Enum.join(parts, " || ") <> ")", params, seq}
+  end
+
+  defp compile_value_expr(
+         adapter,
+         d,
+         caller,
+         [arith | args],
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       )
+       when arith in ["add", "subtract", "multiply", "divide"] do
+    op = %{"add" => " + ", "subtract" => " - ", "multiply" => " * ", "divide" => " / "}[arith]
+
+    {parts, params, seq} =
+      Enum.reduce(args, {[], params, seq}, fn arg, {acc, p, s} ->
+        {sql, p2, s2} =
+          compile_value_expr(adapter, d, caller, arg, table_id, alias_name, context, p, s)
+
+        {acc ++ [sql], p2, s2}
+      end)
+
+    {"(" <> Enum.join(parts, op) <> ")", params, seq}
+  end
+
+  defp compile_value_expr(
+         adapter,
+         d,
+         caller,
+         ["case" | branches],
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       ) do
+    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+    {parts, params, seq} =
+      Enum.reduce(branches, {[], params, seq}, fn [cond_part, val_part], {acc, p, s} ->
+        if cond_part == "else" do
+          {vsql, p2, s2} =
+            compile_value_expr(adapter, d, caller, val_part, table_id, alias_name, context, p, s)
+
+          {acc ++ ["ELSE #{vsql}"], p2, s2}
+        else
+          {csql, p2, s2} =
+            compile_filter(adapter, d, caller, cond_part, table_id, alias_name, empty_opts, p, s)
+
+          {vsql, p3, s3} =
+            compile_value_expr(
+              adapter,
+              d,
+              caller,
+              val_part,
+              table_id,
+              alias_name,
+              context,
+              p2,
+              s2
+            )
+
+          {acc ++ ["WHEN (#{csql}) THEN #{vsql}"], p3, s3}
+        end
+      end)
+
+    {"(CASE " <> Enum.join(parts, " ") <> " END)", params, seq}
+  end
+
+  defp compile_value_expr(_adapter, _d, _caller, _other, _tid, _al, _ctx, params, seq) do
+    {"NULL", params, seq}
+  end
+
+  defp compile_way_guards(adapter, d, caller, table_id, alias_name, way, context, params, seq) do
+    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+    way
+    |> Map.get(:where, [])
+    |> Enum.reduce({[], params, seq}, fn wf, {acc, p, s} ->
+      {sql, p2, s2} =
+        compile_filter(adapter, d, caller, wf, table_id, alias_name, empty_opts, p, s)
+
+      {acc ++ [truth_sql(sql)], p2, s2}
+    end)
+  end
+
+  defp postgres?(adapter) do
+    function_exported?(adapter, :name, 0) and adapter.name() == :postgresql
+  end
+end

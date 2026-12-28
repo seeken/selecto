@@ -1,0 +1,3221 @@
+{
+ "format": "selecto.lookup-cases",
+ "format_version": 1,
+ "profile": "remote_lookup.v1",
+ "note": "rows holds the stored rows of each table that an answer needs, source being the starting table. A caller has a tenant, capabilities and what the host narrows: read_only, max_rows, the only fields, and further filters. others are the further domains that are registered. In a caller, others says what this caller has in each of them, and nothing for one that it may not use. The rows of a table have the columns of both domains. A case has the rows and has_more of the answer, or its status and error, with those details that have to be there. Answers have the fingerprint of the domain, and columns by the profile. A runner that keeps the stale case may send any other fingerprint.",
+ "domain": {
+  "schema_version": 3,
+  "name": "jobs",
+  "source": {
+   "source_table": "jobs",
+   "primary_key": "id",
+   "rows": {
+    "tenant": "site_id"
+   },
+   "columns": {
+    "id": {
+     "type": "bigint"
+    },
+    "site_id": {
+     "type": "bigint"
+    },
+    "urgent": {
+     "type": "boolean",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "assigned_to": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ],
+     "refers_to": {
+      "schema": "staff",
+      "where": [
+       [
+        "eq",
+        "active",
+        true
+       ]
+      ]
+     }
+    },
+    "approved_by": {
+     "type": "bigint",
+     "refers_to": "staff"
+    },
+    "audited_by": {
+     "type": "bigint",
+     "write": [
+      "update"
+     ],
+     "capability": "jobs.audit",
+     "refers_to": {
+      "schema": "staff",
+      "where": [
+       [
+        "eq",
+        "active",
+        true
+       ]
+      ]
+     }
+    },
+    "depot_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "depots"
+    },
+    "customer_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "payer_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "subject_kind": {
+     "type": "string",
+     "write": [
+      "insert"
+     ]
+    },
+    "subject_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ]
+    },
+    "van_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "vans"
+    },
+    "backup_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "contact_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ],
+     "refers_to": {
+      "schema": "contacts",
+      "where": [
+       [
+        "eq",
+        "archived",
+        false
+       ]
+      ]
+     }
+    },
+    "witness_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "contacts"
+    },
+    "partner_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "partners"
+    },
+    "firm_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "firm_contacts"
+    },
+    "code_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "coded_contacts"
+    },
+    "area_contact_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "area_contacts"
+    },
+    "listed_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "listed_contacts"
+    },
+    "closed_id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ],
+     "refers_to": "closed_contacts"
+    },
+    "buyer_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "broker_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "agent_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "keeper_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "visited_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "helper_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "fitter_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "seller_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "guest_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "driver_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "closed_on": {
+     "type": "date"
+    },
+    "rival_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "about_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "about_kind": {
+     "type": "string",
+     "write": [
+      "insert",
+      "update"
+     ]
+    }
+   },
+   "associations": {
+    "customer": {
+     "to": "customers",
+     "on": {
+      "customer_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "payer": {
+     "to": "customers",
+     "on": {
+      "payer_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "subject_customer": {
+     "to": "customers",
+     "on": {
+      "subject_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left",
+     "where": [
+      [
+       "eq",
+       "kind",
+       [
+        "this",
+        "subject_kind"
+       ]
+      ]
+     ]
+    },
+    "subject_vendor": {
+     "to": "vendors",
+     "on": {
+      "subject_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left",
+     "where": [
+      [
+       "eq",
+       "kind",
+       [
+        "this",
+        "subject_kind"
+       ]
+      ]
+     ]
+    },
+    "parts": {
+     "to": "parts",
+     "on": {
+      "id": "job_id"
+     },
+     "cardinality": "many",
+     "join": "left",
+     "owned": true,
+     "write": [
+      "insert"
+     ],
+     "max_items": 50
+    },
+    "backup": {
+     "to": "customers",
+     "on": {
+      "backup_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "contact": {
+     "to": "contacts",
+     "on": {
+      "contact_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "buyer": {
+     "to": "sponsors",
+     "on": {
+      "buyer_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "broker": {
+     "to": "sponsors",
+     "on": {
+      "broker_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left",
+     "where": [
+      [
+       "eq",
+       "active",
+       true
+      ]
+     ]
+    },
+    "agent": {
+     "to": "sponsors",
+     "on": {
+      "agent_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "keeper": {
+     "to": "sponsors",
+     "on": {
+      "keeper_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "visited": {
+     "to": "sponsors",
+     "on": {
+      "visited_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "helper": {
+     "to": "sponsors",
+     "on": {
+      "helper_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "fitter": {
+     "to": "fitters",
+     "on": {
+      "fitter_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "seller": {
+     "to": "sponsors",
+     "on": {
+      "seller_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "guest": {
+     "to": "sponsors",
+     "on": {
+      "guest_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "driver": {
+     "to": "sponsors",
+     "on": {
+      "driver_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "rival": {
+     "to": "sponsors",
+     "on": {
+      "rival_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left",
+     "where": [
+      [
+       "ne",
+       "id",
+       [
+        "this",
+        "helper_id"
+       ]
+      ]
+     ]
+    },
+    "about_customer": {
+     "to": "customers",
+     "on": {
+      "about_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left",
+     "where": [
+      [
+       "eq",
+       "kind",
+       [
+        "this",
+        "about_kind"
+       ]
+      ]
+     ]
+    },
+    "about_vendor": {
+     "to": "vendors",
+     "on": {
+      "about_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left",
+     "where": [
+      [
+       "eq",
+       "kind",
+       [
+        "this",
+        "about_kind"
+       ]
+      ],
+      [
+       "ne",
+       "id",
+       [
+        "this",
+        "customer_id"
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  "schemas": {
+   "staff": {
+    "source_table": "staff_accounts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "display_name",
+    "lookup": {
+     "search": [
+      "display_name",
+      "badge",
+      "phone"
+     ],
+     "show": [
+      "role",
+      "phone"
+     ]
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "display_name": {
+      "type": "string",
+      "label": "Name"
+     },
+     "badge": {
+      "type": "string"
+     },
+     "role": {
+      "type": "string",
+      "label": "Role"
+     },
+     "phone": {
+      "type": "string",
+      "label": "Phone",
+      "capability": "staff.phones"
+     },
+     "active": {
+      "type": "boolean"
+     }
+    }
+   },
+   "customers": {
+    "source_table": "customers",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "name",
+    "lookup": {
+     "show": [
+      "region"
+     ]
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string",
+      "label": "Name"
+     },
+     "region": {
+      "type": "string",
+      "label": "Region"
+     },
+     "kind": {
+      "type": "string",
+      "computed": {
+       "kind": "expression",
+       "expression": [
+        "literal",
+        "customer"
+       ]
+      }
+     }
+    }
+   },
+   "vendors": {
+    "source_table": "vendors",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "name",
+    "lookup": {
+     "search": [
+      "code"
+     ]
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string",
+      "label": "Name"
+     },
+     "kind": {
+      "type": "string",
+      "computed": {
+       "kind": "expression",
+       "expression": [
+        "literal",
+        "vendor"
+       ]
+      }
+     },
+     "code": {
+      "type": "string",
+      "capability": "vendors.codes"
+     }
+    }
+   },
+   "depots": {
+    "source_table": "depots",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "name",
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "parts": {
+    "source_table": "job_parts",
+    "primary_key": "id",
+    "rows": "owned",
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "job_id": {
+      "type": "bigint"
+     },
+     "product_id": {
+      "type": "bigint",
+      "write": [
+       "insert"
+      ],
+      "required": true
+     },
+     "quantity": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "maker_id": {
+      "type": "bigint"
+     },
+     "payer_site": {
+      "type": "bigint",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "bigint",
+      "write": [
+       "insert"
+      ]
+     }
+    },
+    "associations": {
+     "product": {
+      "to": "products",
+      "on": {
+       "product_id": "id"
+      },
+      "cardinality": "one",
+      "join": "left"
+     },
+     "maker": {
+      "to": "sponsors",
+      "on": {
+       "maker_id": "id"
+      },
+      "cardinality": "one",
+      "join": "left"
+     },
+     "payer": {
+      "to": "customers",
+      "on": {
+       "payer_site": "site_id",
+       "payer_id": "id"
+      },
+      "cardinality": "one",
+      "join": "left"
+     }
+    }
+   },
+   "products": {
+    "source_table": "products",
+    "primary_key": "id",
+    "rows": "shared",
+    "label_field": "name",
+    "lookup": {
+     "capability": "parts.order",
+     "order_by": [
+      [
+       "rank",
+       "desc"
+      ]
+     ]
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "name": {
+      "type": "string",
+      "label": "Name"
+     },
+     "rank": {
+      "type": "integer",
+      "capability": "products.ranks"
+     }
+    }
+   },
+   "vans": {
+    "source_table": "vans",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id",
+     "area": "area_id"
+    },
+    "label_field": "plate",
+    "lookup": {},
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "area_id": {
+      "type": "bigint"
+     },
+     "plate": {
+      "type": "string",
+      "label": "Plate"
+     }
+    }
+   },
+   "contacts": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "initials",
+    "lookup": {
+     "domain": "contacts"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "initials": {
+      "type": "string"
+     },
+     "archived": {
+      "type": "boolean"
+     }
+    }
+   },
+   "partners": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "lookup": {
+     "domain": "partners"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     }
+    }
+   },
+   "firm_contacts": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "lookup": {
+     "domain": "firms"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     }
+    }
+   },
+   "coded_contacts": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "lookup": {
+     "domain": "contact_codes"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     }
+    }
+   },
+   "area_contacts": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "lookup": {
+     "domain": "area_contacts"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     }
+    }
+   },
+   "listed_contacts": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "lookup": {
+     "domain": "contact_list"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     }
+    }
+   },
+   "closed_contacts": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "lookup": {
+     "domain": "contact_archive"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     }
+    }
+   },
+   "sponsors": {
+    "source_table": "sponsors",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "name",
+    "lookup": {},
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string",
+      "label": "Name"
+     },
+     "tier": {
+      "type": "string"
+     },
+     "active": {
+      "type": "boolean"
+     },
+     "group_id": {
+      "type": "bigint"
+     }
+    },
+    "associations": {
+     "group": {
+      "to": "groups",
+      "on": {
+       "group_id": "id"
+      },
+      "cardinality": "one",
+      "join": "left"
+     },
+     "visits": {
+      "to": "visits",
+      "on": {
+       "id": "sponsor_id"
+      },
+      "cardinality": "many",
+      "join": "left"
+     },
+     "helped": {
+      "to": "source",
+      "on": {
+       "id": "helper_id"
+      },
+      "cardinality": "many",
+      "join": "left"
+     },
+     "stands": {
+      "to": "stands",
+      "on": {
+       "id": "sponsor_id"
+      },
+      "cardinality": "many",
+      "join": "left"
+     }
+    }
+   },
+   "groups": {
+    "source_table": "sponsor_groups",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "open": {
+      "type": "boolean"
+     }
+    }
+   },
+   "visits": {
+    "source_table": "sponsor_visits",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "sponsor_id": {
+      "type": "bigint"
+     }
+    }
+   },
+   "fitters": {
+    "source_table": "fitters",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "name",
+    "lookup": {},
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string",
+      "label": "Name"
+     }
+    },
+    "associations": {
+     "certificates": {
+      "to": "certificates",
+      "on": {
+       "id": "fitter_id"
+      },
+      "cardinality": "many",
+      "join": "left",
+      "where": [
+       [
+        "eq",
+        "revoked",
+        false
+       ]
+      ]
+     }
+    }
+   },
+   "certificates": {
+    "source_table": "fitter_certificates",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "fitter_id": {
+      "type": "bigint"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "revoked": {
+      "type": "boolean"
+     }
+    }
+   },
+   "stands": {
+    "source_table": "sponsor_stands",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id",
+     "area": "area_id"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "area_id": {
+      "type": "bigint"
+     },
+     "sponsor_id": {
+      "type": "bigint"
+     }
+    }
+   }
+  },
+  "default_selected": [
+   "id"
+  ],
+  "required_filters": [
+   [
+    "ne",
+    "customer.region",
+    "closed"
+   ],
+   [
+    "or",
+    [
+     [
+      "eq",
+      "customer.region",
+      "west"
+     ],
+     [
+      "eq",
+      "urgent",
+      true
+     ]
+    ]
+   ],
+   [
+    "exists",
+    "buyer",
+    [
+     "eq",
+     "tier",
+     "a"
+    ]
+   ],
+   [
+    "not",
+    [
+     "exists",
+     "broker",
+     [
+      "eq",
+      "tier",
+      "a"
+     ]
+    ]
+   ],
+   [
+    "or",
+    [
+     [
+      "exists",
+      "agent",
+      [
+       "eq",
+       "tier",
+       "a"
+      ]
+     ],
+     [
+      "eq",
+      "urgent",
+      true
+     ]
+    ]
+   ],
+   [
+    "or",
+    [
+     [
+      "is_null",
+      "keeper_id"
+     ],
+     [
+      "exists",
+      "keeper",
+      [
+       "eq",
+       "group.open",
+       true
+      ]
+     ]
+    ]
+   ],
+   [
+    "or",
+    [
+     [
+      "is_null",
+      "visited_id"
+     ],
+     [
+      "exists",
+      "visited.visits"
+     ]
+    ]
+   ],
+   [
+    "exists",
+    "fitter.certificates",
+    [
+     "eq",
+     "kind",
+     "gas"
+    ]
+   ],
+   [
+    "eq",
+    "seller.tier",
+    "a"
+   ],
+   [
+    "exists",
+    "seller",
+    [
+     "or",
+     [
+      [
+       "is_null",
+       "tier"
+      ],
+      [
+       "eq",
+       "tier",
+       "a"
+      ]
+     ]
+    ]
+   ],
+   [
+    "eq",
+    "rival.tier",
+    "a"
+   ],
+   [
+    "or",
+    [
+     [
+      "eq",
+      "guest.tier",
+      "a"
+     ],
+     [
+      "eq",
+      "guest.name",
+      "Briar"
+     ]
+    ]
+   ],
+   [
+    "and",
+    [
+     [
+      "is_null",
+      "closed_on"
+     ],
+     [
+      "eq",
+      "driver.tier",
+      "a"
+     ]
+    ]
+   ],
+   [
+    "not",
+    [
+     "exists",
+     "about_customer",
+     [
+      "eq",
+      "region",
+      "closed"
+     ]
+    ]
+   ]
+  ],
+  "capabilities": {
+   "jobs.audit": {
+    "operations": [
+     "update"
+    ]
+   },
+   "jobs.close": {
+    "operations": [
+     "action"
+    ]
+   },
+   "staff.phones": {
+    "operations": [
+     "select"
+    ]
+   },
+   "parts.order": {
+    "operations": [
+     "select"
+    ]
+   },
+   "vendors.codes": {
+    "operations": [
+     "select"
+    ]
+   },
+   "products.ranks": {
+    "operations": [
+     "select"
+    ]
+   }
+  },
+  "writes": {
+   "insert": {},
+   "update": {
+    "require_filter": true,
+    "may_leave": [
+     "seller.tier",
+     "guest.tier"
+    ]
+   }
+  },
+  "actions": {
+   "assign": {
+    "inputs": {
+     "technician": {
+      "refers_to": {
+       "schema": "staff",
+       "where": [
+        [
+         "eq",
+         "role",
+         "technician"
+        ]
+       ]
+      }
+     }
+    },
+    "update": {
+     "assigned_to": [
+      "input",
+      "technician"
+     ]
+    }
+   },
+   "bill": {
+    "inputs": {
+     "to": {}
+    },
+    "update": {
+     "customer_id": [
+      "input",
+      "to"
+     ],
+     "payer_id": [
+      "input",
+      "to"
+     ]
+    }
+   },
+   "reopen": {
+    "inputs": {
+     "customer": {}
+    },
+    "update": {
+     "customer_id": [
+      "input",
+      "customer"
+     ]
+    },
+    "may_leave": [
+     "customer.region"
+    ]
+   },
+   "close": {
+    "capability": "jobs.close",
+    "inputs": {
+     "by": {
+      "type": "bigint",
+      "refers_to": "staff"
+     }
+    },
+    "host": {
+     "command": "close"
+    }
+   },
+   "hand_over": {
+    "inputs": {
+     "as": {
+      "type": "string",
+      "default": "technician"
+     }
+    },
+    "cases": [
+     {
+      "when": {
+       "as": "technician"
+      },
+      "inputs": {
+       "to": {}
+      },
+      "update": {
+       "assigned_to": [
+        "input",
+        "to"
+       ]
+      }
+     },
+     {
+      "when": {
+       "as": "approver"
+      },
+      "inputs": {
+       "to": {},
+       "stand_in": {
+        "type": "bigint",
+        "refers_to": "staff"
+       }
+      },
+      "update": {
+       "approved_by": [
+        "input",
+        "to"
+       ]
+      }
+     }
+    ]
+   },
+   "file": {
+    "inputs": {
+     "kind": {},
+     "about": {}
+    },
+    "insert": {
+     "subject_kind": [
+      "input",
+      "kind"
+     ],
+     "subject_id": [
+      "input",
+      "about"
+     ]
+    }
+   },
+   "refile": {
+    "inputs": {
+     "about": {}
+    },
+    "update": {
+     "subject_id": [
+      "input",
+      "about"
+     ]
+    }
+   },
+   "ship": {
+    "targets": {
+     "max": 20
+    },
+    "host": {
+     "command": "ship"
+    },
+    "inputs": {
+     "carrier": {
+      "type": "string",
+      "lookup_source": "carriers"
+     },
+     "packer": {
+      "type": "bigint",
+      "refers_to": {
+       "schema": "staff",
+       "where": [
+        [
+         "eq",
+         "role",
+         "lead"
+        ]
+       ]
+      }
+     }
+    },
+    "groups": {
+     "inputs": {
+      "packer": {
+       "type": "bigint",
+       "refers_to": {
+        "schema": "staff",
+        "where": [
+         [
+          "eq",
+          "active",
+          true
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "order": {
+    "inputs": {
+     "parts": {
+      "type": "collection"
+     }
+    },
+    "update": {},
+    "collection_patches": {
+     "parts": {
+      "target": "parts",
+      "from_input": "parts"
+     }
+    }
+   },
+   "call": {
+    "inputs": {
+     "whom": {}
+    },
+    "update": {
+     "contact_id": [
+      "input",
+      "whom"
+     ]
+    }
+   },
+   "sell": {
+    "inputs": {
+     "to": {}
+    },
+    "update": {
+     "seller_id": [
+      "input",
+      "to"
+     ]
+    }
+   },
+   "sell_off": {
+    "inputs": {
+     "to": {}
+    },
+    "update": {
+     "seller_id": [
+      "input",
+      "to"
+     ]
+    },
+    "may_leave": [
+     "seller.tier"
+    ]
+   },
+   "invite": {
+    "inputs": {
+     "whom": {}
+    },
+    "update": {
+     "guest_id": [
+      "input",
+      "whom"
+     ]
+    },
+    "may_leave": [
+     "guest.tier",
+     "guest.name"
+    ]
+   }
+  },
+  "hidden_paths": [
+   "backup.region"
+  ]
+ },
+ "others": [
+  {
+   "schema_version": 3,
+   "name": "contacts",
+   "source": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "full_name",
+    "lookup": {
+     "search": [
+      "full_name",
+      "email"
+     ],
+     "show": [
+      "town",
+      "email"
+     ],
+     "order_by": [
+      [
+       "town",
+       "asc"
+      ],
+      [
+       "full_name",
+       "asc"
+      ]
+     ]
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "full_name": {
+      "type": "string",
+      "label": "Name",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "town": {
+      "type": "string",
+      "label": "Town",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "email": {
+      "type": "string",
+      "label": "E-mail",
+      "capability": "contacts.emails",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "approved": {
+      "type": "boolean"
+     }
+    }
+   },
+   "required_filters": [
+    [
+     "eq",
+     "approved",
+     true
+    ]
+   ],
+   "capabilities": {
+    "contacts.emails": {
+     "operations": [
+      "select"
+     ]
+    }
+   },
+   "actions": {
+    "add": {
+     "inputs": {
+      "name": {
+       "required": true
+      }
+     },
+     "insert": {
+      "full_name": [
+       "input",
+       "name"
+      ],
+      "approved": true
+     }
+    }
+   }
+  },
+  {
+   "schema_version": 3,
+   "name": "firms",
+   "source": {
+    "source_table": "firms",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "full_name",
+    "lookup": {},
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "full_name": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "schema_version": 3,
+   "name": "contact_codes",
+   "source": {
+    "source_table": "contacts",
+    "primary_key": "code",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "full_name",
+    "lookup": {},
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "full_name": {
+      "type": "string"
+     },
+     "code": {
+      "type": "bigint"
+     }
+    }
+   }
+  },
+  {
+   "schema_version": 3,
+   "name": "area_contacts",
+   "source": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id",
+     "area": "area_id"
+    },
+    "label_field": "full_name",
+    "lookup": {},
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "full_name": {
+      "type": "string"
+     },
+     "area_id": {
+      "type": "bigint"
+     }
+    }
+   }
+  },
+  {
+   "schema_version": 3,
+   "name": "contact_list",
+   "source": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "full_name",
+    "lookup": {
+     "domain": "contacts"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "full_name": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "schema_version": 3,
+   "name": "contact_archive",
+   "source": {
+    "source_table": "contacts",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "site_id"
+    },
+    "label_field": "full_name",
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "label": "Number"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "full_name": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ ],
+ "rows": {
+  "staff": [
+   {
+    "id": 1,
+    "site_id": 7,
+    "display_name": "Ada Hill",
+    "badge": "T-100",
+    "role": "technician",
+    "phone": "555-01",
+    "active": true
+   },
+   {
+    "id": 2,
+    "site_id": 7,
+    "display_name": "Adam Roe",
+    "badge": "L-200",
+    "role": "lead",
+    "phone": "555-02",
+    "active": true
+   },
+   {
+    "id": 3,
+    "site_id": 7,
+    "display_name": "Bert 100% Oak",
+    "badge": "T-1_0",
+    "role": "technician",
+    "phone": null,
+    "active": true
+   },
+   {
+    "id": 4,
+    "site_id": 7,
+    "display_name": "Cora Adair",
+    "badge": "T-300",
+    "role": "technician",
+    "phone": "555-04",
+    "active": false
+   },
+   {
+    "id": 5,
+    "site_id": 7,
+    "display_name": "Dora Elm",
+    "badge": "T-400",
+    "role": null,
+    "phone": "555-05",
+    "active": null
+   },
+   {
+    "id": 6,
+    "site_id": 8,
+    "display_name": "Ada Other",
+    "badge": "T-100",
+    "role": "technician",
+    "phone": "555-06",
+    "active": true
+   }
+  ],
+  "customers": [
+   {
+    "id": 11,
+    "site_id": 7,
+    "name": "Alder Farm",
+    "region": "west"
+   },
+   {
+    "id": 12,
+    "site_id": 7,
+    "name": "Birch Mill",
+    "region": "east"
+   },
+   {
+    "id": 13,
+    "site_id": 7,
+    "name": "Cedar Inn",
+    "region": "closed"
+   },
+   {
+    "id": 14,
+    "site_id": 7,
+    "name": "Dune Cafe",
+    "region": null
+   },
+   {
+    "id": 15,
+    "site_id": 8,
+    "name": "Alder Other",
+    "region": "west"
+   }
+  ],
+  "vendors": [
+   {
+    "id": 11,
+    "site_id": 7,
+    "name": "Anvil Tools",
+    "code": "ANV-1"
+   },
+   {
+    "id": "9007199254740993",
+    "site_id": 7,
+    "name": "Zinc Supply",
+    "code": "ZNC-2"
+   },
+   {
+    "id": 17,
+    "site_id": 8,
+    "name": "Anvil Other",
+    "code": "ANV-3"
+   }
+  ],
+  "depots": [
+   {
+    "id": 21,
+    "site_id": 7,
+    "name": "North"
+   }
+  ],
+  "products": [
+   {
+    "id": 31,
+    "name": "Belt",
+    "rank": 1
+   },
+   {
+    "id": 32,
+    "name": "Pump",
+    "rank": 3
+   },
+   {
+    "id": 33,
+    "name": "Valve",
+    "rank": 2
+   }
+  ],
+  "vans": [
+   {
+    "id": 41,
+    "site_id": 7,
+    "area_id": 3,
+    "plate": "AA 1"
+   },
+   {
+    "id": 42,
+    "site_id": 7,
+    "area_id": 4,
+    "plate": "AA 2"
+   },
+   {
+    "id": 43,
+    "site_id": 8,
+    "area_id": 3,
+    "plate": "AA 3"
+   }
+  ],
+  "contacts": [
+   {
+    "id": 51,
+    "site_id": 7,
+    "initials": "AR",
+    "archived": false,
+    "full_name": "Ann Reed",
+    "town": "York",
+    "email": "ann@north.example",
+    "approved": true
+   },
+   {
+    "id": 52,
+    "site_id": 7,
+    "initials": "BA",
+    "archived": false,
+    "full_name": "Ben Ash",
+    "town": "Bath",
+    "email": "ben@north.example",
+    "approved": false
+   },
+   {
+    "id": 53,
+    "site_id": 7,
+    "initials": "CF",
+    "archived": true,
+    "full_name": "Cleo Fox",
+    "town": "Bath",
+    "email": "cleo@north.example",
+    "approved": true
+   },
+   {
+    "id": 54,
+    "site_id": 7,
+    "initials": "DG",
+    "archived": false,
+    "full_name": "Dan Gale",
+    "town": "Bath",
+    "email": "dan@south.example",
+    "approved": true
+   },
+   {
+    "id": 55,
+    "site_id": 8,
+    "initials": "AO",
+    "archived": false,
+    "full_name": "Ann Other",
+    "town": "York",
+    "email": "ann@other.example",
+    "approved": true
+   },
+   {
+    "id": 56,
+    "site_id": 8,
+    "initials": "BO",
+    "archived": false,
+    "full_name": "Bea Other",
+    "town": "Bath",
+    "email": "bea@other.example",
+    "approved": false
+   }
+  ],
+  "sponsors": [
+   {
+    "id": 61,
+    "site_id": 7,
+    "name": "Aster",
+    "tier": "a",
+    "active": true,
+    "group_id": 71
+   },
+   {
+    "id": 62,
+    "site_id": 7,
+    "name": "Briar",
+    "tier": "b",
+    "active": true,
+    "group_id": 72
+   },
+   {
+    "id": 63,
+    "site_id": 7,
+    "name": "Clover",
+    "tier": null,
+    "active": true,
+    "group_id": null
+   },
+   {
+    "id": 64,
+    "site_id": 7,
+    "name": "Daisy",
+    "tier": "a",
+    "active": false,
+    "group_id": 71
+   },
+   {
+    "id": 65,
+    "site_id": 8,
+    "name": "Elm",
+    "tier": "a",
+    "active": true,
+    "group_id": 73
+   },
+   {
+    "id": 66,
+    "site_id": 8,
+    "name": "Fern",
+    "tier": "b",
+    "active": true,
+    "group_id": 73
+   }
+  ],
+  "groups": [
+   {
+    "id": 71,
+    "site_id": 7,
+    "open": true
+   },
+   {
+    "id": 72,
+    "site_id": 7,
+    "open": false
+   },
+   {
+    "id": 73,
+    "site_id": 8,
+    "open": true
+   }
+  ],
+  "visits": [
+   {
+    "id": 81,
+    "site_id": 7,
+    "sponsor_id": 62
+   },
+   {
+    "id": 82,
+    "site_id": 8,
+    "sponsor_id": 65
+   },
+   {
+    "id": 83,
+    "site_id": 8,
+    "sponsor_id": 61
+   }
+  ],
+  "fitters": [
+   {
+    "id": 91,
+    "site_id": 7,
+    "name": "Alma"
+   },
+   {
+    "id": 92,
+    "site_id": 7,
+    "name": "Boris"
+   },
+   {
+    "id": 93,
+    "site_id": 7,
+    "name": "Celia"
+   },
+   {
+    "id": 94,
+    "site_id": 7,
+    "name": "Derek"
+   },
+   {
+    "id": 95,
+    "site_id": 7,
+    "name": "Edith"
+   },
+   {
+    "id": 96,
+    "site_id": 8,
+    "name": "Frank"
+   }
+  ],
+  "certificates": [
+   {
+    "id": 101,
+    "site_id": 7,
+    "fitter_id": 91,
+    "kind": "gas",
+    "revoked": false
+   },
+   {
+    "id": 102,
+    "site_id": 7,
+    "fitter_id": 92,
+    "kind": "gas",
+    "revoked": true
+   },
+   {
+    "id": 103,
+    "site_id": 7,
+    "fitter_id": 93,
+    "kind": "electric",
+    "revoked": false
+   },
+   {
+    "id": 104,
+    "site_id": 8,
+    "fitter_id": 94,
+    "kind": "gas",
+    "revoked": false
+   },
+   {
+    "id": 105,
+    "site_id": 7,
+    "fitter_id": 95,
+    "kind": "gas",
+    "revoked": false
+   },
+   {
+    "id": 106,
+    "site_id": 7,
+    "fitter_id": 95,
+    "kind": "gas",
+    "revoked": false
+   },
+   {
+    "id": 107,
+    "site_id": 8,
+    "fitter_id": 96,
+    "kind": "gas",
+    "revoked": false
+   }
+  ],
+  "stands": [
+   {
+    "id": 111,
+    "site_id": 7,
+    "area_id": 3,
+    "sponsor_id": 61
+   },
+   {
+    "id": 112,
+    "site_id": 7,
+    "area_id": 4,
+    "sponsor_id": 62
+   },
+   {
+    "id": 113,
+    "site_id": 8,
+    "area_id": 3,
+    "sponsor_id": 63
+   }
+  ],
+  "source": [
+   {
+    "id": 1001,
+    "site_id": 7,
+    "urgent": true,
+    "helper_id": 64
+   },
+   {
+    "id": 1002,
+    "site_id": 7,
+    "urgent": false,
+    "helper_id": 61
+   },
+   {
+    "id": 1003,
+    "site_id": 8,
+    "urgent": true,
+    "helper_id": 62
+   }
+  ]
+ },
+ "callers": {
+  "office": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    },
+    "firms": {
+     "tenant": 7,
+     "capabilities": []
+    },
+    "contact_codes": {
+     "tenant": 7,
+     "capabilities": []
+    },
+    "area_contacts": {
+     "tenant": 7,
+     "capabilities": [],
+     "scopes": {
+      "area": 3
+     }
+    },
+    "contact_list": {
+     "tenant": 7,
+     "capabilities": []
+    },
+    "contact_archive": {
+     "tenant": 7,
+     "capabilities": []
+    }
+   }
+  },
+  "clerk": {
+   "tenant": 7,
+   "capabilities": []
+  },
+  "other_site": {
+   "tenant": 8,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "others": {
+    "contacts": {
+     "tenant": 8,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "nobody": {
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ]
+  },
+  "reader": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "read_only": true,
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "small_page": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "max_rows": 2
+  },
+  "by_fields": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "fields": [
+    "id",
+    "customer_id",
+    "customer.id",
+    "customer.name",
+    "payer_id",
+    "payer.region",
+    "assigned_to"
+   ]
+  },
+  "west_only": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "filters": [
+    [
+     "eq",
+     "customer.region",
+     "west"
+    ]
+   ]
+  },
+  "mixed_filter": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "filters": [
+    [
+     "or",
+     [
+      [
+       "eq",
+       "customer.region",
+       "west"
+      ],
+      [
+       "eq",
+       "urgent",
+       true
+      ]
+     ]
+    ]
+   ]
+  },
+  "storeman": {
+   "tenant": 7,
+   "capabilities": [
+    "parts.order"
+   ]
+  },
+  "area_three": {
+   "tenant": 7,
+   "scopes": {
+    "area": 3
+   },
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ]
+  },
+  "one_customer": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "filters": [
+    [
+     "eq",
+     "customer_id",
+     11
+    ]
+   ]
+  },
+  "customer_or_urgent": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "filters": [
+    [
+     "or",
+     [
+      [
+       "eq",
+       "customer_id",
+       11
+      ],
+      [
+       "eq",
+       "urgent",
+       true
+      ]
+     ]
+    ]
+   ]
+  },
+  "jobs_only": {
+   "tenant": 7,
+   "capabilities": [
+    "jobs.audit",
+    "jobs.close",
+    "staff.phones",
+    "parts.order",
+    "vendors.codes",
+    "products.ranks"
+   ],
+   "others": {
+    "contact_list": {
+     "tenant": 7,
+     "capabilities": []
+    }
+   }
+  },
+  "contacts_read_only": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ],
+     "read_only": true
+    }
+   }
+  },
+  "contacts_no_emails": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": []
+    }
+   }
+  },
+  "contacts_by_fields": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ],
+     "fields": [
+      "id",
+      "full_name"
+     ]
+    }
+   }
+  },
+  "contacts_no_names": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ],
+     "fields": [
+      "id",
+      "town"
+     ]
+    }
+   }
+  },
+  "contacts_of_bath": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ],
+     "filters": [
+      [
+       "eq",
+       "town",
+       "Bath"
+      ]
+     ]
+    }
+   }
+  },
+  "contacts_of_other_site": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "tenant": 8,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "contacts_no_tenant": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "contacts_small_page": {
+   "tenant": 7,
+   "capabilities": [],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ],
+     "max_rows": 1
+    }
+   }
+  },
+  "jobs_by_fields": {
+   "tenant": 7,
+   "capabilities": [],
+   "fields": [
+    "id",
+    "contact_id",
+    "contact.id"
+   ],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "jobs_no_contact_key": {
+   "tenant": 7,
+   "capabilities": [],
+   "fields": [
+    "id",
+    "contact_id",
+    "contact.initials"
+   ],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "jobs_of_one_contact": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "eq",
+     "contact_id",
+     51
+    ]
+   ],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "jobs_contact_or_urgent": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "or",
+     [
+      [
+       "eq",
+       "contact.initials",
+       "AR"
+      ],
+      [
+       "eq",
+       "urgent",
+       true
+      ]
+     ]
+    ]
+   ],
+   "others": {
+    "contacts": {
+     "tenant": 7,
+     "capabilities": [
+      "contacts.emails"
+     ]
+    }
+   }
+  },
+  "exists_helper": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper",
+     [
+      "eq",
+      "tier",
+      "a"
+     ]
+    ]
+   ]
+  },
+  "not_exists_helper": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "not",
+     [
+      "exists",
+      "helper",
+      [
+       "eq",
+       "tier",
+       "a"
+      ]
+     ]
+    ]
+   ]
+  },
+  "not_helper_tier": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "not",
+     [
+      "eq",
+      "helper.tier",
+      "a"
+     ]
+    ]
+   ]
+  },
+  "no_helper": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "not",
+     [
+      "exists",
+      "helper"
+     ]
+    ]
+   ]
+  },
+  "exists_or_name": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "or",
+     [
+      [
+       "exists",
+       "helper",
+       [
+        "eq",
+        "tier",
+        "b"
+       ]
+      ],
+      [
+       "eq",
+       "helper.name",
+       "Aster"
+      ]
+     ]
+    ]
+   ]
+  },
+  "exists_or_urgent": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "or",
+     [
+      [
+       "exists",
+       "helper",
+       [
+        "eq",
+        "tier",
+        "a"
+       ]
+      ],
+      [
+       "eq",
+       "urgent",
+       true
+      ]
+     ]
+    ]
+   ]
+  },
+  "exists_helper_group": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper.group",
+     [
+      "eq",
+      "open",
+      true
+     ]
+    ]
+   ]
+  },
+  "exists_in_exists": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper",
+     [
+      "exists",
+      "group",
+      [
+       "eq",
+       "open",
+       true
+      ]
+     ]
+    ]
+   ]
+  },
+  "exists_helper_visits": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper.visits"
+    ]
+   ]
+  },
+  "helper_visits_field": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "eq",
+     "helper.visits.id",
+     81
+    ]
+   ]
+  },
+  "exists_parts": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "parts",
+     [
+      "eq",
+      "quantity",
+      1
+     ]
+    ]
+   ]
+  },
+  "exists_parts_maker": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "parts",
+     [
+      "eq",
+      "maker.tier",
+      "a"
+     ]
+    ]
+   ]
+  },
+  "not_exists_helper_visits": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "not",
+     [
+      "exists",
+      "helper.visits"
+     ]
+    ]
+   ]
+  },
+  "visits_in_exists": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper",
+     [
+      "exists",
+      "visits"
+     ]
+    ]
+   ]
+  },
+  "visits_field_in_exists": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper",
+     [
+      "eq",
+      "visits.id",
+      81
+     ]
+    ]
+   ]
+  },
+  "exists_helped_urgent": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper.helped",
+     [
+      "eq",
+      "urgent",
+      true
+     ]
+    ]
+   ]
+  },
+  "exists_stands": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper.stands"
+    ]
+   ]
+  },
+  "exists_stands_area": {
+   "tenant": 7,
+   "scopes": {
+    "area": 3
+   },
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "helper.stands"
+    ]
+   ]
+  },
+  "helper_and_urgent": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "and",
+     [
+      [
+       "eq",
+       "helper.tier",
+       "a"
+      ],
+      [
+       "eq",
+       "urgent",
+       true
+      ]
+     ]
+    ]
+   ]
+  },
+  "rival_tier": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "eq",
+     "rival.tier",
+     "a"
+    ]
+   ]
+  },
+  "exists_rival": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "rival",
+     [
+      "eq",
+      "tier",
+      "a"
+     ]
+    ]
+   ]
+  },
+  "one_rival": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "eq",
+     "rival_id",
+     61
+    ]
+   ]
+  },
+  "about_west": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "eq",
+     "about_customer.region",
+     "west"
+    ]
+   ]
+  },
+  "exists_about_west": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "exists",
+     "about_customer",
+     [
+      "eq",
+      "region",
+      "west"
+     ]
+    ]
+   ]
+  },
+  "about_anvil": {
+   "tenant": 7,
+   "capabilities": [],
+   "filters": [
+    [
+     "eq",
+     "about_vendor.name",
+     "Anvil Tools"
+    ]
+   ]
+  }
+ },
+ "cases": [
+  {"id": "first_rows", "why": "Without a text: the first rows. Active staff of this site only, and an empty active is not true.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "search", "why": "Each word is contained in one of the columns, in any case of letters.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "ada"}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": false},
+  {"id": "search_two_columns", "why": "One word is in the name, the other in the badge.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "  hill\tt-1 "}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}], "has_more": false},
+  {"id": "search_all_words", "why": "Every word has to be found.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "ada oak"}, "rows": [], "has_more": false},
+  {"id": "search_percent", "why": "A percent sign is an ordinary character.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "0%"}, "rows": [{"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "search_underscore", "why": "So is an underscore.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "1_0"}, "rows": [{"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "search_backslash", "why": "And a backslash.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "\\"}, "rows": [], "has_more": false},
+  {"id": "search_blank", "why": "A blank text is none.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "   "}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "search_withheld", "why": "Somebody who left and the staff of another site are not found.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "adair"}, "rows": [], "has_more": false},
+  {"id": "search_other_site", "why": "The other site finds its own.", "caller": "other_site", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "ada"}, "rows": [{"key": 6, "label": "Ada Other", "show": {"role": "technician", "phone": "555-06"}}], "has_more": false},
+  {"id": "limit", "why": "Further rows match.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "limit": 2}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": true},
+  {"id": "limit_exact", "why": "No further row matches. The withheld ones do not count.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "limit": 3}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "largest_page", "why": "The largest page of the caller holds here too.", "caller": "small_page", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": true},
+  {"id": "largest_page_and_limit", "why": "A higher limit does not lift it.", "caller": "small_page", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "limit": 50}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": true},
+  {"id": "keys", "why": "The labels of keys, in the order of the lookup. A key comes once.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "keys": [3, 1, 3]}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "keys_withheld", "why": "Left, of another site, or not there: the answer does not say which.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "keys": [2, 4, 6, 999]}, "rows": [{"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": false},
+  {"id": "keys_and_largest_page", "why": "It holds for keys too, and the answer says so.", "caller": "small_page", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "keys": [1, 2, 3]}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": true},
+  {"id": "capability_of_shown", "why": "Without the capability a column is neither shown nor searched.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician"}}], "has_more": false},
+  {"id": "capability_of_searched", "why": "The phone number is not searched for this caller.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "555"}, "rows": [], "has_more": false},
+  {"id": "searched_with_capability", "why": "For this one it is.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "555"}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": false},
+  {"id": "nothing_to_search", "why": "The only column to search needs a capability that this caller lacks.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "vendor"}, "search": "anv"}, "status": 403, "error": "operation_forbidden"},
+  {"id": "nothing_to_search_first_rows", "why": "The first rows are still there.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "vendor"}}, "rows": [{"key": 11, "label": "Anvil Tools", "show": {}}, {"key": "9007199254740993", "label": "Zinc Supply", "show": {}}], "has_more": false},
+  {"id": "nothing_to_search_blank", "why": "A blank text is none.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "vendor"}, "search": " "}, "rows": [{"key": 11, "label": "Anvil Tools", "show": {}}, {"key": "9007199254740993", "label": "Zinc Supply", "show": {}}], "has_more": false},
+  {"id": "capability_of_column", "why": "The caller may not set the column.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "audited_by"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "column_with_capability", "why": "This caller may.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "audited_by"}, "search": "hill"}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}], "has_more": false},
+  {"id": "no_write", "why": "No write of the domain sets the column.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "approved_by"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "no_lookup", "why": "The table offers nothing.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "depot_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "no_reference", "why": "The column refers to no table.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "urgent"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "read_only", "why": "Who only reads sets nothing.", "caller": "reader", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "read_only_and_missing", "why": "It is refused before anything is asked for.", "caller": "reader", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "no_tenant", "why": "Nobody has said which tenant.", "caller": "nobody", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}}, "status": 403, "error": "missing_tenant_scope"},
+  {"id": "further_scope", "why": "The van has to be of the area of the caller, too.", "caller": "area_three", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "van_id"}}, "rows": [{"key": 41, "label": "AA 1", "show": {}}], "has_more": false},
+  {"id": "no_further_scope", "why": "Nobody has said which area.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "van_id"}}, "status": 403, "error": "missing_tenant_scope"},
+  {"id": "unknown_column", "why": "There is no such column.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "asigned_to"}}, "status": 422, "error": "invalid_field"},
+  {"id": "association_named", "why": "The place is the column, and not the association.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer"}}, "status": 422, "error": "invalid_field"},
+  {"id": "column_of_reference", "why": "Only rows below are a place, not the table that a column refers to.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer.name"}}, "status": 422, "error": "invalid_field"},
+  {"id": "association", "why": "The association guards the column. The required filter leaves out the closed region, and an empty one, which is not known to differ.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}], "has_more": false},
+  {"id": "hidden_path", "why": "The domain hides the region behind this association.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "backup_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {}}, {"key": 12, "label": "Birch Mill", "show": {}}, {"key": 13, "label": "Cedar Inn", "show": {}}, {"key": 14, "label": "Dune Cafe", "show": {}}], "has_more": false},
+  {"id": "required_filter_of_another_association", "why": "The required filter speaks of customer and not of payer.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "payer_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}, {"key": 13, "label": "Cedar Inn", "show": {"region": "closed"}}, {"key": 14, "label": "Dune Cafe", "show": {"region": null}}], "has_more": false},
+  {"id": "rows_below", "why": "Products are shared by all sites, and come by their rank.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.product_id"}}, "rows": [{"key": 32, "label": "Pump", "show": {}}, {"key": 33, "label": "Valve", "show": {}}, {"key": 31, "label": "Belt", "show": {}}], "has_more": false},
+  {"id": "order_withheld", "why": "This caller may not see the rank, so the products come by their key.", "caller": "storeman", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.product_id"}}, "rows": [{"key": 31, "label": "Belt", "show": {}}, {"key": 32, "label": "Pump", "show": {}}, {"key": 33, "label": "Valve", "show": {}}], "has_more": false},
+  {"id": "capability_of_lookup", "why": "The lookup itself needs a capability.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.product_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "subject_customer", "why": "The kind says that a customer is meant.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "customer"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}, {"key": 13, "label": "Cedar Inn", "show": {"region": "closed"}}, {"key": 14, "label": "Dune Cafe", "show": {"region": null}}], "has_more": false},
+  {"id": "subject_vendor", "why": "The same column, another table. A large key is a text.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "vendor"}}, "rows": [{"key": 11, "label": "Anvil Tools", "show": {}}, {"key": "9007199254740993", "label": "Zinc Supply", "show": {}}], "has_more": false},
+  {"id": "large_key", "why": "It comes back as it was given.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "vendor"}, "keys": ["9007199254740993"]}, "rows": [{"key": "9007199254740993", "label": "Zinc Supply", "show": {}}], "has_more": false},
+  {"id": "subject_unknown", "why": "Without the kind there is no table.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}}, "status": 422, "error": "invalid_parameter", "details": {"needs": ["subject_kind"]}},
+  {"id": "subject_no_table", "why": "No table has this kind.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "visitor"}}, "status": 422, "error": "invalid_parameter"},
+  {"id": "subject_wrong_type", "why": "The value has another type than the column.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": 4}}, "status": 422, "error": "invalid_parameter"},
+  {"id": "with_unneeded", "why": "The lookup does not depend on it.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "with": {"urgent": true}}, "status": 422, "error": "invalid_parameter", "details": {"unneeded": ["urgent"]}},
+  {"id": "action_input", "why": "The limits of the input and of its column hold both.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "assign", "input": "technician"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "action_two_columns", "why": "The value goes to two columns, and the required filter speaks of one of them.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "bill", "input": "to"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}], "has_more": false},
+  {"id": "action_may_leave", "why": "This action may leave the filter, so it does not count.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "reopen", "input": "customer"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}, {"key": 13, "label": "Cedar Inn", "show": {"region": "closed"}}, {"key": 14, "label": "Dune Cafe", "show": {"region": null}}], "has_more": false},
+  {"id": "action_host", "why": "The input goes to the host. Its reference has no limit.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "close", "input": "by"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}, {"key": 4, "label": "Cora Adair", "show": {"role": "technician", "phone": "555-04"}}, {"key": 5, "label": "Dora Elm", "show": {"role": null, "phone": "555-05"}}], "has_more": false},
+  {"id": "action_capability", "why": "The caller may not run the action.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "close", "input": "by"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "case_default", "why": "The input that selects the case has a default.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "hand_over", "input": "to"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "case_selected", "why": "In the other case the input goes to another column.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "hand_over", "input": "to"}, "with": {"as": "approver"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}, {"key": 4, "label": "Cora Adair", "show": {"role": "technician", "phone": "555-04"}}, {"key": 5, "label": "Dora Elm", "show": {"role": null, "phone": "555-05"}}], "has_more": false},
+  {"id": "case_none", "why": "No case has this value.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "hand_over", "input": "to"}, "with": {"as": "guest"}}, "status": 422, "error": "invalid_parameter"},
+  {"id": "case_input", "why": "An input that only this case has.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "hand_over", "input": "stand_in"}, "with": {"as": "approver"}, "keys": [4]}, "rows": [{"key": 4, "label": "Cora Adair", "show": {"role": "technician", "phone": "555-04"}}], "has_more": false},
+  {"id": "case_without_input", "why": "The case that is selected does not have it.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "hand_over", "input": "stand_in"}}, "status": 422, "error": "invalid_parameter"},
+  {"id": "action_subject", "why": "An input says which table is meant.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "file", "input": "about"}, "with": {"kind": "vendor"}, "search": "anv"}, "rows": [{"key": 11, "label": "Anvil Tools", "show": {}}], "has_more": false},
+  {"id": "action_subject_unknown", "why": "It is needed.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "file", "input": "about"}}, "status": 422, "error": "invalid_parameter", "details": {"needs": ["kind"]}},
+  {"id": "action_subject_stored", "why": "Only the stored row knows the kind.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "refile", "input": "about"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "action_and_group", "why": "The action and its groups have an input of the same name. This is the one of the action.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "input": "packer"}}, "rows": [{"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": false},
+  {"id": "group_input", "why": "This is the one of the groups.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "group_input": "packer"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "action_list", "why": "A column of the rows to which the list goes.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "order", "input": "parts.product_id"}, "search": "PUMP"}, "rows": [{"key": 32, "label": "Pump", "show": {}}], "has_more": false},
+  {"id": "host_rows", "why": "The host offers these rows.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "input": "carrier"}}, "status": 501, "error": "operation_unsupported"},
+  {"id": "host_rows_read_only", "why": "Who may not run the action does not learn of them.", "caller": "reader", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "input": "carrier"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "unknown_action", "why": "There is no such action.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "asign", "input": "technician"}}, "status": 422, "error": "invalid_field"},
+  {"id": "unknown_input", "why": "The action has no such input.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "assign", "input": "by"}}, "status": 422, "error": "invalid_field"},
+  {"id": "key_type", "why": "The key is a number.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "keys": ["ada"]}, "status": 422, "error": "invalid_parameter"},
+  {"id": "fields", "why": "The caller may use the name of a customer, but not the region.", "caller": "by_fields", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {}}, {"key": 12, "label": "Birch Mill", "show": {}}], "has_more": false},
+  {"id": "fields_key", "why": "Neither key nor name of the payer may be used.", "caller": "by_fields", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "payer_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "fields_no_path", "why": "No path leads to the staff, so the fields cannot allow it.", "caller": "by_fields", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "fields_two_columns", "why": "The value goes to the customer and to the payer. Each has to allow what is shown, and the payer does not.", "caller": "by_fields", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "bill", "input": "to"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "filter_of_caller", "why": "The filter speaks of the customer alone, so it holds here.", "caller": "west_only", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}], "has_more": false},
+  {"id": "filter_and_may_leave", "why": "The action may leave a filter of the domain, but not one of this caller.", "caller": "west_only", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "reopen", "input": "customer"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}], "has_more": false},
+  {"id": "filter_of_column", "why": "The filter speaks of the written column. A write of another customer would leave it.", "caller": "one_customer", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}], "has_more": false},
+  {"id": "filter_of_column_mixed", "why": "The filter needs the job too.", "caller": "customer_or_urgent", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "filter_other_path", "why": "The filter uses this table by another path, and says nothing of the payer.", "caller": "west_only", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "payer_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "filter_mixed", "why": "The filter needs the job too.", "caller": "mixed_filter", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "filter_other_table", "why": "It does not concern the staff.", "caller": "mixed_filter", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
+  {"id": "search_and_keys", "why": "One of the two.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "ada", "keys": [1]}, "status": 400, "error": "malformed_request"},
+  {"id": "key_forms", "why": "A key is one value.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "keys": [[1]]}, "status": 400, "error": "malformed_request"},
+  {"id": "limit_and_keys", "why": "The keys say how many.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "limit": 5, "keys": [1]}, "status": 400, "error": "malformed_request"},
+  {"id": "limit_too_high", "why": "At most 100.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "limit": 101}, "status": 400, "error": "malformed_request"},
+  {"id": "search_too_long", "why": "At most 200 characters.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "search": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "status": 400, "error": "malformed_request"},
+  {"id": "no_place", "why": "The place is missing.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1}, "status": 400, "error": "malformed_request"},
+  {"id": "two_places", "why": "One place.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to", "action": "assign", "input": "technician"}}, "status": 400, "error": "malformed_request"},
+  {"id": "filter_sent", "why": "A request has no filter.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "filters": []}, "status": 400, "error": "malformed_request"},
+  {"id": "tenant_sent", "why": "Nor a tenant.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "assigned_to"}, "tenant": 8}, "status": 400, "error": "malformed_request"},
+  {"id": "version", "why": "Another version.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 2, "for": {"column": "assigned_to"}}, "status": 400, "error": "unsupported_protocol_version"},
+  {"id": "stale", "why": "The domain is another one by now.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "domain": {"fingerprint": "sha256:old"}, "for": {"column": "assigned_to"}}, "status": 409, "error": "stale_domain_fingerprint"},
+  {"id": "other_domain", "why": "The job takes nobody from the archive, and the other domain has only approved contacts. Ben is not approved, and Cleo is in the archive. Names, order and what is shown are those of the other domain.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}, {"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_other_site", "why": "The other site finds its own, by both domains.", "caller": "other_site", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 55, "label": "Ann Other", "show": {"town": "York", "email": "ann@other.example"}}], "has_more": false},
+  {"id": "other_domain_other_reference", "why": "This column takes contacts from the archive too, so Cleo is offered.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "witness_id"}}, "rows": [{"key": 53, "label": "Cleo Fox", "show": {"town": "Bath", "email": "cleo@north.example"}}, {"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}, {"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_action", "why": "The input of an action goes the same way.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "call", "input": "whom"}}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}, {"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_search", "why": "The search looks where the other domain says.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "search": "dan south"}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}], "has_more": false},
+  {"id": "other_domain_search_here", "why": "The initials are a matter of this domain, and not searched.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "search": "dg"}, "rows": [], "has_more": false},
+  {"id": "other_domain_limit", "why": "Further rows match.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "limit": 1}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}], "has_more": true},
+  {"id": "other_domain_limit_exact", "why": "Rows that one of the two domains withholds do not count.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "limit": 2}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}, {"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_added", "why": "A contact was added there, and is approved. The form can use it.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "keys": [51]}, "rows": [{"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_added_not_offered", "why": "This one is not approved yet, so the form knows before the job is sent.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "keys": [52]}, "rows": [], "has_more": false},
+  {"id": "other_domain_keys", "why": "One is offered. The others are not approved, in the archive, of another site, or not there, and the answer does not say which.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "keys": [51, 52, 53, 55, 999]}, "rows": [{"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_read_only", "why": "Who may only read the contacts can pick one.", "caller": "contacts_read_only", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}, {"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_not_allowed", "why": "This caller has nothing in the other domain.", "caller": "jobs_only", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_nobody", "why": "Who only reads jobs sets nothing.", "caller": "reader", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_missing", "why": "No domain of this name is registered. The refusal is the same.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "partner_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_other_table", "why": "The other domain starts on another table.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "firm_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_other_key", "why": "It has another primary key.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "code_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_other_rows", "why": "It says that the rows have a further scope.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "area_contact_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_third", "why": "It names a third domain, which this caller may use too.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "listed_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_without_lookup", "why": "It offers nothing.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "closed_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_capability", "why": "Capabilities are those that the caller has there. This one lacks the one for addresses.", "caller": "contacts_no_emails", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath"}}, {"key": 51, "label": "Ann Reed", "show": {"town": "York"}}], "has_more": false},
+  {"id": "other_domain_capability_searched", "why": "So addresses are not searched either.", "caller": "contacts_no_emails", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}, "search": "south"}, "rows": [], "has_more": false},
+  {"id": "other_domain_fields", "why": "The fields of the other domain say what is shown. Without the town the contacts come by their name.", "caller": "contacts_by_fields", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 51, "label": "Ann Reed", "show": {}}, {"key": 54, "label": "Dan Gale", "show": {}}], "has_more": false},
+  {"id": "other_domain_fields_label", "why": "Without the name there is no lookup.", "caller": "contacts_no_names", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_filter", "why": "A filter of the host on the other domain holds.", "caller": "contacts_of_bath", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}], "has_more": false},
+  {"id": "other_domain_tenants_differ", "why": "The caller is of site 7 in one domain and of site 8 in the other. No row is of both.", "caller": "contacts_of_other_site", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [], "has_more": false},
+  {"id": "other_domain_no_tenant", "why": "Nobody has said which site is meant in the other domain.", "caller": "contacts_no_tenant", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "status": 403, "error": "missing_tenant_scope"},
+  {"id": "other_domain_page", "why": "The smaller of the two largest pages holds.", "caller": "contacts_small_page", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}], "has_more": true},
+  {"id": "other_domain_fields_here", "why": "This domain gives only the key, so its fields have to allow no more than that.", "caller": "jobs_by_fields", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 54, "label": "Dan Gale", "show": {"town": "Bath", "email": "dan@south.example"}}, {"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_fields_here_key", "why": "The key is not among the fields here.", "caller": "jobs_no_contact_key", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_fields_here_no_path", "why": "Only a reference without an association leads to the witness, so there is no path that the fields could allow.", "caller": "jobs_by_fields", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "witness_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "other_domain_filter_here", "why": "A filter of the host on this domain holds as well.", "caller": "jobs_of_one_contact", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "rows": [{"key": 51, "label": "Ann Reed", "show": {"town": "York", "email": "ann@north.example"}}], "has_more": false},
+  {"id": "other_domain_filter_here_mixed", "why": "It needs the job too, so there is no lookup.", "caller": "jobs_contact_or_urgent", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "contact_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "exists_required", "why": "The required filter asks with exists for a buyer of tier a. That is a field behind the association.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "buyer_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_required_other_site", "why": "The other site finds its own.", "caller": "other_site", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "buyer_id"}}, "rows": [{"key": 65, "label": "Elm", "show": {}}], "has_more": false},
+  {"id": "exists_required_not", "why": "No broker of tier a. Clover has no tier, so exists does not hold. Daisy is not active, and the association does not read this row.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "broker_id"}}, "rows": [{"key": 62, "label": "Briar", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_required_not_other_site", "why": "Elm is of tier a.", "caller": "other_site", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "broker_id"}}, "rows": [{"key": 66, "label": "Fern", "show": {}}], "has_more": false},
+  {"id": "exists_required_or", "why": "The entry needs the job too, so it waits for the write.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "agent_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 62, "label": "Briar", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_required_further", "why": "The field in exists lies one association further. The written column stands beside it, and the entry speaks of these rows alone.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "keeper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_required_many", "why": "Along many too: whether there is such a visit depends on the offered row alone. A visit of the other site does not help Aster.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "visited_id"}}, "rows": [{"key": 62, "label": "Briar", "show": {}}], "has_more": false},
+  {"id": "exists_filter", "why": "A filter of the host counts in the same way.", "caller": "exists_helper", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_filter_other_path", "why": "It uses this table by another path.", "caller": "exists_helper", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "agent_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "exists_filter_not", "why": "Clover has no tier, so exists does not hold, and not does.", "caller": "not_exists_helper", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 62, "label": "Briar", "show": {}}, {"key": 63, "label": "Clover", "show": {}}], "has_more": false},
+  {"id": "field_filter_not", "why": "As a plain field an empty tier meets neither the filter nor its opposite.", "caller": "not_helper_tier", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 62, "label": "Briar", "show": {}}], "has_more": false},
+  {"id": "exists_filter_none", "why": "No job may have a helper, so none is offered.", "caller": "no_helper", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [], "has_more": false},
+  {"id": "exists_filter_or_same", "why": "Both parts of the or speak of the helper alone.", "caller": "exists_or_name", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 62, "label": "Briar", "show": {}}], "has_more": false},
+  {"id": "exists_filter_or", "why": "The filter needs the job too.", "caller": "exists_or_urgent", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "exists_filter_further", "why": "The path goes on to one group.", "caller": "exists_helper_group", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_filter_in_exists", "why": "So does one exists in another.", "caller": "exists_in_exists", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_filter_many", "why": "A filter of the host counts along many as well.", "caller": "exists_helper_visits", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 62, "label": "Briar", "show": {}}], "has_more": false},
+  {"id": "field_filter_many", "why": "A plain field along many shares its row with other entries, so it does not count, and the list would show helpers that are withheld.", "caller": "helper_visits_field", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "exists_filter_other_table", "why": "It speaks of the parts and says nothing of the helper.", "caller": "exists_parts", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 62, "label": "Briar", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_filter_same_table", "why": "The path in exists comes to the table of the helpers.", "caller": "exists_parts_maker", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "exists_filter_not_many", "why": "Those without a visit. The visit of the other site does not count against Aster.", "caller": "not_exists_helper_visits", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_filter_many_in_exists", "why": "An exists behind the association counts as a whole, with the exists in it.", "caller": "visits_in_exists", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 62, "label": "Briar", "show": {}}], "has_more": false},
+  {"id": "exists_filter_field_many_in_exists", "why": "So does one with a plain field along many in it.", "caller": "visits_field_in_exists", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 62, "label": "Briar", "show": {}}], "has_more": false},
+  {"id": "exists_filter_back_to_start", "why": "The path comes back to the jobs. Daisy helps an urgent one. The urgent one of the other site does not count for Briar.", "caller": "exists_helped_urgent", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "exists_certificate", "why": "Only fitters with a certificate for gas. That of Boris is revoked, Celia has another kind, and that of Derek is a row of the other site. Edith has two and comes once.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "fitter_id"}}, "rows": [{"key": 91, "label": "Alma", "show": {}}, {"key": 95, "label": "Edith", "show": {}}], "has_more": false},
+  {"id": "exists_certificate_other_site", "why": "The other site finds its own. Its row for Derek shows nobody here.", "caller": "other_site", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "fitter_id"}}, "rows": [{"key": 96, "label": "Frank", "show": {}}], "has_more": false},
+  {"id": "exists_certificate_keys", "why": "The answer does not say who has none.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "fitter_id"}, "keys": [91, 92, 93, 94, 96]}, "rows": [{"key": 91, "label": "Alma", "show": {}}], "has_more": false},
+  {"id": "exists_certificate_limit", "why": "One fitter with two certificates is one row.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "fitter_id"}, "limit": 1}, "rows": [{"key": 91, "label": "Alma", "show": {}}], "has_more": true},
+  {"id": "exists_certificate_limit_exact", "why": "No further fitter has one.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "fitter_id"}, "limit": 2}, "rows": [{"key": 91, "label": "Alma", "show": {}}, {"key": 95, "label": "Edith", "show": {}}], "has_more": false},
+  {"id": "exists_further_scope", "why": "A stand has an area, and only that of the caller counts.", "caller": "exists_stands_area", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}], "has_more": false},
+  {"id": "exists_no_further_scope", "why": "Nobody has said which area.", "caller": "exists_stands", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "status": 403, "error": "missing_tenant_scope"},
+  {"id": "may_leave_none", "why": "This action may leave no filter, so both hold: the plain one and the exists.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "sell", "input": "to"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "may_leave_beside_exists", "why": "may_leave lifts the filter that names the tier, and Clover without one is offered. The exists about the same field stays, so Briar is not.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "sell_off", "input": "to"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "may_leave_beside_exists_update", "why": "The same for the ordinary update.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "seller_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "may_leave_one_of_two", "why": "Another guest has another tier and another name. may_leave names only the tier, so the filter counts.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "guest_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 62, "label": "Briar", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "may_leave_both", "why": "This action may leave with both.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "invite", "input": "whom"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 62, "label": "Briar", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "and_required", "why": "The parts of an and at the top are entries of their own. The one about the driver counts, and the other waits for the write.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "driver_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "and_filter", "why": "It is the same with a filter of the host. The part about the job says nothing of the helper.", "caller": "helper_and_urgent", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "helper_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "this_required", "why": "Whether there is a rival depends on the helper of the job, so the filter waits for the write.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "rival_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}, {"key": 62, "label": "Briar", "show": {}}, {"key": 63, "label": "Clover", "show": {}}, {"key": 64, "label": "Daisy", "show": {}}], "has_more": false},
+  {"id": "this_filter", "why": "A filter of the host would wait too, and the list would show rivals that are withheld.", "caller": "rival_tier", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "rival_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "this_filter_exists", "why": "It is the same with an exists.", "caller": "exists_rival", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "rival_id"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "this_filter_of_column", "why": "The written column alone does not need the job.", "caller": "one_rival", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "rival_id"}}, "rows": [{"key": 61, "label": "Aster", "show": {}}], "has_more": false},
+  {"id": "this_chooses_required", "why": "This only chooses the table, and the value came along. So the filter counts, and nobody in a closed region is offered.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "about_id"}, "with": {"about_kind": "customer"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}, {"key": 14, "label": "Dune Cafe", "show": {"region": null}}], "has_more": false},
+  {"id": "this_chooses_filter", "why": "A filter of the host counts there as well.", "caller": "about_west", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "about_id"}, "with": {"about_kind": "customer"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}], "has_more": false},
+  {"id": "this_chooses_filter_exists", "why": "So does an exists.", "caller": "exists_about_west", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "about_id"}, "with": {"about_kind": "customer"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}], "has_more": false},
+  {"id": "this_chooses_and_more", "why": "The where of the vendor also needs the customer of the job, which the lookup does not know.", "caller": "about_anvil", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "about_id"}, "with": {"about_kind": "vendor"}}, "status": 403, "error": "operation_forbidden"},
+  {"id": "key_with_site", "why": "The part names the site of its payer beside the key. The customers of this site are offered.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.payer_id"}, "search": "mill"}, "rows": [{"key": 12, "label": "Birch Mill", "show": {"region": "east"}}], "has_more": false},
+  {"id": "key_with_site_other", "why": "A customer of another site is not found.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.payer_id"}, "search": "other"}, "rows": [], "has_more": false},
+  {"id": "site_of_key", "why": "The site alone names no customer.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.payer_site"}}, "status": 403, "error": "operation_forbidden"}
+ ]
+}

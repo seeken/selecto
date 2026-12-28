@@ -234,6 +234,7 @@ defmodule Selecto.MixProject do
         "docs/updato",
         "priv/telemetry_events.json",
         "priv/domain_check_diagnostics.v1.json",
+        "priv/schemas/domain-v3",
         "docs/domain_check.md",
         "docs/unsafe-domains.md",
         "priv/query_enforced_scalar_v2_type_classes.json",

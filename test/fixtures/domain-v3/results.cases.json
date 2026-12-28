@@ -1,0 +1,3466 @@
+{
+ "format": "selecto.domain-v3-results",
+ "format_version": 1,
+ "note": "What a query or a write gives, for the rules of domain-v3.md that no check on load can show. Each case is the domain with its change applied as a JSON merge patch (RFC 7386), and starts from the same rows. caller has the tenant and the site of who asks, who has no capability. rows of a case come to those of the file. queries: query has the members of a request of the Explorer (remote-query-explorer-v1.md), and ordering and view name one of the query_library; rows are those of the answer, in their order, or refused says why there are none. A core that offers no such request passes over the case. features: required_order_by is that member of the features document of the Explorer, for this caller. writes: insert has the values of a new row, update those that change in the row with the key, upsert the values of a row that is recognised by id, and delete is the key of a row. context has the values that the host gives in this write, and database those that a trigger then changes in the row. returning is what the write asks to get back, and answer that part of the written row. A name of an association has the rows below: a list of new ones under insert, the keys of those that go under delete, or a full list under all. after lists the primary keys that are in the named tables at the end, of every tenant. refused says why nothing is written, in a word of this file and not of an answer: cases with the same word MUST get the same answer.",
+ "domain": {
+  "schema_version": 3,
+  "name": "people",
+  "source": {
+   "source_table": "people",
+   "primary_key": "id",
+   "rows": {
+    "tenant": "tenant_id"
+   },
+   "columns": {
+    "id": {
+     "type": "bigint",
+     "write": [
+      "insert"
+     ]
+    },
+    "tenant_id": {
+     "type": "bigint"
+    },
+    "name": {
+     "type": "string",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "rank": {
+     "type": "integer"
+    },
+    "team_id": {
+     "type": "bigint"
+    },
+    "pin": {
+     "type": "string",
+     "write": [
+      "insert",
+      "fill"
+     ],
+     "write_only": true
+    }
+   },
+   "associations": {
+    "team": {
+     "to": "teams",
+     "on": {
+      "team_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "profile": {
+     "to": "profiles",
+     "on": {
+      "id": "id"
+     },
+     "cardinality": "one",
+     "join": "left",
+     "owned": true,
+     "write": [
+      "insert",
+      "update",
+      "delete"
+     ]
+    },
+    "notes": {
+     "to": "notes",
+     "on": {
+      "id": "person_id"
+     },
+     "cardinality": "many",
+     "join": "left",
+     "owned": true,
+     "where": [
+      [
+       "eq",
+       "void",
+       false
+      ]
+     ],
+     "write": [
+      "insert",
+      "update",
+      "delete"
+     ],
+     "left_out": "delete"
+    }
+   }
+  },
+  "schemas": {
+   "teams": {
+    "source_table": "teams",
+    "primary_key": "id",
+    "rows": "shared",
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "profiles": {
+    "source_table": "profiles",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "tenant_id": {
+      "type": "bigint"
+     },
+     "bio": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    }
+   },
+   "notes": {
+    "source_table": "notes",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id",
+     "site": "site_id"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint",
+      "write": [
+       "insert"
+      ]
+     },
+     "tenant_id": {
+      "type": "bigint"
+     },
+     "site_id": {
+      "type": "bigint"
+     },
+     "person_id": {
+      "type": "bigint"
+     },
+     "void": {
+      "type": "boolean",
+      "default": false
+     }
+    }
+   }
+  },
+  "default_selected": [
+   "id",
+   "name"
+  ],
+  "required_order_by": [
+   [
+    "rank",
+    "desc_nulls_last"
+   ]
+  ],
+  "query_library": {
+   "orderings": {
+    "by_name": {
+     "order_by": [
+      [
+       "name",
+       "desc"
+      ]
+     ]
+    },
+    "by_team": {
+     "order_by": [
+      [
+       "team.name",
+       "asc"
+      ]
+     ]
+    }
+   },
+   "views": {
+    "by_name": {
+     "ordering": "by_name"
+    }
+   }
+  },
+  "retarget": {
+   "targets": {
+    "team": {
+     "default_selected": [
+      "name"
+     ]
+    }
+   }
+  },
+  "writes": {
+   "insert": {},
+   "update": {},
+   "delete": {},
+   "upsert": {
+    "conflict_targets": [
+     [
+      "id"
+     ]
+    ]
+   }
+  }
+ },
+ "rows": {
+  "people": [
+   {
+    "id": 1,
+    "tenant_id": 1,
+    "name": "Ada",
+    "rank": 1,
+    "team_id": 1,
+    "pin": "4711"
+   },
+   {
+    "id": 2,
+    "tenant_id": 1,
+    "name": "Ben",
+    "rank": 9,
+    "team_id": 2,
+    "pin": null
+   },
+   {
+    "id": 3,
+    "tenant_id": 1,
+    "name": "Cy",
+    "rank": 9,
+    "team_id": 1,
+    "pin": "0815"
+   },
+   {
+    "id": 4,
+    "tenant_id": 1,
+    "name": "Dee",
+    "rank": null,
+    "team_id": 2,
+    "pin": null
+   },
+   {
+    "id": 5,
+    "tenant_id": 2,
+    "name": "Eve",
+    "rank": 5,
+    "team_id": 1,
+    "pin": null
+   },
+   {
+    "id": 6,
+    "tenant_id": 1,
+    "name": "Flo",
+    "rank": 2,
+    "team_id": 1,
+    "pin": null
+   }
+  ],
+  "teams": [
+   {
+    "id": 1,
+    "name": "Blue"
+   },
+   {
+    "id": 2,
+    "name": "Red"
+   }
+  ],
+  "profiles": [
+   {
+    "id": 1,
+    "tenant_id": 1,
+    "bio": "first"
+   },
+   {
+    "id": 8,
+    "tenant_id": 1,
+    "bio": "of nobody"
+   }
+  ],
+  "notes": [
+   {
+    "id": 11,
+    "person_id": 2,
+    "tenant_id": 1,
+    "site_id": 3,
+    "void": false
+   },
+   {
+    "id": 12,
+    "person_id": 2,
+    "tenant_id": 1,
+    "site_id": 3,
+    "void": false
+   },
+   {
+    "id": 13,
+    "person_id": 3,
+    "tenant_id": 1,
+    "site_id": 3,
+    "void": false
+   },
+   {
+    "id": 14,
+    "person_id": 3,
+    "tenant_id": 2,
+    "site_id": 3,
+    "void": false
+   },
+   {
+    "id": 15,
+    "person_id": 4,
+    "tenant_id": 1,
+    "site_id": 4,
+    "void": false
+   },
+   {
+    "id": 16,
+    "person_id": 6,
+    "tenant_id": 1,
+    "site_id": 3,
+    "void": true
+   }
+  ]
+ },
+ "caller": {
+  "tenant": 1,
+  "site": 3
+ },
+ "queries": [
+  {
+   "id": "order_domain_first",
+   "why": "The rank decides, and the name only where two ranks are alike.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "order_by": [
+     {
+      "field": "name",
+      "direction": "desc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     "Cy"
+    ],
+    [
+     "Ben"
+    ],
+    [
+     "Flo"
+    ],
+    [
+     "Ada"
+    ],
+    [
+     "Dee"
+    ]
+   ]
+  },
+  {
+   "id": "order_page",
+   "why": "So the first page has the highest rank, and not the last name.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "order_by": [
+     {
+      "field": "name",
+      "direction": "desc"
+     }
+    ],
+    "limit": 1
+   },
+   "rows": [
+    [
+     "Cy"
+    ]
+   ]
+  },
+  {
+   "id": "order_other_direction",
+   "why": "The query turns the rank round. The domain's direction holds, and the entry adds nothing.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "order_by": [
+     {
+      "field": "rank",
+      "direction": "asc"
+     },
+     {
+      "field": "name",
+      "direction": "desc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     "Cy"
+    ],
+    [
+     "Ben"
+    ],
+    [
+     "Flo"
+    ],
+    [
+     "Ada"
+    ],
+    [
+     "Dee"
+    ]
+   ]
+  },
+  {
+   "id": "order_named",
+   "why": "A named ordering comes after the domain's order as well.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "ordering": "by_name"
+   },
+   "rows": [
+    [
+     "Cy"
+    ],
+    [
+     "Ben"
+    ],
+    [
+     "Flo"
+    ],
+    [
+     "Ada"
+    ],
+    [
+     "Dee"
+    ]
+   ]
+  },
+  {
+   "id": "order_named_beside",
+   "why": "The rank decides first, then the names as the request sorts them. The named ordering has the same field and adds nothing.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "order_by": [
+     {
+      "field": "name",
+      "direction": "asc"
+     }
+    ],
+    "ordering": "by_name"
+   },
+   "rows": [
+    [
+     "Ben"
+    ],
+    [
+     "Cy"
+    ],
+    [
+     "Flo"
+    ],
+    [
+     "Ada"
+    ],
+    [
+     "Dee"
+    ]
+   ]
+  },
+  {
+   "id": "order_named_second",
+   "why": "The request sorts by the team, and the named ordering inside each team.",
+   "change": {
+    "required_order_by": null
+   },
+   "query": {
+    "select": [
+     "team.name",
+     "name"
+    ],
+    "order_by": [
+     {
+      "field": "team.name",
+      "direction": "desc"
+     }
+    ],
+    "ordering": "by_name"
+   },
+   "rows": [
+    [
+     "Red",
+     "Dee"
+    ],
+    [
+     "Red",
+     "Ben"
+    ],
+    [
+     "Blue",
+     "Flo"
+    ],
+    [
+     "Blue",
+     "Cy"
+    ],
+    [
+     "Blue",
+     "Ada"
+    ]
+   ]
+  },
+  {
+   "id": "order_view_last",
+   "why": "The ordering that the request names comes before that of its view.",
+   "change": {
+    "required_order_by": null
+   },
+   "query": {
+    "select": [
+     "team.name",
+     "name"
+    ],
+    "view": "by_name",
+    "ordering": "by_team"
+   },
+   "rows": [
+    [
+     "Blue",
+     "Flo"
+    ],
+    [
+     "Blue",
+     "Cy"
+    ],
+    [
+     "Blue",
+     "Ada"
+    ],
+    [
+     "Red",
+     "Dee"
+    ],
+    [
+     "Red",
+     "Ben"
+    ]
+   ]
+  },
+  {
+   "id": "order_without_capability",
+   "why": "The caller may not see the rank. The author put the rows in this order, so it stays.",
+   "change": {
+    "capabilities": {
+     "ranks": {
+      "operations": [
+       "select"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "rank": {
+       "capability": "ranks"
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "name"
+    ],
+    "order_by": [
+     {
+      "field": "name",
+      "direction": "desc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     "Cy"
+    ],
+    [
+     "Ben"
+    ],
+    [
+     "Flo"
+    ],
+    [
+     "Ada"
+    ],
+    [
+     "Dee"
+    ]
+   ]
+  },
+  {
+   "id": "order_of_groups",
+   "why": "The rank is a group, so it holds, before what the query asks for.",
+   "query": {
+    "select": [
+     "team.name",
+     "rank",
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ],
+    "group_by": [
+     "team.name",
+     "rank"
+    ],
+    "order_by": [
+     {
+      "field": "team.name",
+      "direction": "desc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     "Red",
+     9,
+     1
+    ],
+    [
+     "Blue",
+     9,
+     1
+    ],
+    [
+     "Blue",
+     2,
+     1
+    ],
+    [
+     "Blue",
+     1,
+     1
+    ],
+    [
+     "Red",
+     null,
+     1
+    ]
+   ]
+  },
+  {
+   "id": "order_no_group",
+   "why": "A team has several ranks, so the rank is left out.",
+   "query": {
+    "select": [
+     "team.name",
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ],
+    "group_by": [
+     "team.name"
+    ],
+    "order_by": [
+     {
+      "field": "n",
+      "direction": "asc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     "Red",
+     2
+    ],
+    [
+     "Blue",
+     3
+    ]
+   ]
+  },
+  {
+   "id": "order_subtotals",
+   "why": "The ranks turn round inside each team, and each subtotal stays with its rows.",
+   "query": {
+    "select": [
+     "team.name",
+     "rank",
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ],
+    "group_by": [
+     "team.name",
+     "rank"
+    ],
+    "rollup": true
+   },
+   "rows": [
+    [
+     "Blue",
+     9,
+     1
+    ],
+    [
+     "Blue",
+     2,
+     1
+    ],
+    [
+     "Blue",
+     1,
+     1
+    ],
+    [
+     "Blue",
+     null,
+     3
+    ],
+    [
+     "Red",
+     9,
+     1
+    ],
+    [
+     "Red",
+     null,
+     1
+    ],
+    [
+     "Red",
+     null,
+     2
+    ],
+    [
+     null,
+     null,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "order_retarget",
+   "why": "A team has people of several ranks, so the rank is left out.",
+   "query": {
+    "retarget": "team",
+    "select": [
+     "team.name"
+    ],
+    "order_by": [
+     {
+      "field": "team.name",
+      "direction": "desc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     "Red"
+    ],
+    [
+     "Blue"
+    ]
+   ]
+  },
+  {
+   "id": "order_retarget_field_there",
+   "why": "The name of the team lies at the target, so the domain's direction holds.",
+   "change": {
+    "required_order_by": [
+     [
+      "rank",
+      "desc_nulls_last"
+     ],
+     [
+      "team.name",
+      "desc"
+     ]
+    ]
+   },
+   "query": {
+    "retarget": "team",
+    "select": [
+     "team.name"
+    ],
+    "order_by": [
+     {
+      "field": "team.name",
+      "direction": "asc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     "Red"
+    ],
+    [
+     "Blue"
+    ]
+   ]
+  },
+  {
+   "id": "write_only_selected",
+   "why": "Nobody gets the pin back.",
+   "query": {
+    "select": [
+     "name",
+     "pin"
+    ]
+   },
+   "refused": "not_read"
+  },
+  {
+   "id": "write_only_filtered",
+   "why": "A caller could try pins until one fits.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "filters": [
+     {
+      "field": "pin",
+      "op": "eq",
+      "value": "4711"
+     }
+    ]
+   },
+   "refused": "not_read"
+  },
+  {
+   "id": "write_only_filled",
+   "why": "Also not whether there is one.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "filters": [
+     {
+      "any": [
+       {
+        "field": "pin",
+        "op": "is_null"
+       },
+       {
+        "field": "name",
+        "op": "eq",
+        "value": "Ada"
+       }
+      ]
+     }
+    ]
+   },
+   "refused": "not_read"
+  },
+  {
+   "id": "write_only_sorted",
+   "why": "The order would tell it.",
+   "query": {
+    "select": [
+     "name"
+    ],
+    "order_by": [
+     {
+      "field": "pin",
+      "direction": "asc"
+     }
+    ]
+   },
+   "refused": "not_read"
+  },
+  {
+   "id": "write_only_grouped",
+   "why": "The groups would be the pins.",
+   "query": {
+    "select": [
+     "pin",
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ],
+    "group_by": [
+     "pin"
+    ]
+   },
+   "refused": "not_read"
+  },
+  {
+   "id": "write_only_counted",
+   "why": "A count of the pins tells how many there are.",
+   "query": {
+    "select": [
+     "team.name",
+     {
+      "aggregate": "count",
+      "field": "pin",
+      "alias": "n"
+     }
+    ],
+    "group_by": [
+     "team.name"
+    ]
+   },
+   "refused": "not_read"
+  }
+ ],
+ "features": [
+  {
+   "id": "features_order",
+   "why": "A client sees that the rank comes first.",
+   "required_order_by": [
+    {
+     "field": "rank",
+     "direction": "desc"
+    }
+   ]
+  },
+  {
+   "id": "features_order_several",
+   "why": "In their order, with the name of the team.",
+   "change": {
+    "required_order_by": [
+     [
+      "team.name",
+      "asc_nulls_last"
+     ],
+     [
+      "rank",
+      "desc"
+     ]
+    ]
+   },
+   "required_order_by": [
+    {
+     "field": "team.name",
+     "direction": "asc"
+    },
+    {
+     "field": "rank",
+     "direction": "desc"
+    }
+   ]
+  },
+  {
+   "id": "features_order_without_capability",
+   "why": "The rank is no field of this caller's document. The order holds, and the document does not name it.",
+   "change": {
+    "capabilities": {
+     "ranks": {
+      "operations": [
+       "select"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "rank": {
+       "capability": "ranks"
+      }
+     }
+    },
+    "required_order_by": [
+     [
+      "rank",
+      "desc"
+     ],
+     [
+      "name",
+      "asc"
+     ]
+    ]
+   },
+   "required_order_by": [
+    {
+     "field": "name",
+     "direction": "asc"
+    }
+   ]
+  },
+  {
+   "id": "features_no_order",
+   "why": "The domain requires none.",
+   "change": {
+    "required_order_by": null
+   },
+   "required_order_by": []
+  }
+ ],
+ "writes": [
+  {
+   "id": "owner_first",
+   "why": "A person needs no profile.",
+   "insert": {
+    "id": 9,
+    "name": "Gil"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ],
+    "profiles": [
+     1,
+     8
+    ]
+   }
+  },
+  {
+   "id": "owner_with_owned",
+   "why": "The profile gets its key from the person.",
+   "insert": {
+    "id": 9,
+    "name": "Gil",
+    "profile": {
+     "insert": [
+      {
+       "bio": "new"
+      }
+     ]
+    }
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ],
+    "profiles": [
+     1,
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "id": "owned_later",
+   "why": "A profile is stored below a person who is there.",
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "profile": {
+     "insert": [
+      {
+       "bio": "new"
+      }
+     ]
+    }
+   },
+   "after": {
+    "profiles": [
+     1,
+     2,
+     8
+    ]
+   }
+  },
+  {
+   "id": "owned_without_owner",
+   "why": "Nobody has the key 99, so nothing is stored below.",
+   "update": {
+    "id": 99
+   },
+   "values": {
+    "profile": {
+     "insert": [
+      {
+       "bio": "new"
+      }
+     ]
+    }
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "owned_twice",
+   "why": "A person has at most one profile.",
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "profile": {
+     "insert": [
+      {
+       "bio": "second"
+      }
+     ]
+    }
+   },
+   "refused": "too_many_below"
+  },
+  {
+   "id": "owner_deleted",
+   "why": "The profile goes with the person.",
+   "delete": {
+    "id": 1
+   },
+   "after": {
+    "people": [
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "profiles": [
+     8
+    ]
+   }
+  },
+  {
+   "id": "owner_kept",
+   "why": "The domain lets no profile go, so the person stays.",
+   "change": {
+    "source": {
+     "associations": {
+      "profile": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    }
+   },
+   "delete": {
+    "id": 1
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "owner_kept_by_second",
+   "why": "A second association leads to the profile and lets no row go, so the person stays.",
+   "change": {
+    "source": {
+     "associations": {
+      "profile_again": {
+       "to": "profiles",
+       "on": {
+        "id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "owned": true
+      }
+     }
+    }
+   },
+   "delete": {
+    "id": 1
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "owner_deleted_with_second",
+   "why": "Both let the profile go.",
+   "change": {
+    "source": {
+     "associations": {
+      "profile_again": {
+       "to": "profiles",
+       "on": {
+        "id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "owned": true,
+       "write": [
+        "delete"
+       ]
+      }
+     }
+    }
+   },
+   "delete": {
+    "id": 1
+   },
+   "after": {
+    "people": [
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "profiles": [
+     8
+    ]
+   }
+  },
+  {
+   "id": "owner_without_rows",
+   "why": "This person has no profile, so nothing holds them.",
+   "change": {
+    "source": {
+     "associations": {
+      "profile": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    }
+   },
+   "delete": {
+    "id": 2
+   },
+   "after": {
+    "people": [
+     1,
+     3,
+     4,
+     5,
+     6
+    ],
+    "profiles": [
+     1,
+     8
+    ]
+   }
+  },
+  {
+   "id": "key_without_owned",
+   "why": "Without owned the key is a reference, and there is no profile 9.",
+   "change": {
+    "source": {
+     "associations": {
+      "profile": {
+       "owned": null,
+       "write": null
+      }
+     }
+    }
+   },
+   "insert": {
+    "id": 9,
+    "name": "Gil"
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "key_without_owned_there",
+   "why": "The profile 8 is there.",
+   "change": {
+    "source": {
+     "associations": {
+      "profile": {
+       "owned": null,
+       "write": null
+      }
+     }
+    }
+   },
+   "insert": {
+    "id": 8,
+    "name": "Gil"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     8
+    ],
+    "profiles": [
+     1,
+     8
+    ]
+   }
+  },
+  {
+   "id": "key_with_tenant",
+   "why": "The mark names the tenant of its giver beside the key, and this person is there.",
+   "change": {
+    "source": {
+     "associations": {
+      "marks": {
+       "to": "marks",
+       "on": {
+        "id": "person_id"
+       },
+       "cardinality": "many",
+       "join": "left",
+       "owned": true,
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "person_id": {
+        "type": "bigint"
+       },
+       "firm": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "given_by": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       }
+      },
+      "associations": {
+       "giver": {
+        "to": "source",
+        "on": {
+         "firm": "tenant_id",
+         "given_by": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "marks": {
+     "insert": [
+      {
+       "id": 21,
+       "firm": 1,
+       "given_by": 2
+      }
+     ]
+    }
+   },
+   "after": {
+    "marks": [
+     21
+    ]
+   }
+  },
+  {
+   "id": "key_with_tenant_nobody",
+   "why": "There is no person 99.",
+   "change": {
+    "source": {
+     "associations": {
+      "marks": {
+       "to": "marks",
+       "on": {
+        "id": "person_id"
+       },
+       "cardinality": "many",
+       "join": "left",
+       "owned": true,
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "person_id": {
+        "type": "bigint"
+       },
+       "firm": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "given_by": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       }
+      },
+      "associations": {
+       "giver": {
+        "to": "source",
+        "on": {
+         "firm": "tenant_id",
+         "given_by": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "marks": {
+     "insert": [
+      {
+       "id": 21,
+       "firm": 1,
+       "given_by": 99
+      }
+     ]
+    }
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "key_with_tenant_of_other",
+   "why": "The person 5 is of the tenant 2, and so not the caller's.",
+   "change": {
+    "source": {
+     "associations": {
+      "marks": {
+       "to": "marks",
+       "on": {
+        "id": "person_id"
+       },
+       "cardinality": "many",
+       "join": "left",
+       "owned": true,
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "person_id": {
+        "type": "bigint"
+       },
+       "firm": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "given_by": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       }
+      },
+      "associations": {
+       "giver": {
+        "to": "source",
+        "on": {
+         "firm": "tenant_id",
+         "given_by": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "marks": {
+     "insert": [
+      {
+       "id": 21,
+       "firm": 2,
+       "given_by": 5
+      }
+     ]
+    }
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "key_with_wrong_tenant",
+   "why": "The person 2 is the caller's, and the mark says another tenant.",
+   "change": {
+    "source": {
+     "associations": {
+      "marks": {
+       "to": "marks",
+       "on": {
+        "id": "person_id"
+       },
+       "cardinality": "many",
+       "join": "left",
+       "owned": true,
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "person_id": {
+        "type": "bigint"
+       },
+       "firm": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       },
+       "given_by": {
+        "type": "bigint",
+        "write": [
+         "insert"
+        ]
+       }
+      },
+      "associations": {
+       "giver": {
+        "to": "source",
+        "on": {
+         "firm": "tenant_id",
+         "given_by": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "marks": {
+     "insert": [
+      {
+       "id": 21,
+       "firm": 2,
+       "given_by": 2
+      }
+     ]
+    }
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "key_with_own_tenant",
+   "why": "The same where this table has a tenant column too. The person 5 is another tenant's.",
+   "change": {
+    "source": {
+     "columns": {
+      "boss_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "boss": {
+       "to": "source",
+       "on": {
+        "tenant_id": "tenant_id",
+        "boss_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left"
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "boss_id": 5
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "below_goes",
+   "why": "All notes of this person are the caller's.",
+   "delete": {
+    "id": 2
+   },
+   "after": {
+    "people": [
+     1,
+     3,
+     4,
+     5,
+     6
+    ],
+    "notes": [
+     13,
+     14,
+     15,
+     16
+    ]
+   }
+  },
+  {
+   "id": "below_of_other_tenant",
+   "why": "The note 14 has the key of this person and another tenant. A cascade of the database would delete it.",
+   "delete": {
+    "id": 3
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "below_of_other_site",
+   "why": "The note 15 is of another site.",
+   "delete": {
+    "id": 4
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "below_without_tenant",
+   "why": "A note that says no tenant is not the caller's either.",
+   "rows": {
+    "notes": [
+     {
+      "id": 17,
+      "person_id": 2,
+      "tenant_id": null,
+      "site_id": 3,
+      "void": false
+     }
+    ]
+   },
+   "delete": {
+    "id": 2
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "below_withheld",
+   "why": "The where of the association withholds the note 16. The answer is the same.",
+   "delete": {
+    "id": 6
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "full_list_passes_over",
+   "why": "The list is empty, so the notes of the caller go. The note of the other tenant stays.",
+   "update": {
+    "id": 3
+   },
+   "values": {
+    "notes": {
+     "all": []
+    }
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "notes": [
+     11,
+     12,
+     14,
+     15,
+     16
+    ]
+   }
+  },
+  {
+   "id": "full_list_misses_nothing",
+   "why": "The list has every note of the caller. The other one is not left out, because the caller cannot know it.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "left_out": "refuse"
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 3
+   },
+   "values": {
+    "notes": {
+     "all": [
+      {
+       "id": 13
+      }
+     ]
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16
+    ]
+   }
+  },
+  {
+   "id": "full_list_leaves_out",
+   "why": "The note 12 is missing in the list.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "left_out": "refuse"
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "notes": {
+     "all": [
+      {
+       "id": 11
+      }
+     ]
+    }
+   },
+   "refused": "left_out"
+  },
+  {
+   "id": "other_tenant_not_counted",
+   "why": "At most one note, and the caller has one.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "max_items": 1
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 3
+   },
+   "values": {
+    "notes": {
+     "all": [
+      {
+       "id": 13
+      }
+     ]
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16
+    ]
+   }
+  },
+  {
+   "id": "other_tenant_not_found",
+   "why": "For the caller there is no note 14.",
+   "update": {
+    "id": 3
+   },
+   "values": {
+    "notes": {
+     "delete": [
+      {
+       "id": 14
+      }
+     ]
+    }
+   },
+   "refused": "no_row_below"
+  },
+  {
+   "id": "nobody_not_found",
+   "why": "There is no note 99.",
+   "update": {
+    "id": 3
+   },
+   "values": {
+    "notes": {
+     "delete": [
+      {
+       "id": 99
+      }
+     ]
+    }
+   },
+   "refused": "no_row_below"
+  },
+  {
+   "id": "write_only_stored",
+   "why": "All that the domain shows comes back, and the pin does not.",
+   "insert": {
+    "id": 9,
+    "name": "Gil",
+    "pin": "1234"
+   },
+   "returning": "all",
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ]
+   },
+   "answer": {
+    "id": 9,
+    "tenant_id": 1,
+    "name": "Gil",
+    "rank": null,
+    "team_id": null
+   }
+  },
+  {
+   "id": "write_only_returned",
+   "why": "Who sets the pin does not get it back either.",
+   "insert": {
+    "id": 9,
+    "name": "Gil",
+    "pin": "1234"
+   },
+   "returning": [
+    "id",
+    "pin"
+   ],
+   "refused": "not_read"
+  },
+  {
+   "id": "write_only_first",
+   "why": "This person has no pin yet, so fill stores one.",
+   "upsert": {
+    "id": 2,
+    "name": "Ben",
+    "pin": "1234"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "write_only_again",
+   "why": "There is a pin already.",
+   "upsert": {
+    "id": 1,
+    "name": "Ada",
+    "pin": "1234"
+   },
+   "refused": "filled"
+  },
+  {
+   "id": "write_only_same",
+   "why": "The pin is the one that is stored. The answer is the same, so nobody learns it.",
+   "upsert": {
+    "id": 1,
+    "name": "Ada",
+    "pin": "4711"
+   },
+   "refused": "filled"
+  },
+  {
+   "id": "write_only_update",
+   "why": "An update is no different.",
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "pin": "4711"
+   },
+   "refused": "filled"
+  },
+  {
+   "id": "fill_same_again",
+   "why": "This pin may be read. The upsert has the value that is stored, so it may come twice.",
+   "change": {
+    "source": {
+     "columns": {
+      "pin": {
+       "write_only": null
+      }
+     }
+    }
+   },
+   "upsert": {
+    "id": 1,
+    "name": "Ada",
+    "pin": "4711"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "fill_other",
+   "why": "There is another pin already.",
+   "change": {
+    "source": {
+     "columns": {
+      "pin": {
+       "write_only": null
+      }
+     }
+    }
+   },
+   "upsert": {
+    "id": 1,
+    "name": "Ada",
+    "pin": "1234"
+   },
+   "refused": "filled"
+  },
+  {
+   "id": "fill_same_update",
+   "why": "An update takes no value for a column that has one.",
+   "change": {
+    "source": {
+     "columns": {
+      "pin": {
+       "write_only": null
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "pin": "4711"
+   },
+   "refused": "filled"
+  },
+  {
+   "id": "leaves_by_named",
+   "why": "may_leave names the rank, and this write changes it.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_other",
+   "why": "The filter is about the rank or the team. may_leave names the rank, and this write changes the team.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "team_id": 1
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_both",
+   "why": "One of the two changes is not allowed, so the filter is not lifted.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5,
+    "team_id": 1
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_both_and_meets",
+   "why": "It is not lifted, and the row meets it.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5,
+    "team_id": 2
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_both_named",
+   "why": "may_leave names both.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank",
+       "team.name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5,
+    "team_id": 1
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_team",
+   "why": "The write sets the column by which the association goes, and so every field of the team.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank",
+       "team.name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "team_id": 1
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_team_only_named",
+   "why": "With another team its id changes too, which the filter names and may_leave does not.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "team.name",
+        "Blue"
+       ],
+       [
+        "eq",
+        "team.id",
+        1
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "team.name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 2
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_none",
+   "why": "The name is no field of the filter.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_trigger",
+   "why": "The write sets the name, and a trigger the rank. may_leave is about what a write sets.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "database": {
+    "rank": 5
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_host_value",
+   "why": "The host gives the rank in every update. That is a value of the write.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "value_from": {
+        "context": "level",
+        "on": [
+         "insert",
+         "update"
+        ]
+       }
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "eq",
+      "rank",
+      1
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "context": {
+    "level": 5
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_host_value_unnamed",
+   "why": "may_leave names the name. The write also gives the rank its value from the host.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "value_from": {
+        "context": "level",
+        "on": [
+         "insert",
+         "update"
+        ]
+       }
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "rank",
+        1
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "context": {
+    "level": 5
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_not_exists",
+   "why": "The first filter is lifted. The second one has the field in an exists and stays.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "eq",
+      "team.name",
+      "Blue"
+     ],
+     [
+      "exists",
+      "team",
+      [
+       "eq",
+       "name",
+       "Blue"
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "team.name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 2
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_with_exists",
+   "why": "The exists stands in the same filter and has no other field than the named one.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "team.name",
+        "Blue"
+       ],
+       [
+        "exists",
+        "team",
+        [
+         "eq",
+         "name",
+         "Blue"
+        ]
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "team.name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 2
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_with_exists_other",
+   "why": "The exists asks for the id of the team, which may_leave does not name.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "team.name",
+        "Blue"
+       ],
+       [
+        "exists",
+        "team",
+        [
+         "eq",
+         "id",
+         1
+        ]
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "team.name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 2
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_with_exists_alone",
+   "why": "An exists without a filter asks for the team itself. The write changes the team.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "team.name",
+        "Blue"
+       ],
+       [
+        "not",
+        [
+         "exists",
+         "team"
+        ]
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "team.name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 2
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_part_of_and",
+   "why": "Each part of an and at the top is an entry of its own. That of the rank is lifted, and the row meets the other.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "and",
+      [
+       [
+        "eq",
+        "rank",
+        1
+       ],
+       [
+        "eq",
+        "team.name",
+        "Blue"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5,
+    "team_id": 1
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_other_part_of_and",
+   "why": "The part about the team is not lifted.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "and",
+      [
+       [
+        "eq",
+        "rank",
+        1
+       ],
+       [
+        "eq",
+        "team.name",
+        "Blue"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5,
+    "team_id": 2
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_and_in_or",
+   "why": "In an or it is a part of the whole filter.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "and",
+        [
+         [
+          "eq",
+          "rank",
+          1
+         ],
+         [
+          "eq",
+          "team.name",
+          "Blue"
+         ]
+        ]
+       ],
+       [
+        "eq",
+        "name",
+        "Zed"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5,
+    "team_id": 1
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_computed",
+   "why": "The computed column reads the rank, so the write sets it too.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "low": {
+       "type": "boolean",
+       "computed": {
+        "kind": "predicate",
+        "expression": [
+         "eq",
+         "rank",
+         1
+        ]
+       }
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "eq",
+      "low",
+      true
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "low"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_computed_unnamed",
+   "why": "may_leave names the rank, and the computed column that reads it is another field.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "low": {
+       "type": "boolean",
+       "computed": {
+        "kind": "predicate",
+        "expression": [
+         "eq",
+         "rank",
+         1
+        ]
+       }
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "rank",
+        1
+       ],
+       [
+        "eq",
+        "low",
+        true
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 5
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_row_below",
+   "why": "The profile goes, and with it all of its columns.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "eq",
+      "profile.bio",
+      "first"
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "profile.bio"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "profile": {
+     "delete": [
+      {
+       "id": 1
+      }
+     ]
+    }
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "profiles": [
+     8
+    ]
+   }
+  },
+  {
+   "id": "leaves_by_row_below_unnamed",
+   "why": "may_leave names the name, and the write also takes the profile away.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "profile.bio",
+        "first"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "name"
+      ]
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al",
+    "profile": {
+     "delete": [
+      {
+       "id": 1
+      }
+     ]
+    }
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_upsert",
+   "why": "may_leave is for updates. Every row of an upsert meets the filters.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "upsert": {
+    "id": 1,
+    "rank": 5
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "leaves_by_insert",
+   "why": "So does a new row.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "in",
+        "rank",
+        [
+         1
+        ]
+       ],
+       [
+        "eq",
+        "team.name",
+        "Red"
+       ]
+      ]
+     ]
+    ],
+    "writes": {
+     "update": {
+      "may_leave": [
+       "rank"
+      ]
+     }
+    }
+   },
+   "insert": {
+    "id": 9,
+    "name": "Gil",
+    "rank": 5,
+    "team_id": 1
+   },
+   "refused": "left_filter"
+  }
+ ]
+}

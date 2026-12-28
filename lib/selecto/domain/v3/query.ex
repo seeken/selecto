@@ -1,0 +1,764 @@
+defmodule Selecto.Domain.V3.Query do
+  @moduledoc """
+  SQL-backed Domain v3 query execution and Explorer `features` projection.
+
+  Enforces:
+  - `write_only` / `hidden` / hidden-association / `hidden_paths` read refusal
+    across `select`, `filters`, `group_by`, and `order_by`
+  - `required_order_by` precedence (all 6 directions with explicit SQL NULLS
+    ordering identical across SQLite and PostgreSQL)
+  - `query_library` orderings & views, `group_by`, `rollup` (SQL `UNION ALL`
+    rollup levels with exact subtotal ordering), and `retarget`
+  - Explorer `features.required_order_by` filtering
+  """
+
+  alias Selecto.Domain.V3.Check
+  alias Selecto.Domain.V3.SQL
+
+  @type query_error :: %{code: String.t(), message: String.t()}
+
+  @doc """
+  Computes the Explorer `features` map for a Domain v3 document or configured
+  `%Selecto{}` for the given `caller` (`%{"capabilities" => [...]}`).
+  """
+  @spec features(Selecto.t() | map(), map()) :: map()
+  def features(selecto_or_doc, caller \\ %{}) do
+    v3 = v3_document!(selecto_or_doc)
+    d = v3 |> Check.new_state() |> Check.read()
+    caps = Check.str_list(Map.get(caller, "capabilities"))
+
+    req_order =
+      v3
+      |> Map.get("required_order_by")
+      |> to_list()
+      |> Enum.flat_map(fn entry ->
+        parts = Check.str_list(entry)
+        field = Enum.at(parts, 0, "")
+        raw_dir = Enum.at(parts, 1, "asc")
+        col = Check.resolve(d, "source", field)
+        cap = if is_map(col), do: Map.get(col, "capability"), else: nil
+
+        hidden? =
+          col == nil or
+            Check.unread?(col) or
+            (cap != nil and cap not in caps) or
+            Check.closed?(d, "source", Check.way_to(field)) or
+            Check.hidden_path?(d, "", field) or
+            Check.many?(d, "source", field) or
+            dot_count(field) > 1
+
+        if hidden? do
+          []
+        else
+          dir = raw_dir |> String.split("_", parts: 2) |> hd()
+          [%{"field" => field, "direction" => dir}]
+        end
+      end)
+
+    %{"required_order_by" => req_order}
+  end
+
+  @doc """
+  Executes a Domain v3 Explorer-style query against a configured `%Selecto{}`
+  using real parameterized SQL.
+
+  Options:
+  - `:tenant` - caller tenant value
+  - `:scopes` - map of secondary caller scopes
+  - `:capabilities` - list of caller capability strings
+  - `:context` - map of host context values for `["context", name]` filters
+  """
+  @spec execute(Selecto.t(), map(), keyword()) ::
+          {:ok, %{rows: [[term()]]}} | {:error, query_error()}
+  def execute(%Selecto{domain: domain, adapter: adapter, connection: connection}, ask, opts \\ []) do
+    v3 = v3_document!(domain)
+    d = v3 |> Check.new_state() |> Check.read()
+    caller = build_caller(opts)
+    context = Keyword.get(opts, :context, %{})
+
+    case check_readable(d, "source", ask) do
+      :ok ->
+        run_query_sql(adapter, connection, d, v3, caller, context, ask)
+
+      {:error, _} = err ->
+        err
+    end
+  end
+
+  @doc "Verifies that no field path anywhere in `value` names a `hidden` or `write_only` column or hidden association."
+  @spec check_readable(map(), String.t(), term()) :: :ok | {:error, query_error()}
+  def check_readable(d, table_id, value) do
+    case find_unreadable(d, table_id, value) do
+      nil ->
+        :ok
+
+      :not_read ->
+        {:error, %{code: "not_read", message: "field is not readable"}}
+    end
+  end
+
+  defp find_unreadable(d, table_id, value) when is_map(value) and not is_struct(value) do
+    Enum.find_value(value, fn
+      {"field", path} when is_binary(path) ->
+        check_field_readable(d, table_id, path)
+
+      {key, _one} when key in ["value", "values"] ->
+        nil
+
+      {_key, one} ->
+        find_unreadable(d, table_id, one)
+    end)
+  end
+
+  defp find_unreadable(d, table_id, value) when is_list(value) do
+    Enum.find_value(value, fn one ->
+      if is_binary(one) do
+        check_field_readable(d, table_id, one)
+      else
+        find_unreadable(d, table_id, one)
+      end
+    end)
+  end
+
+  defp find_unreadable(_d, _table_id, _value), do: nil
+
+  defp check_field_readable(d, table_id, path) do
+    col = Check.resolve(d, table_id, path)
+
+    if Check.unread?(col) or Check.closed?(d, table_id, Check.way_to(path)) or
+         Check.hidden_path?(d, "", path) do
+      :not_read
+    else
+      nil
+    end
+  end
+
+  # ------------------------------------------------------------------ SQL Compilation & Execution
+
+  defp run_query_sql(adapter, connection, d, v3, caller, context, ask) do
+    groups = Check.str_list(Map.get(ask, "group_by"))
+    target = text(Map.get(ask, "retarget"))
+    rollup? = Map.get(ask, "rollup") == true
+    selects = to_list(Map.get(ask, "select"))
+    limit = Map.get(ask, "limit")
+
+    orders = build_effective_orders(v3, ask, groups, target, rollup?)
+
+    {sql, params, col_types} =
+      cond do
+        target != "" ->
+          build_retarget_sql(adapter, d, v3, caller, context, ask, target, selects, orders, limit)
+
+        groups != [] and rollup? ->
+          build_rollup_sql(adapter, d, v3, caller, context, ask, groups, selects, orders, limit)
+
+        groups != [] ->
+          build_grouped_sql(adapter, d, v3, caller, context, ask, groups, selects, orders, limit)
+
+        true ->
+          build_flat_sql(adapter, d, v3, caller, context, ask, selects, orders, limit)
+      end
+
+    case SQL.query(adapter, connection, sql, params) do
+      {:ok, %{rows: rows}} ->
+        normalized =
+          Enum.map(rows, fn row ->
+            row
+            |> Enum.zip(col_types)
+            |> Enum.map(fn {val, ctype} -> normalize_cell(val, ctype) end)
+          end)
+
+        {:ok, %{rows: normalized}}
+
+      {:error, reason} ->
+        {:error, %{code: "query_failed", message: "query failed: #{inspect(reason)}"}}
+    end
+  end
+
+  defp build_effective_orders(v3, ask, groups, target, rollup?) do
+    req =
+      v3
+      |> Map.get("required_order_by")
+      |> to_list()
+      |> Enum.map(&Check.str_list/1)
+      |> Enum.filter(fn
+        [field, _dir] ->
+          (groups == [] or field in groups) and
+            (target == "" or String.starts_with?(field, target <> "."))
+
+        _ ->
+          false
+      end)
+      |> Enum.map(fn [field, dir] -> {field, dir} end)
+
+    if rollup? do
+      Enum.map(groups, fn g ->
+        case Enum.find(req, fn {f, _d} -> f == g end) do
+          {^g, dir} -> {g, dir}
+          nil -> {g, "asc"}
+        end
+      end)
+    else
+      add = fn acc, field, dir ->
+        if Enum.any?(acc, fn {f, _} -> f == field end), do: acc, else: acc ++ [{field, dir}]
+      end
+
+      orders =
+        ask
+        |> Map.get("order_by")
+        |> to_list()
+        |> Enum.reduce(req, fn o, acc ->
+          om = to_map(o)
+          add.(acc, text(Map.get(om, "field")), text(Map.get(om, "direction")))
+        end)
+
+      library = to_map(Map.get(v3, "query_library"))
+      view = to_map(Map.get(to_map(Map.get(library, "views")), text(Map.get(ask, "view"))))
+      orderings = to_map(Map.get(library, "orderings"))
+
+      orders =
+        [text(Map.get(ask, "ordering")), text(Map.get(view, "ordering"))]
+        |> Enum.reject(&(&1 == ""))
+        |> Enum.reduce(orders, fn oname, acc ->
+          orderings
+          |> Map.get(oname)
+          |> to_map()
+          |> Map.get("order_by")
+          |> to_list()
+          |> Enum.reduce(acc, fn entry, a ->
+            case Check.str_list(entry) do
+              [f, dir] -> add.(a, f, dir)
+              _ -> a
+            end
+          end)
+        end)
+
+      orders =
+        Enum.reduce(groups, orders, fn g, acc -> add.(acc, g, "asc") end)
+
+      if groups == [] do
+        key = if target != "", do: target <> ".id", else: "id"
+        add.(orders, key, "asc")
+      else
+        orders
+      end
+    end
+  end
+
+  defp build_flat_sql(adapter, d, v3, caller, context, ask, selects, orders, limit) do
+    alias_name = "__q"
+    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+
+    {where_parts, params, seq} =
+      build_source_where(adapter, d, v3, caller, context, ask, alias_name, [], 0)
+
+    {sel_exprs, col_types, params, seq} =
+      Enum.reduce(selects, {[], [], params, seq}, fn entry, {s_acc, t_acc, p, s} ->
+        {expr_sql, ctype, p2, s2} =
+          compile_select_entry(adapter, d, caller, context, entry, "source", alias_name, p, s)
+
+        {s_acc ++ [expr_sql], t_acc ++ [ctype], p2, s2}
+      end)
+
+    {order_exprs, params, _seq} =
+      Enum.reduce(orders, {[], params, seq}, fn {field, dir}, {o_acc, p, s} ->
+        {f_sql, p2, s2} =
+          SQL.compile_field_ref(
+            adapter,
+            d,
+            caller,
+            field,
+            "source",
+            alias_name,
+            %{column: "", path: "", where: []},
+            "",
+            context,
+            p,
+            s
+          )
+
+        {o_acc ++ ["#{f_sql} #{SQL.order_direction_sql(dir)}"], p2, s2}
+      end)
+
+    sql =
+      "SELECT " <>
+        Enum.join(sel_exprs, ", ") <>
+        " FROM #{src_tbl} AS #{SQL.quote_ident(adapter, alias_name)}" <>
+        if(where_parts == [], do: "", else: " WHERE " <> Enum.join(where_parts, " AND ")) <>
+        if(order_exprs == [], do: "", else: " ORDER BY " <> Enum.join(order_exprs, ", ")) <>
+        limit_clause(limit)
+
+    {sql, params, col_types}
+  end
+
+  defp build_retarget_sql(adapter, d, v3, caller, context, ask, target, selects, orders, limit) do
+    # Deduplicate target rows reached by matching source rows via EXISTS on source
+    target_id = Check.reach(d, "source", target)
+
+    target_tbl =
+      SQL.quote_ident(adapter, Map.get(Map.get(d.tables, target_id, %{}), "source_table"))
+
+    t_alias = "__qt"
+    s_alias = "__qs"
+    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+    a = d.tables |> Map.get("source", %{}) |> Map.get("associations", %{}) |> Map.get(target, %{})
+
+    {src_where, params, seq} =
+      build_source_where(adapter, d, v3, caller, context, ask, s_alias, [], 0)
+
+    on_conds =
+      a
+      |> Map.get("on", %{})
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.map(fn {here, there} ->
+        SQL.qualified(adapter, s_alias, here) <>
+          " = " <> SQL.qualified(adapter, t_alias, to_string(there))
+      end)
+
+    {tgt_scope_conds, params} =
+      Check.scopes(d, target_id)
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.reduce({[], params}, fn {sc, scol}, {acc, p} ->
+        {ph, p2} = SQL.bind(adapter, SQL.scope_val(caller, sc), p)
+        {acc ++ [SQL.qualified(adapter, t_alias, to_string(scol)) <> " = " <> ph], p2}
+      end)
+
+    exists_sql =
+      "EXISTS (SELECT 1 FROM #{src_tbl} AS #{SQL.quote_ident(adapter, s_alias)} WHERE " <>
+        Enum.join(on_conds ++ src_where, " AND ") <> ")"
+
+    where_parts = tgt_scope_conds ++ [exists_sql]
+    strip = fn f -> String.replace_prefix(f, target <> ".", "") end
+
+    {sel_exprs, col_types, params, seq} =
+      Enum.reduce(selects, {[], [], params, seq}, fn entry, {s_acc, t_acc, p, s} ->
+        stripped =
+          cond do
+            is_binary(entry) ->
+              strip.(entry)
+
+            is_map(entry) and is_binary(entry["field"]) ->
+              Map.put(entry, "field", strip.(entry["field"]))
+
+            true ->
+              entry
+          end
+
+        {expr_sql, ctype, p2, s2} =
+          compile_select_entry(adapter, d, caller, context, stripped, target_id, t_alias, p, s)
+
+        {s_acc ++ [expr_sql], t_acc ++ [ctype], p2, s2}
+      end)
+
+    {order_exprs, params, _seq} =
+      Enum.reduce(orders, {[], params, seq}, fn {field, dir}, {o_acc, p, s} ->
+        {f_sql, p2, s2} =
+          SQL.compile_field_ref(
+            adapter,
+            d,
+            caller,
+            strip.(field),
+            target_id,
+            t_alias,
+            %{column: "", path: "", where: []},
+            "",
+            context,
+            p,
+            s
+          )
+
+        {o_acc ++ ["#{f_sql} #{SQL.order_direction_sql(dir)}"], p2, s2}
+      end)
+
+    sql =
+      "SELECT " <>
+        Enum.join(sel_exprs, ", ") <>
+        " FROM #{target_tbl} AS #{SQL.quote_ident(adapter, t_alias)}" <>
+        " WHERE " <>
+        Enum.join(where_parts, " AND ") <>
+        if(order_exprs == [], do: "", else: " ORDER BY " <> Enum.join(order_exprs, ", ")) <>
+        limit_clause(limit)
+
+    {sql, params, col_types}
+  end
+
+  defp build_grouped_sql(adapter, d, v3, caller, context, ask, groups, selects, orders, limit) do
+    alias_name = "__q"
+    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+
+    {where_parts, params, seq} =
+      build_source_where(adapter, d, v3, caller, context, ask, alias_name, [], 0)
+
+    {group_exprs, group_map, params, seq} =
+      Enum.reduce(groups, {[], %{}, params, seq}, fn g, {g_acc, gm, p, s} ->
+        {gsql, p2, s2} =
+          SQL.compile_field_ref(
+            adapter,
+            d,
+            caller,
+            g,
+            "source",
+            alias_name,
+            %{column: "", path: "", where: []},
+            "",
+            context,
+            p,
+            s
+          )
+
+        {g_acc ++ [gsql], Map.put(gm, g, gsql), p2, s2}
+      end)
+
+    {sel_exprs, col_types, alias_map, params, seq} =
+      Enum.reduce(selects, {[], [], %{}, params, seq}, fn entry, {s_acc, t_acc, am, p, s} ->
+        {expr_sql, ctype, alias_key, p2, s2} =
+          compile_grouped_select_entry(
+            adapter,
+            d,
+            caller,
+            context,
+            entry,
+            group_map,
+            alias_name,
+            p,
+            s
+          )
+
+        am = if alias_key != "", do: Map.put(am, alias_key, expr_sql), else: am
+        {s_acc ++ [expr_sql], t_acc ++ [ctype], am, p2, s2}
+      end)
+
+    {order_exprs, params, _seq} =
+      Enum.reduce(orders, {[], params, seq}, fn {field, dir}, {o_acc, p, s} ->
+        cond do
+          Map.has_key?(alias_map, field) ->
+            {o_acc ++ ["#{Map.fetch!(alias_map, field)} #{SQL.order_direction_sql(dir)}"], p, s}
+
+          Map.has_key?(group_map, field) ->
+            {o_acc ++ ["#{Map.fetch!(group_map, field)} #{SQL.order_direction_sql(dir)}"], p, s}
+
+          true ->
+            {f_sql, p2, s2} =
+              SQL.compile_field_ref(
+                adapter,
+                d,
+                caller,
+                field,
+                "source",
+                alias_name,
+                %{column: "", path: "", where: []},
+                "",
+                context,
+                p,
+                s
+              )
+
+            {o_acc ++ ["#{f_sql} #{SQL.order_direction_sql(dir)}"], p2, s2}
+        end
+      end)
+
+    sql =
+      "SELECT " <>
+        Enum.join(sel_exprs, ", ") <>
+        " FROM #{src_tbl} AS #{SQL.quote_ident(adapter, alias_name)}" <>
+        if(where_parts == [], do: "", else: " WHERE " <> Enum.join(where_parts, " AND ")) <>
+        " GROUP BY " <>
+        Enum.join(group_exprs, ", ") <>
+        if(order_exprs == [], do: "", else: " ORDER BY " <> Enum.join(order_exprs, ", ")) <>
+        limit_clause(limit)
+
+    {sql, params, col_types}
+  end
+
+  defp build_rollup_sql(adapter, d, v3, caller, context, ask, groups, selects, orders, limit) do
+    # Execute portable SQL rollup via CTE + UNION ALL across levels k..0, tagging each
+    # group column i with __sub_i = 0 (detail/present) vs 1 (subtotal/rolled-up) so
+    # ORDER BY (__sub_0 ASC, __g_0 <dir_0>, __sub_1 ASC, __g_1 <dir_1>, ...) places
+    # every subtotal immediately after its own rows (even when a real row has NULL!).
+    alias_name = "__q"
+    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+
+    {where_parts, params, seq} =
+      build_source_where(adapter, d, v3, caller, context, ask, alias_name, [], 0)
+
+    k = length(groups)
+
+    {base_group_cols, params, _seq} =
+      groups
+      |> Enum.with_index()
+      |> Enum.reduce({[], params, seq}, fn {g, i}, {acc, p, s} ->
+        {gsql, p2, s2} =
+          SQL.compile_field_ref(
+            adapter,
+            d,
+            caller,
+            g,
+            "source",
+            alias_name,
+            %{column: "", path: "", where: []},
+            "",
+            context,
+            p,
+            s
+          )
+
+        {acc ++ ["#{gsql} AS \"__g#{i}\""], p2, s2}
+      end)
+
+    cte_sql =
+      "WITH \"__base\" AS (SELECT " <>
+        Enum.join(base_group_cols, ", ") <>
+        " FROM #{src_tbl} AS #{SQL.quote_ident(adapter, alias_name)}" <>
+        if(where_parts == [], do: "", else: " WHERE " <> Enum.join(where_parts, " AND ")) <>
+        ")"
+
+    group_idx = groups |> Enum.with_index() |> Map.new()
+
+    level_selects =
+      for level <- k..0//-1 do
+        g_cols =
+          for i <- 0..(k - 1) do
+            if i < level, do: "\"__g#{i}\" AS \"__g#{i}\"", else: "NULL AS \"__g#{i}\""
+          end
+
+        sub_flags =
+          for i <- 0..(k - 1) do
+            flag = if i < level, do: 0, else: 1
+            "#{flag} AS \"__sub#{i}\""
+          end
+
+        agg_cols =
+          selects
+          |> Enum.with_index()
+          |> Enum.flat_map(fn
+            {entry, idx} when is_map(entry) ->
+              agg_sql = compile_rollup_agg(entry)
+              ["#{agg_sql} AS \"__a#{idx}\""]
+
+            _ ->
+              []
+          end)
+
+        grp_by =
+          if level == 0 do
+            ""
+          else
+            " GROUP BY " <> Enum.map_join(0..(level - 1), ", ", &"\"__g#{&1}\"")
+          end
+
+        "SELECT " <>
+          Enum.join(g_cols ++ sub_flags ++ agg_cols, ", ") <> " FROM \"__base\"" <> grp_by
+      end
+
+    {outer_sels, col_types} =
+      selects
+      |> Enum.with_index()
+      |> Enum.reduce({[], []}, fn {entry, idx}, {s_acc, t_acc} ->
+        cond do
+          is_binary(entry) ->
+            gi = Map.fetch!(group_idx, entry)
+            ctype = field_type(d, "source", entry)
+            {s_acc ++ ["\"__r\".\"__g#{gi}\""], t_acc ++ [ctype]}
+
+          is_map(entry) ->
+            {s_acc ++ ["\"__r\".\"__a#{idx}\""], t_acc ++ ["integer"]}
+        end
+      end)
+
+    order_terms =
+      orders
+      |> Enum.with_index()
+      |> Enum.flat_map(fn {{_field, dir}, i} ->
+        ["\"__r\".\"__sub#{i}\" ASC", "\"__r\".\"__g#{i}\" #{SQL.order_direction_sql(dir)}"]
+      end)
+
+    sql =
+      cte_sql <>
+        " SELECT " <>
+        Enum.join(outer_sels, ", ") <>
+        " FROM (" <>
+        Enum.join(level_selects, " UNION ALL ") <>
+        ") AS \"__r\" ORDER BY " <>
+        Enum.join(order_terms, ", ") <>
+        limit_clause(limit)
+
+    {sql, params, col_types}
+  end
+
+  defp compile_rollup_agg(entry) do
+    fn_name = text(Map.get(entry, "fn") || Map.get(entry, "aggregate"))
+
+    case fn_name do
+      "count" -> "COUNT(*)"
+      other -> raise ArgumentError, "unsupported rollup aggregate #{other}"
+    end
+  end
+
+  defp build_source_where(adapter, d, v3, caller, context, ask, alias_name, params, seq) do
+    all_tenants? = Map.get(v3, "tenants") == "all"
+    src_scopes = Check.scopes(d, "source")
+
+    {scope_conds, params} =
+      if all_tenants? do
+        {[], params}
+      else
+        src_scopes
+        |> Map.keys()
+        |> Enum.sort()
+        |> Enum.reduce({[], params}, fn sc, {acc, p} ->
+          scol = text(Map.get(src_scopes, sc))
+          {ph, p2} = SQL.bind(adapter, SQL.scope_val(caller, sc), p)
+          {acc ++ [SQL.qualified(adapter, alias_name, scol) <> " = " <> ph], p2}
+        end)
+      end
+
+    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+    all_filters =
+      Check.apart(Map.get(v3, "required_filters")) ++
+        to_list(Map.get(ask, "filters"))
+
+    Enum.reduce(all_filters, {scope_conds, params, seq}, fn f, {w_acc, p, s} ->
+      {fsql, p2, s2} =
+        SQL.compile_filter(adapter, d, caller, f, "source", alias_name, empty_opts, p, s)
+
+      {w_acc ++ [SQL.truth_sql(fsql)], p2, s2}
+    end)
+  end
+
+  defp compile_select_entry(adapter, d, caller, context, entry, table_id, alias_name, params, seq)
+       when is_binary(entry) do
+    {sql, params, seq} =
+      SQL.compile_field_ref(
+        adapter,
+        d,
+        caller,
+        entry,
+        table_id,
+        alias_name,
+        %{column: "", path: "", where: []},
+        "",
+        context,
+        params,
+        seq
+      )
+
+    {sql, field_type(d, table_id, entry), params, seq}
+  end
+
+  defp compile_select_entry(adapter, d, caller, context, entry, table_id, alias_name, params, seq)
+       when is_map(entry) do
+    fn_name = text(Map.get(entry, "fn") || Map.get(entry, "aggregate"))
+    field = text(Map.get(entry, "field"))
+
+    case {fn_name, field} do
+      {"count", ""} ->
+        {"COUNT(*)", "integer", params, seq}
+
+      {agg, f} when agg in ["count", "sum", "min", "max", "avg"] ->
+        {f_sql, params, seq} =
+          SQL.compile_field_ref(
+            adapter,
+            d,
+            caller,
+            f,
+            table_id,
+            alias_name,
+            %{column: "", path: "", where: []},
+            "",
+            context,
+            params,
+            seq
+          )
+
+        ctype = if agg == "count", do: "integer", else: field_type(d, table_id, f)
+        {"#{String.upcase(agg)}(#{f_sql})", ctype, params, seq}
+    end
+  end
+
+  defp compile_grouped_select_entry(
+         _adapter,
+         d,
+         _caller,
+         _context,
+         entry,
+         group_map,
+         _alias_name,
+         params,
+         seq
+       )
+       when is_binary(entry) do
+    {Map.fetch!(group_map, entry), field_type(d, "source", entry), entry, params, seq}
+  end
+
+  defp compile_grouped_select_entry(
+         adapter,
+         d,
+         caller,
+         context,
+         entry,
+         _group_map,
+         alias_name,
+         params,
+         seq
+       )
+       when is_map(entry) do
+    {sql, ctype, params, seq} =
+      compile_select_entry(adapter, d, caller, context, entry, "source", alias_name, params, seq)
+
+    alias_key = text(Map.get(entry, "alias"))
+    {sql, ctype, alias_key, params, seq}
+  end
+
+  defp limit_clause(n) when is_integer(n) and n >= 0, do: " LIMIT #{n}"
+  defp limit_clause(_), do: ""
+
+  defp field_type(d, table_id, path) do
+    case Check.resolve(d, table_id, path) do
+      %{"type" => t} when is_binary(t) -> String.downcase(t)
+      _ -> "string"
+    end
+  end
+
+  defp normalize_cell(nil, _ctype), do: nil
+
+  defp normalize_cell(val, ctype) when ctype in ["integer", "bigint"] do
+    cond do
+      is_integer(val) -> val
+      is_binary(val) and Regex.match?(~r/\A-?[0-9]+\z/, val) -> String.to_integer(val)
+      true -> val
+    end
+  end
+
+  defp normalize_cell(val, "boolean") do
+    case val do
+      true -> true
+      false -> false
+      1 -> true
+      0 -> false
+      _ -> true
+    end
+  end
+
+  defp normalize_cell(val, _ctype), do: val
+
+  defp v3_document!(%Selecto{domain: domain}), do: v3_document!(domain)
+  defp v3_document!(%{v3_document: doc}) when is_map(doc), do: doc
+  defp v3_document!(doc) when is_map(doc), do: doc
+
+  defp build_caller(opts) do
+    %{
+      "tenant" => Keyword.get(opts, :tenant),
+      "scopes" => Keyword.get(opts, :scopes, %{}),
+      "capabilities" => Keyword.get(opts, :capabilities, [])
+    }
+  end
+
+  defp dot_count(str), do: str |> String.graphemes() |> Enum.count(&(&1 == "."))
+  defp to_map(v) when is_map(v) and not is_struct(v), do: v
+  defp to_map(_), do: %{}
+  defp to_list(v) when is_list(v), do: v
+  defp to_list(_), do: []
+  defp text(v) when is_binary(v), do: v
+  defp text(_), do: ""
+end

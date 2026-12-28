@@ -2,6 +2,7 @@ defmodule Selecto.Domain.JsonRuntime do
   @moduledoc false
 
   alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.V3
 
   # Syntax is finite. Identifier dictionary keys and literal payloads are never
   # recursively converted, even when an identifier happens to be named "type".
@@ -36,13 +37,18 @@ defmodule Selecto.Domain.JsonRuntime do
 
   @spec from_document(map()) :: map()
   def from_document(document) do
-    if SchemaV2.version_2?(document) do
-      document
-      |> SchemaV2.to_version_1()
-      |> domain()
-      |> Map.put(:domain_fingerprint, SchemaV2.fingerprint(document))
-    else
-      domain(document)
+    cond do
+      V3.Check.version_3?(document) ->
+        V3.Compile.compile!(document)
+
+      SchemaV2.version_2?(document) ->
+        document
+        |> SchemaV2.to_version_1()
+        |> domain()
+        |> Map.put(:domain_fingerprint, SchemaV2.fingerprint(document))
+
+      true ->
+        domain(document)
     end
   end
 

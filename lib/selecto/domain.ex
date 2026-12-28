@@ -28,6 +28,7 @@ defmodule Selecto.Domain do
   alias Selecto.Domain.Sections
   alias Selecto.Domain.Shared.Map, as: MapHelpers
   alias Selecto.Domain.Shorthand
+  alias Selecto.Domain.V3
   alias Selecto.Domain.Values
 
   @current_schema_version 1
@@ -386,17 +387,49 @@ defmodule Selecto.Domain do
   """
   @spec validate(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
   def validate(domain) do
-    validated = validate_part(domain)
+    if V3.Check.version_3?(domain) do
+      validate_version_3(domain)
+    else
+      validated = validate_part(domain)
 
-    case {TenantPaths.errors(domain), validated} do
-      {[], validated} ->
-        validated
+      case {TenantPaths.errors(domain), validated} do
+        {[], validated} ->
+          validated
 
-      {errors, {:ok, _normalized, diagnostics}} ->
-        {:error, %{diagnostics | errors: errors}}
+        {errors, {:ok, _normalized, diagnostics}} ->
+          {:error, %{diagnostics | errors: errors}}
 
-      {errors, {:error, diagnostics}} ->
-        {:error, Map.update!(diagnostics, :errors, &TenantPaths.first(errors, &1, domain))}
+        {errors, {:error, diagnostics}} ->
+          {:error, Map.update!(diagnostics, :errors, &TenantPaths.first(errors, &1, domain))}
+      end
+    end
+  end
+
+  defp validate_version_3(domain) do
+    case V3.Check.check(domain) do
+      [] ->
+        diagnostics =
+          Diagnostics.new(
+            warnings: V3.Check.warnings(domain),
+            schema_version: 3,
+            schema_version_inferred: false
+          )
+
+        {:ok,
+         %{
+           schema_version: 3,
+           domain: domain,
+           authored_domain: domain,
+           domain_fingerprint: V3.Decode.fingerprint(domain)
+         }, diagnostics}
+
+      findings ->
+        {:error,
+         Diagnostics.new(
+           errors: findings,
+           schema_version: 3,
+           schema_version_inferred: false
+         )}
     end
   end
 
@@ -504,16 +537,20 @@ defmodule Selecto.Domain do
   """
   @spec load_json(binary()) :: {:ok, map()} | {:error, Selecto.Error.t()}
   def load_json(json) when is_binary(json) do
-    case Selecto.Domain.Check.collect(json) do
-      {:ok, document, _normalized, _warnings} ->
-        {:ok, JsonRuntime.from_document(document)}
+    if v3_json?(json) do
+      load_json_v3(json)
+    else
+      case Selecto.Domain.Check.collect(json) do
+        {:ok, document, _normalized, _warnings} ->
+          {:ok, JsonRuntime.from_document(document)}
 
-      {:error, errors, _document, _warnings} ->
-        {:error,
-         Selecto.Error.new(:configuration_error, json_load_message(errors),
-           code: json_load_error_code(errors),
-           details: %{errors: Enum.map(errors, &Map.take(&1, [:code, :path]))}
-         )}
+        {:error, errors, _document, _warnings} ->
+          {:error,
+           Selecto.Error.new(:configuration_error, json_load_message(errors),
+             code: json_load_error_code(errors),
+             details: %{errors: Enum.map(errors, &Map.take(&1, [:code, :path]))}
+           )}
+      end
     end
   rescue
     exception ->
@@ -527,6 +564,51 @@ defmodule Selecto.Domain do
   end
 
   def load_json(_json), do: raise(ArgumentError, "expected a JSON binary")
+
+  defp v3_json?(json) do
+    case :json.decode(json) do
+      doc when is_map(doc) -> V3.Check.version_3?(doc)
+      _ -> false
+    end
+  rescue
+    _ -> false
+  catch
+    _, _ -> false
+  end
+
+  defp load_json_v3(json) do
+    with {:ok, doc} <- V3.Decode.decode(json),
+         [] <- V3.Check.check(doc),
+         {:ok, compiled} <- V3.Compile.compile(doc) do
+      {:ok, compiled}
+    else
+      {:error, %{} = finding} ->
+        {:error,
+         Selecto.Error.new(:configuration_error, "Invalid domain document: #{finding.message}",
+           code: :invalid_domain,
+           details: %{errors: [finding]}
+         )}
+
+      {:error, findings} when is_list(findings) ->
+        code =
+          if Enum.any?(findings, &(&1.code == "unsupported_feature")),
+            do: :unsupported_feature,
+            else: :invalid_domain
+
+        {:error,
+         Selecto.Error.new(:configuration_error, "Invalid domain document",
+           code: code,
+           details: %{errors: findings}
+         )}
+
+      findings when is_list(findings) ->
+        {:error,
+         Selecto.Error.new(:configuration_error, "Invalid domain document",
+           code: :invalid_domain,
+           details: %{errors: findings}
+         )}
+    end
+  end
 
   # Which line to add for a tenant column that only the write settings name, which path in
   # the `on` of a join is not read, and what is wrong with a path between tenants.
@@ -592,12 +674,16 @@ defmodule Selecto.Domain do
   """
   @spec validate_json(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
   def validate_json(document) do
-    case Selecto.Domain.Check.collect(document) do
-      {:ok, _document, normalized, warnings} ->
-        {:ok, normalized, Diagnostics.new(warnings: warnings)}
+    if is_map(document) and V3.Check.version_3?(document) do
+      validate_version_3(document)
+    else
+      case Selecto.Domain.Check.collect(document) do
+        {:ok, _document, normalized, warnings} ->
+          {:ok, normalized, Diagnostics.new(warnings: warnings)}
 
-      {:error, errors, _document, warnings} ->
-        {:error, Diagnostics.new(errors: errors, warnings: warnings)}
+        {:error, errors, _document, warnings} ->
+          {:error, Diagnostics.new(errors: errors, warnings: warnings)}
+      end
     end
   end
 

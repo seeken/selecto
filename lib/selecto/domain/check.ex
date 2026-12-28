@@ -8,6 +8,7 @@ defmodule Selecto.Domain.Check do
   alias Selecto.Domain.JsonInput
   alias Selecto.Domain.JsonV1
   alias Selecto.Domain.SchemaV2
+  alias Selecto.Domain.V3
 
   @codes ~w(
     conflicting_write_scope invalid_expected_cardinality invalid_relationship_bounds fts5_index_not_root db_context_required domain_fingerprint_mismatch domain_fingerprint_unrepresentable domain_input_too_deep
@@ -149,6 +150,40 @@ defmodule Selecto.Domain.Check do
   @no_tenant "No table of this domain declares a tenant column, so its tenant paths were not checked."
 
   def check(input, opts \\ []) do
+    if v3_input?(input) do
+      result = V3.Check.check_json(input)
+
+      if Keyword.has_key?(opts, :adapter_config) do
+        adapter = adapter_errors(opts[:adapter_config])
+        valid = result["valid"] and adapter == []
+
+        result
+        |> Map.put("valid", valid)
+        |> Map.put("adapter_errors", findings(adapter, "error"))
+      else
+        result
+      end
+    else
+      check_v1_v2(input, opts)
+    end
+  end
+
+  defp v3_input?(input) when is_map(input), do: V3.Check.version_3?(input)
+
+  defp v3_input?(input) when is_binary(input) do
+    case :json.decode(input) do
+      doc when is_map(doc) -> V3.Check.version_3?(doc)
+      _ -> false
+    end
+  rescue
+    _ -> false
+  catch
+    _, _ -> false
+  end
+
+  defp v3_input?(_), do: false
+
+  defp check_v1_v2(input, opts) do
     {document, errors, warnings} =
       case collect(input, :portable) do
         {:ok, document, _, warnings} -> {document, [], warnings}

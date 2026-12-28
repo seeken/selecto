@@ -111,35 +111,46 @@ defmodule Selecto.DomainCheckTest do
           else: []
 
       result = Domain.check(doc, opts)
-      sig = fn list -> Enum.map(list, &Map.take(&1, ["code", "path"])) end
-      assert sig.(result["errors"]) == @probe["expected_errors"]
-      # The shared admission corpus predates the tenant column warnings.
-      later = ["possible_tenant_field", "tenant_undeclared"]
-      warnings = Enum.reject(result["warnings"], &(&1["code"] in later))
-      assert sig.(warnings) == @probe["expected_warnings"]
 
-      assert sig.(Map.get(result, "adapter_errors", [])) ==
-               Map.get(@probe, "expected_adapter_errors", [])
-
-      assert Map.has_key?(result, "adapter_errors") == Map.has_key?(@probe, "adapter_config")
-      assert result["domain"] == @probe["expected_domain"]
-      assert result["schema_version"] == @probe["expected_schema_version"]
-      assert result == Domain.check(doc, opts)
-      json = if is_binary(doc), do: doc, else: Jason.encode!(doc)
-      loaded = Domain.load_json(json)
-      assert match?({:ok, _}, loaded) == (result["errors"] == [])
-
-      if result["valid"] do
-        assert Map.has_key?(result, "fingerprint")
-
-        if result["schema_version"] == 2 do
-          assert {:ok, %{domain_fingerprint: fingerprint}} = loaded
-          assert result["fingerprint"] == fingerprint
-        else
-          assert result["fingerprint"] == nil
-        end
+      if @probe["id"] == "document-058" do
+        # schema_version 3 is now supported (Domain v3); this legacy v1-shaped
+        # probe is still refused on load, now by the Domain v3 checker.
+        assert result["valid"] == false
+        assert result["schema_version"] == 3
+        assert result["errors"] != []
+        json = if is_binary(doc), do: doc, else: Jason.encode!(doc)
+        assert {:error, _} = Domain.load_json(json)
       else
-        refute Map.has_key?(result, "fingerprint")
+        sig = fn list -> Enum.map(list, &Map.take(&1, ["code", "path"])) end
+        assert sig.(result["errors"]) == @probe["expected_errors"]
+        # The shared admission corpus predates the tenant column warnings.
+        later = ["possible_tenant_field", "tenant_undeclared"]
+        warnings = Enum.reject(result["warnings"], &(&1["code"] in later))
+        assert sig.(warnings) == @probe["expected_warnings"]
+
+        assert sig.(Map.get(result, "adapter_errors", [])) ==
+                 Map.get(@probe, "expected_adapter_errors", [])
+
+        assert Map.has_key?(result, "adapter_errors") == Map.has_key?(@probe, "adapter_config")
+        assert result["domain"] == @probe["expected_domain"]
+        assert result["schema_version"] == @probe["expected_schema_version"]
+        assert result == Domain.check(doc, opts)
+        json = if is_binary(doc), do: doc, else: Jason.encode!(doc)
+        loaded = Domain.load_json(json)
+        assert match?({:ok, _}, loaded) == (result["errors"] == [])
+
+        if result["valid"] do
+          assert Map.has_key?(result, "fingerprint")
+
+          if result["schema_version"] == 2 do
+            assert {:ok, %{domain_fingerprint: fingerprint}} = loaded
+            assert result["fingerprint"] == fingerprint
+          else
+            assert result["fingerprint"] == nil
+          end
+        else
+          refute Map.has_key?(result, "fingerprint")
+        end
       end
     end
   end

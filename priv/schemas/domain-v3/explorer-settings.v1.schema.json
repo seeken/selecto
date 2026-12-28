@@ -1,0 +1,422 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://selecto.dev/protocol/schemas/explorer-settings.v1.schema.json",
+  "title": "Settings of the Explorer, version 1",
+  "description": "Settings of the Explorer, in annotations.explorer of a domain. No core reads them, and nothing in them permits anything.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "editors": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "domain.v3.schema.json#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "domain.v3.schema.json#/$defs/name"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "$ref": "domain.v3.schema.json#/$defs/path"
+                    },
+                    "section": {
+                      "$ref": "domain.v3.schema.json#/$defs/text"
+                    },
+                    "label": {
+                      "$ref": "domain.v3.schema.json#/$defs/text"
+                    },
+                    "help": {
+                      "$ref": "domain.v3.schema.json#/$defs/text"
+                    },
+                    "placeholder": {
+                      "$ref": "domain.v3.schema.json#/$defs/text"
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "readonly": {
+                      "type": "boolean"
+                    },
+                    "nullable": {
+                      "type": "boolean"
+                    },
+                    "rows": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 20
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "domain.v3.schema.json#/$defs/choice"
+                      },
+                      "minItems": 1
+                    },
+                    "control": {
+                      "description": "How a form asks for it.",
+                      "enum": [
+                        "text",
+                        "textarea",
+                        "number",
+                        "date",
+                        "datetime-local",
+                        "checkbox",
+                        "select"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "field": {
+                            "pattern": "\\."
+                          }
+                        },
+                        "required": [
+                          "field"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "readonly"
+                        ],
+                        "properties": {
+                          "readonly": {
+                            "const": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "minItems": 1
+          },
+          "collections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "domain.v3.schema.json#/$defs/name"
+                },
+                "label": {
+                  "$ref": "domain.v3.schema.json#/$defs/text"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "domain.v3.schema.json#/$defs/path"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "field": {
+                            "$ref": "domain.v3.schema.json#/$defs/path"
+                          },
+                          "label": {
+                            "$ref": "domain.v3.schema.json#/$defs/text"
+                          }
+                        },
+                        "required": [
+                          "field"
+                        ]
+                      }
+                    ]
+                  },
+                  "minItems": 1
+                },
+                "order_by": {
+                  "$ref": "domain.v3.schema.json#/$defs/orderBy"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "empty_label": {
+                  "$ref": "domain.v3.schema.json#/$defs/text"
+                }
+              },
+              "required": [
+                "id",
+                "fields"
+              ]
+            },
+            "minItems": 1
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "domain.v3.schema.json#/$defs/name"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "submit_label": {
+            "$ref": "domain.v3.schema.json#/$defs/text"
+          },
+          "label": {
+            "description": "What people see instead of the name.",
+            "$ref": "domain.v3.schema.json#/$defs/text"
+          },
+          "description": {
+            "description": "Text for people and agents.",
+            "$ref": "domain.v3.schema.json#/$defs/text"
+          }
+        },
+        "required": [
+          "fields"
+        ]
+      }
+    },
+    "detail_actions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "domain.v3.schema.json#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "domain.v3.schema.json#/$defs/text"
+          },
+          "type": {
+            "enum": [
+              "modal",
+              "iframe_modal",
+              "external_link",
+              "live_component",
+              "record_editor"
+            ]
+          },
+          "required_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "domain.v3.schema.json#/$defs/path"
+            },
+            "uniqueItems": true
+          },
+          "capability": {
+            "$ref": "domain.v3.schema.json#/$defs/key"
+          },
+          "description": {
+            "$ref": "domain.v3.schema.json#/$defs/text"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "url_template": {
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "size": {
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "editor": {
+                "$ref": "domain.v3.schema.json#/$defs/name"
+              },
+              "target_field": {
+                "$ref": "domain.v3.schema.json#/$defs/path"
+              },
+              "navigation_enabled": {
+                "type": "boolean"
+              },
+              "referrer_policy": {
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "target": {
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "sandbox": {
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "module": {
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              }
+            }
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "external_link",
+                    "iframe_modal"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "payload"
+              ],
+              "properties": {
+                "payload": {
+                  "required": [
+                    "url_template"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "live_component"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "payload"
+              ],
+              "properties": {
+                "payload": {
+                  "required": [
+                    "module"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "record_editor"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "payload"
+              ],
+              "properties": {
+                "payload": {
+                  "required": [
+                    "editor"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "components": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query_params": {
+          "description": "false: the state of a page is not kept in its address.",
+          "type": "boolean"
+        },
+        "filter_picker_hidden_paths": {
+          "description": "Fields that the picker for filters leaves out. A path of associations, such as customer, stands for everything below it.",
+          "type": "array",
+          "items": {
+            "$ref": "domain.v3.schema.json#/$defs/path"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "picker_visible_id_paths": {
+          "type": "array",
+          "items": {
+            "$ref": "domain.v3.schema.json#/$defs/path"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "filter_choices": {
+          "description": "Lists to choose from, by field. An entry with conditional may have a name of its own: it filters present_field where when_field has a value, and else absent_field.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "domain.v3.schema.json#/$defs/path"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "description": "What people see instead of the name.",
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "description": {
+                "description": "Text for people and agents.",
+                "$ref": "domain.v3.schema.json#/$defs/text"
+              },
+              "picker_hidden": {
+                "type": "boolean"
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "$ref": "domain.v3.schema.json#/$defs/choice"
+                },
+                "minItems": 1
+              },
+              "conditional": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "when_field": {
+                    "$ref": "domain.v3.schema.json#/$defs/path"
+                  },
+                  "present_field": {
+                    "$ref": "domain.v3.schema.json#/$defs/path"
+                  },
+                  "absent_field": {
+                    "$ref": "domain.v3.schema.json#/$defs/path"
+                  }
+                },
+                "required": [
+                  "when_field",
+                  "present_field",
+                  "absent_field"
+                ]
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

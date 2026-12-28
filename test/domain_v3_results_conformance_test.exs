@@ -1,0 +1,312 @@
+defmodule Selecto.DomainV3ResultsConformanceTest do
+  use ExUnit.Case, async: true
+
+  alias Selecto.Domain.V3.Check
+  alias Selecto.Domain.V3.Decode
+  alias Selecto.Domain.V3.Query
+  alias Selecto.Domain.V3.Write
+
+  @cases_path Path.expand("fixtures/domain-v3/results.cases.json", __DIR__)
+  @cases_doc @cases_path |> File.read!() |> Decode.decode!()
+  @base_domain @cases_doc["domain"]
+  @base_rows @cases_doc["rows"]
+  @caller @cases_doc["caller"]
+
+  defp setup_case_db(v3_doc, extra_rows, database_trigger) do
+    {:ok, db} = Exqlite.Sqlite3.open(":memory:")
+    :ok = Exqlite.Sqlite3.execute(db, "PRAGMA temp_store=MEMORY")
+
+    table_cols = collect_table_columns(v3_doc)
+    table_pks = collect_table_pks(v3_doc)
+
+    for {tname, cols_map} <- Enum.sort_by(table_cols, &elem(&1, 0)) do
+      col_defs =
+        cols_map
+        |> Enum.sort_by(&elem(&1, 0))
+        |> Enum.map(fn {col, type} ->
+          sqlt =
+            case type do
+              "bigint" -> "BIGINT"
+              t when t in ["integer", "boolean"] -> "INTEGER"
+              _ -> "TEXT"
+            end
+
+          "\"#{col}\" #{sqlt}"
+        end)
+
+      pk_cols = Map.get(table_pks, tname, [])
+
+      ddl_parts =
+        col_defs ++
+          if(pk_cols != [],
+            do: ["PRIMARY KEY (" <> Enum.map_join(pk_cols, ", ", &"\"#{&1}\"") <> ")"],
+            else: []
+          )
+
+      :ok =
+        Exqlite.Sqlite3.execute(
+          db,
+          "CREATE TABLE \"#{tname}\" (" <> Enum.join(ddl_parts, ", ") <> ")"
+        )
+    end
+
+    rows_by_tbl =
+      Enum.reduce([@base_rows, extra_rows || %{}], %{}, fn src, acc ->
+        Enum.reduce(src, acc, fn {tname, rows}, a ->
+          Map.update(a, tname, rows || [], &(&1 ++ (rows || [])))
+        end)
+      end)
+
+    for {tname, rows} <- Enum.sort_by(rows_by_tbl, &elem(&1, 0)),
+        Map.has_key?(table_cols, tname) do
+      cols = table_cols |> Map.fetch!(tname) |> Map.keys() |> Enum.sort()
+      col_list = Enum.map_join(cols, ", ", &"\"#{&1}\"")
+      phs = Enum.map_join(cols, ", ", fn _ -> "?" end)
+      sql = "INSERT INTO \"#{tname}\" (#{col_list}) VALUES (#{phs})"
+
+      for row <- rows do
+        vals =
+          Enum.map(cols, fn c ->
+            case Map.get(row, c) do
+              true -> 1
+              false -> 0
+              v -> v
+            end
+          end)
+
+        {:ok, stmt} = Exqlite.Sqlite3.prepare(db, sql)
+        :ok = Exqlite.Sqlite3.bind(stmt, vals)
+        :done = Exqlite.Sqlite3.step(db, stmt)
+        :ok = Exqlite.Sqlite3.release(db, stmt)
+      end
+    end
+
+    if is_map(database_trigger) and map_size(database_trigger) > 0 do
+      sets =
+        database_trigger
+        |> Enum.sort_by(&elem(&1, 0))
+        |> Enum.map_join(", ", fn {col, val} ->
+          lit =
+            cond do
+              is_nil(val) -> "NULL"
+              is_integer(val) -> Integer.to_string(val)
+              is_boolean(val) -> if(val, do: "1", else: "0")
+              true -> "'" <> String.replace(to_string(val), "'", "''") <> "'"
+            end
+
+          "\"#{col}\" = #{lit}"
+        end)
+
+      :ok =
+        Exqlite.Sqlite3.execute(
+          db,
+          "CREATE TRIGGER trg_case_update AFTER UPDATE ON \"people\" BEGIN UPDATE \"people\" SET #{sets} WHERE \"id\" = NEW.\"id\"; END"
+        )
+    end
+
+    {:ok, selecto} = Selecto.configure(v3_doc, db, adapter: SelectoDBSQLite.Adapter)
+    {db, selecto}
+  end
+
+  defp collect_table_columns(v3_doc) do
+    tables = [v3_doc["source"] | Map.values(v3_doc["schemas"] || %{})]
+
+    Enum.reduce(tables, %{}, fn tbl, acc ->
+      case tbl do
+        %{"source_table" => tname, "columns" => cols} when is_binary(tname) and is_map(cols) ->
+          existing = Map.get(acc, tname, %{})
+
+          updated =
+            Enum.reduce(cols, existing, fn {col, spec}, m ->
+              if is_map(Map.get(spec, "computed")),
+                do: m,
+                else: Map.put_new(m, col, Map.get(spec, "type", "string"))
+            end)
+
+          Map.put(acc, tname, updated)
+
+        _ ->
+          acc
+      end
+    end)
+  end
+
+  defp collect_table_pks(v3_doc) do
+    tables = [v3_doc["source"] | Map.values(v3_doc["schemas"] || %{})]
+
+    Enum.reduce(tables, %{}, fn tbl, acc ->
+      case tbl do
+        %{"source_table" => tname, "primary_key" => pk} when is_binary(tname) ->
+          pk_list = if is_list(pk), do: pk, else: [pk]
+          Map.put_new(acc, tname, pk_list)
+
+        _ ->
+          acc
+      end
+    end)
+  end
+
+  defp fetch_table_ids(db, tname) do
+    {:ok, %{rows: rows}} =
+      SelectoDBSQLite.Adapter.execute(
+        db,
+        "SELECT \"id\" FROM \"#{tname}\" ORDER BY \"id\" ASC",
+        [],
+        []
+      )
+
+    Enum.map(rows, fn [id] -> id end)
+  end
+
+  defp caller_opts do
+    scopes = Map.drop(@caller, ["tenant"])
+    [tenant: @caller["tenant"], scopes: scopes]
+  end
+
+  describe "results.cases.json queries" do
+    for entry <- @cases_doc["queries"] do
+      @entry entry
+      test "query/#{entry["id"]}" do
+        v3_doc = Decode.merge_patch(@base_domain, @entry["change"])
+        assert Check.check(v3_doc) == []
+
+        {db, selecto} = setup_case_db(v3_doc, nil, nil)
+
+        try do
+          result = Query.execute(selecto, @entry["query"], caller_opts())
+
+          if @entry["refused"] != nil do
+            assert {:error, err} = result,
+                   "query #{@entry["id"]}: expected refusal #{@entry["refused"]}, got #{inspect(result)}"
+
+            assert err.code == @entry["refused"]
+          else
+            assert {:ok, %{rows: rows}} = result,
+                   "query #{@entry["id"]}: expected rows, got #{inspect(result)}"
+
+            assert Decode.json_equal?(rows, @entry["rows"]),
+                   "query #{@entry["id"]}: rows mismatch\ngot:  #{inspect(rows)}\nwant: #{inspect(@entry["rows"])}"
+          end
+        after
+          Exqlite.Sqlite3.close(db)
+        end
+      end
+    end
+  end
+
+  describe "results.cases.json features" do
+    for entry <- @cases_doc["features"] do
+      @entry entry
+      test "features/#{entry["id"]}" do
+        v3_doc = Decode.merge_patch(@base_domain, @entry["change"])
+        assert Check.check(v3_doc) == []
+
+        got = Query.features(v3_doc, %{})
+        assert got["required_order_by"] == @entry["required_order_by"]
+      end
+    end
+  end
+
+  describe "results.cases.json writes" do
+    for entry <- @cases_doc["writes"] do
+      @entry entry
+      test "write/#{entry["id"]}" do
+        v3_doc = Decode.merge_patch(@base_domain, @entry["change"])
+        assert Check.check(v3_doc) == []
+
+        {db, selecto} = setup_case_db(v3_doc, @entry["rows"], @entry["database"])
+
+        try do
+          result = Write.execute(selecto, @entry, caller_opts())
+
+          if @entry["refused"] != nil do
+            assert {:error, err} = result,
+                   "write #{@entry["id"]}: expected refusal #{@entry["refused"]}, got #{inspect(result)}"
+
+            assert err.code == @entry["refused"],
+                   "write #{@entry["id"]}: expected refusal code #{@entry["refused"]}, got #{inspect(err)}"
+          else
+            assert {:ok, %{row: row}} = result,
+                   "write #{@entry["id"]}: expected success, got #{inspect(result)}"
+
+            if @entry["answer"] != nil do
+              assert Decode.json_equal?(row, @entry["answer"]),
+                     "write #{@entry["id"]}: returning mismatch\ngot:  #{inspect(row)}\nwant: #{inspect(@entry["answer"])}"
+            end
+
+            for {tname, want_ids} <- @entry["after"] || %{} do
+              got_ids = fetch_table_ids(db, tname)
+
+              assert got_ids == want_ids,
+                     "write #{@entry["id"]}: table #{tname} IDs got #{inspect(got_ids)}, want #{inspect(want_ids)}"
+            end
+          end
+        after
+          Exqlite.Sqlite3.close(db)
+        end
+      end
+    end
+
+    test "uniform refusal guarantee: cases sharing the same refused word produce identical error payloads" do
+      by_word =
+        @cases_doc["writes"]
+        |> Enum.filter(&(&1["refused"] != nil))
+        |> Enum.group_by(& &1["refused"])
+
+      for {word, entries} <- by_word do
+        errors =
+          Enum.map(entries, fn entry ->
+            v3_doc = Decode.merge_patch(@base_domain, entry["change"])
+            {db, selecto} = setup_case_db(v3_doc, entry["rows"], entry["database"])
+
+            try do
+              {:error, err} = Write.execute(selecto, entry, caller_opts())
+              err
+            after
+              Exqlite.Sqlite3.close(db)
+            end
+          end)
+
+        assert length(Enum.uniq(errors)) == 1,
+               "refusal word #{word} produced non-uniform answers: #{inspect(Enum.uniq(errors))}"
+      end
+    end
+
+    test "composite primary_key [tenant_id, id] on owned child table deletes only matching tenant child and blocks cross-tenant held row" do
+      v3_doc =
+        Decode.merge_patch(@base_domain, %{
+          "schemas" => %{
+            "notes" => %{
+              "primary_key" => ["tenant_id", "id"]
+            }
+          }
+        })
+
+      assert Check.check(v3_doc) == []
+
+      # Person 2 has notes 11 & 12 (both tenant 1, site 3) -> delete succeeds and removes 11 & 12
+      {db1, selecto1} = setup_case_db(v3_doc, nil, nil)
+
+      try do
+        assert {:ok, _} = Write.execute(selecto1, %{"delete" => %{"id" => 2}}, caller_opts())
+        assert fetch_table_ids(db1, "people") == [1, 3, 4, 5, 6]
+        assert fetch_table_ids(db1, "notes") == [13, 14, 15, 16]
+      after
+        Exqlite.Sqlite3.close(db1)
+      end
+
+      # Person 3 has note 13 (tenant 1) AND note 14 (tenant 2) -> refused with rows_below, nothing deleted!
+      {db2, selecto2} = setup_case_db(v3_doc, nil, nil)
+
+      try do
+        assert {:error, %{code: "rows_below"}} =
+                 Write.execute(selecto2, %{"delete" => %{"id" => 3}}, caller_opts())
+
+        assert fetch_table_ids(db2, "people") == [1, 2, 3, 4, 5, 6]
+        assert fetch_table_ids(db2, "notes") == [11, 12, 13, 14, 15, 16]
+      after
+        Exqlite.Sqlite3.close(db2)
+      end
+    end
+  end
+end

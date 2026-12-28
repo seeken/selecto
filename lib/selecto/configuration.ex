@@ -21,6 +21,7 @@ defmodule Selecto.Configuration do
   alias Selecto.Domain.SharedTables
   alias Selecto.Domain.Shorthand.Computed
   alias Selecto.Domain.TableFilters
+  alias Selecto.Domain.V3
   alias Selecto.Runtime.Connections
   alias Selecto.Runtime.Context
   alias Selecto.Schema.Column
@@ -293,6 +294,8 @@ defmodule Selecto.Configuration do
   # `authored` is the domain as it was given, so that the error names its places.
   defp refuse_paths!(domain, _authored, false), do: domain
 
+  defp refuse_paths!(%{schema_version: 3, v3_document: _} = domain, _authored, true), do: domain
+
   defp refuse_paths!(domain, authored, true) do
     case TenantPaths.errors(authored) do
       [] ->
@@ -322,21 +325,26 @@ defmodule Selecto.Configuration do
   end
 
   defp runtime_form!(domain) do
-    if SchemaV2.document?(domain) do
-      case SchemaV2.validate(domain) do
-        [] ->
-          SchemaV2.to_runtime(domain)
+    cond do
+      is_map(domain) and Map.has_key?(domain, "schema_version") and V3.Check.version_3?(domain) ->
+        V3.Compile.compile!(domain, validate: true)
 
-        errors ->
-          raise Selecto.DomainValidator.ValidationError,
-            message:
-              "Domain schema 2 validation failed:\n" <>
-                Enum.map_join(errors, "\n", fn %{code: code, path: path} ->
-                  "  - #{code} at #{inspect(path)}"
-                end)
-      end
-    else
-      domain
+      SchemaV2.document?(domain) ->
+        case SchemaV2.validate(domain) do
+          [] ->
+            SchemaV2.to_runtime(domain)
+
+          errors ->
+            raise Selecto.DomainValidator.ValidationError,
+              message:
+                "Domain schema 2 validation failed:\n" <>
+                  Enum.map_join(errors, "\n", fn %{code: code, path: path} ->
+                    "  - #{code} at #{inspect(path)}"
+                  end)
+        end
+
+      true ->
+        domain
     end
   end
 

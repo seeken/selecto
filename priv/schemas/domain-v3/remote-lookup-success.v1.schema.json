@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://selecto.dev/schemas/remote-lookup-success.v1.schema.json",
+  "title": "Selecto Remote Lookup Success v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ok",
+    "data"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "format_version",
+        "domain",
+        "columns",
+        "rows",
+        "has_more"
+      ],
+      "properties": {
+        "format": {
+          "const": "selecto.lookup-result"
+        },
+        "format_version": {
+          "const": 1
+        },
+        "domain": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fingerprint": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "fingerprint"
+          ]
+        },
+        "columns": {
+          "description": "key, label, and show.<column> for each column in show, in this order.",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "remote-query-success.v1.schema.json#/$defs/column"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "label",
+              "show"
+            ],
+            "properties": {
+              "key": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "label": true,
+              "show": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

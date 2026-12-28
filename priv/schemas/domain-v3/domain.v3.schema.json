@@ -1,0 +1,5393 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://selecto.dev/protocol/schemas/domain.v3.schema.json",
+  "title": "Selecto domain, version 3",
+  "description": "The form of a domain. domain-v3.md says what each key means and gives the rules that a schema cannot express.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "description": "The version of this format.",
+      "const": 3
+    },
+    "name": {
+      "$ref": "#/$defs/key"
+    },
+    "domain_version": {
+      "description": "The author's version of this domain.",
+      "$ref": "#/$defs/text"
+    },
+    "label": {
+      "description": "What people see instead of the name.",
+      "$ref": "#/$defs/text"
+    },
+    "description": {
+      "description": "Text for people and agents.",
+      "$ref": "#/$defs/text"
+    },
+    "synonyms": {
+      "$ref": "#/$defs/synonyms"
+    },
+    "tenants": {
+      "description": "all: the domain covers the rows of every tenant. Leave it out in every other domain.",
+      "const": "all"
+    },
+    "source": {
+      "description": "The table that every query and write starts from.",
+      "$ref": "#/$defs/table",
+      "required": [
+        "source_table"
+      ]
+    },
+    "schemas": {
+      "description": "The other tables, each with a name that the domain uses for it.",
+      "type": "object",
+      "propertyNames": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/name"
+          },
+          {
+            "not": {
+              "const": "source"
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/table"
+      }
+    },
+    "path_aliases": {
+      "description": "A short name for an association path.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/path"
+      }
+    },
+    "hidden_paths": {
+      "description": "Fields that are hidden on this path only. To hide a column everywhere, write hidden in the column.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/path"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "default_selected": {
+      "description": "What a query shows when it asks for nothing.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/selected"
+      },
+      "uniqueItems": true
+    },
+    "required_selected": {
+      "description": "What every query shows as well.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/selected"
+      },
+      "uniqueItems": true
+    },
+    "required_filters": {
+      "description": "Which rows of the starting table are in this domain, for every query and write. A field of an association forces the join and never repeats a row.",
+      "$ref": "#/$defs/filters"
+    },
+    "required_group_by": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/selected"
+      },
+      "uniqueItems": true
+    },
+    "required_order_by": {
+      "$ref": "#/$defs/orderBy"
+    },
+    "writes": {
+      "$ref": "#/$defs/writes"
+    },
+    "actions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/key"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "action": {
+            "$ref": "#/$defs/name"
+          },
+          "sensitivity": {
+            "$ref": "#/$defs/text"
+          },
+          "label": {
+            "description": "What people see instead of the name.",
+            "$ref": "#/$defs/text"
+          },
+          "description": {
+            "description": "Text for people and agents.",
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "operations"
+        ]
+      }
+    },
+    "filters": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/key"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/filterEntry"
+      }
+    },
+    "functions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/function"
+      }
+    },
+    "database_extensions": {
+      "description": "Extensions of the database whose functions and types the domain uses, such as postgis.",
+      "type": "array",
+      "items": {
+        "description": "A name of letters, digits and underscores, with single dashes between them: PostgreSQL takes no dash at an end, and no two in a row.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_]+(-[A-Za-z0-9_]+)*$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "query_library": {
+      "$ref": "#/$defs/queryLibrary"
+    },
+    "ratio_measures": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/ratioMeasure"
+      }
+    },
+    "retarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "targets": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/path"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "$ref": "#/$defs/text"
+              },
+              "default_selected": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/selected"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          },
+          "minProperties": 1
+        },
+        "default_target": {
+          "$ref": "#/$defs/path"
+        }
+      }
+    },
+    "pagination": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default_limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_limit": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "imports": {
+      "$ref": "#/$defs/imports"
+    },
+    "events": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/key"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/event"
+      }
+    },
+    "published_views": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/publishedView"
+      }
+    },
+    "json_schemas": {
+      "description": "JSON Schemas of json columns, for people and tools.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "extensions": {
+      "description": "Settings of extensions of the core. A core that does not know a name here refuses the domain.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/key"
+      },
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "annotations": {
+      "description": "Anything that a program wants to keep in the document. No core reads it, and no limit belongs here.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/key"
+      },
+      "additionalProperties": {}
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "source"
+  ],
+  "$defs": {
+    "action": {
+      "description": "A named business command. It opens the write that it names, for itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "capability": {
+          "$ref": "#/$defs/key"
+        },
+        "may_leave": {
+          "description": "Fields of required filters that this update may change so that the row no longer meets them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/path"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "targets": {
+          "description": "How many rows it is for. Without it an update or a delete is for one row.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "max"
+          ]
+        },
+        "if": {
+          "description": "What has to hold for each row. Own stored columns only.",
+          "$ref": "#/$defs/filters"
+        },
+        "inputs": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/actionInput"
+          }
+        },
+        "update": {
+          "$ref": "#/$defs/setMap"
+        },
+        "insert": {
+          "$ref": "#/$defs/setMap"
+        },
+        "upsert": {
+          "$ref": "#/$defs/setMap"
+        },
+        "delete": {
+          "const": true
+        },
+        "host": {
+          "description": "Host code does it.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "description": "The name by which the host knows the command.",
+              "$ref": "#/$defs/key"
+            },
+            "counts_as": {
+              "description": "As which write of the starting table it counts. Without it the command leaves that table alone.",
+              "enum": [
+                "insert",
+                "update",
+                "delete",
+                "upsert"
+              ]
+            }
+          },
+          "required": [
+            "command"
+          ]
+        },
+        "events": {
+          "description": "It writes events.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "aggregate": {
+              "$ref": "#/$defs/text"
+            },
+            "bounded_context": {
+              "$ref": "#/$defs/text"
+            },
+            "stream_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/text"
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "enum": [
+                        "target",
+                        "input",
+                        "context"
+                      ]
+                    },
+                    {
+                      "$ref": "#/$defs/name"
+                    }
+                  ],
+                  "maxItems": 2
+                }
+              ]
+            },
+            "consistency": {
+              "const": "expected_version"
+            },
+            "possible_events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/key"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "aggregate",
+            "stream_id",
+            "consistency",
+            "possible_events"
+          ]
+        },
+        "conflict_target": {
+          "description": "With upsert: the columns by which it recognises an existing row.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "returning": {
+          "description": "What a write returns.",
+          "anyOf": [
+            {
+              "const": "all"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ]
+        },
+        "collection_patches": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/collectionPatch"
+          },
+          "minProperties": 1
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/key"
+              },
+              "when": {
+                "$ref": "#/$defs/whenInputs"
+              },
+              "label": {
+                "description": "What people see instead of the name.",
+                "$ref": "#/$defs/text"
+              },
+              "description": {
+                "description": "Text for people and agents.",
+                "$ref": "#/$defs/text"
+              },
+              "inputs": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/name"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/actionInput"
+                }
+              },
+              "update": {
+                "$ref": "#/$defs/setMap"
+              },
+              "insert": {
+                "$ref": "#/$defs/setMap"
+              },
+              "upsert": {
+                "$ref": "#/$defs/setMap"
+              },
+              "delete": {
+                "const": true
+              },
+              "host": {
+                "description": "Host code does it.",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "description": "The name by which the host knows the command.",
+                    "$ref": "#/$defs/key"
+                  },
+                  "counts_as": {
+                    "description": "As which write of the starting table it counts. Without it the command leaves that table alone.",
+                    "enum": [
+                      "insert",
+                      "update",
+                      "delete",
+                      "upsert"
+                    ]
+                  }
+                },
+                "required": [
+                  "command"
+                ]
+              },
+              "events": {
+                "description": "It writes events.",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "bounded_context": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "stream_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/text"
+                      },
+                      {
+                        "type": "array",
+                        "minItems": 2,
+                        "prefixItems": [
+                          {
+                            "enum": [
+                              "target",
+                              "input",
+                              "context"
+                            ]
+                          },
+                          {
+                            "$ref": "#/$defs/name"
+                          }
+                        ],
+                        "maxItems": 2
+                      }
+                    ]
+                  },
+                  "consistency": {
+                    "const": "expected_version"
+                  },
+                  "possible_events": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/key"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                },
+                "required": [
+                  "aggregate",
+                  "stream_id",
+                  "consistency",
+                  "possible_events"
+                ]
+              },
+              "conflict_target": {
+                "description": "With upsert: the columns by which it recognises an existing row.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "returning": {
+                "description": "What a write returns.",
+                "anyOf": [
+                  {
+                    "const": "all"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/name"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                ]
+              },
+              "collection_patches": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/name"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/collectionPatch"
+                },
+                "minProperties": 1
+              }
+            },
+            "required": [
+              "when"
+            ]
+          },
+          "minItems": 1
+        },
+        "confirmation": {
+          "description": "Whether a person confirms it first, and which fields they see.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "message": {
+              "$ref": "#/$defs/text"
+            },
+            "title": {
+              "$ref": "#/$defs/text"
+            },
+            "show": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          }
+        },
+        "groups": {
+          "description": "The caller may divide the rows into groups, each with inputs of its own.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max": {
+              "description": "At most so many groups. 6 when it is absent.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "inputs": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/groupInput"
+              },
+              "minProperties": 1
+            }
+          }
+        },
+        "form": {
+          "$ref": "#/$defs/actionForm"
+        }
+      }
+    },
+    "actionForm": {
+      "description": "How the action is offered. Nothing here permits or refuses anything.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "submit_label": {
+          "$ref": "#/$defs/text"
+        },
+        "icon": {
+          "$ref": "#/$defs/text"
+        },
+        "control": {
+          "$ref": "#/$defs/text"
+        },
+        "place": {
+          "enum": [
+            "toolbar",
+            "row_dialog",
+            "row_inline",
+            "detail"
+          ]
+        },
+        "offer_if": {
+          "description": "A boolean column: whether to offer the action for the row. It refuses nothing.",
+          "$ref": "#/$defs/name"
+        },
+        "target_field": {
+          "$ref": "#/$defs/name"
+        },
+        "palette": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/text"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "row_details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/name"
+              },
+              "field": {
+                "$ref": "#/$defs/path"
+              },
+              "label": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "required": [
+              "id",
+              "field"
+            ]
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "actionInput": {
+      "description": "Without type it goes to a column, and takes the type from there.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/type"
+            },
+            {
+              "enum": [
+                "object",
+                "collection",
+                "boolean"
+              ]
+            }
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "array",
+            "object"
+          ]
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/choice"
+          },
+          "minItems": 1
+        },
+        "min_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "item": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/actionInput"
+          },
+          "minProperties": 1
+        },
+        "identity": {
+          "$ref": "#/$defs/name"
+        },
+        "lookup_source": {
+          "description": "The name by which the host knows rows that it offers and checks itself.",
+          "$ref": "#/$defs/name"
+        },
+        "minimum_query_length": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "result_limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "direct_entry": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "$ref": "#/$defs/text"
+        },
+        "normalize": {
+          "$ref": "data-rules-field.v1.schema.json#/properties/normalize"
+        },
+        "rules": {
+          "$ref": "data-rules-field.v1.schema.json#/properties/rules"
+        },
+        "refers_to": {
+          "description": "The schema whose primary key it holds. Selecto checks the row as for a column.",
+          "$ref": "#/$defs/refersTo"
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "control": {
+          "description": "How a form asks for it.",
+          "enum": [
+            "text",
+            "textarea",
+            "number",
+            "date",
+            "datetime-local",
+            "checkbox",
+            "select"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "refers_to",
+              "lookup_source"
+            ]
+          }
+        }
+      ]
+    },
+    "association": {
+      "description": "How this table meets another, and what may be written through it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "to": {
+          "description": "The table that it leads to: the name of a schema, source for the starting table, or the table itself.",
+          "if": {
+            "type": "object"
+          },
+          "then": {
+            "$ref": "#/$defs/table"
+          },
+          "else": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "on": {
+          "$ref": "#/$defs/on"
+        },
+        "through": {
+          "$ref": "#/$defs/through"
+        },
+        "cardinality": {
+          "enum": [
+            "one",
+            "many"
+          ]
+        },
+        "join": {
+          "description": "How the two tables are joined. left keeps a row of this table that meets none there.",
+          "enum": [
+            "left",
+            "inner",
+            "right",
+            "full"
+          ]
+        },
+        "hidden": {
+          "description": "No caller reaches the other table by this association. What the author writes may use it.",
+          "const": true
+        },
+        "associations": {
+          "description": "Where this path leads on from the other table, beside the associations of its schema. They are only read, so none of them is owned.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/association",
+            "not": {
+              "required": [
+                "owned"
+              ]
+            }
+          },
+          "minProperties": 1
+        },
+        "where": {
+          "description": "Which rows of the other table are meant. All of them have to hold for every row that this association returns, in a join or a subquery.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/associationFilter"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "join_strategy": {
+          "description": "Find one row for each row above, instead of joining all.",
+          "const": "lateral_lookup"
+        },
+        "owned": {
+          "description": "Each row there belongs to one row here.",
+          "const": true
+        },
+        "key_compare": {
+          "description": "The author states that both columns of a text key compare in the same way in the database.",
+          "const": "same"
+        },
+        "write": {
+          "description": "What a write of the row above may do to the rows below. Only on an owned association.",
+          "type": "array",
+          "items": {
+            "enum": [
+              "insert",
+              "update",
+              "delete"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "left_out": {
+          "description": "What happens to the rows that a full list leaves out. Without it a full list is refused.",
+          "enum": [
+            "keep",
+            "delete",
+            "refuse"
+          ]
+        },
+        "min_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_changes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unique_by": {
+          "description": "Each entry is a set of columns that no two rows below the same row share.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/name"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "identity": {
+          "description": "The columns that recognise a row below, when that is not the primary key.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "synonyms": {
+          "$ref": "#/$defs/synonyms"
+        }
+      },
+      "required": [
+        "to",
+        "cardinality",
+        "join"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "on"
+          ]
+        },
+        {
+          "required": [
+            "through"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "to": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "associations"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "write"
+                ]
+              },
+              {
+                "required": [
+                  "left_out"
+                ]
+              },
+              {
+                "required": [
+                  "min_items"
+                ]
+              },
+              {
+                "required": [
+                  "max_items"
+                ]
+              },
+              {
+                "required": [
+                  "max_changes"
+                ]
+              },
+              {
+                "required": [
+                  "unique_by"
+                ]
+              },
+              {
+                "required": [
+                  "identity"
+                ]
+              },
+              {
+                "required": [
+                  "key_compare"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "owned"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "left_out"
+                ]
+              },
+              {
+                "required": [
+                  "min_items"
+                ]
+              },
+              {
+                "required": [
+                  "max_items"
+                ]
+              },
+              {
+                "required": [
+                  "max_changes"
+                ]
+              },
+              {
+                "required": [
+                  "identity"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "write"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "through"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "owned"
+                  ]
+                },
+                {
+                  "required": [
+                    "join_strategy"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "where": {
+                "items": {
+                  "$ref": "#/$defs/filter"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "left_out": {
+                "const": "delete"
+              }
+            },
+            "required": [
+              "left_out"
+            ]
+          },
+          "then": {
+            "properties": {
+              "write": {
+                "contains": {
+                  "const": "delete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "join_strategy"
+            ]
+          },
+          "then": {
+            "properties": {
+              "join": {
+                "enum": [
+                  "left",
+                  "inner"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "associationFilter": {
+      "description": "A filter over the table that the association leads to. [\"this\", column] is a column of the table that it stands on.",
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "eq",
+                "ne",
+                "gt",
+                "gte",
+                "lt",
+                "lte"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/associationOperand"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "in",
+                "not_in"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/associationOperand"
+              },
+              "minItems": 1,
+              "not": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "prefixItems": [
+                  {
+                    "const": "this"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "in",
+                "not_in",
+                "on",
+                "date_shortcut",
+                "array_contains",
+                "array_contained",
+                "array_overlap",
+                "json_contains"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "enum": [
+                    "param",
+                    "context"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/name"
+                }
+              ],
+              "maxItems": 2
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "const": "between"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/associationOperand"
+            },
+            {
+              "$ref": "#/$defs/associationOperand"
+            }
+          ],
+          "maxItems": 4
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "is_null",
+                "not_null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "starts_with",
+                "ends_with",
+                "text_contains",
+                "starts_with_ci",
+                "ends_with_ci",
+                "text_contains_ci"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/associationOperand"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "on",
+                "date_shortcut"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/text"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "array_contains",
+                "array_contained",
+                "array_overlap"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar"
+              },
+              "minItems": 1,
+              "not": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "prefixItems": [
+                  {
+                    "const": "this"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "json_contains"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": [
+                "object",
+                "array"
+              ],
+              "not": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "prefixItems": [
+                  {
+                    "const": "this"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "and",
+                "or"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/associationFilter"
+              },
+              "minItems": 1
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "not"
+            },
+            {
+              "$ref": "#/$defs/associationFilter"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "exists"
+            },
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "exists"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/filter"
+            }
+          ],
+          "maxItems": 3
+        }
+      ]
+    },
+    "associationOperand": {
+      "description": "What a field is compared with, or a column of the table that the association stands on.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/valueOperand"
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "this"
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ],
+          "maxItems": 2
+        }
+      ]
+    },
+    "call": {
+      "type": "array",
+      "minItems": 3,
+      "prefixItems": [
+        {
+          "const": "udf"
+        },
+        {
+          "$ref": "#/$defs/name"
+        },
+        {
+          "type": "array"
+        }
+      ],
+      "maxItems": 3,
+      "description": "[\"udf\", function, [arguments]]. The function is declared under functions."
+    },
+    "caseBranch": {
+      "description": "[condition, value], or [\"else\", value] as the last one.",
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "else"
+            },
+            {
+              "$ref": "#/$defs/value"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/filter"
+            },
+            {
+              "$ref": "#/$defs/value"
+            }
+          ],
+          "maxItems": 2
+        }
+      ]
+    },
+    "choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/scalar"
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ]
+    },
+    "collectionPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/name"
+        },
+        "from_input": {
+          "$ref": "#/$defs/name"
+        },
+        "order_field": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "required": [
+        "target",
+        "from_input"
+      ]
+    },
+    "column": {
+      "description": "One column, with everything that the domain says about it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "items": {
+          "description": "The type of the elements of an array.",
+          "$ref": "#/$defs/type"
+        },
+        "precision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nullable": {
+          "description": "Whether the database column takes NULL. For people and tools; required is the rule for writes.",
+          "type": "boolean"
+        },
+        "storage": {
+          "description": "The column has no time zone and holds UTC.",
+          "const": "naive_utc"
+        },
+        "write": {
+          "description": "Which writes a caller may set it in. fill in place of update: only while it is empty. Not on a hidden column.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "insert",
+              "update",
+              "fill"
+            ]
+          },
+          "not": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "update"
+                }
+              },
+              {
+                "contains": {
+                  "const": "fill"
+                }
+              }
+            ]
+          }
+        },
+        "required": {
+          "description": "Never left empty: an insert needs a value and no write sets it to NULL.",
+          "const": true
+        },
+        "value_from": {
+          "$ref": "#/$defs/valueFrom"
+        },
+        "default": {
+          "description": "The value of an insert that gives none.",
+          "$ref": "#/$defs/scalar"
+        },
+        "normalize": {
+          "$ref": "data-rules-field.v1.schema.json#/properties/normalize"
+        },
+        "rules": {
+          "$ref": "data-rules-field.v1.schema.json#/properties/rules"
+        },
+        "transitions": {
+          "description": "From each value, the values that may follow.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/text"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/scalar"
+            },
+            "uniqueItems": true
+          },
+          "minProperties": 1
+        },
+        "refers_to": {
+          "description": "The schema whose primary key it holds. It guards writes and opens no path for reading. With where, only some of its rows may be named.",
+          "$ref": "#/$defs/refersTo"
+        },
+        "hidden": {
+          "description": "Nobody sees it or computes with it, on any path to this entry for the table.",
+          "const": true
+        },
+        "write_only": {
+          "description": "Callers set it, and nobody gets it back: no request shows it, finds a row by it, or sorts, groups or counts by it. It needs a write.",
+          "const": true
+        },
+        "selectable": {
+          "description": "false: its own value is not shown.",
+          "type": "boolean"
+        },
+        "filterable": {
+          "description": "false: no caller filters by it.",
+          "type": "boolean"
+        },
+        "sortable": {
+          "description": "false: no caller sorts by it.",
+          "type": "boolean"
+        },
+        "groupable": {
+          "description": "false: no caller groups by it.",
+          "type": "boolean"
+        },
+        "aggregatable": {
+          "description": "false: no caller aggregates it.",
+          "type": "boolean"
+        },
+        "aggregate_functions": {
+          "description": "The only aggregates that callers may use on it.",
+          "type": "array",
+          "items": {
+            "enum": [
+              "count",
+              "count_distinct",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "comparators": {
+          "$ref": "#/$defs/comparators"
+        },
+        "computed": {
+          "$ref": "#/$defs/computed"
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "synonyms": {
+          "$ref": "#/$defs/synonyms"
+        },
+        "classification": {
+          "$ref": "#/$defs/text"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "behavior": {
+          "enum": [
+            "flow",
+            "stock",
+            "ratio",
+            "rate"
+          ]
+        },
+        "format": {
+          "$ref": "#/$defs/text"
+        },
+        "text_case": {
+          "enum": [
+            "uppercase",
+            "lowercase"
+          ]
+        },
+        "choices": {
+          "description": "The values that it can have, with the words for people.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/choice"
+          },
+          "minItems": 1
+        },
+        "value_order": {
+          "description": "The order in which its values sort.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scalar"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "capability": {
+          "description": "The capability that a caller needs to see it.",
+          "$ref": "#/$defs/key"
+        },
+        "capability_target": {
+          "$ref": "#/$defs/text"
+        },
+        "link": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url_template": {
+              "$ref": "#/$defs/text"
+            },
+            "id_field": {
+              "$ref": "#/$defs/path"
+            },
+            "target": {
+              "$ref": "#/$defs/text"
+            },
+            "modal_title": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "url_template"
+          ]
+        },
+        "default_aggregate": {
+          "enum": [
+            "count",
+            "count_distinct",
+            "sum",
+            "avg",
+            "min",
+            "max"
+          ]
+        },
+        "default_grouping": {
+          "$ref": "#/$defs/text"
+        },
+        "picker_hidden": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "items"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "storage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "utc_datetime"
+              }
+            },
+            "not": {
+              "required": [
+                "computed"
+              ]
+            }
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "write",
+              "value_from"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "write",
+              "hidden"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "write_only"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "hidden"
+                  ]
+                },
+                {
+                  "required": [
+                    "computed"
+                  ]
+                },
+                {
+                  "required": [
+                    "selectable"
+                  ]
+                },
+                {
+                  "required": [
+                    "filterable"
+                  ]
+                },
+                {
+                  "required": [
+                    "sortable"
+                  ]
+                },
+                {
+                  "required": [
+                    "groupable"
+                  ]
+                },
+                {
+                  "required": [
+                    "aggregatable"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "computed"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "write"
+                  ]
+                },
+                {
+                  "required": [
+                    "value_from"
+                  ]
+                },
+                {
+                  "required": [
+                    "required"
+                  ]
+                },
+                {
+                  "required": [
+                    "default"
+                  ]
+                },
+                {
+                  "required": [
+                    "normalize"
+                  ]
+                },
+                {
+                  "required": [
+                    "rules"
+                  ]
+                },
+                {
+                  "required": [
+                    "transitions"
+                  ]
+                },
+                {
+                  "required": [
+                    "refers_to"
+                  ]
+                },
+                {
+                  "required": [
+                    "nullable"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "comparators": {
+      "description": "The only comparisons that callers may make with it.",
+      "type": "array",
+      "items": {
+        "enum": [
+          "eq",
+          "ne",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "in",
+          "not_in",
+          "between",
+          "is_null",
+          "not_null",
+          "starts_with",
+          "ends_with",
+          "text_contains",
+          "starts_with_ci",
+          "ends_with_ci",
+          "text_contains_ci",
+          "on",
+          "date_shortcut",
+          "array_contains",
+          "array_contained",
+          "array_overlap",
+          "json_contains"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "computed": {
+      "description": "How the value is computed. The author decides what it tells, also over a hidden column.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "expression"
+            },
+            "expression": {
+              "$ref": "#/$defs/value"
+            }
+          },
+          "required": [
+            "kind",
+            "expression"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "predicate"
+            },
+            "expression": {
+              "$ref": "#/$defs/filter"
+            }
+          },
+          "required": [
+            "kind",
+            "expression"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "association_aggregate"
+            },
+            "association": {
+              "$ref": "#/$defs/name"
+            },
+            "function": {
+              "enum": [
+                "sum",
+                "count",
+                "min",
+                "max"
+              ]
+            },
+            "field": {
+              "$ref": "#/$defs/name"
+            },
+            "where": {
+              "$ref": "#/$defs/filters"
+            },
+            "default": {
+              "$ref": "#/$defs/scalar"
+            },
+            "through_owner_keys": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true
+            },
+            "through_exclude_owner_field": {
+              "$ref": "#/$defs/name"
+            }
+          },
+          "required": [
+            "kind",
+            "association",
+            "function",
+            "field"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "temporal_delta"
+            },
+            "from": {
+              "$ref": "#/$defs/path"
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/path"
+                },
+                {
+                  "const": "now"
+                }
+              ]
+            },
+            "unit": {
+              "enum": [
+                "day",
+                "hour",
+                "fractional_day"
+              ]
+            },
+            "minimum": {
+              "const": 0
+            },
+            "otherwise": {
+              "const": "now"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "unit"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "bucket"
+            },
+            "field": {
+              "$ref": "#/$defs/path"
+            },
+            "buckets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "min": {
+                    "$ref": "#/$defs/number"
+                  },
+                  "max": {
+                    "$ref": "#/$defs/number"
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "min"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "max"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1
+            },
+            "otherwise": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "kind",
+            "field",
+            "buckets"
+          ]
+        }
+      ]
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "additional_fields": {
+          "type": "boolean"
+        },
+        "data": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "any",
+                  "boolean",
+                  "enum",
+                  "integer",
+                  "list",
+                  "map",
+                  "number",
+                  "string",
+                  "uuid"
+                ]
+              },
+              "item": {
+                "$ref": "#/$defs/text"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/scalar"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "nullable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "enum"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "values"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "schema_version"
+      ]
+    },
+    "expectedCardinality": {
+      "description": "How many rows one write may touch.",
+      "anyOf": [
+        {
+          "const": "many"
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "exactly"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "at_most",
+                "at_least"
+              ]
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "between"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ],
+          "maxItems": 3
+        }
+      ]
+    },
+    "filter": {
+      "description": "One condition. The operator comes first, then the field, then the value. A list of filters means all of them.",
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "eq",
+                "ne",
+                "gt",
+                "gte",
+                "lt",
+                "lte"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/valueOperand"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "in",
+                "not_in"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/valueOperand"
+              },
+              "minItems": 1
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "in",
+                "not_in",
+                "on",
+                "date_shortcut",
+                "array_contains",
+                "array_contained",
+                "array_overlap",
+                "json_contains"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "enum": [
+                    "param",
+                    "context"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/name"
+                }
+              ],
+              "maxItems": 2
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "const": "between"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/valueOperand"
+            },
+            {
+              "$ref": "#/$defs/valueOperand"
+            }
+          ],
+          "maxItems": 4
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "is_null",
+                "not_null"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "starts_with",
+                "ends_with",
+                "text_contains",
+                "starts_with_ci",
+                "ends_with_ci",
+                "text_contains_ci"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/valueOperand"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "on",
+                "date_shortcut"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/text"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "array_contains",
+                "array_contained",
+                "array_overlap"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/scalar"
+              },
+              "minItems": 1
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "json_contains"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": [
+                "object",
+                "array"
+              ]
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "and",
+                "or"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/filter"
+              },
+              "minItems": 1
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "not"
+            },
+            {
+              "$ref": "#/$defs/filter"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "exists"
+            },
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "exists"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "$ref": "#/$defs/filter"
+            }
+          ],
+          "maxItems": 3
+        }
+      ]
+    },
+    "filterEntry": {
+      "description": "A field that callers are offered as a filter.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/path"
+        },
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "comparators": {
+          "$ref": "#/$defs/comparators"
+        },
+        "capability": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "synonyms": {
+          "$ref": "#/$defs/synonyms"
+        }
+      },
+      "required": [
+        "field"
+      ]
+    },
+    "filters": {
+      "description": "All of them have to hold.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/filter"
+      }
+    },
+    "function": {
+      "description": "A function of the database that callers may use. It changes nothing there.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "scalar",
+            "predicate",
+            "table"
+          ]
+        },
+        "sql_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
+        },
+        "reads": {
+          "description": "Whether it reads tables, and whose.",
+          "enum": [
+            "none",
+            "shared",
+            "tenanted"
+          ]
+        },
+        "allowed_in": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "select",
+              "filter",
+              "order",
+              "group",
+              "table"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/functionArg"
+          }
+        },
+        "returns": {
+          "$ref": "#/$defs/functionReturns"
+        },
+        "overloads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/functionArg"
+                }
+              },
+              "returns": {
+                "$ref": "#/$defs/functionReturns"
+              },
+              "sql_name": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "minItems": 1
+        },
+        "capability": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "kind",
+        "sql_name",
+        "reads",
+        "returns"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "predicate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "returns": {
+                "const": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "table"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "returns": {
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "returns": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "functionArg": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "source": {
+          "description": "tenant, or the name of a further scope: Selecto gives the value, and no caller supplies it.",
+          "anyOf": [
+            {
+              "enum": [
+                "selector",
+                "value",
+                "literal",
+                "tenant"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/name"
+                    },
+                    {
+                      "not": {
+                        "const": "tenant"
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "scope"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "source"
+      ]
+    },
+    "functionReturns": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/type"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "$ref": "#/$defs/type"
+                  },
+                  "label": {
+                    "description": "What people see instead of the name.",
+                    "$ref": "#/$defs/text"
+                  },
+                  "description": {
+                    "description": "Text for people and agents.",
+                    "$ref": "#/$defs/text"
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              },
+              "minProperties": 1
+            }
+          },
+          "required": [
+            "columns"
+          ]
+        }
+      ]
+    },
+    "groupInput": {
+      "description": "It goes to no column, so it says its type.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/type"
+            },
+            {
+              "enum": [
+                "object",
+                "collection",
+                "boolean"
+              ]
+            }
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "array",
+            "object"
+          ]
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/choice"
+          },
+          "minItems": 1
+        },
+        "min_items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "item": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/groupInput"
+          },
+          "minProperties": 1
+        },
+        "identity": {
+          "$ref": "#/$defs/name"
+        },
+        "lookup_source": {
+          "description": "The name by which the host knows rows that it offers and checks itself.",
+          "$ref": "#/$defs/name"
+        },
+        "minimum_query_length": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "result_limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "direct_entry": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "$ref": "#/$defs/text"
+        },
+        "normalize": {
+          "$ref": "data-rules-field.v1.schema.json#/properties/normalize"
+        },
+        "rules": {
+          "$ref": "data-rules-field.v1.schema.json#/properties/rules"
+        },
+        "refers_to": {
+          "description": "The schema whose primary key it holds. Selecto checks the row as for a column.",
+          "$ref": "#/$defs/refersTo"
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "control": {
+          "description": "How a form asks for it.",
+          "enum": [
+            "text",
+            "textarea",
+            "number",
+            "date",
+            "datetime-local",
+            "checkbox",
+            "select"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "refers_to",
+              "lookup_source"
+            ]
+          }
+        }
+      ]
+    },
+    "importField": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "column",
+              "static",
+              "parameter",
+              "trusted"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "trusted_provider": {
+          "$ref": "#/$defs/text"
+        },
+        "header_aliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "transforms": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "trim",
+              "uppercase",
+              "lowercase",
+              "normalize_whitespace",
+              "empty_to_null"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "blank_policy": {
+          "enum": [
+            "omit",
+            "empty",
+            "null",
+            "error"
+          ]
+        },
+        "match_only": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "sources": {
+                "contains": {
+                  "const": "trusted"
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "trusted_provider"
+            ]
+          }
+        }
+      ]
+    },
+    "imports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "const": 1
+        },
+        "enabled": {
+          "const": true
+        },
+        "field_policy": {
+          "const": "declared_only"
+        },
+        "fields": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/importField"
+          },
+          "minProperties": 1
+        },
+        "actions": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "inputs": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/name"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/importField"
+                }
+              }
+            },
+            "required": [
+              "inputs"
+            ]
+          }
+        },
+        "key_sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/key"
+              },
+              "label": {
+                "$ref": "#/$defs/text"
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "cardinality": {
+                "const": "zero_or_one"
+              },
+              "allowed_on_match": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "update",
+                    "skip",
+                    "error"
+                  ]
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "allowed_on_missing": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "insert",
+                    "skip",
+                    "error"
+                  ]
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "default_on_match": {
+                "enum": [
+                  "update",
+                  "skip",
+                  "error"
+                ]
+              },
+              "default_on_missing": {
+                "enum": [
+                  "insert",
+                  "skip",
+                  "error"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "fields"
+            ]
+          },
+          "minItems": 1
+        },
+        "idempotency": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "supported"
+          ]
+        }
+      },
+      "required": [
+        "contract_version",
+        "enabled",
+        "field_policy",
+        "fields",
+        "key_sets"
+      ]
+    },
+    "key": {
+      "description": "The name of an entry that is not a column or a path. It may contain dots and dashes.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]*$"
+    },
+    "lookup": {
+      "description": "Whoever may set a column or an input that refers to this table may search it for the row to name. Without this key the table offers nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "description": "The name of another domain that says for its starting table how these rows are searched and shown. It stands alone.",
+          "$ref": "#/$defs/key"
+        },
+        "search": {
+          "description": "The text columns that a search looks in. Without it: label_field.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "show": {
+          "description": "Columns that are shown beside label_field.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "order_by": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/name"
+              },
+              {
+                "enum": [
+                  "asc",
+                  "desc",
+                  "asc_nulls_first",
+                  "asc_nulls_last",
+                  "desc_nulls_first",
+                  "desc_nulls_last"
+                ]
+              }
+            ],
+            "maxItems": 2
+          },
+          "minItems": 1,
+          "description": "Own columns, each as [column, direction]. Without it: by label_field."
+        },
+        "capability": {
+          "description": "The capability that a caller needs for it.",
+          "$ref": "#/$defs/key"
+        }
+      },
+      "if": {
+        "required": [
+          "domain"
+        ]
+      },
+      "then": {
+        "maxProperties": 1
+      }
+    },
+    "name": {
+      "description": "One word: letters, digits and underscores, not starting with a digit.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "number": {
+      "description": "A number in the form that the type of the field gives it. A decimal with a fraction is text.",
+      "type": [
+        "number",
+        "string"
+      ],
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+    },
+    "on": {
+      "description": "The key on which two tables meet: this table's column first, the other table's column second.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/name"
+      },
+      "minProperties": 1
+    },
+    "orderBy": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/selected"
+          },
+          {
+            "enum": [
+              "asc",
+              "desc",
+              "asc_nulls_first",
+              "asc_nulls_last",
+              "desc_nulls_first",
+              "desc_nulls_last"
+            ]
+          }
+        ],
+        "maxItems": 2
+      },
+      "minItems": 1,
+      "description": "Each entry is [field, direction]."
+    },
+    "path": {
+      "description": "A column, or a column reached through associations: status, customer.name, lines.product.name.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+    },
+    "projectionBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "associations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/projectionBranch"
+          }
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "publishedView": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "database_name": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "enum": [
+            "view",
+            "materialized_view"
+          ]
+        },
+        "columns": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "$ref": "#/$defs/type"
+              },
+              "label": {
+                "$ref": "#/$defs/text"
+              },
+              "capability": {
+                "$ref": "#/$defs/key"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "minProperties": 1
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "description": "A view of query_library.",
+              "$ref": "#/$defs/name"
+            }
+          },
+          "required": [
+            "view"
+          ]
+        },
+        "indexes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "unique": {
+                "type": "boolean"
+              },
+              "concurrently": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns"
+            ]
+          },
+          "minItems": 1
+        },
+        "refresh": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "concurrently": {
+              "type": "boolean"
+            }
+          }
+        },
+        "capability": {
+          "$ref": "#/$defs/key"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "database_name",
+        "kind",
+        "columns"
+      ]
+    },
+    "queryLibrary": {
+      "description": "Named segments, projections, orderings and views.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "segments": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "description": "Rows that have a name.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "filters": {
+                "$ref": "#/$defs/filters"
+              },
+              "parameters": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/name"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "$ref": "#/$defs/type"
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "default": {
+                      "$ref": "#/$defs/scalar"
+                    },
+                    "label": {
+                      "description": "What people see instead of the name.",
+                      "$ref": "#/$defs/text"
+                    },
+                    "description": {
+                      "description": "Text for people and agents.",
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              },
+              "segments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "uniqueItems": true
+              },
+              "segment_groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "operator": {
+                      "enum": [
+                        "and",
+                        "or",
+                        "not",
+                        "nor",
+                        "xor"
+                      ]
+                    },
+                    "segments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/name"
+                      },
+                      "minItems": 1,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "operator",
+                    "segments"
+                  ],
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "operator": {
+                            "const": "not"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "segments": {
+                            "maxItems": 1
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "operator": {
+                            "const": "xor"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "segments": {
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "label": {
+                "description": "What people see instead of the name.",
+                "$ref": "#/$defs/text"
+              },
+              "description": {
+                "description": "Text for people and agents.",
+                "$ref": "#/$defs/text"
+              },
+              "synonyms": {
+                "$ref": "#/$defs/synonyms"
+              }
+            }
+          }
+        },
+        "projections": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "fields": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/selected"
+                }
+              },
+              "projections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "uniqueItems": true
+              },
+              "associations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/projectionBranch"
+                }
+              },
+              "label": {
+                "description": "What people see instead of the name.",
+                "$ref": "#/$defs/text"
+              },
+              "description": {
+                "description": "Text for people and agents.",
+                "$ref": "#/$defs/text"
+              },
+              "synonyms": {
+                "$ref": "#/$defs/synonyms"
+              }
+            }
+          }
+        },
+        "orderings": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "order_by": {
+                "$ref": "#/$defs/orderBy"
+              },
+              "label": {
+                "description": "What people see instead of the name.",
+                "$ref": "#/$defs/text"
+              },
+              "description": {
+                "description": "Text for people and agents.",
+                "$ref": "#/$defs/text"
+              },
+              "synonyms": {
+                "$ref": "#/$defs/synonyms"
+              }
+            },
+            "required": [
+              "order_by"
+            ]
+          }
+        },
+        "views": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "segments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "uniqueItems": true
+              },
+              "projection": {
+                "$ref": "#/$defs/name"
+              },
+              "ordering": {
+                "$ref": "#/$defs/name"
+              },
+              "label": {
+                "description": "What people see instead of the name.",
+                "$ref": "#/$defs/text"
+              },
+              "description": {
+                "description": "Text for people and agents.",
+                "$ref": "#/$defs/text"
+              },
+              "synonyms": {
+                "$ref": "#/$defs/synonyms"
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "projection"
+                ]
+              },
+              {
+                "required": [
+                  "segments"
+                ]
+              },
+              {
+                "required": [
+                  "ordering"
+                ]
+              }
+            ]
+          }
+        },
+        "segment_picker_groups": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "description": "What people see instead of the name.",
+                "$ref": "#/$defs/text"
+              },
+              "description": {
+                "description": "Text for people and agents.",
+                "$ref": "#/$defs/text"
+              },
+              "off_label": {
+                "$ref": "#/$defs/text"
+              },
+              "default": {
+                "$ref": "#/$defs/name"
+              },
+              "default_views": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "segment": {
+                      "$ref": "#/$defs/name"
+                    },
+                    "label": {
+                      "$ref": "#/$defs/text"
+                    }
+                  },
+                  "required": [
+                    "segment"
+                  ]
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          }
+        }
+      }
+    },
+    "ratioMeasure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "numerator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/path"
+            },
+            "function": {
+              "enum": [
+                "count",
+                "count_distinct",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "function"
+          ]
+        },
+        "denominator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/path"
+            },
+            "function": {
+              "enum": [
+                "count",
+                "count_distinct",
+                "sum",
+                "avg",
+                "min",
+                "max"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "function"
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/unit"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "rate"
+                },
+                "numerator": {
+                  "$ref": "#/$defs/unit"
+                },
+                "denominator": {
+                  "$ref": "#/$defs/unit"
+                }
+              },
+              "required": [
+                "kind",
+                "numerator",
+                "denominator"
+              ]
+            }
+          ]
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "synonyms": {
+          "$ref": "#/$defs/synonyms"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ]
+    },
+    "refersTo": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/name"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schema": {
+              "$ref": "#/$defs/name"
+            },
+            "where": {
+              "description": "What has to hold for the row that is named. Its own columns and fixed values only.",
+              "$ref": "#/$defs/filters"
+            }
+          },
+          "required": [
+            "schema",
+            "where"
+          ]
+        }
+      ]
+    },
+    "repeatCaseBranch": {
+      "description": "[condition, value], or [\"else\", value] as the last one.",
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "else"
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/filter"
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            }
+          ],
+          "maxItems": 2
+        }
+      ]
+    },
+    "repeatValue": {
+      "description": "A computed value in a repeat. [\"previous\", column] is a column of the row that was found before.",
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "field"
+            },
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "literal"
+            },
+            {
+              "$ref": "#/$defs/setScalar"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "literal"
+            },
+            {
+              "$ref": "#/$defs/setScalar"
+            },
+            {
+              "$ref": "#/$defs/type"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "prefixItems": [
+            {
+              "const": "now"
+            }
+          ],
+          "maxItems": 1
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "add",
+                "subtract",
+                "multiply",
+                "divide"
+              ]
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "lower",
+                "upper"
+              ]
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "coalesce",
+                "concat"
+              ]
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/repeatValue"
+          }
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "days_between",
+                "hours_between",
+                "fractional_days_between"
+              ]
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "cast"
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            },
+            {
+              "enum": [
+                "boolean",
+                "date",
+                "decimal",
+                "integer",
+                "string",
+                "utc_datetime"
+              ]
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "json_text"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "minItems": 1
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "previous"
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "case"
+            },
+            {
+              "$ref": "#/$defs/repeatCaseBranch"
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/repeatCaseBranch"
+          }
+        }
+      ]
+    },
+    "rows": {
+      "description": "Whose rows the table holds. {\"tenant\": column} (and further scopes by name), \"shared\" for everybody, or \"owned\" when each row belongs to the row above it and the table has no such column.",
+      "anyOf": [
+        {
+          "enum": [
+            "shared",
+            "owned"
+          ]
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/name"
+          },
+          "minProperties": 1
+        }
+      ]
+    },
+    "scalar": {
+      "description": "A fixed value, written as its type says: a decimal with a fraction is text. NULL is not a value to compare with: use is_null.",
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ]
+    },
+    "selected": {
+      "description": "A field, or a call of a declared function.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "$ref": "#/$defs/call"
+        }
+      ]
+    },
+    "setMap": {
+      "description": "The columns that it sets. A value is fixed, an input, a value of the host, the time of the write, or NULL.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/scalar"
+          },
+          {
+            "type": "array",
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "enum": [
+                  "input",
+                  "context"
+                ]
+              },
+              {
+                "$ref": "#/$defs/name"
+              }
+            ],
+            "maxItems": 2
+          },
+          {
+            "type": "array",
+            "minItems": 1,
+            "prefixItems": [
+              {
+                "enum": [
+                  "now",
+                  "null"
+                ]
+              }
+            ],
+            "maxItems": 1
+          }
+        ]
+      }
+    },
+    "setScalar": {
+      "description": "A fixed value to store. null empties the column.",
+      "type": [
+        "string",
+        "number",
+        "boolean",
+        "null"
+      ]
+    },
+    "synonyms": {
+      "description": "Other words that people use for it.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true
+    },
+    "table": {
+      "description": "One table, with everything that the domain says about it. Its rows are those of source_table, or a query, values or entries make them.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "$ref": "#/$defs/tableQuery"
+        },
+        "values": {
+          "description": "The rows themselves, in place of source_table. Everybody shares them. A column that a row leaves out is empty.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/name"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/setScalar"
+            },
+            "minProperties": 1
+          },
+          "minItems": 1
+        },
+        "entries": {
+          "description": "One row for each entry of an array, in place of source_table. Every other column is the column of the same name in from.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "description": "The table with the array.",
+              "$ref": "#/$defs/name"
+            },
+            "field": {
+              "description": "Its column of type array.",
+              "$ref": "#/$defs/name"
+            },
+            "value": {
+              "description": "The column here that holds the entry.",
+              "$ref": "#/$defs/name"
+            },
+            "position": {
+              "description": "The column here that holds the place of the entry in the array, from 1.",
+              "$ref": "#/$defs/name"
+            }
+          },
+          "required": [
+            "from",
+            "field",
+            "value",
+            "position"
+          ]
+        },
+        "source_table": {
+          "description": "The table or view in the database. A dot separates the schema from the name.",
+          "type": "string",
+          "pattern": "^[^.\\s\"'`;\\[\\]]+(\\.[^.\\s\"'`;\\[\\]]+){0,2}$"
+        },
+        "source_kind": {
+          "description": "table when it is absent.",
+          "enum": [
+            "table",
+            "view",
+            "materialized_view"
+          ]
+        },
+        "primary_key": {
+          "description": "A column, or a list for a key of several.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 2,
+              "uniqueItems": true
+            }
+          ]
+        },
+        "rows": {
+          "$ref": "#/$defs/rows"
+        },
+        "columns": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/column"
+          },
+          "minProperties": 1
+        },
+        "field_order": {
+          "description": "The order in which fields are offered. It names every column once.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "label_field": {
+          "description": "The column that names a row for people.",
+          "$ref": "#/$defs/name"
+        },
+        "lookup": {
+          "$ref": "#/$defs/lookup"
+        },
+        "associations": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/association"
+          }
+        },
+        "row_revision": {
+          "description": "The columns that show whether somebody else changed the row. required: a write has to send them.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "columns"
+          ]
+        },
+        "unique_keys": {
+          "description": "Keys that are unique in the database, so that a violation can be named.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/name"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "minProperties": 1
+        },
+        "rules": {
+          "description": "Checks of the rows of this table that need more than one column, or that several columns share.",
+          "$ref": "data-rules-contract.v1.schema.json"
+        },
+        "fts5_index": {
+          "description": "The SQLite full-text index of this table.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "table": {
+              "$ref": "#/$defs/text"
+            },
+            "key": {
+              "$ref": "#/$defs/name"
+            }
+          },
+          "required": [
+            "table",
+            "key"
+          ]
+        },
+        "label": {
+          "description": "What people see instead of the name.",
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "description": "Text for people and agents.",
+          "$ref": "#/$defs/text"
+        },
+        "synonyms": {
+          "$ref": "#/$defs/synonyms"
+        }
+      },
+      "required": [
+        "primary_key",
+        "columns"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "query"
+                ]
+              },
+              {
+                "required": [
+                  "values"
+                ]
+              },
+              {
+                "required": [
+                  "entries"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "oneOf": [
+              {
+                "required": [
+                  "query"
+                ]
+              },
+              {
+                "required": [
+                  "values"
+                ]
+              },
+              {
+                "required": [
+                  "entries"
+                ]
+              }
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "source_table"
+                  ]
+                },
+                {
+                  "required": [
+                    "source_kind"
+                  ]
+                },
+                {
+                  "required": [
+                    "rows"
+                  ]
+                },
+                {
+                  "required": [
+                    "row_revision"
+                  ]
+                },
+                {
+                  "required": [
+                    "unique_keys"
+                  ]
+                },
+                {
+                  "required": [
+                    "rules"
+                  ]
+                },
+                {
+                  "required": [
+                    "fts5_index"
+                  ]
+                },
+                {
+                  "required": [
+                    "lookup"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "source_table",
+              "rows"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "lookup"
+            ],
+            "properties": {
+              "lookup": {
+                "not": {
+                  "required": [
+                    "domain"
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "label_field"
+            ]
+          }
+        }
+      ]
+    },
+    "tableQuery": {
+      "description": "A query whose rows make this table, in place of source_table.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "The table that it reads: a schema, or source. All limits of that table hold inside the query.",
+          "$ref": "#/$defs/name"
+        },
+        "select": {
+          "description": "The columns: a column of from, or an aggregate or a computed value with a name of its own.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/name"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "count",
+                      "count_distinct",
+                      "sum",
+                      "avg",
+                      "min",
+                      "max"
+                    ]
+                  },
+                  "as": {
+                    "$ref": "#/$defs/name"
+                  }
+                },
+                "required": [
+                  "aggregate",
+                  "as"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "$ref": "#/$defs/value"
+                  },
+                  "as": {
+                    "$ref": "#/$defs/name"
+                  }
+                },
+                "required": [
+                  "value",
+                  "as"
+                ]
+              }
+            ]
+          },
+          "minItems": 1
+        },
+        "where": {
+          "description": "Which rows of from count. All of them have to hold.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/filter"
+          },
+          "minItems": 1
+        },
+        "group_by": {
+          "description": "Columns of from. One row for each combination.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "order_by": {
+          "$ref": "#/$defs/orderBy"
+        },
+        "limit": {
+          "description": "How many rows, for each tenant and for each value of per.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "per": {
+          "description": "Columns of from. limit counts for each combination of their values.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "repeat": {
+          "description": "Look for further rows of from, beginning with those that the query found: on pairs a column of the row found before with a column of the next one.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on": {
+              "$ref": "#/$defs/on"
+            },
+            "select": {
+              "description": "The columns of the rows that are found, with the names of the select above.",
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/name"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "value": {
+                        "$ref": "#/$defs/repeatValue"
+                      },
+                      "as": {
+                        "$ref": "#/$defs/name"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "as"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1
+            },
+            "where": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/filter"
+              },
+              "minItems": 1
+            },
+            "max_depth": {
+              "description": "How often it looks further at most.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "on",
+            "select",
+            "max_depth"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "select"
+      ],
+      "dependentRequired": {
+        "limit": [
+          "order_by"
+        ],
+        "order_by": [
+          "limit"
+        ],
+        "per": [
+          "limit"
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "repeat"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "group_by"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "select": {
+                "items": {
+                  "not": {
+                    "required": [
+                      "aggregate"
+                    ],
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "through": {
+      "description": "The join table, and the key on each side of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "description": "The schema that describes the join table.",
+          "$ref": "#/$defs/name"
+        },
+        "from": {
+          "$ref": "#/$defs/on"
+        },
+        "to": {
+          "$ref": "#/$defs/on"
+        },
+        "where": {
+          "description": "Which rows of the join table count. All of them have to hold.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/filter"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "target_key_cast": {
+          "enum": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "from",
+        "to"
+      ]
+    },
+    "type": {
+      "description": "The type of a column. Each type has one spelling. unknown is shown as the database returns it, and nothing is computed or compared with it.",
+      "enum": [
+        "string",
+        "citext",
+        "uuid",
+        "integer",
+        "bigint",
+        "decimal",
+        "float",
+        "boolean",
+        "date",
+        "time",
+        "naive_datetime",
+        "utc_datetime",
+        "epoch_datetime",
+        "json",
+        "array",
+        "binary",
+        "unknown"
+      ]
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "count",
+            "currency",
+            "distance",
+            "duration",
+            "mass",
+            "percentage",
+            "ratio",
+            "scalar"
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/text"
+        },
+        "scale": {
+          "enum": [
+            "fraction",
+            "whole"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "currency",
+                  "distance",
+                  "duration",
+                  "mass"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "scale"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "percentage"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "value": {
+      "description": "A computed value. The operation comes first.",
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "field"
+            },
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "literal"
+            },
+            {
+              "$ref": "#/$defs/setScalar"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "literal"
+            },
+            {
+              "$ref": "#/$defs/setScalar"
+            },
+            {
+              "$ref": "#/$defs/type"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "prefixItems": [
+            {
+              "const": "now"
+            }
+          ],
+          "maxItems": 1
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "add",
+                "subtract",
+                "multiply",
+                "divide"
+              ]
+            },
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "$ref": "#/$defs/value"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "lower",
+                "upper"
+              ]
+            },
+            {
+              "$ref": "#/$defs/value"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "coalesce",
+                "concat"
+              ]
+            },
+            {
+              "$ref": "#/$defs/value"
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "enum": [
+                "days_between",
+                "hours_between",
+                "fractional_days_between"
+              ]
+            },
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "$ref": "#/$defs/value"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "cast"
+            },
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "enum": [
+                "boolean",
+                "date",
+                "decimal",
+                "integer",
+                "string",
+                "utc_datetime"
+              ]
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "json_text"
+            },
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "minItems": 1
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "case"
+            },
+            {
+              "$ref": "#/$defs/caseBranch"
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/caseBranch"
+          }
+        }
+      ]
+    },
+    "valueFrom": {
+      "description": "The host gives the value, never the caller. {\"context\": name}: a value of the host's own. {\"clock\": \"now\"}: the time of the write. on says in which writes: only insert when it is absent.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "context": {
+              "$ref": "#/$defs/name"
+            },
+            "on": {
+              "$ref": "#/$defs/valueFromOn"
+            }
+          },
+          "required": [
+            "context"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clock": {
+              "const": "now"
+            },
+            "on": {
+              "$ref": "#/$defs/valueFromOn"
+            }
+          },
+          "required": [
+            "clock"
+          ]
+        }
+      ]
+    },
+    "valueFromOn": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "insert",
+          "update"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "valueOperand": {
+      "description": "What a field is compared with: a fixed value, another field, a parameter of the segment, or a value that the host gives.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/scalar"
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "field"
+              ]
+            },
+            {
+              "$ref": "#/$defs/path"
+            }
+          ],
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "enum": [
+                "param",
+                "context"
+              ]
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ],
+          "maxItems": 2
+        }
+      ]
+    },
+    "whenInputs": {
+      "description": "The inputs that select it, each with its value.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/scalar"
+      },
+      "minProperties": 1
+    },
+    "writes": {
+      "description": "Opens the starting table for the writes that it names, and for no others. Without this key only an action can write.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "insert": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "expected_cardinality": {
+              "$ref": "#/$defs/expectedCardinality"
+            },
+            "bulk": {
+              "type": "boolean"
+            },
+            "returning": {
+              "description": "What a write returns.",
+              "anyOf": [
+                {
+                  "const": "all"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              ]
+            }
+          }
+        },
+        "update": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "require_filter": {
+              "type": "boolean"
+            },
+            "may_leave": {
+              "description": "Fields of required filters that this update may change so that the row no longer meets them.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/path"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "expected_cardinality": {
+              "$ref": "#/$defs/expectedCardinality"
+            },
+            "bulk": {
+              "type": "boolean"
+            },
+            "returning": {
+              "description": "What a write returns.",
+              "anyOf": [
+                {
+                  "const": "all"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              ]
+            }
+          }
+        },
+        "delete": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "require_filter": {
+              "type": "boolean"
+            },
+            "expected_cardinality": {
+              "$ref": "#/$defs/expectedCardinality"
+            },
+            "bulk": {
+              "type": "boolean"
+            },
+            "returning": {
+              "description": "What a write returns.",
+              "anyOf": [
+                {
+                  "const": "all"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              ]
+            }
+          }
+        },
+        "upsert": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "conflict_targets": {
+              "description": "The sets of columns by which an existing row is recognised.",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "expected_cardinality": {
+              "$ref": "#/$defs/expectedCardinality"
+            },
+            "bulk": {
+              "type": "boolean"
+            },
+            "returning": {
+              "description": "What a write returns.",
+              "anyOf": [
+                {
+                  "const": "all"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              ]
+            }
+          },
+          "required": [
+            "conflict_targets"
+          ]
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "insert"
+          ]
+        },
+        {
+          "required": [
+            "update"
+          ]
+        },
+        {
+          "required": [
+            "delete"
+          ]
+        },
+        {
+          "required": [
+            "upsert"
+          ]
+        }
+      ]
+    }
+  }
+}

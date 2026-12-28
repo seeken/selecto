@@ -5,6 +5,7 @@ defmodule Selecto.Domain.Compose do
   alias Selecto.Domain.Redaction
   alias Selecto.Domain.Shared.Map, as: MapHelpers
   alias Selecto.Domain.Shorthand
+  alias Selecto.Domain.V3
 
   @map_sections [
     :source,
@@ -62,6 +63,56 @@ defmodule Selecto.Domain.Compose do
   @spec compose(map(), list(), (map() -> {:ok, map(), map()} | {:error, map()})) ::
           {:ok, map(), map()} | {:error, map()}
   def compose(domain, overlays, normalize_fun) do
+    if V3.Check.version_3?(domain) do
+      compose_v3(domain, overlays)
+    else
+      compose_v1_v2(domain, overlays, normalize_fun)
+    end
+  end
+
+  defp compose_v3(domain, overlays) do
+    overlay_list =
+      cond do
+        is_nil(overlays) -> []
+        is_map(overlays) and not is_struct(overlays) -> [overlays]
+        is_list(overlays) -> overlays
+        true -> :invalid
+      end
+
+    cond do
+      overlay_list == :invalid or not Enum.all?(overlay_list, &(is_map(&1) and not is_struct(&1))) ->
+        {:error, invalid_domain_overlay_diagnostics(overlays, nil)}
+
+      true ->
+        case V3.Overlay.compose(domain, overlay_list) do
+          {:ok, composed} ->
+            diagnostics =
+              Diagnostics.new(
+                warnings: V3.Check.warnings(composed),
+                schema_version: 3,
+                schema_version_inferred: false
+              )
+
+            {:ok,
+             %{
+               schema_version: 3,
+               domain: composed,
+               authored_domain: composed,
+               domain_fingerprint: V3.Decode.fingerprint(composed)
+             }, diagnostics}
+
+          {:error, findings} ->
+            {:error,
+             Diagnostics.new(
+               errors: findings,
+               schema_version: 3,
+               schema_version_inferred: false
+             )}
+        end
+    end
+  end
+
+  defp compose_v1_v2(domain, overlays, normalize_fun) do
     with {:ok, normalized, diagnostics} <- normalize_fun.(domain),
          :ok <- ensure_no_authoring_errors(diagnostics),
          {:ok, overlays} <- domain_overlays(overlays) do

@@ -1,0 +1,885 @@
+defmodule Selecto.Domain.V3.Compile do
+  @moduledoc """
+  Compiles a validated Domain v3 document into a Selecto runtime domain map
+  accepted by `Selecto.configure/3`, while preserving full v3 metadata for
+  runtime queries, writes, actions, and lookups.
+
+  Invariant: input should have passed `Selecto.Domain.V3.Check.check/1`.
+  Uses closed finite atom tables only (never creates dynamic atoms from
+  authored identifiers).
+  """
+
+  alias Selecto.Domain.V3.Check
+  alias Selecto.Domain.V3.Decode
+  alias Selecto.Domain.V3.Derived
+
+  @known_extensions MapSet.new(~w(catalog authorization))
+
+  @type_atoms %{
+    "integer" => :integer,
+    "bigint" => :bigint,
+    "string" => :string,
+    "citext" => :string,
+    "boolean" => :boolean,
+    "decimal" => :decimal,
+    "float" => :float,
+    "date" => :date,
+    "time" => :time,
+    "utc_datetime" => :utc_datetime,
+    "naive_datetime" => :naive_datetime,
+    "epoch_datetime" => :utc_datetime,
+    "binary" => :binary,
+    "uuid" => :uuid,
+    "json" => :jsonb,
+    "array" => :array,
+    "unknown" => :string
+  }
+
+  @cardinality_atoms %{"one" => :one, "many" => :many}
+  @join_atoms %{"left" => :left, "inner" => :inner, "right" => :right, "full" => :full}
+  @direction_atoms %{
+    "asc" => :asc,
+    "desc" => :desc,
+    "asc_nulls_first" => :asc_nulls_first,
+    "asc_nulls_last" => :asc_nulls_last,
+    "desc_nulls_first" => :desc_nulls_first,
+    "desc_nulls_last" => :desc_nulls_last
+  }
+
+  @doc """
+  Checks declared `extensions` against supported extensions.
+  Returns `:ok` or `{:error, finding}`.
+  """
+  @spec check_extensions(map()) :: :ok | {:error, Check.finding()}
+  def check_extensions(doc) when is_map(doc) do
+    exts = to_map(Map.get(doc, "extensions"))
+
+    exts
+    |> sorted_keys()
+    |> Enum.find(fn name -> not MapSet.member?(@known_extensions, name) end)
+    |> case do
+      nil ->
+        :ok
+
+      unknown ->
+        {:error,
+         %{
+           code: "unsupported_feature",
+           pointer: "/extensions/" <> Decode.escape_pointer(unknown),
+           message: "domain uses unknown extension #{unknown}"
+         }}
+    end
+  end
+
+  @doc """
+  Validates (optional, default `validate: false` when caller already ran `Check.check/1`)
+  and compiles a Domain v3 document into a Selecto runtime domain map.
+
+  Returns `{:ok, runtime_domain}` or `{:error, findings}`.
+  """
+  @spec compile(map(), keyword()) :: {:ok, map()} | {:error, [Check.finding()]}
+  def compile(doc, opts \\ []) when is_map(doc) do
+    validate? = Keyword.get(opts, :validate, false)
+
+    with :ok <- maybe_validate(doc, validate?),
+         :ok <- check_extensions(doc) do
+      {:ok, build_runtime_domain(doc)}
+    else
+      {:error, %{} = finding} -> {:error, [finding]}
+      {:error, findings} when is_list(findings) -> {:error, findings}
+    end
+  end
+
+  @doc "Like `compile/2`, raising `Selecto.DomainValidator.ValidationError` on failure."
+  @spec compile!(map(), keyword()) :: map()
+  def compile!(doc, opts \\ []) do
+    case compile(doc, opts) do
+      {:ok, runtime} ->
+        runtime
+
+      {:error, findings} ->
+        msg = Enum.map_join(findings, "; ", fn f -> "#{f.code} at #{f.pointer}: #{f.message}" end)
+
+        raise Selecto.DomainValidator.ValidationError,
+          message: "Domain v3 validation failed: #{msg}",
+          errors: findings
+    end
+  end
+
+  defp maybe_validate(_doc, false), do: :ok
+
+  defp maybe_validate(doc, true) do
+    case Check.check(doc) do
+      [] -> :ok
+      findings -> {:error, findings}
+    end
+  end
+
+  defp build_runtime_domain(v3) do
+    state = v3 |> Check.new_state() |> Check.read()
+    {id_to_schema, _used} = assign_schema_names(state)
+    tables = build_tables(state, id_to_schema)
+    root = Map.fetch!(tables, "source")
+    all_tenants? = Map.get(v3, "tenants") == "all"
+
+    has_self_ref? =
+      Enum.any?(tables, fn {_sn, tbl} ->
+        Enum.any?(tbl.associations, fn {_an, a} -> Map.get(a, "to_schema") == "source" end)
+      end)
+
+    schemas =
+      tables
+      |> Enum.reject(fn {sname, _} -> sname == "source" end)
+      |> Map.new(fn {sname, tbl} -> {sname, runtime_relation(tbl, tables, sname)} end)
+
+    schemas =
+      if has_self_ref? do
+        Map.put(schemas, "__v3_source", runtime_relation(root, tables, "source"))
+      else
+        schemas
+      end
+
+    domain = %{
+      schema_version: 3,
+      name: Map.get(v3, "name"),
+      domain_fingerprint: Decode.fingerprint(v3),
+      source: runtime_relation(root, tables, "source"),
+      schemas: schemas,
+      joins: runtime_joins(root, tables, MapSet.new()),
+      v3_document: v3,
+      v3_meta: %{
+        tables: tables,
+        scopes: root.scopes,
+        all_tenants: all_tenants?,
+        shared: root.shared,
+        derived_tables:
+          tables
+          |> Enum.filter(fn {_k, t} -> t.is_derived end)
+          |> Map.new(fn {k, t} -> {k, t.derived} end)
+      }
+    }
+
+    domain = if all_tenants?, do: Map.put(domain, :tenants, "all"), else: domain
+
+    domain =
+      if not all_tenants? and Map.has_key?(root.scopes, "tenant") do
+        Map.put(domain, :tenant_required, true)
+      else
+        domain
+      end
+
+    domain =
+      domain
+      |> maybe_put(:domain_version, Map.get(v3, "domain_version"))
+      |> maybe_put(:label, Map.get(v3, "label"))
+      |> maybe_put(:description, Map.get(v3, "description"))
+      |> maybe_put(:synonyms, Map.get(v3, "synonyms"))
+      |> maybe_put(:default_selected, Map.get(v3, "default_selected"))
+      |> maybe_put(:required_selected, Map.get(v3, "required_selected"))
+      |> maybe_put(:required_group_by, Map.get(v3, "required_group_by"))
+      |> maybe_put(:path_aliases, Map.get(v3, "path_aliases"))
+      |> maybe_put(:filters, Map.get(v3, "filters"))
+      |> maybe_put(:capabilities, Map.get(v3, "capabilities"))
+      |> maybe_put(:query_library, Map.get(v3, "query_library"))
+      |> maybe_put(:ratio_measures, Map.get(v3, "ratio_measures"))
+      |> maybe_put(:retarget, Map.get(v3, "retarget"))
+      |> maybe_put(:pagination, Map.get(v3, "pagination"))
+      |> maybe_put(:imports, Map.get(v3, "imports"))
+      |> maybe_put(:events, Map.get(v3, "events"))
+      |> maybe_put(:published_views, Map.get(v3, "published_views"))
+      |> maybe_put(:json_schemas, Map.get(v3, "json_schemas"))
+      |> maybe_put(:extensions, Map.get(v3, "extensions"))
+      |> maybe_put(:annotations, Map.get(v3, "annotations"))
+
+    domain =
+      case Map.get(v3, "required_order_by") do
+        orders when is_list(orders) ->
+          Map.put(domain, :required_order_by, compile_orders(orders))
+
+        _ ->
+          domain
+      end
+
+    domain =
+      case Map.get(v3, "required_filters") do
+        filters when is_list(filters) ->
+          domain
+          |> Map.put(:required_filters, compile_filters(filters))
+          |> Map.put(:v3_required_filters, filters)
+
+        _ ->
+          domain
+      end
+
+    domain =
+      case Map.get(v3, "hidden_paths") do
+        paths when is_list(paths) and paths != [] ->
+          Map.put(domain, :redact_fields, paths)
+
+        _ ->
+          domain
+      end
+
+    domain =
+      case Map.get(v3, "functions") do
+        funcs when is_map(funcs) ->
+          %{"functions" => compiled} =
+            Selecto.Domain.JsonRuntime.function_declarations(%{"functions" => funcs})
+
+          Map.put(domain, :functions, compiled)
+
+        _ ->
+          domain
+      end
+
+    domain =
+      if root.rules != nil do
+        Map.put(domain, :rules, root.rules)
+      else
+        domain
+      end
+
+    domain =
+      if is_map(Map.get(v3, "writes")) or is_map(Map.get(v3, "actions")) do
+        Map.put(
+          domain,
+          :writes,
+          compile_writes(Map.get(v3, "writes"), root, tables, all_tenants?, MapSet.new())
+        )
+      else
+        domain
+      end
+
+    if is_map(Map.get(v3, "actions")) do
+      Map.put(domain, :actions, compile_actions(Map.get(v3, "actions")))
+    else
+      domain
+    end
+  end
+
+  defp assign_schema_names(state) do
+    ids = state.tables |> Map.keys() |> Enum.sort()
+
+    Enum.reduce(ids, {%{}, MapSet.new(["source"])}, fn id, {mapping, used} ->
+      cond do
+        id == "source" ->
+          {Map.put(mapping, "source", "source"), used}
+
+        Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, id) and not MapSet.member?(used, id) ->
+          {Map.put(mapping, id, id), MapSet.put(used, id)}
+
+        true ->
+          clean = String.replace(id, ~r/[^A-Za-z0-9_]+/, "_")
+          candidate = unique_schema_name("__v3_" <> clean, used, 0)
+          {Map.put(mapping, id, candidate), MapSet.put(used, candidate)}
+      end
+    end)
+  end
+
+  defp unique_schema_name(base, used, 0) do
+    if MapSet.member?(used, base), do: unique_schema_name(base, used, 1), else: base
+  end
+
+  defp unique_schema_name(base, used, n) do
+    candidate = "#{base}_#{n}"
+    if MapSet.member?(used, candidate), do: unique_schema_name(base, used, n + 1), else: candidate
+  end
+
+  defp build_tables(state, id_to_schema) do
+    state.tables
+    |> Map.keys()
+    |> Enum.sort()
+    |> Map.new(fn id ->
+      sname = Map.fetch!(id_to_schema, id)
+      tbl = Map.get(state.tables, id) || %{}
+      rows = Derived.rows_of(state, id)
+      is_derived? = Derived.derived?(state, id)
+
+      scopes =
+        if is_map(rows) and not is_struct(rows) do
+          rows
+          |> Enum.reject(fn {_k, v} -> not is_binary(v) or String.starts_with?(v, "\x00") end)
+          |> Map.new()
+        else
+          %{}
+        end
+
+      cols = to_map(Map.get(tbl, "columns"))
+
+      field_order =
+        case Map.get(tbl, "field_order") do
+          list when is_list(list) -> list
+          _ -> sorted_keys(cols)
+        end
+
+      derived =
+        if is_derived? do
+          from_id = Derived.from(state, id)
+
+          %{
+            id: sname,
+            kind:
+              cond do
+                Map.get(tbl, "query") != nil -> :query
+                Map.get(tbl, "values") != nil -> :values
+                true -> :entries
+              end,
+            query: Map.get(tbl, "query"),
+            values: Map.get(tbl, "values"),
+            entries: Map.get(tbl, "entries"),
+            from: from_id,
+            from_schema: if(from_id != "", do: Map.get(id_to_schema, from_id, from_id), else: ""),
+            scopes: scopes,
+            owned_rows: rows == "owned",
+            columns: cols,
+            primary_key: Map.get(tbl, "primary_key")
+          }
+        else
+          nil
+        end
+
+      assocs =
+        tbl
+        |> Map.get("associations")
+        |> to_map()
+        |> Enum.map(fn {aname, a} ->
+          a = to_map(a)
+          to_id = Check.leads_to(state, id, aname)
+          to_sn = if to_id != "", do: Map.get(id_to_schema, to_id, to_id), else: Map.get(a, "to")
+
+          a =
+            a
+            |> Map.put("to_schema", to_sn)
+            |> Map.put("to_id", to_id)
+
+          a =
+            case Map.get(a, "through") do
+              th when is_map(th) ->
+                th_schema = Map.get(th, "schema")
+
+                Map.put(
+                  a,
+                  "through",
+                  Map.put(th, "schema_name", Map.get(id_to_schema, th_schema, th_schema))
+                )
+
+              _ ->
+                a
+            end
+
+          {aname, a}
+        end)
+        |> Map.new()
+
+      entry = %{
+        id: id,
+        schema_name: sname,
+        is_derived: is_derived?,
+        derived: derived,
+        source_table: Map.get(tbl, "source_table") || sname,
+        source_kind: Map.get(tbl, "source_kind") || "table",
+        primary_key: Map.get(tbl, "primary_key"),
+        rows: rows,
+        scopes: scopes,
+        shared: rows == "shared",
+        owned_rows: rows == "owned",
+        columns: cols,
+        field_order: field_order,
+        label_field: Map.get(tbl, "label_field"),
+        lookup: Map.get(tbl, "lookup"),
+        row_revision: Map.get(tbl, "row_revision"),
+        unique_keys: Map.get(tbl, "unique_keys"),
+        rules: Map.get(tbl, "rules"),
+        fts5_index: Map.get(tbl, "fts5_index"),
+        label: Map.get(tbl, "label"),
+        description: Map.get(tbl, "description"),
+        synonyms: Map.get(tbl, "synonyms"),
+        associations: assocs
+      }
+
+      {sname, entry}
+    end)
+  end
+
+  defp runtime_relation(tbl, tables, sname) do
+    {columns, redacted} =
+      tbl.columns
+      |> sorted_keys()
+      |> Enum.reduce({%{}, []}, fn cname, {cols_acc, red_acc} ->
+        col = to_map(Map.get(tbl.columns, cname))
+        hidden? = Map.get(col, "hidden") == true
+        write_only? = Map.get(col, "write_only") == true
+        red_acc = if hidden? or write_only?, do: [cname | red_acc], else: red_acc
+        {Map.put(cols_acc, cname, compile_column(col, write_only?)), red_acc}
+      end)
+
+    assocs =
+      tbl.associations
+      |> sorted_keys()
+      |> Map.new(fn aname ->
+        a = Map.fetch!(tbl.associations, aname)
+        {aname, runtime_association(aname, a, tbl, tables)}
+      end)
+
+    rel = %{
+      primary_key: tbl.primary_key,
+      fields: tbl.field_order,
+      columns: columns,
+      associations: assocs,
+      redact_fields: Enum.reverse(redacted)
+    }
+
+    rel =
+      if tbl.is_derived and tbl.derived.kind == :values do
+        Map.put(rel, :values, tbl.derived.values)
+      else
+        Map.put(rel, :source_table, tbl.source_table)
+      end
+
+    rel =
+      cond do
+        Map.has_key?(tbl.scopes, "tenant") ->
+          Map.put(rel, :tenant_field, tbl.scopes["tenant"])
+
+        tbl.shared and sname != "source" ->
+          Map.put(rel, :tenant_field, false)
+
+        true ->
+          rel
+      end
+
+    rel
+    |> maybe_put(:source_kind, if(tbl.source_kind != "table", do: tbl.source_kind))
+    |> maybe_put(:fts5_index, tbl.fts5_index)
+    |> maybe_put(:rows, tbl.rows)
+    |> maybe_put(:scopes, if(map_size(tbl.scopes) > 0, do: tbl.scopes))
+    |> maybe_put(:label_field, tbl.label_field)
+    |> maybe_put(:lookup, tbl.lookup)
+    |> maybe_put(:derived, tbl.derived)
+  end
+
+  defp compile_column(col, write_only?) do
+    raw_type = Map.get(col, "type", "string")
+    atom_type = Map.get(@type_atoms, raw_type, :string)
+
+    base =
+      %{type: atom_type, v3_type: raw_type}
+      |> maybe_put(:items, Map.get(col, "items"))
+      |> maybe_put(:storage, Map.get(col, "storage"))
+      |> maybe_put(:label, Map.get(col, "label"))
+      |> maybe_put(:description, Map.get(col, "description"))
+      |> maybe_put(:synonyms, Map.get(col, "synonyms"))
+      |> maybe_put(:hidden, Map.get(col, "hidden"))
+      |> maybe_put(:write_only, Map.get(col, "write_only"))
+      |> maybe_put(:selectable, Map.get(col, "selectable"))
+      |> maybe_put(:filterable, Map.get(col, "filterable"))
+      |> maybe_put(:sortable, Map.get(col, "sortable"))
+      |> maybe_put(:groupable, Map.get(col, "groupable"))
+      |> maybe_put(:aggregatable, Map.get(col, "aggregatable"))
+      |> maybe_put(:nullable, Map.get(col, "nullable"))
+      |> maybe_put(:required, Map.get(col, "required"))
+      |> maybe_put(:default, Map.get(col, "default"))
+      |> maybe_put(:format, Map.get(col, "format"))
+      |> maybe_put(:text_case, Map.get(col, "text_case"))
+      |> maybe_put(:default_aggregate, Map.get(col, "default_aggregate"))
+      |> maybe_put(:default_grouping, Map.get(col, "default_grouping"))
+      |> maybe_put(:capability, Map.get(col, "capability"))
+      |> maybe_put(:computed, Map.get(col, "computed"))
+
+    if write_only? do
+      Map.merge(base, %{
+        selectable: false,
+        filterable: false,
+        sortable: false,
+        groupable: false,
+        aggregatable: false
+      })
+    else
+      base
+    end
+  end
+
+  defp runtime_association(aname, a, owner_tbl, tables) do
+    to_sn = Map.get(a, "to_schema")
+    queryable = if to_sn == "source", do: "__v3_source", else: to_sn
+    to_tbl = Map.get(tables, to_sn)
+    src_scopes = owner_tbl.scopes
+    tgt_scopes = if to_tbl, do: to_tbl.scopes, else: %{}
+
+    assoc =
+      %{
+        queryable: queryable,
+        field: aname,
+        cardinality: Map.get(@cardinality_atoms, Map.get(a, "cardinality"), :one),
+        join: Map.get(@join_atoms, Map.get(a, "join"), :left)
+      }
+      |> maybe_put(:hidden, if(Map.get(a, "hidden") == true, do: true))
+      |> maybe_put(:join_strategy, Map.get(a, "join_strategy"))
+      |> maybe_put(:key_compare, Map.get(a, "key_compare"))
+      |> maybe_put(:synonyms, Map.get(a, "synonyms"))
+      |> maybe_put(:label, Map.get(a, "label"))
+      |> maybe_put(:description, Map.get(a, "description"))
+      |> maybe_put(:ownership, if(Map.get(a, "owned") == true, do: :owned))
+      |> maybe_put(:source_scopes, if(map_size(src_scopes) > 0, do: src_scopes))
+      |> maybe_put(:target_scopes, if(map_size(tgt_scopes) > 0, do: tgt_scopes))
+      |> maybe_put(:derived, if(to_tbl && to_tbl.is_derived, do: to_tbl.derived))
+
+    assoc =
+      cond do
+        is_map(Map.get(a, "on")) ->
+          on = Map.get(a, "on")
+          keys = sorted_keys(on)
+
+          {owner_key, related_key} =
+            case keys do
+              [single] -> {single, Map.get(on, single)}
+              many -> {many, Enum.map(many, &Map.get(on, &1))}
+            end
+
+          assoc =
+            assoc
+            |> Map.put(:owner_key, owner_key)
+            |> Map.put(:related_key, related_key)
+            |> Map.put(:on, on)
+
+          if Map.has_key?(src_scopes, "tenant") and Map.has_key?(tgt_scopes, "tenant") do
+            assoc
+            |> Map.put(:source_scope_key, src_scopes["tenant"])
+            |> Map.put(:target_scope_key, tgt_scopes["tenant"])
+          else
+            assoc
+          end
+
+        is_map(Map.get(a, "through")) ->
+          th = Map.get(a, "through")
+          th_sn = Map.get(th, "schema_name") || Map.get(th, "schema")
+          th_tbl = Map.get(tables, th_sn)
+          th_scopes = if th_tbl, do: th_tbl.scopes, else: %{}
+          from_map = to_map(Map.get(th, "from"))
+          to_map_val = to_map(Map.get(th, "to"))
+          fkeys = sorted_keys(from_map)
+          tkeys = sorted_keys(to_map_val)
+
+          rth =
+            %{
+              schema: th_sn,
+              table: if(th_tbl, do: th_tbl.source_table, else: Map.get(th, "schema")),
+              owner_key:
+                if(length(fkeys) == 1,
+                  do: Map.get(from_map, hd(fkeys)),
+                  else: Enum.map(fkeys, &Map.get(from_map, &1))
+                ),
+              related_key: if(length(tkeys) == 1, do: hd(tkeys), else: tkeys),
+              from: from_map,
+              to: to_map_val
+            }
+            |> maybe_put(
+              :source_scope_key,
+              if(
+                Map.has_key?(src_scopes, "tenant") and Map.has_key?(th_scopes, "tenant") and
+                  Map.has_key?(tgt_scopes, "tenant"),
+                do: src_scopes["tenant"]
+              )
+            )
+            |> maybe_put(
+              :through_scope_key,
+              if(
+                Map.has_key?(src_scopes, "tenant") and Map.has_key?(th_scopes, "tenant") and
+                  Map.has_key?(tgt_scopes, "tenant"),
+                do: th_scopes["tenant"]
+              )
+            )
+            |> maybe_put(
+              :target_scope_key,
+              if(
+                Map.has_key?(src_scopes, "tenant") and Map.has_key?(th_scopes, "tenant") and
+                  Map.has_key?(tgt_scopes, "tenant"),
+                do: tgt_scopes["tenant"]
+              )
+            )
+            |> maybe_put(:target_key_cast, Map.get(th, "target_key_cast"))
+            |> maybe_put(:v3_where, Map.get(th, "where"))
+
+          assoc
+          |> Map.put(:owner_key, if(length(fkeys) == 1, do: hd(fkeys), else: fkeys))
+          |> Map.put(
+            :related_key,
+            if(length(tkeys) == 1,
+              do: Map.get(to_map_val, hd(tkeys)),
+              else: Enum.map(tkeys, &Map.get(to_map_val, &1))
+            )
+          )
+          |> Map.put(:through, rth)
+
+        true ->
+          assoc
+      end
+
+    maybe_put(assoc, :v3_where, Map.get(a, "where"))
+  end
+
+  defp runtime_joins(tbl, tables, seen_places) do
+    tbl.associations
+    |> sorted_keys()
+    |> Enum.reduce(%{}, fn aname, acc ->
+      a = Map.fetch!(tbl.associations, aname)
+      place = "#{tbl.id}/associations/#{aname}"
+
+      if MapSet.member?(seen_places, place) do
+        acc
+      else
+        entry = %{type: Map.get(@join_atoms, Map.get(a, "join"), :left)}
+        to_tbl = Map.get(tables, Map.get(a, "to_schema"))
+
+        entry =
+          if to_tbl && map_size(to_tbl.associations) > 0 do
+            nested = runtime_joins(to_tbl, tables, MapSet.put(seen_places, place))
+            if map_size(nested) > 0, do: Map.put(entry, :joins, nested), else: entry
+          else
+            entry
+          end
+
+        Map.put(acc, aname, entry)
+      end
+    end)
+  end
+
+  defp compile_writes(v3_writes, tbl, tables, all_tenants?, seen_tables) do
+    v3_writes = to_map(v3_writes)
+
+    operations =
+      Enum.reduce(~w(insert update delete upsert), %{}, fn op, acc ->
+        case Map.get(v3_writes, op) do
+          spec when is_map(spec) ->
+            ospec =
+              %{"enabled" => true}
+              |> maybe_put("require_filter", Map.get(spec, "require_filter"))
+              |> maybe_put("bulk", Map.get(spec, "bulk"))
+              |> maybe_put("returning", Map.get(spec, "returning"))
+              |> maybe_put("conflict_targets", Map.get(spec, "conflict_targets"))
+              |> maybe_put("expected_cardinality", Map.get(spec, "expected_cardinality"))
+
+            Map.put(acc, op, ospec)
+
+          _ ->
+            acc
+        end
+      end)
+
+    scope =
+      cond do
+        not all_tenants? and Map.has_key?(tbl.scopes, "tenant") ->
+          %{
+            "tenant" => %{
+              "required" => true,
+              "field" => tbl.scopes["tenant"],
+              "satisfied_by" => ["trusted_context"]
+            }
+          }
+
+        tbl.shared ->
+          %{"shared" => true}
+
+        true ->
+          %{}
+      end
+
+    scope =
+      case Map.get(to_map(Map.get(v3_writes, "update")), "may_leave") do
+        list when is_list(list) -> Map.put(scope, "may_leave", list)
+        _ -> scope
+      end
+
+    {fields, host_bound, transitions, fks} =
+      tbl.columns
+      |> sorted_keys()
+      |> Enum.reduce({%{}, %{}, %{}, %{}}, fn cname, {f_acc, hb_acc, tr_acc, fk_acc} ->
+        col = to_map(Map.get(tbl.columns, cname))
+        write_ops = to_list(Map.get(col, "write"))
+
+        f =
+          %{}
+          |> maybe_put("insertable", if("insert" in write_ops, do: true))
+          |> maybe_put("updatable", if("update" in write_ops or "fill" in write_ops, do: true))
+          |> maybe_put("write_once", if("fill" in write_ops, do: true))
+          |> maybe_put(
+            "immutable",
+            if("insert" in write_ops and "update" not in write_ops and "fill" not in write_ops,
+              do: true
+            )
+          )
+          |> maybe_put("required", if(Map.get(col, "required") == true, do: true))
+          |> maybe_put("default", Map.get(col, "default"))
+          |> maybe_put("rules", Map.get(col, "rules"))
+          |> maybe_put("normalize", Map.get(col, "normalize"))
+
+        {f, hb_acc} =
+          case Map.get(col, "value_from") do
+            vf when is_map(vf) ->
+              on = if is_list(Map.get(vf, "on")), do: Map.get(vf, "on"), else: ["insert"]
+
+              mode =
+                if Map.has_key?(vf, "clock") do
+                  if "update" in on, do: "modified_at", else: "created_at"
+                else
+                  if "update" in on, do: "modified_by", else: "created_by"
+                end
+
+              hb =
+                %{"mode" => mode}
+                |> maybe_put(
+                  "source",
+                  if(Map.has_key?(vf, "context"), do: ["context", Map.get(vf, "context")])
+                )
+
+              {Map.put(f, "server_managed", true), Map.put(hb_acc, cname, hb)}
+
+            _ ->
+              {f, hb_acc}
+          end
+
+        tr_acc =
+          case Map.get(col, "transitions") do
+            tr when is_map(tr) -> Map.put(tr_acc, cname, tr)
+            _ -> tr_acc
+          end
+
+        fk_acc =
+          if Map.has_key?(col, "refers_to") do
+            {target_id, limited} = Check.referred(Map.get(col, "refers_to"))
+
+            case Map.get(tables, target_id) do
+              nil ->
+                fk_acc
+
+              target_tbl ->
+                pk = primary_key_without_scopes(target_tbl)
+
+                fk =
+                  %{
+                    "source" => "input",
+                    "references" => %{
+                      "relation" => target_tbl.source_table,
+                      "schema" => target_id,
+                      "field" => pk,
+                      "tenant_field" => Map.get(target_tbl.scopes, "tenant", false)
+                    }
+                  }
+                  |> maybe_put("v3_where", if(is_map(limited), do: Map.get(limited, "where")))
+
+                Map.put(fk_acc, cname, fk)
+            end
+          else
+            fk_acc
+          end
+
+        f_acc = if map_size(f) > 0, do: Map.put(f_acc, cname, f), else: f_acc
+        {f_acc, hb_acc, tr_acc, fk_acc}
+      end)
+
+    relationships =
+      tbl.associations
+      |> sorted_keys()
+      |> Enum.reduce(%{}, fn aname, acc ->
+        a = Map.fetch!(tbl.associations, aname)
+        to_sn = Map.get(a, "to_schema")
+        to_tbl = Map.get(tables, to_sn)
+        ops = to_list(Map.get(a, "write"))
+
+        if Map.get(a, "owned") == true and ops != [] and to_tbl != nil and
+             not MapSet.member?(seen_tables, to_sn) do
+          child_writes_spec = Map.new(ops, fn op -> {op, %{}} end)
+
+          child_writes =
+            compile_writes(
+              child_writes_spec,
+              to_tbl,
+              tables,
+              all_tenants?,
+              MapSet.put(seen_tables, to_sn)
+            )
+
+          on = to_map(Map.get(a, "on"))
+          on_keys = sorted_keys(on)
+
+          rel = %{
+            "ownership" => "owned",
+            "cardinality" => Map.get(a, "cardinality"),
+            "writable" => true,
+            "parent_key" => if(length(on_keys) == 1, do: hd(on_keys), else: on_keys),
+            "child_key" =>
+              if(length(on_keys) == 1,
+                do: Map.get(on, hd(on_keys)),
+                else: Enum.map(on_keys, &Map.get(on, &1))
+              ),
+            "allowed_ops" => ops,
+            "writes" => child_writes
+          }
+
+          Map.put(acc, aname, rel)
+        else
+          acc
+        end
+      end)
+
+    %{"operations" => operations, "fields" => fields}
+    |> maybe_put("scope", if(map_size(scope) > 0, do: scope))
+    |> maybe_put("row_revision", tbl.row_revision)
+    |> maybe_put("unique_keys", tbl.unique_keys)
+    |> maybe_put("host_bound_fields", if(map_size(host_bound) > 0, do: host_bound))
+    |> maybe_put("transitions", if(map_size(transitions) > 0, do: transitions))
+    |> maybe_put("constraints", if(map_size(fks) > 0, do: %{"foreign_keys" => fks}))
+    |> maybe_put("relationships", if(map_size(relationships) > 0, do: relationships))
+  end
+
+  defp primary_key_without_scopes(tbl) do
+    scope_vals = Map.values(tbl.scopes)
+
+    tbl.primary_key
+    |> Check.str_list()
+    |> Enum.reject(&(&1 in scope_vals))
+    |> List.first()
+  end
+
+  defp compile_actions(v3_actions) do
+    Map.new(v3_actions, fn {id, action} ->
+      {id, Map.put(to_map(action), "v3", true)}
+    end)
+  end
+
+  defp compile_filters(filters) do
+    Enum.map(filters, fn
+      [op | _] = ast
+      when op in ~w(exists and or not eq ne neq gt gte lt lte is_null not_null in between) ->
+        try do
+          Selecto.Domain.Contract.ComputedPredicates.to_filter(ast)
+        rescue
+          _ -> ast
+        end
+
+      other ->
+        other
+    end)
+  end
+
+  defp compile_orders(orders) do
+    Enum.map(orders, fn
+      [field, dir] = entry when is_binary(dir) ->
+        case Map.fetch(@direction_atoms, dir) do
+          {:ok, atom_dir} -> {field, atom_dir}
+          :error -> entry
+        end
+
+      other ->
+        other
+    end)
+  end
+
+  defp maybe_put(map, _key, nil), do: map
+  defp maybe_put(map, key, val), do: Map.put(map, key, val)
+  defp to_map(v) when is_map(v) and not is_struct(v), do: v
+  defp to_map(_), do: %{}
+  defp to_list(v) when is_list(v), do: v
+  defp to_list(_), do: []
+  defp sorted_keys(map), do: map |> Map.keys() |> Enum.sort()
+end
