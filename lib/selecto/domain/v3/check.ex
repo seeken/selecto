@@ -1895,6 +1895,21 @@ defmodule Selecto.Domain.V3.Check do
     end
   end
 
+  @doc false
+  def between(d, id, association) do
+    through = to_map(Map.get(association, "through"))
+    to = text(Map.get(through, "schema"))
+    from = to_map(Map.get(through, "from"))
+    on = key_part(d, from, to)
+
+    if on == nil or Derived.derived?(d, to) or sorted_keys(on) == row_key(d, id) or
+         belongs?(d, id, to, on) do
+      nil
+    else
+      from
+    end
+  end
+
   defp belongs?(d, id, to, on) do
     if on == nil or map_size(on) == 0 do
       false

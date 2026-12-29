@@ -1814,6 +1814,319 @@
    "refused": "no_reference"
   },
   {
+   "id": "key_of_row_between",
+   "why": "The team of the boss is found by way of the boss, who is there.",
+   "change": {
+    "source": {
+     "columns": {
+      "boss_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "boss_team": {
+       "to": "teams",
+       "cardinality": "one",
+       "join": "left",
+       "through": {
+        "schema": "bosses",
+        "from": {
+         "boss_id": "id"
+        },
+        "to": {
+         "team_id": "id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "bosses": {
+      "source_table": "bosses",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "team_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "bosses": [
+     {
+      "id": 31,
+      "tenant_id": 1,
+      "team_id": 2
+     },
+     {
+      "id": 32,
+      "tenant_id": 2,
+      "team_id": 2
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "boss_id": 31
+   },
+   "after": {
+    "bosses": [
+     31,
+     32
+    ]
+   }
+  },
+  {
+   "id": "key_of_row_between_nobody",
+   "why": "There is no boss 99.",
+   "change": {
+    "source": {
+     "columns": {
+      "boss_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "boss_team": {
+       "to": "teams",
+       "cardinality": "one",
+       "join": "left",
+       "through": {
+        "schema": "bosses",
+        "from": {
+         "boss_id": "id"
+        },
+        "to": {
+         "team_id": "id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "bosses": {
+      "source_table": "bosses",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "team_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "bosses": [
+     {
+      "id": 31,
+      "tenant_id": 1,
+      "team_id": 2
+     },
+     {
+      "id": 32,
+      "tenant_id": 2,
+      "team_id": 2
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "boss_id": 99
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "key_of_row_between_other_tenant",
+   "why": "The boss 32 is another tenant's.",
+   "change": {
+    "source": {
+     "columns": {
+      "boss_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "boss_team": {
+       "to": "teams",
+       "cardinality": "one",
+       "join": "left",
+       "through": {
+        "schema": "bosses",
+        "from": {
+         "boss_id": "id"
+        },
+        "to": {
+         "team_id": "id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "bosses": {
+      "source_table": "bosses",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "team_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "bosses": [
+     {
+      "id": 31,
+      "tenant_id": 1,
+      "team_id": 2
+     },
+     {
+      "id": 32,
+      "tenant_id": 2,
+      "team_id": 2
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "boss_id": 32
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "key_of_row_between_same_key",
+   "why": "Person and boss have the same key, so the row of the boss comes after that of the person.",
+   "change": {
+    "source": {
+     "columns": {
+      "boss_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "boss_team": {
+       "to": "teams",
+       "cardinality": "one",
+       "join": "left",
+       "through": {
+        "schema": "bosses",
+        "from": {
+         "id": "id"
+        },
+        "to": {
+         "team_id": "id"
+        }
+       }
+      }
+     }
+    },
+    "schemas": {
+     "bosses": {
+      "source_table": "bosses",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "team_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "bosses": [
+     {
+      "id": 31,
+      "tenant_id": 1,
+      "team_id": 2
+     },
+     {
+      "id": 32,
+      "tenant_id": 2,
+      "team_id": 2
+     }
+    ]
+   },
+   "insert": {
+    "id": 9,
+    "name": "Gil"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ],
+    "bosses": [
+     31,
+     32
+    ]
+   }
+  },
+  {
    "id": "below_goes",
    "why": "All notes of this person are the caller's.",
    "delete": {

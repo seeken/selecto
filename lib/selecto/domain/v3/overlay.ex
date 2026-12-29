@@ -512,19 +512,39 @@ defmodule Selecto.Domain.V3.Overlay do
         Enum.reduce(Check.guards(d, id), acc, fn %{name: gname, association: a}, a_acc ->
           to = text(Map.get(a, "to"))
           through = to_map(Map.get(a, "through"))
+          through_schema = text(Map.get(through, "schema"))
+          from_map = to_map(Map.get(through, "from"))
+
+          near =
+            from_map
+            |> sorted_keys()
+            |> Enum.reduce(%{}, fn column, n_acc ->
+              Map.put(n_acc, text(Map.get(from_map, column)), column)
+            end)
 
           a_acc
           |> then(&add_key.(&1, id, to, id, gname, to_map(Map.get(a, "on"))))
           |> then(
             &add_key.(
               &1,
-              text(Map.get(through, "schema")),
+              through_schema,
               to,
               id,
               gname,
               to_map(Map.get(through, "to"))
             )
           )
+          |> then(
+            &add_key.(
+              &1,
+              id,
+              through_schema,
+              id,
+              gname,
+              Check.between(d, id, a)
+            )
+          )
+          |> then(&add_key.(&1, through_schema, id, id, gname, near))
         end)
 
       cols = to_map(Map.get(Map.get(d.tables, id, %{}), "columns"))

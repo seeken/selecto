@@ -210,6 +210,92 @@ defmodule Selecto.DomainV3ConformanceTest do
       assert {:error, [%{code: "unsupported_feature", pointer: "/extensions/mystery"}]} =
                Compile.compile(with_ext)
     end
+
+    test "overlay may replace a through between guard with refers_to, and between ignores derived or owned targets" do
+      base =
+        Decode.merge_patch(@cases["overlays"]["base"], %{
+          "source" => %{
+            "associations" => %{
+              "customer" => nil,
+              "region" => %{
+                "to" => "regions",
+                "cardinality" => "one",
+                "join" => "left",
+                "through" => %{
+                  "schema" => "customers",
+                  "from" => %{"customer_id" => "id"},
+                  "to" => %{"region_id" => "id"}
+                }
+              }
+            }
+          },
+          "schemas" => %{
+            "customers" => %{"columns" => %{"region_id" => %{"type" => "bigint"}}},
+            "regions" => %{
+              "source_table" => "regions",
+              "primary_key" => "id",
+              "rows" => "shared",
+              "columns" => %{
+                "id" => %{"type" => "bigint"},
+                "name" => %{"type" => "string"}
+              }
+            }
+          },
+          "default_selected" => ["id"]
+        })
+
+      assert Check.check(base) == []
+
+      # Removing region while keeping the check via refers_to on customer_id succeeds
+      overlay = %{
+        "source" => %{
+          "associations" => %{"region" => nil},
+          "columns" => %{"customer_id" => %{"refers_to" => "customers"}}
+        }
+      }
+
+      assert {:ok, composed} = Overlay.compose(base, [overlay])
+      assert composed["source"]["columns"]["customer_id"]["refers_to"] == "customers"
+
+      # Check.between/3 returns nil when the intermediate schema is derived
+      derived_doc =
+        Decode.merge_patch(@base, %{
+          "schemas" => %{
+            "status_rows" => %{
+              "primary_key" => "code",
+              "columns" => %{
+                "code" => %{"type" => "string"},
+                "region_id" => %{"type" => "bigint"}
+              },
+              "values" => [%{"code" => "open", "region_id" => 1}]
+            },
+            "regions" => %{
+              "source_table" => "regions",
+              "primary_key" => "id",
+              "rows" => "shared",
+              "columns" => %{"id" => %{"type" => "bigint"}}
+            }
+          },
+          "source" => %{
+            "associations" => %{
+              "status_region" => %{
+                "to" => "regions",
+                "cardinality" => "one",
+                "join" => "left",
+                "through" => %{
+                  "schema" => "status_rows",
+                  "from" => %{"status" => "code"},
+                  "to" => %{"region_id" => "id"}
+                }
+              }
+            }
+          }
+        })
+
+      state = derived_doc |> Check.new_state() |> Check.read()
+      assoc = state.tables["source"]["associations"]["status_region"]
+      assert Check.between(state, "source", assoc) == nil
+    end
   end
 
   describe "compilation and Selecto integration" do

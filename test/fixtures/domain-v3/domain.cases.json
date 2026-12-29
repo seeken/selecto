@@ -5580,6 +5580,61 @@
    }
   },
   {
+   "id": "reference_beside_row_between",
+   "why": "The customer is guarded already, and refers_to also gives a lookup.",
+   "change": {
+    "source": {
+     "associations": {
+      "customer": null,
+      "region": {
+       "to": "regions",
+       "cardinality": "one",
+       "join": "left",
+       "through": {
+        "schema": "customers",
+        "from": {
+         "customer_id": "id"
+        },
+        "to": {
+         "region_id": "id"
+        }
+       }
+      }
+     },
+     "columns": {
+      "customer_id": {
+       "refers_to": "customers"
+      }
+     }
+    },
+    "schemas": {
+     "customers": {
+      "columns": {
+       "region_id": {
+        "type": "bigint"
+       }
+      }
+     },
+     "regions": {
+      "source_table": "regions",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "default_selected": [
+     "id"
+    ]
+   }
+  },
+  {
    "id": "association_hidden",
    "why": "A required filter and a segment without a parameter use a hidden association.",
    "change": {
@@ -35262,6 +35317,170 @@
      {
       "code": "overlay_changes_base",
       "pointer": "/source/associations/customer/where"
+     }
+    ]
+   },
+   {
+    "id": "check_of_the_near_end_gone",
+    "why": "The association through links also checks which customer a link names. Without it a link could name a customer of somebody else.",
+    "base_change": {
+     "source": {
+      "associations": {
+       "links": {
+        "to": "links",
+        "on": {
+         "id": "order_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert"
+        ]
+       }
+      }
+     },
+     "schemas": {
+      "links": {
+       "source_table": "order_links",
+       "primary_key": "id",
+       "rows": {
+        "tenant": "tenant_id"
+       },
+       "columns": {
+        "id": {
+         "type": "bigint"
+        },
+        "tenant_id": {
+         "type": "bigint"
+        },
+        "order_id": {
+         "type": "bigint"
+        },
+        "customer_id": {
+         "type": "bigint",
+         "write": [
+          "insert"
+         ]
+        },
+        "product_id": {
+         "type": "bigint",
+         "write": [
+          "insert"
+         ]
+        }
+       },
+       "associations": {
+        "product": {
+         "to": "products",
+         "on": {
+          "product_id": "id"
+         },
+         "cardinality": "one",
+         "join": "left"
+        }
+       }
+      },
+      "customers": {
+       "associations": {
+        "products": {
+         "to": "products",
+         "cardinality": "many",
+         "join": "left",
+         "through": {
+          "schema": "links",
+          "from": {
+           "id": "customer_id"
+          },
+          "to": {
+           "product_id": "id"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "overlays": [
+     {
+      "schemas": {
+       "customers": {
+        "associations": {
+         "products": null
+        }
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/schemas/customers/associations/products"
+     }
+    ]
+   },
+   {
+    "id": "check_of_the_row_between_gone",
+    "why": "The way to the region also checks the customer of an order.",
+    "base_change": {
+     "source": {
+      "associations": {
+       "customer": null,
+       "region": {
+        "to": "regions",
+        "cardinality": "one",
+        "join": "left",
+        "through": {
+         "schema": "customers",
+         "from": {
+          "customer_id": "id"
+         },
+         "to": {
+          "region_id": "id"
+         }
+        }
+       }
+      }
+     },
+     "schemas": {
+      "customers": {
+       "columns": {
+        "region_id": {
+         "type": "bigint"
+        }
+       }
+      },
+      "regions": {
+       "source_table": "regions",
+       "primary_key": "id",
+       "rows": "shared",
+       "columns": {
+        "id": {
+         "type": "bigint"
+        },
+        "name": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default_selected": [
+      "id"
+     ]
+    },
+    "overlays": [
+     {
+      "source": {
+       "associations": {
+        "region": null
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/source/associations/region"
      }
     ]
    }

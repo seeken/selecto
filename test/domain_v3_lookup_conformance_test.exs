@@ -212,5 +212,131 @@ defmodule Selecto.DomainV3LookupConformanceTest do
       assert nil ==
                Lookup.describe(selecto, %{"column" => "listed_id"}, caller_opts(office, others))
     end
+
+    test "lookup requires refers_to or an association with on, not a through association" do
+      {:ok, db} = Exqlite.Sqlite3.open(":memory:")
+
+      try do
+        :ok =
+          Exqlite.Sqlite3.execute(
+            db,
+            "CREATE TABLE \"orders\" (\"id\" INTEGER, \"tenant_id\" INTEGER, \"buyer_id\" INTEGER)"
+          )
+
+        :ok =
+          Exqlite.Sqlite3.execute(
+            db,
+            "CREATE TABLE \"customers\" (\"id\" INTEGER, \"tenant_id\" INTEGER, \"name\" TEXT, \"region_id\" INTEGER)"
+          )
+
+        :ok =
+          Exqlite.Sqlite3.execute(
+            db,
+            "CREATE TABLE \"regions\" (\"id\" INTEGER, \"name\" TEXT)"
+          )
+
+        :ok =
+          Exqlite.Sqlite3.execute(
+            db,
+            "INSERT INTO \"customers\" VALUES (10, 1, 'Acme', 1)"
+          )
+
+        base_doc = %{
+          "schema_version" => 3,
+          "name" => "orders_through_lookup",
+          "source" => %{
+            "source_table" => "orders",
+            "primary_key" => "id",
+            "rows" => %{"tenant" => "tenant_id"},
+            "columns" => %{
+              "id" => %{"type" => "bigint"},
+              "tenant_id" => %{"type" => "bigint"},
+              "buyer_id" => %{"type" => "bigint", "write" => ["insert", "update"]}
+            },
+            "associations" => %{
+              "region" => %{
+                "to" => "regions",
+                "cardinality" => "one",
+                "join" => "left",
+                "through" => %{
+                  "schema" => "customers",
+                  "from" => %{"buyer_id" => "id"},
+                  "to" => %{"region_id" => "id"}
+                }
+              }
+            }
+          },
+          "schemas" => %{
+            "customers" => %{
+              "source_table" => "customers",
+              "primary_key" => "id",
+              "rows" => %{"tenant" => "tenant_id"},
+              "label_field" => "name",
+              "lookup" => %{},
+              "columns" => %{
+                "id" => %{"type" => "bigint"},
+                "tenant_id" => %{"type" => "bigint"},
+                "name" => %{"type" => "string"},
+                "region_id" => %{"type" => "bigint"}
+              }
+            },
+            "regions" => %{
+              "source_table" => "regions",
+              "primary_key" => "id",
+              "rows" => "shared",
+              "columns" => %{
+                "id" => %{"type" => "bigint"},
+                "name" => %{"type" => "string"}
+              }
+            }
+          },
+          "writes" => %{"update" => %{}}
+        }
+
+        assert Check.check(base_doc) == []
+
+        {:ok, sel_only_through} =
+          Selecto.configure(base_doc, db, adapter: SelectoDBSQLite.Adapter)
+
+        assert nil ==
+                 Lookup.describe(sel_only_through, %{"column" => "buyer_id"}, tenant: 1)
+
+        assert {:error, %{code: "operation_forbidden", status: 403}} =
+                 Lookup.execute(
+                   sel_only_through,
+                   %{
+                     "format" => "selecto.lookup",
+                     "format_version" => 1,
+                     "for" => %{"column" => "buyer_id"}
+                   },
+                   tenant: 1
+                 )
+
+        # Adding refers_to alongside through enables lookup
+        with_ref =
+          Decode.merge_patch(base_doc, %{
+            "source" => %{"columns" => %{"buyer_id" => %{"refers_to" => "customers"}}}
+          })
+
+        assert Check.check(with_ref) == []
+        {:ok, sel_with_ref} = Selecto.configure(with_ref, db, adapter: SelectoDBSQLite.Adapter)
+
+        assert %{"lookup" => %{"search" => true}} ==
+                 Lookup.describe(sel_with_ref, %{"column" => "buyer_id"}, tenant: 1)
+
+        assert {:ok, %{"rows" => [%{"key" => 10, "label" => "Acme"}]}} =
+                 Lookup.execute(
+                   sel_with_ref,
+                   %{
+                     "format" => "selecto.lookup",
+                     "format_version" => 1,
+                     "for" => %{"column" => "buyer_id"}
+                   },
+                   tenant: 1
+                 )
+      after
+        Exqlite.Sqlite3.close(db)
+      end
+    end
   end
 end

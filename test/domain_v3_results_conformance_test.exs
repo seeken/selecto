@@ -308,5 +308,270 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
         Exqlite.Sqlite3.close(db2)
       end
     end
+
+    test "join table both ends (near and far) are guarded on owned child writes" do
+      v3_doc =
+        Decode.merge_patch(@base_domain, %{
+          "source" => %{
+            "associations" => %{
+              "links" => %{
+                "to" => "links",
+                "on" => %{"id" => "person_id"},
+                "cardinality" => "many",
+                "join" => "left",
+                "owned" => true,
+                "write" => ["insert"]
+              }
+            }
+          },
+          "schemas" => %{
+            "links" => %{
+              "source_table" => "person_links",
+              "primary_key" => "id",
+              "rows" => %{"tenant" => "tenant_id"},
+              "columns" => %{
+                "id" => %{"type" => "bigint", "write" => ["insert"]},
+                "tenant_id" => %{"type" => "bigint"},
+                "person_id" => %{"type" => "bigint"},
+                "boss_id" => %{"type" => "bigint", "write" => ["insert"]},
+                "product_id" => %{"type" => "bigint", "write" => ["insert"]}
+              }
+            },
+            "products" => %{
+              "source_table" => "products",
+              "primary_key" => "id",
+              "rows" => %{"tenant" => "tenant_id"},
+              "columns" => %{
+                "id" => %{"type" => "bigint"},
+                "tenant_id" => %{"type" => "bigint"}
+              }
+            },
+            "bosses" => %{
+              "source_table" => "bosses",
+              "primary_key" => "id",
+              "rows" => %{"tenant" => "tenant_id"},
+              "columns" => %{
+                "id" => %{"type" => "bigint"},
+                "tenant_id" => %{"type" => "bigint"}
+              },
+              "associations" => %{
+                "products" => %{
+                  "to" => "products",
+                  "cardinality" => "many",
+                  "join" => "left",
+                  "through" => %{
+                    "schema" => "links",
+                    "from" => %{"id" => "boss_id"},
+                    "to" => %{"product_id" => "id"}
+                  }
+                }
+              }
+            }
+          }
+        })
+
+      assert Check.check(v3_doc) == []
+
+      extra_rows = %{
+        "bosses" => [
+          %{"id" => 31, "tenant_id" => 1},
+          %{"id" => 32, "tenant_id" => 2}
+        ],
+        "products" => [
+          %{"id" => 51, "tenant_id" => 1},
+          %{"id" => 52, "tenant_id" => 2}
+        ],
+        "person_links" => []
+      }
+
+      {db, selecto} = setup_case_db(v3_doc, extra_rows, nil)
+
+      try do
+        # Missing near-end boss (99) -> refused with no_reference
+        assert {:error, %{code: "no_reference"}} =
+                 Write.execute(
+                   selecto,
+                   %{
+                     "update" => %{"id" => 1},
+                     "values" => %{
+                       "links" => %{
+                         "insert" => [%{"id" => 101, "boss_id" => 99, "product_id" => 51}]
+                       }
+                     }
+                   },
+                   caller_opts()
+                 )
+
+        # Other tenant's near-end boss (32) -> refused with no_reference
+        assert {:error, %{code: "no_reference"}} =
+                 Write.execute(
+                   selecto,
+                   %{
+                     "update" => %{"id" => 1},
+                     "values" => %{
+                       "links" => %{
+                         "insert" => [%{"id" => 102, "boss_id" => 32, "product_id" => 51}]
+                       }
+                     }
+                   },
+                   caller_opts()
+                 )
+
+        # Other tenant's far-end product (52) -> refused with no_reference
+        assert {:error, %{code: "no_reference"}} =
+                 Write.execute(
+                   selecto,
+                   %{
+                     "update" => %{"id" => 1},
+                     "values" => %{
+                       "links" => %{
+                         "insert" => [%{"id" => 103, "boss_id" => 31, "product_id" => 52}]
+                       }
+                     }
+                   },
+                   caller_opts()
+                 )
+
+        assert fetch_table_ids(db, "person_links") == []
+
+        # Valid tenant-1 near-end boss (31) and tenant-1 far-end product (51) -> succeeds
+        assert {:ok, _} =
+                 Write.execute(
+                   selecto,
+                   %{
+                     "update" => %{"id" => 1},
+                     "values" => %{
+                       "links" => %{
+                         "insert" => [%{"id" => 104, "boss_id" => 31, "product_id" => 51}]
+                       }
+                     }
+                   },
+                   caller_opts()
+                 )
+
+        assert fetch_table_ids(db, "person_links") == [104]
+      after
+        Exqlite.Sqlite3.close(db)
+      end
+    end
+
+    test "join table both ends (near and far) are guarded when writing directly to the join table" do
+      v3_doc = %{
+        "schema_version" => 3,
+        "name" => "person_links_direct",
+        "source" => %{
+          "source_table" => "person_links",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => %{
+            "id" => %{"type" => "bigint", "write" => ["insert"]},
+            "tenant_id" => %{"type" => "bigint"},
+            "boss_id" => %{"type" => "bigint", "write" => ["insert", "update"]},
+            "product_id" => %{"type" => "bigint", "write" => ["insert", "update"]}
+          }
+        },
+        "schemas" => %{
+          "links" => %{
+            "source_table" => "person_links",
+            "primary_key" => "id",
+            "rows" => %{"tenant" => "tenant_id"},
+            "columns" => %{
+              "id" => %{"type" => "bigint"},
+              "tenant_id" => %{"type" => "bigint"},
+              "boss_id" => %{"type" => "bigint"},
+              "product_id" => %{"type" => "bigint"}
+            }
+          },
+          "bosses" => %{
+            "source_table" => "bosses",
+            "primary_key" => "id",
+            "rows" => %{"tenant" => "tenant_id"},
+            "columns" => %{
+              "id" => %{"type" => "bigint"},
+              "tenant_id" => %{"type" => "bigint"}
+            },
+            "associations" => %{
+              "products" => %{
+                "to" => "products",
+                "cardinality" => "many",
+                "join" => "left",
+                "through" => %{
+                  "schema" => "links",
+                  "from" => %{"id" => "boss_id"},
+                  "to" => %{"product_id" => "id"}
+                }
+              }
+            }
+          },
+          "products" => %{
+            "source_table" => "products",
+            "primary_key" => "id",
+            "rows" => %{"tenant" => "tenant_id"},
+            "columns" => %{
+              "id" => %{"type" => "bigint"},
+              "tenant_id" => %{"type" => "bigint"}
+            }
+          }
+        },
+        "writes" => %{
+          "insert" => %{},
+          "update" => %{}
+        }
+      }
+
+      assert Check.check(v3_doc) == []
+
+      extra_rows = %{
+        "bosses" => [
+          %{"id" => 31, "tenant_id" => 1},
+          %{"id" => 32, "tenant_id" => 2}
+        ],
+        "products" => [
+          %{"id" => 51, "tenant_id" => 1},
+          %{"id" => 52, "tenant_id" => 2}
+        ],
+        "person_links" => []
+      }
+
+      {db, selecto} = setup_case_db(v3_doc, extra_rows, nil)
+
+      try do
+        # Direct insert with other tenant's near-end boss (32) -> refused with no_reference
+        assert {:error, %{code: "no_reference"}} =
+                 Write.execute(
+                   selecto,
+                   %{"insert" => %{"id" => 201, "boss_id" => 32, "product_id" => 51}},
+                   caller_opts()
+                 )
+
+        # Direct insert with other tenant's far-end product (52) -> refused with no_reference
+        assert {:error, %{code: "no_reference"}} =
+                 Write.execute(
+                   selecto,
+                   %{"insert" => %{"id" => 202, "boss_id" => 31, "product_id" => 52}},
+                   caller_opts()
+                 )
+
+        # Direct insert with valid tenant-1 boss (31) and product (51) -> succeeds
+        assert {:ok, _} =
+                 Write.execute(
+                   selecto,
+                   %{"insert" => %{"id" => 203, "boss_id" => 31, "product_id" => 51}},
+                   caller_opts()
+                 )
+
+        assert fetch_table_ids(db, "person_links") == [203]
+
+        # Direct update changing boss_id to other tenant's boss (32) -> refused with no_reference
+        assert {:error, %{code: "no_reference"}} =
+                 Write.execute(
+                   selecto,
+                   %{"update" => %{"id" => 203}, "values" => %{"boss_id" => 32}},
+                   caller_opts()
+                 )
+      after
+        Exqlite.Sqlite3.close(db)
+      end
+    end
   end
 end

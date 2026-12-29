@@ -20,6 +20,7 @@ defmodule Selecto.Domain.V3.Write do
   """
 
   alias Selecto.Domain.V3.Check
+  alias Selecto.Domain.V3.Derived
   alias Selecto.Domain.V3.Query
   alias Selecto.Domain.V3.SQL
 
@@ -296,12 +297,101 @@ defmodule Selecto.Domain.V3.Write do
   # ------------------------------------------------------------------ Reference Checks (including on_scopes)
 
   defp check_references(adapter, conn, d, caller, table_id, row, values) do
-    guards = Check.guards(d, table_id)
+    with :ok <- check_table_guards(adapter, conn, d, caller, table_id, row, values),
+         :ok <- check_join_table_guards(adapter, conn, d, caller, table_id, row, values) do
+      check_column_refers_to(adapter, conn, d, caller, table_id, row, values)
+    end
+  end
 
-    Enum.reduce_while(guards, :ok, fn g, :ok ->
+  defp check_table_guards(adapter, conn, d, caller, table_id, row, values) do
+    Enum.reduce_while(Check.guards(d, table_id), :ok, fn g, :ok ->
       on = to_map(Map.get(g.association, "on"))
       to = text(Map.get(g.association, "to"))
+      through_schema = text(Map.get(to_map(Map.get(g.association, "through")), "schema"))
+      between_on = Check.between(d, table_id, g.association)
 
+      with :ok <- check_reference_key(adapter, conn, d, caller, row, values, on, to),
+           :ok <-
+             check_reference_key(
+               adapter,
+               conn,
+               d,
+               caller,
+               row,
+               values,
+               between_on,
+               through_schema
+             ) do
+        {:cont, :ok}
+      else
+        err -> {:halt, err}
+      end
+    end)
+  end
+
+  defp check_join_table_guards(adapter, conn, d, caller, table_id, row, values) do
+    Enum.reduce_while(Check.ids(d), :ok, fn holder, :ok ->
+      Enum.reduce_while(Check.guards(d, holder), :ok, fn g, :ok ->
+        through = to_map(Map.get(g.association, "through"))
+        through_schema = text(Map.get(through, "schema"))
+
+        if matches_table?(d, through_schema, table_id) do
+          to = text(Map.get(g.association, "to"))
+          through_to = to_map(Map.get(through, "to"))
+          from_map = to_map(Map.get(through, "from"))
+
+          near =
+            from_map
+            |> sorted_keys()
+            |> Enum.reduce(%{}, fn column, acc ->
+              Map.put(acc, text(Map.get(from_map, column)), column)
+            end)
+
+          with :ok <- check_reference_key(adapter, conn, d, caller, row, values, through_to, to),
+               :ok <- check_reference_key(adapter, conn, d, caller, row, values, near, holder) do
+            {:cont, :ok}
+          else
+            err -> {:halt, err}
+          end
+        else
+          {:cont, :ok}
+        end
+      end)
+      |> case do
+        :ok -> {:cont, :ok}
+        err -> {:halt, err}
+      end
+    end)
+  end
+
+  defp check_column_refers_to(adapter, conn, d, caller, table_id, row, values) do
+    cols = to_map(Map.get(Map.get(d.tables, table_id, %{}), "columns"))
+
+    cols
+    |> sorted_keys()
+    |> Enum.reduce_while(:ok, fn name, :ok ->
+      {target, _limited} = Check.referred(Map.get(to_map(Map.get(cols, name)), "refers_to"))
+
+      case Check.row_key(d, target) do
+        [pk] when target != "" ->
+          case check_reference_key(adapter, conn, d, caller, row, values, %{name => pk}, target) do
+            :ok -> {:cont, :ok}
+            err -> {:halt, err}
+          end
+
+        _ ->
+          {:cont, :ok}
+      end
+    end)
+  end
+
+  defp check_reference_key(_adapter, _conn, _d, _caller, _row, _values, nil, _to), do: :ok
+  defp check_reference_key(_adapter, _conn, _d, _caller, _row, _values, _on, ""), do: :ok
+
+  defp check_reference_key(adapter, conn, d, caller, row, values, on, to) when is_map(on) do
+    if map_size(on) == 0 or Derived.derived?(d, to) do
+      :ok
+    else
       {key_map, set?} =
         Enum.reduce(on, {%{}, false}, fn {here, there}, {km, s?} ->
           {Map.put(km, text(there), Map.get(row, here)), s? or Map.get(values, here) != nil}
@@ -310,15 +400,24 @@ defmodule Selecto.Domain.V3.Write do
       if set? and Check.key_part(d, on, to) != nil do
         case find_scoped_row(adapter, conn, d, caller, to, key_map) do
           nil ->
-            {:halt, refuse("no_reference", :foreign_key_violation, "referenced row not found")}
+            refuse("no_reference", :foreign_key_violation, "referenced row not found")
 
           _ ->
-            {:cont, :ok}
+            :ok
         end
       else
-        {:cont, :ok}
+        :ok
       end
-    end)
+    end
+  end
+
+  defp matches_table?(_d, "", _table_id), do: false
+  defp matches_table?(_d, same, same), do: true
+
+  defp matches_table?(d, through_schema, table_id) do
+    src_a = text(Map.get(Map.get(d.tables, through_schema, %{}), "source_table"))
+    src_b = text(Map.get(Map.get(d.tables, table_id, %{}), "source_table"))
+    src_a != "" and src_b != "" and Check.same_table?(src_a, src_b)
   end
 
   # ------------------------------------------------------------------ Owned Child Writes
