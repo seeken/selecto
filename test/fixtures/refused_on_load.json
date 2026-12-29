@@ -42,7 +42,7 @@
         },
         "writes": {
           "insert": {},
-          "update": {"require_filter": true},
+          "update": {},
           "delete": {"expected_cardinality": ["exactly", 1]}
         }
       }

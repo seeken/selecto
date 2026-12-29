@@ -28,7 +28,7 @@ defmodule Selecto.Domain.Compose do
            ]
          )}
 
-      explicit_non_v3?(raw_v3(domain)) ->
+      not v3_target?(raw_v3(domain), overlays) ->
         {:error,
          Diagnostics.new(
            errors: [
@@ -49,20 +49,22 @@ defmodule Selecto.Domain.Compose do
   defp raw_v3(%{v3_document: doc}) when is_map(doc), do: doc
   defp raw_v3(doc), do: doc
 
-  defp explicit_non_v3?(doc) when is_map(doc) do
-    case Map.fetch(doc, "schema_version") do
-      {:ok, 3} ->
-        false
-
-      {:ok, _} ->
+  defp v3_target?(doc, overlays) when is_map(doc) do
+    cond do
+      V3.Check.version_3?(doc) ->
         true
 
-      :error ->
-        case Map.fetch(doc, :schema_version) do
-          {:ok, 3} -> false
-          {:ok, _} -> true
-          :error -> false
-        end
+      Map.has_key?(doc, "schema_version") or Map.has_key?(doc, :schema_version) ->
+        false
+
+      is_map(overlays) and not is_struct(overlays) ->
+        V3.Check.version_3?(overlays)
+
+      is_list(overlays) ->
+        Enum.any?(overlays, &(is_map(&1) and not is_struct(&1) and V3.Check.version_3?(&1)))
+
+      true ->
+        false
     end
   end
 

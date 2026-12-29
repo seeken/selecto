@@ -85,7 +85,6 @@ defmodule Selecto.Domain.V3.Overlay do
            "(filters|ratio_measures)/*/synonyms",
            "query_library/(segments|projections|orderings|views)/*/(label|description|synonyms)",
            "query_library/segment_picker_groups",
-           "retarget/default_target",
            "retarget/targets/*/(label|default_selected)",
            "pagination/default_limit"
          ])

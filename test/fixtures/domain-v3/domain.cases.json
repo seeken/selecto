@@ -140,9 +140,7 @@
   ],
   "writes": {
    "insert": {},
-   "update": {
-    "require_filter": true
-   }
+   "update": {}
   }
  },
  "accepted": [
@@ -2508,8 +2506,7 @@
       "by_status": {
        "parameters": {
         "status": {
-         "type": "string",
-         "required": true
+         "type": "string"
         }
        },
        "filters": [
@@ -7827,6 +7824,23 @@
    ]
   },
   {
+   "id": "filter_not_required",
+   "why": "An update always needs a filter of the caller, so there is no word for it.",
+   "change": {
+    "writes": {
+     "update": {
+      "require_filter": false
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "unknown_domain_key",
+     "pointer": "/writes/update/require_filter"
+    }
+   ]
+  },
+  {
    "id": "unknown_type",
    "why": "A misspelt type.",
    "change": {
@@ -10946,6 +10960,26 @@
    ]
   },
   {
+   "id": "retarget_default",
+   "why": "A query that names no target is about the starting table, so there is no word for another one.",
+   "change": {
+    "retarget": {
+     "targets": {
+      "customer": {
+       "label": "Customers"
+      }
+     },
+     "default_target": "customer"
+    }
+   },
+   "findings": [
+    {
+     "code": "unknown_domain_key",
+     "pointer": "/retarget/default_target"
+    }
+   ]
+  },
+  {
    "id": "retarget_hidden",
    "why": "A query from the customers shows a hidden name.",
    "change": {
@@ -12360,6 +12394,40 @@
     {
      "code": "unknown_parameter",
      "pointer": "/query_library/segments/mine/filters/0"
+    }
+   ]
+  },
+  {
+   "id": "parameter_optional",
+   "why": "A parameter without a default is always needed. Nothing would say what the segment means without it.",
+   "change": {
+    "query_library": {
+     "segments": {
+      "since": {
+       "parameters": {
+        "status": {
+         "type": "string",
+         "required": false
+        }
+       },
+       "filters": [
+        [
+         "eq",
+         "status",
+         [
+          "param",
+          "status"
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "unknown_domain_key",
+     "pointer": "/query_library/segments/since/parameters/status/required"
     }
    ]
   },
@@ -22762,9 +22830,7 @@
    ],
    "writes": {
     "insert": {},
-    "update": {
-     "require_filter": true
-    }
+    "update": {}
    },
    "required_filters": [
     [
@@ -23022,9 +23088,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -23341,9 +23405,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -23613,9 +23675,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -23866,9 +23926,7 @@
       "customer.name"
      ],
      "writes": {
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -24300,9 +24358,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -24524,9 +24580,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -24759,9 +24813,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -25174,25 +25226,6 @@
      {
       "code": "overlay_changes_base",
       "pointer": "/writes/update/bulk"
-     }
-    ]
-   },
-   {
-    "id": "require_filter_removed",
-    "why": "The base wants a filter.",
-    "overlays": [
-     {
-      "writes": {
-       "update": {
-        "require_filter": null
-       }
-      }
-     }
-    ],
-    "findings": [
-     {
-      "code": "overlay_changes_base",
-      "pointer": "/writes/update/require_filter"
      }
     ]
    },
@@ -25613,9 +25646,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -25689,9 +25720,7 @@
        }
       },
       "writes": {
-       "delete": {
-        "require_filter": true
-       }
+       "delete": {}
       }
      }
     ],
@@ -25869,12 +25898,8 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      },
-      "delete": {
-       "require_filter": true
-      }
+      "update": {},
+      "delete": {}
      },
      "required_filters": [
       [
@@ -26100,9 +26125,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -26513,7 +26536,6 @@
      "writes": {
       "insert": {},
       "update": {
-       "require_filter": true,
        "may_leave": [
         "fill"
        ]
@@ -26905,9 +26927,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -27213,9 +27233,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -27461,9 +27479,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -27780,9 +27796,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -28084,9 +28098,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -28525,9 +28537,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -28762,9 +28772,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -29070,9 +29078,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -29310,9 +29316,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -29651,9 +29655,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -29968,9 +29970,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -30253,9 +30253,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -30604,9 +30602,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -31079,9 +31075,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -31337,9 +31331,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -31704,9 +31696,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -31963,9 +31953,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -32228,9 +32216,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -32484,9 +32470,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -32776,9 +32760,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -33021,9 +33003,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -33295,9 +33275,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [
@@ -33812,9 +33790,7 @@
      ],
      "writes": {
       "insert": {},
-      "update": {
-       "require_filter": true
-      }
+      "update": {}
      },
      "required_filters": [
       [

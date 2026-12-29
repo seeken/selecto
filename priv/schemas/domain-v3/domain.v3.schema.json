@@ -224,9 +224,6 @@
             }
           },
           "minProperties": 1
-        },
-        "default_target": {
-          "$ref": "#/$defs/path"
         }
       }
     },
@@ -3543,9 +3540,6 @@
                     "type": {
                       "$ref": "#/$defs/type"
                     },
-                    "required": {
-                      "type": "boolean"
-                    },
                     "default": {
                       "$ref": "#/$defs/scalar"
                     },
@@ -5253,9 +5247,6 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "require_filter": {
-              "type": "boolean"
-            },
             "may_leave": {
               "description": "Fields of required filters that this update may change so that the row no longer meets them.",
               "type": "array",
@@ -5293,9 +5284,6 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "require_filter": {
-              "type": "boolean"
-            },
             "expected_cardinality": {
               "$ref": "#/$defs/expectedCardinality"
             },

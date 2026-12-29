@@ -1311,7 +1311,6 @@
   "writes": {
    "insert": {},
    "update": {
-    "require_filter": true,
     "may_leave": [
      "seller.tier",
      "guest.tier"

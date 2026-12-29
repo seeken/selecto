@@ -128,7 +128,7 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
     defp segment(filter, type),
       do: %{
         "filters" => [filter],
-        "parameters" => %{"p" => %{"type" => type, "required" => true}}
+        "parameters" => %{"p" => %{"type" => type}}
       }
 
     defp segment_query(conn, filter, type),
@@ -240,7 +240,26 @@ defmodule Selecto.QueryLibraryOperandParametersTest do
     ql =
       update_in(doc["query_library"], ["segments"], fn segs ->
         Map.new(segs, fn {k, seg} ->
-          {k, Map.update(seg, "filters", [], fn fs -> Enum.map(fs, &to_v3_filter/1) end)}
+          seg =
+            seg
+            |> Map.update("filters", [], fn fs -> Enum.map(fs, &to_v3_filter/1) end)
+            |> then(fn s ->
+              case Map.get(s, "parameters") do
+                params when is_map(params) ->
+                  Map.put(
+                    s,
+                    "parameters",
+                    Map.new(params, fn {pk, pv} ->
+                      {pk, if(is_map(pv), do: Map.delete(pv, "required"), else: pv)}
+                    end)
+                  )
+
+                _ ->
+                  s
+              end
+            end)
+
+          {k, seg}
         end)
       end)
 

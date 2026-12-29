@@ -1783,7 +1783,7 @@ defmodule Selecto.Domain.V3.Check do
 
   @doc false
   def guards(d, id) do
-    assocs = to_map(Map.get(Map.get(d.tables, id, %{}), "associations"))
+    assocs = to_map(Map.get(to_map(Map.get(d.tables, id)), "associations"))
 
     for name <- sorted_keys(assocs),
         a = to_map(Map.get(assocs, name)),
@@ -3060,24 +3060,6 @@ defmodule Selecto.Domain.V3.Check do
           end)
         end
       end)
-
-    d =
-      case Map.get(retarget, "default_target") do
-        nil ->
-          d
-
-        target ->
-          if Map.get(targets, text(target)) == nil do
-            add(
-              d,
-              "join_path_not_found",
-              "/retarget/default_target",
-              "#{target} is none of the targets"
-            )
-          else
-            d
-          end
-      end
 
     ratios = to_map(Map.get(d.raw, "ratio_measures"))
 

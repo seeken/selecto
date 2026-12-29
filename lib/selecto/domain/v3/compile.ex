@@ -180,9 +180,9 @@ defmodule Selecto.Domain.V3.Compile do
       |> maybe_put(:path_aliases, Map.get(v3, "path_aliases"))
       |> maybe_put(:filters, Map.get(v3, "filters"))
       |> maybe_put(:capabilities, Map.get(v3, "capabilities"))
-      |> maybe_put(:query_library, Map.get(v3, "query_library"))
+      |> maybe_put(:query_library, compile_query_library(Map.get(v3, "query_library")))
       |> maybe_put(:ratio_measures, Map.get(v3, "ratio_measures"))
-      |> maybe_put(:retarget, Map.get(v3, "retarget"))
+      |> maybe_put(:retarget, compile_retarget(Map.get(v3, "retarget")))
       |> maybe_put(:pagination, Map.get(v3, "pagination"))
       |> maybe_put(:imports, Map.get(v3, "imports"))
       |> maybe_put(:events, Map.get(v3, "events"))
@@ -653,7 +653,7 @@ defmodule Selecto.Domain.V3.Compile do
           spec when is_map(spec) ->
             ospec =
               %{"enabled" => true}
-              |> maybe_put("require_filter", Map.get(spec, "require_filter"))
+              |> maybe_put("require_filter", if(op in ~w(update delete), do: true))
               |> maybe_put("bulk", Map.get(spec, "bulk"))
               |> maybe_put("returning", Map.get(spec, "returning"))
               |> maybe_put("conflict_targets", Map.get(spec, "conflict_targets"))
@@ -874,6 +874,45 @@ defmodule Selecto.Domain.V3.Compile do
         other
     end)
   end
+
+  defp compile_query_library(nil), do: nil
+
+  defp compile_query_library(library) when is_map(library) do
+    case Map.get(library, "segments") do
+      segments when is_map(segments) ->
+        compiled_segments =
+          Map.new(segments, fn {id, seg} ->
+            if is_map(seg) and is_map(Map.get(seg, "parameters")) do
+              params =
+                Map.new(seg["parameters"], fn {pname, pspec} ->
+                  if is_map(pspec) do
+                    {pname, Map.put(pspec, "required", not Map.has_key?(pspec, "default"))}
+                  else
+                    {pname, pspec}
+                  end
+                end)
+
+              {id, Map.put(seg, "parameters", params)}
+            else
+              {id, seg}
+            end
+          end)
+
+        Map.put(library, "segments", compiled_segments)
+
+      _ ->
+        library
+    end
+  end
+
+  defp compile_query_library(other), do: other
+
+  defp compile_retarget(nil), do: nil
+
+  defp compile_retarget(retarget) when is_map(retarget),
+    do: Map.delete(retarget, "default_target")
+
+  defp compile_retarget(other), do: other
 
   defp maybe_put(map, _key, nil), do: map
   defp maybe_put(map, key, val), do: Map.put(map, key, val)
