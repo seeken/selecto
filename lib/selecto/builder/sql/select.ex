@@ -2222,6 +2222,19 @@ defmodule Selecto.Builder.Sql.Select do
     end
   end
 
+  defp compile_value(selecto, ["round", value, places], retarget_aliases)
+       when is_integer(places) do
+    {[compiled], joins, params} = compile_values(selecto, [value], retarget_aliases)
+
+    {[
+       "ROUND(",
+       computed_cast!(selecto, compiled, "decimal"),
+       ", ",
+       Integer.to_string(places),
+       ")"
+     ], joins, params}
+  end
+
   defp compile_value(selecto, [op, left, right], retarget_aliases)
        when op in ["add", "subtract", "multiply"] do
     symbol = %{"add" => " + ", "subtract" => " - ", "multiply" => " * "}[op]

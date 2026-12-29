@@ -55,7 +55,7 @@ defmodule Selecto.AssociationCatchupTest do
       }
     }
 
-    domain = %{
+    v3_domain = %{
       "schema_version" => 3,
       "name" => "owners",
       "source" => %{
@@ -86,10 +86,60 @@ defmodule Selecto.AssociationCatchupTest do
       }
     }
 
-    assert {:ok, _, _} = Selecto.Domain.validate(domain)
+    assert {:error, diagnostics} = Selecto.Domain.validate(v3_domain)
+    assert Enum.any?(diagnostics.errors, &(&1.pointer == "/source/columns/total/computed"))
+
+    rt_int = %{type: :integer}
+
+    runtime_domain = %{
+      name: "Owners",
+      source:
+        relation(
+          "owners",
+          %{
+            id: rt_int,
+            total: %{
+              type: :integer,
+              computed: %{
+                kind: :association_aggregate,
+                association: :lines,
+                function: :sum,
+                field: :amount,
+                default: 0,
+                through_owner_keys: [:primary_owner, :alternate_owner],
+                through_exclude_owner_field: :line_id
+              }
+            }
+          },
+          %{
+            lines: %{
+              queryable: :lines,
+              cardinality: :many,
+              through: %{
+                table: "memberships",
+                owner_key: :primary_owner,
+                related_key: :line_id
+              },
+              owner_key: :id,
+              related_key: :id
+            }
+          }
+        ),
+      schemas: %{
+        lines: relation("lines", %{id: rt_int, amount: rt_int}),
+        memberships:
+          relation("memberships", %{
+            id: rt_int,
+            line_id: rt_int,
+            primary_owner: rt_int,
+            alternate_owner: rt_int
+          })
+      },
+      joins: %{lines: %{type: :left}}
+    }
 
     query =
-      Selecto.configure!(domain, RuntimeContext.new(SelectoDBSQLite.Adapter, conn),
+      Selecto.configure!(runtime_domain, RuntimeContext.new(SelectoDBSQLite.Adapter, conn),
         adapter: SelectoDBSQLite.Adapter
       )
       |> Selecto.select(["id", "total"])

@@ -1016,7 +1016,132 @@ defmodule Selecto.Domain.V3.Derived do
     end)
   end
 
-  defp leans_on(d, part) do
+  @doc "Refuses a required filter that needs a number over the rows that it leaves."
+  @spec limits_on_themselves(map()) :: map()
+  def limits_on_themselves(d) do
+    all = to_list(Map.get(d.raw, "required_filters"))
+    src_cols = to_map(Map.get(Map.get(d.tables, "source", %{}), "columns"))
+
+    {limits, counts} =
+      all
+      |> Enum.with_index()
+      |> Enum.reduce({%{}, %{}}, fn {filter, i}, {lim_acc, cnt_acc} ->
+        field_cb = fn {l, c}, path ->
+          case String.split(path, ".", parts: 2) do
+            [first, _rest] ->
+              {MapSet.put(l, first), c}
+
+            _ ->
+              if Map.get(to_map(Map.get(src_cols, path)), "computed") != nil do
+                {l, MapSet.union(c, aggregated(d, "column source." <> path))}
+              else
+                {l, c}
+              end
+          end
+        end
+
+        {l_set, c_set} =
+          Check.walk_filter(
+            filter,
+            {MapSet.new(), MapSet.new()},
+            field_cb,
+            fn state, kind, name ->
+              if kind == "field", do: field_cb.(state, name), else: state
+            end,
+            fn state, _path, _inner -> state end
+          )
+
+        {Map.put(lim_acc, i, l_set), Map.put(cnt_acc, i, c_set)}
+      end)
+
+    count_n = length(all)
+
+    Enum.reduce(0..(count_n - 1)//1, d, fn start, acc ->
+      {cycle?, _seen} = visit_limit_cycle(start, start, counts, limits, count_n, MapSet.new())
+
+      if cycle? do
+        Check.add(
+          acc,
+          "computed_cycle",
+          "/required_filters/#{start}",
+          "it needs a number over rows, and which rows these are depends on it"
+        )
+      else
+        acc
+      end
+    end)
+  end
+
+  defp visit_limit_cycle(i, start, counts, limits, count_n, seen) do
+    c_set = Map.get(counts, i, MapSet.new())
+
+    Enum.reduce_while(c_set, {false, seen}, fn name, {_, acc_seen} ->
+      Enum.reduce_while(0..(count_n - 1)//1, {:cont, {false, acc_seen}}, fn next, {_, {_, s}} ->
+        if MapSet.member?(Map.get(limits, next, MapSet.new()), name) and
+             not MapSet.member?(s, next) do
+          s = MapSet.put(s, next)
+
+          if next == start do
+            {:halt, {:halt, {true, s}}}
+          else
+            case visit_limit_cycle(next, start, counts, limits, count_n, s) do
+              {true, s2} -> {:halt, {:halt, {true, s2}}}
+              {false, s2} -> {:cont, {:cont, {false, s2}}}
+            end
+          end
+        else
+          {:cont, {:cont, {false, s}}}
+        end
+      end)
+    end)
+  end
+
+  defp aggregated(d, part) do
+    {found, _seen} = visit_aggregated(d, part, MapSet.new(), MapSet.new([part]))
+    found
+  end
+
+  defp visit_aggregated(d, part, found, seen) do
+    found =
+      case split_part(part) do
+        {"column", place} ->
+          case String.split(place, ".", parts: 2) do
+            ["source", name] ->
+              computed =
+                d.tables
+                |> Map.get("source", %{})
+                |> Map.get("columns")
+                |> to_map()
+                |> Map.get(name)
+                |> to_map()
+                |> Map.get("computed")
+                |> to_map()
+
+              if Map.get(computed, "kind") == "association_aggregate" do
+                MapSet.put(found, text(Map.get(computed, "association")))
+              else
+                found
+              end
+
+            _ ->
+              found
+          end
+
+        _ ->
+          found
+      end
+
+    Enum.reduce(leans_on(d, part), {found, seen}, fn next, {f_acc, s_acc} ->
+      if MapSet.member?(s_acc, next) do
+        {f_acc, s_acc}
+      else
+        visit_aggregated(d, next, f_acc, MapSet.put(s_acc, next))
+      end
+    end)
+  end
+
+  @doc false
+  def leans_on(d, part) do
     {kind, place} = split_part(part)
 
     case kind do

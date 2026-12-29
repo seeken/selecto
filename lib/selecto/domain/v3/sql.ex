@@ -926,6 +926,24 @@ defmodule Selecto.Domain.V3.SQL do
          adapter,
          d,
          caller,
+         ["round", val_arg, places],
+         table_id,
+         alias_name,
+         context,
+         params,
+         seq
+       )
+       when is_integer(places) do
+    {val_sql, params, seq} =
+      compile_value_expr(adapter, d, caller, val_arg, table_id, alias_name, context, params, seq)
+
+    {"ROUND((#{val_sql}), #{places})", params, seq}
+  end
+
+  defp compile_value_expr(
+         adapter,
+         d,
+         caller,
          [arith | args],
          table_id,
          alias_name,

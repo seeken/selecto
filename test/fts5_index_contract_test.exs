@@ -30,15 +30,16 @@ defmodule Selecto.Fts5IndexContractTest do
     }
   end
 
-  test "an explicit root index survives Domain v3 validation, JSON loading, and compilation" do
-    authored = v3_domain()
-    assert {:ok, normalized, _} = Selecto.Domain.validate(authored)
-    assert normalized.source["fts5_index"] == authored["source"]["fts5_index"]
+  test "Domain v3 refuses fts5_index as an unknown key while runtime Elixir domains preserve it" do
+    assert {:error, diagnostics} = Selecto.Domain.validate(v3_domain())
+    assert Enum.any?(diagnostics.errors, &(&1.code == "unknown_domain_key"))
 
-    assert {:ok, compiled} = Selecto.Domain.load_json(Jason.encode!(authored))
-    assert compiled.source.fts5_index == authored["source"]["fts5_index"]
+    assert {:error, %Selecto.Error{code: :invalid_domain}} =
+             Selecto.Domain.load_json(Jason.encode!(v3_domain()))
 
-    refute Map.has_key?(Map.delete(authored["source"], "fts5_index"), "fts5_index")
+    authored = runtime_domain()
+    assert {:ok, normalized, _} = Selecto.Domain.validate_runtime(authored)
+    assert normalized.source.fts5_index == authored.source.fts5_index
   end
 
   test "index declaration is closed and refers to one public stored integer root key" do

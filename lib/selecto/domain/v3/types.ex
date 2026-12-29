@@ -31,6 +31,10 @@ defmodule Selecto.Domain.V3.Types do
   @spec is_json?(String.t()) :: boolean()
   def is_json?(kind), do: kind == "json"
 
+  @doc "Reports whether a number of `kind` is exact (not float)."
+  @spec is_exact?(String.t()) :: boolean()
+  def is_exact?(kind), do: is_number?(kind) and kind != "float"
+
   @doc "Reports whether two values of `kind` have an ordering."
   @spec has_order?(String.t()) :: boolean()
   def has_order?(kind), do: kind != "unknown" and not is_json?(kind) and not is_array?(kind)
@@ -111,7 +115,7 @@ defmodule Selecto.Domain.V3.Types do
       _ ->
         op = operation_spec(name)
         entries = Enum.drop(value, 1)
-        parts = if name == "cast", do: Enum.take(entries, 1), else: entries
+        parts = if name in ["cast", "round"], do: Enum.take(entries, 1), else: entries
         init_common = if name == "avg", do: "decimal", else: ""
 
         {d, common} =
@@ -294,7 +298,9 @@ defmodule Selecto.Domain.V3.Types do
         |> Enum.reduce(d, fn child, acc -> fits(acc, id, this, child, at) end)
 
       op == "not" ->
-        fits(d, id, this, Enum.at(filter, 1), at)
+        inner = Enum.at(filter, 1)
+        d = denies(d, id, inner, at)
+        fits(d, id, this, inner, at)
 
       true ->
         word = text(op)
@@ -360,10 +366,61 @@ defmodule Selecto.Domain.V3.Types do
 
   def fits(d, _id, _this, _filter, _at), do: d
 
+  defp denies(d, id, filter, at) do
+    {d, _found} =
+      Selecto.Domain.V3.Check.walk_filter(
+        filter,
+        {d, MapSet.new()},
+        fn {acc, found}, path ->
+          if Selecto.Domain.V3.Check.many?(acc, id, path) and not MapSet.member?(found, path) do
+            acc =
+              Selecto.Domain.V3.Check.add(
+                acc,
+                "not_along_many",
+                at,
+                "not beside #{path}: say whether no row is so, with not around an exists, or that some row is not so, with ne, not_in or not_null"
+              )
+
+            {acc, MapSet.put(found, path)}
+          else
+            {acc, found}
+          end
+        end,
+        fn state, kind, name ->
+          if kind == "field" do
+            {acc, found} = state
+
+            if Selecto.Domain.V3.Check.many?(acc, id, name) and not MapSet.member?(found, name) do
+              acc =
+                Selecto.Domain.V3.Check.add(
+                  acc,
+                  "not_along_many",
+                  at,
+                  "not beside #{name}: say whether no row is so, with not around an exists, or that some row is not so, with ne, not_in or not_null"
+                )
+
+              {acc, MapSet.put(found, name)}
+            else
+              {acc, found}
+            end
+          else
+            state
+          end
+        end,
+        fn state, _path, _inner -> state end
+      )
+
+    d
+  end
+
   defp operation_spec("add"), do: %{takes: &is_number?/1, what: "numbers", gives: ""}
   defp operation_spec("subtract"), do: %{takes: &is_number?/1, what: "numbers", gives: ""}
   defp operation_spec("multiply"), do: %{takes: &is_number?/1, what: "numbers", gives: ""}
   defp operation_spec("divide"), do: %{takes: &is_number?/1, what: "numbers", gives: "decimal"}
+
+  defp operation_spec("round"),
+    do: %{takes: &is_exact?/1, what: "integer, bigint or decimal", gives: "decimal"}
+
   defp operation_spec("lower"), do: %{takes: &is_text?/1, what: "a text", gives: "string"}
   defp operation_spec("upper"), do: %{takes: &is_text?/1, what: "a text", gives: "string"}
 

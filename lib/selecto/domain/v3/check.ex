@@ -138,7 +138,57 @@ defmodule Selecto.Domain.V3.Check do
         end)
       end)
 
+    d =
+      Enum.reduce(ids(d), d, fn id, acc ->
+        cols = to_map(Map.get(Map.get(acc.tables, id, %{}), "columns"))
+
+        cols
+        |> sorted_keys()
+        |> Enum.reduce(acc, fn name, acc2 ->
+          computed = to_map(Map.get(to_map(Map.get(cols, name)), "computed"))
+
+          overlapping(
+            acc2,
+            to_list(Map.get(computed, "buckets")),
+            table_pointer(id) <> "/columns/" <> Decode.escape_pointer(name) <> "/computed/buckets"
+          )
+        end)
+      end)
+
     tidy(d.findings)
+  end
+
+  defp overlapping(d, buckets, at) do
+    buckets
+    |> Enum.with_index()
+    |> Enum.reduce(d, fn {value, i}, acc ->
+      one = to_map(value)
+
+      case Enum.find(Enum.take(buckets, i), fn prev ->
+             first = to_map(prev)
+
+             apart? =
+               (Map.get(first, "max") != nil and Map.get(one, "min") != nil and
+                  not Values.less?(Map.get(one, "min"), Map.get(first, "max"))) or
+                 (Map.get(one, "max") != nil and Map.get(first, "min") != nil and
+                    not Values.less?(Map.get(first, "min"), Map.get(one, "max")))
+
+             not apart?
+           end) do
+        nil ->
+          acc
+
+        prev ->
+          first = to_map(prev)
+
+          add(
+            acc,
+            "buckets_overlap",
+            "#{at}/#{i}",
+            "#{Map.get(first, "label")} comes before #{Map.get(one, "label")} and gets the values that both hold"
+          )
+      end
+    end)
   end
 
   @doc """
@@ -815,6 +865,7 @@ defmodule Selecto.Domain.V3.Check do
     |> check_library()
     |> Derived.derived_tables()
     |> Derived.circles()
+    |> Derived.limits_on_themselves()
     |> check_references()
     |> Values.fixed_values()
   end
@@ -1141,15 +1192,25 @@ defmodule Selecto.Domain.V3.Check do
       |> Map.get("columns")
       |> str_list()
       |> Enum.reduce(d, fn col, acc ->
-        if not stored?(acc, id, col) do
-          add(
-            acc,
-            "write_field_not_found",
-            at <> "/row_revision/columns",
-            "#{id} has no stored column #{col}"
-          )
-        else
-          acc
+        cond do
+          not stored?(acc, id, col) ->
+            add(
+              acc,
+              "write_field_not_found",
+              at <> "/row_revision/columns",
+              "#{id} has no stored column #{col}"
+            )
+
+          Map.get(to_map(Map.get(cols, col)), "write_only") == true ->
+            add(
+              acc,
+              "hidden_field_used",
+              at <> "/row_revision/columns",
+              "a caller has to send #{col}, and nobody gets it back"
+            )
+
+          true ->
+            acc
         end
       end)
 
@@ -1227,8 +1288,7 @@ defmodule Selecto.Domain.V3.Check do
         col == nil ->
           add(acc, code, at, "#{field} is no column of #{id}")
 
-        Map.get(col, "computed") != nil and
-            (code == "invalid_action_precondition" or not computed_here?(acc, id, col)) ->
+        Map.get(col, "computed") != nil and not computed_here?(acc, id, col) ->
           add(acc, code, at, "#{field} is not stored in #{id}")
 
         true ->
@@ -1250,6 +1310,48 @@ defmodule Selecto.Domain.V3.Check do
         end
       end,
       fn acc, _path, _inner -> add(acc, code, at, "exists asks about another table") end
+    )
+  end
+
+  defp condition(d, filter, at) do
+    code = "invalid_action_precondition"
+
+    field_cb = fn acc, field ->
+      if not stored?(acc, "source", field) do
+        add(
+          acc,
+          code,
+          at,
+          "#{field} is no stored column of the row. exists asks about other rows"
+        )
+      else
+        acc
+      end
+    end
+
+    d = Types.fits(d, "source", "", filter, at)
+
+    walk_filter(
+      filter,
+      d,
+      field_cb,
+      fn acc, kind, name ->
+        cond do
+          kind == "field" ->
+            field_cb.(acc, name)
+
+          kind != "context" ->
+            add(acc, code, at, "#{kind} #{name} is no value that an action knows")
+
+          true ->
+            acc
+        end
+      end,
+      fn acc, path, inner ->
+        acc
+        |> exists_check("source", path, inner, at)
+        |> check_filter_values(inner, at, %{}, true)
+      end
     )
   end
 
@@ -1929,52 +2031,6 @@ defmodule Selecto.Domain.V3.Check do
             "#{id} has no association #{name}"
           )
         else
-          further_cols = str_list(Map.get(computed, "through_owner_keys"))
-
-          further_cols =
-            case text(Map.get(computed, "through_exclude_owner_field")) do
-              "" -> further_cols
-              excl -> further_cols ++ [excl]
-            end
-
-          through =
-            to_map(
-              Map.get(
-                to_map(
-                  Map.get(to_map(Map.get(Map.get(d.tables, id, %{}), "associations")), name)
-                ),
-                "through"
-              )
-            )
-
-          between = text(Map.get(through, "schema"))
-
-          d =
-            Enum.reduce(further_cols, d, fn col, acc ->
-              if not stored?(acc, between, col) do
-                add(
-                  acc,
-                  "association_key_not_found",
-                  at <> "/through_owner_keys",
-                  "the join table has no stored column #{col}"
-                )
-              else
-                acc
-              end
-            end)
-
-          d =
-            if str_list(Map.get(computed, "through_owner_keys")) != [] and owned_rows?(d, between) do
-              add(
-                d,
-                "owned_rows_without_owner",
-                at <> "/through_owner_keys",
-                "rows of #{between} found by another key may be anybody's"
-              )
-            else
-              d
-            end
-
           d = field_cb.(to).(d, text(Map.get(computed, "field")))
 
           computed
@@ -3362,7 +3418,7 @@ defmodule Selecto.Domain.V3.Check do
             acc,
             "context_not_allowed",
             at,
-            "only required_filters and the where of an association take a value of the host"
+            "only required_filters, the where of an association and the if of an action take a value of the host"
           )
         else
           acc
@@ -3877,7 +3933,7 @@ defmodule Selecto.Domain.V3.Check do
           if_list
           |> Enum.with_index()
           |> Enum.reduce(d, fn {filter, i}, acc ->
-            own_filter(acc, "source", filter, "#{at}/if/#{i}", "invalid_action_precondition")
+            condition(acc, filter, "#{at}/if/#{i}")
           end)
 
         d =
@@ -4079,16 +4135,28 @@ defmodule Selecto.Domain.V3.Check do
         p_at = patches_at <> "/" <> Decode.escape_pointer(name)
         target_name = text(Map.get(patch, "target"))
 
+        below = to_map(Map.get(src_assocs, target_name))
+
         acc =
-          if Map.get(to_map(Map.get(src_assocs, target_name)), "write") == nil do
-            add(
-              acc,
-              "association_not_writable",
-              p_at <> "/target",
-              "#{target_name} is no association that may be written"
-            )
-          else
-            acc
+          cond do
+            Map.get(below, "write") == nil ->
+              add(
+                acc,
+                "association_not_writable",
+                p_at <> "/target",
+                "#{target_name} is no association that may be written"
+              )
+
+            Map.get(below, "left_out") == nil and c.word != "insert" ->
+              add(
+                acc,
+                "left_out_undeclared",
+                p_at <> "/target",
+                "the list may leave out rows below, and left_out of #{target_name} does not say what happens to them"
+              )
+
+            true ->
+              acc
           end
 
         check_inputs(
@@ -4531,6 +4599,15 @@ defmodule Selecto.Domain.V3.Check do
                  "tenants_all_unpaired",
                  at,
                  "over all tenants there is no tenant to give to the function"
+               )}
+
+            shared?(acc, "source") ->
+              {:halt,
+               add(
+                 acc,
+                 "shared_to_tenant",
+                 at,
+                 "the domain starts on a table that all tenants share, and the function reads those of one"
                )}
 
             true ->

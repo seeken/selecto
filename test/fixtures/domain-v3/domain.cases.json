@@ -909,6 +909,37 @@
    }
   },
   {
+   "id": "limit_beside_a_count",
+   "why": "The count holds the first filter, and the first filter does not need the count.",
+   "change": {
+    "source": {
+     "columns": {
+      "line_count": {
+       "type": "bigint",
+       "computed": {
+        "kind": "association_aggregate",
+        "association": "lines",
+        "function": "count",
+        "field": "id"
+       }
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "gt",
+      "lines.quantity",
+      0
+     ],
+     [
+      "lt",
+      "line_count",
+      9
+     ]
+    ]
+   }
+  },
+  {
    "id": "value_asks_along_many",
    "why": "In a filter a path along many asks whether there is such a row. A sum over many rows is one value.",
    "change": {
@@ -992,6 +1023,74 @@
          ]
         ]
        }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "not_beside_many",
+   "why": "Each says what it means: no line is so, some line is not so, a line for which something does not hold, and a customer, of whom there is one.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "exists",
+       "lines",
+       [
+        "eq",
+        "quantity",
+        0
+       ]
+      ]
+     ],
+     [
+      "ne",
+      "lines.quantity",
+      0
+     ],
+     [
+      "exists",
+      "lines",
+      [
+       "not",
+       [
+        "eq",
+        "quantity",
+        0
+       ]
+      ]
+     ],
+     [
+      "not",
+      [
+       "eq",
+       "customer.name",
+       "x"
+      ]
+     ]
+    ],
+    "query_library": {
+     "segments": {
+      "empty_line": {
+       "filters": [
+        [
+         "eq",
+         "lines.quantity",
+         0
+        ]
+       ]
+      },
+      "others": {
+       "segment_groups": [
+        {
+         "operator": "not",
+         "segments": [
+          "empty_line"
+         ]
+        }
+       ]
       }
      }
     }
@@ -1457,6 +1556,46 @@
         "function": "min",
         "field": "note"
        }
+      },
+      "tax": {
+       "type": "decimal",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "round",
+         [
+          "multiply",
+          [
+           "field",
+           "price"
+          ],
+          [
+           "literal",
+           "0.075",
+           "decimal"
+          ]
+         ],
+         2
+        ]
+       }
+      },
+      "near": {
+       "type": "decimal",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "round",
+         [
+          "cast",
+          [
+           "field",
+           "rate"
+          ],
+          "decimal"
+         ],
+         0
+        ]
+       }
       }
      }
     },
@@ -1476,6 +1615,86 @@
      }
     }
    }
+  },
+  {
+   "id": "buckets_touch",
+   "why": "Two ranges share an end, and the first of them holds it.",
+   "change": {
+    "source": {
+     "columns": {
+      "size": {
+       "type": "string",
+       "computed": {
+        "kind": "bucket",
+        "field": "id",
+        "buckets": [
+         {
+          "label": "small",
+          "min": 0,
+          "max": 100
+         },
+         {
+          "label": "medium",
+          "min": 100,
+          "max": 500
+         },
+         {
+          "label": "large",
+          "min": 500
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "buckets_overlap",
+   "why": "The first range that holds the value gives the label, so 60 is small. The author should look at it.",
+   "change": {
+    "source": {
+     "columns": {
+      "size": {
+       "type": "string",
+       "computed": {
+        "kind": "bucket",
+        "field": "id",
+        "buckets": [
+         {
+          "label": "small",
+          "min": 0,
+          "max": 100
+         },
+         {
+          "label": "medium",
+          "min": 50,
+          "max": 500
+         },
+         {
+          "label": "large",
+          "min": 500
+         },
+         {
+          "label": "huge",
+          "min": 400
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "warnings": [
+    {
+     "code": "buckets_overlap",
+     "pointer": "/source/columns/size/computed/buckets/1"
+    },
+    {
+     "code": "buckets_overlap",
+     "pointer": "/source/columns/size/computed/buckets/3"
+    }
+   ]
   },
   {
    "id": "value_type_stands_for",
@@ -2867,6 +3086,73 @@
       ],
       "update": {
        "status": "closed"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "action_asks_user_and_rows",
+   "why": "Nobody approves their own order. It has a line, and none with the quantity 0, and its customer is not the one of the user.",
+   "change": {
+    "source": {
+     "columns": {
+      "created_by": {
+       "type": "bigint"
+      }
+     }
+    },
+    "actions": {
+     "approve": {
+      "if": [
+       [
+        "ne",
+        "created_by",
+        [
+         "context",
+         "user_id"
+        ]
+       ],
+       [
+        "exists",
+        "lines"
+       ],
+       [
+        "not",
+        [
+         "exists",
+         "lines",
+         [
+          "eq",
+          "quantity",
+          0
+         ]
+        ]
+       ],
+       [
+        "or",
+        [
+         [
+          "is_null",
+          "customer_id"
+         ],
+         [
+          "exists",
+          "customer",
+          [
+           "ne",
+           "id",
+           [
+            "context",
+            "own_customer_id"
+           ]
+          ]
+         ]
+        ]
+       ]
+      ],
+      "update": {
+       "status": "approved"
       }
      }
     }
@@ -4526,7 +4812,7 @@
   },
   {
    "id": "count_both_ends",
-   "why": "Links are counted from both ends. The join table names its tenant.",
+   "why": "Links are counted from both ends: two associations, and a column that adds their numbers. The join table names its tenant.",
    "change": {
     "schemas": {
      "links": {
@@ -4553,7 +4839,7 @@
     },
     "source": {
      "associations": {
-      "linked": {
+      "linked_to": {
        "to": "source",
        "cardinality": "many",
        "join": "left",
@@ -4566,21 +4852,58 @@
          "b_id": "id"
         }
        }
+      },
+      "linked_from": {
+       "to": "source",
+       "cardinality": "many",
+       "join": "left",
+       "through": {
+        "schema": "links",
+        "from": {
+         "id": "b_id"
+        },
+        "to": {
+         "a_id": "id"
+        }
+       }
       }
      },
      "columns": {
-      "near": {
-       "type": "integer",
+      "links_out": {
+       "type": "bigint",
+       "hidden": true,
        "computed": {
         "kind": "association_aggregate",
-        "association": "linked",
+        "association": "linked_to",
         "function": "count",
-        "field": "id",
-        "through_owner_keys": [
-         "a_id",
-         "b_id"
-        ],
-        "through_exclude_owner_field": "b_id"
+        "field": "id"
+       }
+      },
+      "links_in": {
+       "type": "bigint",
+       "hidden": true,
+       "computed": {
+        "kind": "association_aggregate",
+        "association": "linked_from",
+        "function": "count",
+        "field": "id"
+       }
+      },
+      "near": {
+       "type": "bigint",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "add",
+         [
+          "field",
+          "links_out"
+         ],
+         [
+          "field",
+          "links_in"
+         ]
+        ]
        }
       }
      }
@@ -6857,7 +7180,8 @@
        "write": [
         "insert",
         "delete"
-       ]
+       ],
+       "left_out": "delete"
       },
       "tags": {
        "to": "tags",
@@ -6918,6 +7242,11 @@
         "field": "quantity"
        }
       }
+     },
+     "associations": {
+      "lines": {
+       "left_out": "keep"
+      }
      }
     },
     "required_filters": [
@@ -6944,6 +7273,31 @@
       "may_leave": [
        "pieces"
       ]
+     }
+    }
+   }
+  },
+  {
+   "id": "patch_of_a_new_row",
+   "why": "A new order has no lines yet, so its list leaves none out.",
+   "change": {
+    "actions": {
+     "order": {
+      "inputs": {
+       "lines": {
+        "type": "collection"
+       }
+      },
+      "insert": {
+       "status": "open",
+       "customer_id": 1
+      },
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
      }
     }
    }
@@ -11289,64 +11643,20 @@
    ]
   },
   {
-   "id": "count_by_other_key",
-   "why": "Links found by their other end may be another tenant's.",
+   "id": "count_from_both_ends_in_one",
+   "why": "Links that count from both ends are two associations.",
    "change": {
-    "schemas": {
-     "links": {
-      "source_table": "links",
-      "primary_key": [
-       "a_id",
-       "b_id"
-      ],
-      "rows": "owned",
-      "columns": {
-       "a_id": {
-        "type": "bigint"
-       },
-       "b_id": {
-        "type": "bigint"
-       }
-      }
-     }
-    },
     "source": {
-     "associations": {
-      "links": {
-       "to": "links",
-       "on": {
-        "id": "a_id"
-       },
-       "cardinality": "many",
-       "join": "left",
-       "owned": true
-      },
-      "linked": {
-       "to": "source",
-       "cardinality": "many",
-       "join": "left",
-       "through": {
-        "schema": "links",
-        "from": {
-         "id": "a_id"
-        },
-        "to": {
-         "b_id": "id"
-        }
-       }
-      }
-     },
      "columns": {
       "near": {
-       "type": "integer",
+       "type": "bigint",
        "computed": {
         "kind": "association_aggregate",
-        "association": "linked",
+        "association": "lines",
         "function": "count",
         "field": "id",
         "through_owner_keys": [
-         "a_id",
-         "b_id"
+         "id"
         ]
        }
       }
@@ -11355,8 +11665,8 @@
    },
    "findings": [
     {
-     "code": "owned_rows_without_owner",
-     "pointer": "/source/columns/near/computed/through_owner_keys"
+     "code": "invalid_domain",
+     "pointer": "/source/columns/near/computed"
     }
    ]
   },
@@ -13644,6 +13954,66 @@
    ]
   },
   {
+   "id": "round_places_negative",
+   "why": "The places stand after the point, so there are none below 0.",
+   "change": {
+    "source": {
+     "columns": {
+      "near": {
+       "type": "decimal",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "round",
+         [
+          "field",
+          "id"
+         ],
+         -1
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/source/columns/near/computed"
+    }
+   ]
+  },
+  {
+   "id": "round_places_not_fixed",
+   "why": "The places are a fixed number, and no text or value.",
+   "change": {
+    "source": {
+     "columns": {
+      "near": {
+       "type": "decimal",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "round",
+         [
+          "field",
+          "id"
+         ],
+         "2"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/source/columns/near/computed"
+    }
+   ]
+  },
+  {
    "id": "derived_case_else_first",
    "why": "The same in a value of a derived table.",
    "change": {
@@ -13996,6 +14366,407 @@
     {
      "code": "value_along_many",
      "pointer": "/source/columns/until/computed"
+    }
+   ]
+  },
+  {
+   "id": "not_along_many",
+   "why": "No line has the quantity 0, or some line has another one: the author has to say which.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "eq",
+       "lines.quantity",
+       0
+      ]
+     ],
+     [
+      "not",
+      [
+       "or",
+       [
+        [
+         "eq",
+         "status",
+         "open"
+        ],
+        [
+         "gt",
+         "lines.quantity",
+         5
+        ]
+       ]
+      ]
+     ],
+     [
+      "exists",
+      "customer",
+      [
+       "not",
+       [
+        "eq",
+        "orders.status",
+        "open"
+       ]
+      ]
+     ],
+     [
+      "not",
+      [
+       "eq",
+       "customer_id",
+       [
+        "field",
+        "lines.product_id"
+       ]
+      ]
+     ]
+    ],
+    "schemas": {
+     "customers": {
+      "associations": {
+       "orders": {
+        "to": "source",
+        "on": {
+         "id": "customer_id"
+        },
+        "cardinality": "many",
+        "join": "left"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "not_along_many",
+     "pointer": "/required_filters/0"
+    },
+    {
+     "code": "not_along_many",
+     "pointer": "/required_filters/1"
+    },
+    {
+     "code": "not_along_many",
+     "pointer": "/required_filters/2"
+    },
+    {
+     "code": "not_along_many",
+     "pointer": "/required_filters/3"
+    }
+   ]
+  },
+  {
+   "id": "not_along_many_elsewhere",
+   "why": "The same in a computed column, a branch of a case and a segment.",
+   "change": {
+    "source": {
+     "columns": {
+      "full": {
+       "type": "boolean",
+       "computed": {
+        "kind": "predicate",
+        "expression": [
+         "not",
+         [
+          "eq",
+          "lines.quantity",
+          0
+         ]
+        ]
+       }
+      },
+      "size": {
+       "type": "string",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "case",
+         [
+          [
+           "not",
+           [
+            "eq",
+            "lines.quantity",
+            0
+           ]
+          ],
+          [
+           "literal",
+           "full"
+          ]
+         ],
+         [
+          "else",
+          [
+           "literal",
+           "part"
+          ]
+         ]
+        ]
+       }
+      }
+     }
+    },
+    "query_library": {
+     "segments": {
+      "full": {
+       "filters": [
+        [
+         "not",
+         [
+          "eq",
+          "lines.quantity",
+          0
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "not_along_many",
+     "pointer": "/query_library/segments/full/filters/0"
+    },
+    {
+     "code": "not_along_many",
+     "pointer": "/source/columns/full/computed/expression"
+    },
+    {
+     "code": "not_along_many",
+     "pointer": "/source/columns/size/computed"
+    }
+   ]
+  },
+  {
+   "id": "limit_needs_its_count",
+   "why": "With one line that counts there would be two, and with two there would be one.",
+   "change": {
+    "source": {
+     "columns": {
+      "line_count": {
+       "type": "bigint",
+       "computed": {
+        "kind": "association_aggregate",
+        "association": "lines",
+        "function": "count",
+        "field": "id"
+       }
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "lines.quantity",
+        1
+       ],
+       [
+        "lt",
+        "line_count",
+        2
+       ]
+      ]
+     ]
+    ]
+   },
+   "findings": [
+    {
+     "code": "computed_cycle",
+     "pointer": "/required_filters/0"
+    }
+   ]
+  },
+  {
+   "id": "limits_need_each_other",
+   "why": "Each filter chooses the rows that the other one counts.",
+   "change": {
+    "source": {
+     "columns": {
+      "line_count": {
+       "type": "bigint",
+       "computed": {
+        "kind": "association_aggregate",
+        "association": "lines",
+        "function": "count",
+        "field": "id"
+       }
+      },
+      "part_count": {
+       "type": "bigint",
+       "computed": {
+        "kind": "association_aggregate",
+        "association": "parts",
+        "function": "count",
+        "field": "id"
+       }
+      }
+     },
+     "associations": {
+      "parts": {
+       "to": "lines",
+       "on": {
+        "id": "order_id"
+       },
+       "cardinality": "many",
+       "join": "left",
+       "owned": true
+      }
+     }
+    },
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "lines.quantity",
+        1
+       ],
+       [
+        "lt",
+        "part_count",
+        2
+       ]
+      ]
+     ],
+     [
+      "or",
+      [
+       [
+        "eq",
+        "parts.quantity",
+        1
+       ],
+       [
+        "lt",
+        "line_count",
+        2
+       ]
+      ]
+     ]
+    ]
+   },
+   "findings": [
+    {
+     "code": "computed_cycle",
+     "pointer": "/required_filters/0"
+    },
+    {
+     "code": "computed_cycle",
+     "pointer": "/required_filters/1"
+    }
+   ]
+  },
+  {
+   "id": "transition_twice",
+   "why": "2.5 and 2.50 are one value, so it would have two lists of what may follow.",
+   "change": {
+    "source": {
+     "columns": {
+      "step": {
+       "type": "decimal",
+       "write": [
+        "update"
+       ],
+       "transitions": {
+        "2.5": [
+         "3"
+        ],
+        "2.50": [
+         "4"
+        ],
+        "3": [],
+        "4": []
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "transition_twice",
+     "pointer": "/source/columns/step/transitions/2.50"
+    }
+   ]
+  },
+  {
+   "id": "revision_write_only",
+   "why": "The caller would have to send a value that nobody gets back.",
+   "change": {
+    "source": {
+     "columns": {
+      "stamp": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "write_only": true
+      }
+     },
+     "row_revision": {
+      "columns": [
+       "stamp"
+      ]
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "hidden_field_used",
+     "pointer": "/source/row_revision/columns"
+    }
+   ]
+  },
+  {
+   "id": "shared_start_tenanted_function",
+   "why": "The products are shared, and the function reads the rows of one tenant.",
+   "change": {
+    "source": {
+     "source_table": "products",
+     "rows": "shared",
+     "associations": null,
+     "columns": {
+      "tenant_id": null,
+      "customer_id": null
+     }
+    },
+    "schemas": {
+     "lines": null,
+     "products": null
+    },
+    "default_selected": [
+     "id"
+    ],
+    "writes": null,
+    "functions": {
+     "sold": {
+      "kind": "scalar",
+      "sql_name": "app.sold",
+      "reads": "tenanted",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "t",
+        "type": "bigint",
+        "source": "tenant"
+       }
+      ]
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "shared_to_tenant",
+     "pointer": "/functions/sold"
     }
    ]
   },
@@ -14687,6 +15458,48 @@
          ]
         ]
        }
+      },
+      "near": {
+       "type": "decimal",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "round",
+         [
+          "field",
+          "rate"
+         ],
+         2
+        ]
+       }
+      },
+      "near_text": {
+       "type": "decimal",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "round",
+         [
+          "field",
+          "status"
+         ],
+         2
+        ]
+       }
+      },
+      "near_whole": {
+       "type": "integer",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "round",
+         [
+          "field",
+          "price"
+         ],
+         0
+        ]
+       }
       }
      }
     }
@@ -14739,6 +15552,18 @@
     {
      "code": "value_type_mismatch",
      "pointer": "/source/columns/low/computed"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/near/computed"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/near_text/computed"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/near_whole/computed"
     },
     {
      "code": "value_type_mismatch",
@@ -16400,7 +17225,7 @@
   },
   {
    "id": "precondition_joined",
-   "why": "A precondition over another table.",
+   "why": "A precondition names a field of another table. Exists asks about those.",
    "change": {
     "actions": {
      "go": {
@@ -16421,6 +17246,115 @@
     {
      "code": "invalid_action_precondition",
      "pointer": "/actions/go/if/0"
+    }
+   ]
+  },
+  {
+   "id": "precondition_wrong",
+   "why": "An exists takes a path of associations and fields that are there, of a type that fits. An input is what the caller says, so it proves nothing. No parameter is given here. A computed column is not stored.",
+   "change": {
+    "source": {
+     "columns": {
+      "twice": {
+       "type": "bigint",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "add",
+         [
+          "field",
+          "id"
+         ],
+         [
+          "field",
+          "id"
+         ]
+        ]
+       }
+      }
+     }
+    },
+    "actions": {
+     "go": {
+      "if": [
+       [
+        "exists",
+        "parcels"
+       ],
+       [
+        "exists",
+        "lines",
+        [
+         "eq",
+         "weight",
+         1
+        ]
+       ],
+       [
+        "exists",
+        "lines",
+        [
+         "starts_with",
+         "quantity",
+         "1"
+        ]
+       ],
+       [
+        "exists",
+        "lines",
+        [
+         "eq",
+         "quantity",
+         [
+          "param",
+          "x"
+         ]
+        ]
+       ],
+       [
+        "eq",
+        "status",
+        [
+         "param",
+         "x"
+        ]
+       ],
+       [
+        "gt",
+        "twice",
+        4
+       ]
+      ],
+      "update": {
+       "status": "x"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "join_path_not_found",
+     "pointer": "/actions/go/if/0"
+    },
+    {
+     "code": "query_field_not_found",
+     "pointer": "/actions/go/if/1"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/actions/go/if/2"
+    },
+    {
+     "code": "unknown_parameter",
+     "pointer": "/actions/go/if/3"
+    },
+    {
+     "code": "invalid_action_precondition",
+     "pointer": "/actions/go/if/4"
+    },
+    {
+     "code": "invalid_action_precondition",
+     "pointer": "/actions/go/if/5"
     }
    ]
   },
@@ -16457,6 +17391,34 @@
     {
      "code": "association_not_writable",
      "pointer": "/actions/fill/collection_patches/lines/target"
+    }
+   ]
+  },
+  {
+   "id": "patch_left_out_undeclared",
+   "why": "The order may have a line that the list does not name, and nothing says whether it stays.",
+   "change": {
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection"
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "left_out_undeclared",
+     "pointer": "/actions/correct/collection_patches/lines/target"
     }
    ]
   },
@@ -20300,13 +21262,12 @@
    ]
   },
   {
-   "id": "lookup_join_right",
-   "why": "One row for each row above cannot keep rows that have none above.",
+   "id": "how_to_join",
+   "why": "The domain says what belongs together, and the core how it finds the rows.",
    "change": {
     "source": {
      "associations": {
       "customer": {
-       "join": "right",
        "join_strategy": "lateral_lookup"
       }
      }
@@ -20314,8 +21275,28 @@
    },
    "findings": [
     {
-     "code": "invalid_domain",
-     "pointer": "/source/associations/customer/join"
+     "code": "unknown_domain_key",
+     "pointer": "/source/associations/customer/join_strategy"
+    }
+   ]
+  },
+  {
+   "id": "index_of_one_database",
+   "why": "An index of SQLite is a setting of its adapter.",
+   "change": {
+    "schemas": {
+     "customers": {
+      "fts5_index": {
+       "table": "customers_fts",
+       "key": "id"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "unknown_domain_key",
+     "pointer": "/schemas/customers/fts5_index"
     }
    ]
   },
@@ -33844,6 +34825,445 @@
       }
      }
     }
+   },
+   {
+    "id": "needed_lines_gone",
+    "why": "An order would come in without the line that the base wants.",
+    "base_change": {
+     "source": {
+      "associations": {
+       "lines": {
+        "min_items": 1
+       }
+      }
+     }
+    },
+    "overlays": [
+     {
+      "source": {
+       "associations": {
+        "lines": null
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/source/associations/lines"
+     }
+    ]
+   },
+   {
+    "id": "needed_lines_read_only",
+    "why": "The same, if nobody can write lines.",
+    "base_change": {
+     "source": {
+      "associations": {
+       "lines": {
+        "min_items": 1
+       }
+      }
+     }
+    },
+    "overlays": [
+     {
+      "source": {
+       "associations": {
+        "lines": {
+         "write": null,
+         "min_items": null,
+         "max_items": null
+        }
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/source/associations/lines"
+     }
+    ]
+   },
+   {
+    "id": "needed_lines_gone_with_insert",
+    "why": "Nobody brings in orders any more, so none comes in without a line.",
+    "base_change": {
+     "source": {
+      "associations": {
+       "lines": {
+        "min_items": 1
+       }
+      }
+     },
+     "hidden_paths": null
+    },
+    "overlays": [
+     {
+      "writes": {
+       "insert": null
+      },
+      "source": {
+       "associations": {
+        "lines": null
+       }
+      }
+     }
+    ],
+    "result": {
+     "schema_version": 3,
+     "name": "orders",
+     "source": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "customer_id": {
+        "type": "bigint",
+        "write": [
+         "insert",
+         "update"
+        ],
+        "required": true
+       },
+       "status": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ],
+        "label": "Status",
+        "comparators": [
+         "eq",
+         "in"
+        ],
+        "transitions": {
+         "open": [
+          "closed"
+         ],
+         "closed": []
+        }
+       },
+       "margin": {
+        "type": "decimal",
+        "hidden": true
+       },
+       "title": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       },
+       "warehouse_id": {
+        "type": "bigint"
+       }
+      },
+      "associations": {
+       "customer": {
+        "to": "customers",
+        "on": {
+         "customer_id": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
+       },
+       "warehouse": {
+        "to": "products",
+        "on": {
+         "warehouse_id": "id"
+        },
+        "cardinality": "one",
+        "join": "left"
+       }
+      }
+     },
+     "schemas": {
+      "customers": {
+       "source_table": "customers",
+       "primary_key": "id",
+       "rows": {
+        "tenant": "tenant_id"
+       },
+       "columns": {
+        "id": {
+         "type": "bigint"
+        },
+        "tenant_id": {
+         "type": "bigint"
+        },
+        "name": {
+         "type": "string"
+        }
+       }
+      },
+      "lines": {
+       "source_table": "order_lines",
+       "primary_key": "id",
+       "rows": "owned",
+       "columns": {
+        "id": {
+         "type": "bigint"
+        },
+        "order_id": {
+         "type": "bigint"
+        },
+        "product_id": {
+         "type": "bigint",
+         "write": [
+          "insert"
+         ],
+         "required": true
+        },
+        "quantity": {
+         "type": "integer",
+         "write": [
+          "insert",
+          "update"
+         ]
+        }
+       },
+       "associations": {
+        "product": {
+         "to": "products",
+         "on": {
+          "product_id": "id"
+         },
+         "cardinality": "one",
+         "join": "left"
+        }
+       }
+      },
+      "products": {
+       "source_table": "products",
+       "primary_key": "id",
+       "rows": "shared",
+       "columns": {
+        "id": {
+         "type": "bigint"
+        },
+        "name": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default_selected": [
+      "id",
+      "status",
+      "customer.name"
+     ],
+     "writes": {
+      "update": {}
+     },
+     "required_filters": [
+      [
+       "ne",
+       "status",
+       "void"
+      ]
+     ],
+     "label": "Orders",
+     "filters": {
+      "by_status": {
+       "field": "status",
+       "label": "Status"
+      }
+     },
+     "functions": {
+      "score": {
+       "kind": "scalar",
+       "sql_name": "app.score",
+       "reads": "none",
+       "args": [],
+       "returns": "integer"
+      }
+     },
+     "actions": {
+      "close": {
+       "label": "Close",
+       "inputs": {
+        "title": {
+         "type": "string",
+         "label": "Reason"
+        }
+       },
+       "if": [
+        [
+         "eq",
+         "status",
+         "open"
+        ]
+       ],
+       "update": {
+        "status": "closed",
+        "title": [
+         "input",
+         "title"
+        ]
+       }
+      }
+     }
+    }
+   },
+   {
+    "id": "lines_that_keep_the_order_gone",
+    "why": "The lines kept their order from being deleted.",
+    "base_change": {
+     "writes": {
+      "delete": {}
+     }
+    },
+    "overlays": [
+     {
+      "source": {
+       "associations": {
+        "lines": null
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/source/associations/lines"
+     }
+    ]
+   },
+   {
+    "id": "filter_grows_under_absence",
+    "why": "The base wants no order with a line of more than 90. With fewer lines to see, such an order would come back.",
+    "base_change": {
+     "required_filters": [
+      [
+       "not",
+       [
+        "exists",
+        "lines",
+        [
+         "gt",
+         "quantity",
+         90
+        ]
+       ]
+      ]
+     ]
+    },
+    "overlays": [
+     {
+      "source": {
+       "associations": {
+        "lines": {
+         "where": [
+          [
+           "not_null",
+           "product_id"
+          ]
+         ]
+        }
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/source/associations/lines/where"
+     }
+    ]
+   },
+   {
+    "id": "filter_grows_under_a_count",
+    "why": "The base wants orders with few lines. With fewer lines to see, more orders would come.",
+    "base_change": {
+     "source": {
+      "columns": {
+       "line_count": {
+        "type": "bigint",
+        "computed": {
+         "kind": "association_aggregate",
+         "association": "lines",
+         "function": "count",
+         "field": "id"
+        }
+       }
+      }
+     },
+     "required_filters": [
+      [
+       "lt",
+       "line_count",
+       3
+      ]
+     ]
+    },
+    "overlays": [
+     {
+      "source": {
+       "associations": {
+        "lines": {
+         "where": [
+          [
+           "gt",
+           "quantity",
+           0
+          ]
+         ]
+        }
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/source/associations/lines/where"
+     }
+    ]
+   },
+   {
+    "id": "filter_grows_under_is_null",
+    "why": "The base wants orders without a customer.",
+    "base_change": {
+     "required_filters": [
+      [
+       "is_null",
+       "customer.id"
+      ]
+     ]
+    },
+    "overlays": [
+     {
+      "source": {
+       "associations": {
+        "customer": {
+         "where": [
+          [
+           "ne",
+           "name",
+           "test"
+          ]
+         ]
+        }
+       }
+      }
+     }
+    ],
+    "findings": [
+     {
+      "code": "overlay_changes_base",
+      "pointer": "/source/associations/customer/where"
+     }
+    ]
    }
   ]
  },

@@ -138,13 +138,23 @@ defmodule Selecto.Domain.V3.Overlay do
       |> stands(base, result, "")
       |> check_lists(lists, result)
       |> unguarded(base, result)
+      |> unprotected(base, result)
 
     if d.findings != [] do
       {:error, Check.tidy(d.findings)}
     else
       case Check.check(result) do
-        [] -> {:ok, result}
-        findings -> {:error, findings}
+        [] ->
+          d2 = base |> Check.new_state() |> loosened(base, result)
+
+          if d2.findings != [] do
+            {:error, Check.tidy(d2.findings)}
+          else
+            {:ok, result}
+          end
+
+        findings ->
+          {:error, findings}
       end
     end
   end
@@ -536,6 +546,268 @@ defmodule Selecto.Domain.V3.Overlay do
   end
 
   defp holds?(list, item), do: Enum.any?(list, &Decode.json_equal?(&1, item))
+
+  defp unprotected(d, base, result) do
+    before = base |> Check.new_state() |> Check.read()
+    after_d = result |> Check.new_state() |> Check.read()
+
+    before.tables
+    |> sorted_keys()
+    |> Enum.reduce(d, fn id, acc ->
+      if Map.get(after_d.tables, id) == nil do
+        acc
+      else
+        before_standing = Check.standing(before, id)
+        after_standing = Check.standing(after_d, id)
+
+        before_standing
+        |> sorted_keys()
+        |> Enum.reduce(acc, fn name, a ->
+          said = to_map(Map.get(before_standing, name))
+          says_raw = Map.get(after_standing, name)
+          says = to_map(says_raw)
+          at = Check.table_pointer(id <> "/associations/" <> Decode.escape_pointer(name))
+
+          a =
+            if Map.get(said, "min_items") != nil and Map.get(says, "write") == nil and
+                 opens?(before, id, "insert") and opens?(after_d, id, "insert") do
+              Check.add(
+                a,
+                "overlay_changes_base",
+                at,
+                "the base wants rows here for each new row above; take that write away as well"
+              )
+            else
+              a
+            end
+
+          if Map.get(said, "owned") == true and says_raw == nil and
+               opens?(before, id, "delete") and opens?(after_d, id, "delete") do
+            Check.add(
+              a,
+              "overlay_changes_base",
+              at,
+              "rows here keep the row above from being deleted; take that write away as well"
+            )
+          else
+            a
+          end
+        end)
+      end
+    end)
+  end
+
+  defp loosened(d, base, result) do
+    before = base |> Check.new_state() |> Check.read()
+    after_d = result |> Check.new_state() |> Check.read()
+    asked = asked_to_miss(after_d, before)
+
+    before.tables
+    |> sorted_keys()
+    |> Enum.reduce(d, fn id, acc ->
+      before_standing = Check.standing(before, id)
+      after_standing = Check.standing(after_d, id)
+
+      before_standing
+      |> sorted_keys()
+      |> Enum.reduce(acc, fn name, a ->
+        place = id <> "/associations/" <> name
+        said = to_map(Map.get(before_standing, name))
+        says = to_map(Map.get(after_standing, name))
+
+        if MapSet.member?(asked, place) and
+             length(to_list(Map.get(says, "where"))) > length(to_list(Map.get(said, "where"))) do
+          Check.add(
+            a,
+            "overlay_changes_base",
+            Check.table_pointer(place) <> "/where",
+            "a limit of the base asks that something is not here, and with fewer rows it lets more through"
+          )
+        else
+          a
+        end
+      end)
+    end)
+  end
+
+  defp opens?(d, table, word) do
+    source_opens? =
+      if table == "source" do
+        writes = to_map(Map.get(d.raw, "writes"))
+
+        Map.get(writes, word) != nil or
+          (word == "insert" and Map.get(writes, "upsert") != nil) or
+          Enum.any?(to_map(Map.get(d.raw, "actions")), fn {_name, action} ->
+            a = to_map(action)
+            parts = [a | Enum.map(to_list(Map.get(a, "cases")), &to_map/1)]
+
+            Enum.any?(parts, fn one ->
+              Map.get(one, word) != nil or (word == "insert" and Map.get(one, "upsert") != nil)
+            end)
+          end)
+      else
+        false
+      end
+
+    source_opens? or
+      Enum.any?(d.tables, fn {id, _tbl} ->
+        Enum.any?(Check.standing(d, id), fn {name, one} ->
+          Check.schema(d, Check.leads_to(d, id, name)) == table and
+            word in str_list(Map.get(to_map(one), "write"))
+        end)
+      end)
+  end
+
+  defp asked_to_miss(d, base) do
+    stood = fn acc, table, all, before_list ->
+      before_items = to_list(before_list)
+
+      Enum.reduce(to_list(all), acc, fn one, f ->
+        if Enum.any?(before_items, &Decode.json_equal?(&1, one)) do
+          miss_filter(d, table, one, false, f)
+        else
+          f
+        end
+      end)
+    end
+
+    found =
+      stood.(
+        MapSet.new(),
+        "source",
+        Map.get(d.raw, "required_filters"),
+        Map.get(base.raw, "required_filters")
+      )
+
+    found =
+      Enum.reduce(d.tables, found, fn {id, _tbl}, acc ->
+        base_standing = Check.standing(base, id)
+
+        Enum.reduce(Check.standing(d, id), acc, fn {name, a}, acc2 ->
+          stood.(
+            acc2,
+            Check.leads_to(d, id, name),
+            Map.get(to_map(a), "where"),
+            Map.get(to_map(Map.get(base_standing, name)), "where")
+          )
+        end)
+      end)
+
+    base_actions = to_map(Map.get(base.raw, "actions"))
+
+    Enum.reduce(to_map(Map.get(d.raw, "actions")), found, fn {name, action}, acc ->
+      stood.(
+        acc,
+        "source",
+        Map.get(to_map(action), "if"),
+        Map.get(to_map(Map.get(base_actions, name)), "if")
+      )
+    end)
+  end
+
+  defp miss_along(d, table, path, found) do
+    path
+    |> String.split(".")
+    |> Enum.reduce({table, found}, fn name, {cur, acc} ->
+      if name != "" and cur != "" do
+        {Check.leads_to(d, cur, name), MapSet.put(acc, Check.place(d, cur, name))}
+      else
+        {cur, acc}
+      end
+    end)
+    |> elem(1)
+  end
+
+  defp miss_needed(d, table, path, found) do
+    name =
+      case String.split(path, ".") do
+        [] -> ""
+        parts -> List.last(parts)
+      end
+
+    to = Check.schema(d, Check.reach(d, table, Check.way_to(path)))
+
+    computed =
+      d.tables
+      |> Map.get(to, %{})
+      |> Map.get("columns")
+      |> to_map()
+      |> Map.get(name)
+      |> to_map()
+      |> Map.get("computed")
+
+    if computed == nil do
+      found
+    else
+      {found, _seen} = visit_miss_needed(d, "column " <> to <> "." <> name, found, MapSet.new())
+      found
+    end
+  end
+
+  defp visit_miss_needed(d, part, found, seen) do
+    found =
+      case String.split(part, " ", parts: 2) do
+        ["association", place] -> MapSet.put(found, place)
+        _ -> found
+      end
+
+    Enum.reduce(Selecto.Domain.V3.Derived.leans_on(d, part), {found, seen}, fn next,
+                                                                               {f_acc, s_acc} ->
+      if MapSet.member?(s_acc, next) do
+        {f_acc, s_acc}
+      else
+        visit_miss_needed(d, next, f_acc, MapSet.put(s_acc, next))
+      end
+    end)
+  end
+
+  defp miss_filter(d, table, one, neg?, found) when is_list(one) and length(one) >= 2 do
+    case Enum.at(one, 0) do
+      word when word in ["and", "or"] ->
+        Enum.reduce(to_list(Enum.at(one, 1)), found, fn child, acc ->
+          miss_filter(d, table, child, neg?, acc)
+        end)
+
+      "not" ->
+        miss_filter(d, table, Enum.at(one, 1), not neg?, found)
+
+      "exists" ->
+        path = text(Enum.at(one, 1))
+        found = if neg?, do: miss_along(d, table, path, found), else: found
+        to = Check.reach(d, table, path)
+
+        if to != "" and length(one) == 3 do
+          miss_filter(d, to, Enum.at(one, 2), neg?, found)
+        else
+          found
+        end
+
+      word ->
+        field_cb = fn acc, path -> miss_needed(d, table, path, acc) end
+
+        found =
+          Check.walk_filter(
+            one,
+            found,
+            field_cb,
+            fn acc, kind, name ->
+              if kind == "field", do: field_cb.(acc, name), else: acc
+            end,
+            fn acc, _p, _inner -> acc end
+          )
+
+        if (word == "is_null" and not neg?) or (word == "not_null" and neg?) do
+          miss_along(d, table, Check.way_to(text(Enum.at(one, 1))), found)
+        else
+          found
+        end
+    end
+  end
+
+  defp miss_filter(_d, _table, _one, _neg?, found), do: found
+
+  defp str_list(v) when is_list(v), do: Enum.filter(v, &is_binary/1)
+  defp str_list(_), do: []
 
   defp is_plain_map?(v), do: is_map(v) and not is_struct(v)
   defp to_map(v) when is_map(v) and not is_struct(v), do: v

@@ -308,13 +308,25 @@ defmodule Selecto.Domain.V3.Values do
             )
 
           transitions = to_map(Map.get(column, "transitions"))
+          steps = sorted_keys(transitions)
 
           acc =
-            transitions
-            |> sorted_keys()
-            |> Enum.reduce(acc, fn from_key, acc2 ->
+            steps
+            |> Enum.with_index()
+            |> Enum.reduce(acc, fn {from_key, i}, acc2 ->
               t_at = at <> "/transitions/" <> Decode.escape_pointer(from_key)
-              acc2 = visit.(acc2, kind, keyed(kind, from_key), t_at)
+              from_val = keyed(kind, from_key)
+
+              acc2 =
+                if Enum.any?(Enum.take(steps, i), fn prev ->
+                     alike?(kind, keyed(kind, prev), from_val)
+                   end) do
+                  Check.add(acc2, "transition_twice", t_at, "another key means the same value")
+                else
+                  acc2
+                end
+
+              acc2 = visit.(acc2, kind, from_val, t_at)
               visit_all(acc2, to_list(Map.get(transitions, from_key)), 0, kind, t_at, visit)
             end)
 

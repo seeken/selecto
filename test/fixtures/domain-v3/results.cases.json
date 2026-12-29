@@ -817,6 +817,170 @@
    ]
   },
   {
+   "id": "join_full_beside_inner",
+   "why": "Only Ada has a profile. Nobody who comes is in the team Red, so it comes alone, although Ben and Dee are in it.",
+   "change": {
+    "source": {
+     "associations": {
+      "team": {
+       "join": "full"
+      },
+      "profile": {
+       "join": "inner"
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "id",
+     "team.name",
+     "profile.bio"
+    ]
+   },
+   "rows": [
+    [
+     1,
+     "Blue",
+     "first"
+    ],
+    [
+     null,
+     "Red",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "join_right_beside_inner",
+   "why": "With right it is the same here, because everybody has a team.",
+   "change": {
+    "source": {
+     "associations": {
+      "team": {
+       "join": "right"
+      },
+      "profile": {
+       "join": "inner"
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "id",
+     "team.name",
+     "profile.bio"
+    ]
+   },
+   "rows": [
+    [
+     1,
+     "Blue",
+     "first"
+    ],
+    [
+     null,
+     "Red",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "join_full_beside_left",
+   "why": "Everybody comes, so both teams are met.",
+   "change": {
+    "source": {
+     "associations": {
+      "team": {
+       "join": "full"
+      },
+      "profile": {
+       "join": "left"
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "id",
+     "team.name",
+     "profile.bio"
+    ]
+   },
+   "rows": [
+    [
+     2,
+     "Red",
+     null
+    ],
+    [
+     3,
+     "Blue",
+     null
+    ],
+    [
+     6,
+     "Blue",
+     null
+    ],
+    [
+     1,
+     "Blue",
+     "first"
+    ],
+    [
+     4,
+     "Red",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "join_full_unused_inner",
+   "why": "The query uses no field of the profile, so its join leaves nobody out.",
+   "change": {
+    "source": {
+     "associations": {
+      "team": {
+       "join": "full"
+      },
+      "profile": {
+       "join": "inner"
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "id",
+     "team.name"
+    ]
+   },
+   "rows": [
+    [
+     2,
+     "Red"
+    ],
+    [
+     3,
+     "Blue"
+    ],
+    [
+     6,
+     "Blue"
+    ],
+    [
+     1,
+     "Blue"
+    ],
+    [
+     4,
+     "Red"
+    ]
+   ]
+  },
+  {
    "id": "write_only_selected",
    "why": "Nobody gets the pin back.",
    "query": {
@@ -1803,6 +1967,111 @@
     }
    },
    "refused": "left_out"
+  },
+  {
+   "id": "full_list_and_required_filter",
+   "why": "The person shows the notes 11 and 12. The note 17 does not meet the required filter, and that keeps no row from a write: it is missing in the list, so it goes. With the filter in the where of notes it would stay.",
+   "change": {
+    "required_filters": [
+     [
+      "eq",
+      "notes.void",
+      false
+     ]
+    ],
+    "source": {
+     "associations": {
+      "notes": {
+       "where": null
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 17,
+      "person_id": 2,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": true
+     }
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "notes": {
+     "all": [
+      {
+       "id": 11
+      },
+      {
+       "id": 12
+      }
+     ]
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16
+    ]
+   }
+  },
+  {
+   "id": "owner_deleted_with_unshown",
+   "why": "The note 17 is one that the person does not show, for the same reason. It goes with the person.",
+   "change": {
+    "required_filters": [
+     [
+      "eq",
+      "notes.void",
+      false
+     ]
+    ],
+    "source": {
+     "associations": {
+      "notes": {
+       "where": null
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 17,
+      "person_id": 2,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": true
+     }
+    ]
+   },
+   "delete": {
+    "id": 2
+   },
+   "after": {
+    "people": [
+     1,
+     3,
+     4,
+     5,
+     6
+    ],
+    "notes": [
+     13,
+     14,
+     15,
+     16
+    ]
+   }
   },
   {
    "id": "other_tenant_not_counted",

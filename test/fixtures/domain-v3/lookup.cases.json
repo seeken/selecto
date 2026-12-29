@@ -336,6 +336,7 @@
      "write": [
       "insert"
      ],
+     "left_out": "keep",
      "max_items": 50
     },
     "backup": {

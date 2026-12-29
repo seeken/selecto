@@ -390,7 +390,6 @@ defmodule Selecto.Domain.V3.Compile do
         row_revision: Map.get(tbl, "row_revision"),
         unique_keys: Map.get(tbl, "unique_keys"),
         rules: Map.get(tbl, "rules"),
-        fts5_index: Map.get(tbl, "fts5_index"),
         label: Map.get(tbl, "label"),
         description: Map.get(tbl, "description"),
         synonyms: Map.get(tbl, "synonyms"),
@@ -450,7 +449,6 @@ defmodule Selecto.Domain.V3.Compile do
 
     rel
     |> maybe_put(:source_kind, if(tbl.source_kind != "table", do: tbl.source_kind))
-    |> maybe_put(:fts5_index, tbl.fts5_index)
     |> maybe_put(:rows, tbl.rows)
     |> maybe_put(:scopes, if(map_size(tbl.scopes) > 0, do: tbl.scopes))
     |> maybe_put(:label_field, tbl.label_field)
@@ -514,7 +512,6 @@ defmodule Selecto.Domain.V3.Compile do
         join: Map.get(@join_atoms, Map.get(a, "join"), :left)
       }
       |> maybe_put(:hidden, if(Map.get(a, "hidden") == true, do: true))
-      |> maybe_put(:join_strategy, Map.get(a, "join_strategy"))
       |> maybe_put(:key_compare, Map.get(a, "key_compare"))
       |> maybe_put(:synonyms, Map.get(a, "synonyms"))
       |> maybe_put(:label, Map.get(a, "label"))

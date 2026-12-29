@@ -343,7 +343,7 @@
           ]
         },
         "if": {
-          "description": "What has to hold for each row. Own stored columns only.",
+          "description": "What has to hold for each row: its own stored columns, values of the host, and exists for the rows of other tables.",
           "$ref": "#/$defs/filters"
         },
         "inputs": {
@@ -944,10 +944,6 @@
           "minItems": 1,
           "maxItems": 16
         },
-        "join_strategy": {
-          "description": "Find one row for each row above, instead of joining all.",
-          "const": "lateral_lookup"
-        },
         "owned": {
           "description": "Each row there belongs to one row here.",
           "const": true
@@ -1153,17 +1149,8 @@
           },
           "then": {
             "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "owned"
-                  ]
-                },
-                {
-                  "required": [
-                    "join_strategy"
-                  ]
-                }
+              "required": [
+                "owned"
               ]
             },
             "properties": {
@@ -1192,23 +1179,6 @@
                 "contains": {
                   "const": "delete"
                 }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "required": [
-              "join_strategy"
-            ]
-          },
-          "then": {
-            "properties": {
-              "join": {
-                "enum": [
-                  "left",
-                  "inner"
-                ]
               }
             }
           }
@@ -2132,18 +2102,6 @@
             },
             "default": {
               "$ref": "#/$defs/scalar"
-            },
-            "through_owner_keys": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/name"
-              },
-              "minItems": 1,
-              "maxItems": 8,
-              "uniqueItems": true
-            },
-            "through_exclude_owner_field": {
-              "$ref": "#/$defs/name"
             }
           },
           "required": [
@@ -4052,6 +4010,24 @@
         },
         {
           "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "round"
+            },
+            {
+              "$ref": "#/$defs/repeatValue"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
           "minItems": 2,
           "prefixItems": [
             {
@@ -4441,23 +4417,6 @@
           "description": "Checks of the rows of this table that need more than one column, or that several columns share.",
           "$ref": "data-rules-contract.v1.schema.json"
         },
-        "fts5_index": {
-          "description": "The SQLite full-text index of this table.",
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "table": {
-              "$ref": "#/$defs/text"
-            },
-            "key": {
-              "$ref": "#/$defs/name"
-            }
-          },
-          "required": [
-            "table",
-            "key"
-          ]
-        },
         "label": {
           "description": "What people see instead of the name.",
           "$ref": "#/$defs/text"
@@ -4543,11 +4502,6 @@
                 {
                   "required": [
                     "rules"
-                  ]
-                },
-                {
-                  "required": [
-                    "fts5_index"
                   ]
                 },
                 {
@@ -4996,6 +4950,24 @@
             },
             {
               "$ref": "#/$defs/value"
+            }
+          ],
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "const": "round"
+            },
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
             }
           ],
           "maxItems": 3
