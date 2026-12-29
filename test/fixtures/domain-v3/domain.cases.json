@@ -695,6 +695,75 @@
    }
   },
   {
+   "id": "owner_given_to_new_row",
+   "why": "The domain starts on the orders, and the customer owns them by another entry. A new order gets its customer, and an upsert leaves the one that is there.",
+   "change": {
+    "source": {
+     "columns": {
+      "customer_id": {
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "customers": {
+      "associations": {
+       "orders": {
+        "to": "placed_orders",
+        "on": {
+         "id": "customer_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true
+       }
+      }
+     },
+     "placed_orders": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "customer_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    },
+    "actions": {
+     "give": {
+      "inputs": {
+       "to": {},
+       "id": {}
+      },
+      "upsert": {
+       "customer_id": [
+        "input",
+        "to"
+       ],
+       "id": [
+        "input",
+        "id"
+       ]
+      },
+      "conflict_target": [
+       "id"
+      ]
+     }
+    }
+   }
+  },
+  {
    "id": "writes_absent",
    "why": "Without writes nothing is written, whatever columns and associations say.",
    "change": {
@@ -8148,6 +8217,536 @@
      }
     }
    }
+  },
+  {
+   "id": "rules_of_numbers",
+   "why": "A decimal is compared as a number, and of a float a check asks only whether it is there.",
+   "change": {
+    "source": {
+     "columns": {
+      "price": {
+       "type": "decimal",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "rules": [
+        {
+         "between": {
+          "min": "0",
+          "max": "99.5"
+         }
+        },
+        {
+         "multiple_of": "0.5"
+        },
+        {
+         "not_null": true,
+         "when": {
+          "field": "rate",
+          "present": true
+         }
+        },
+        {
+         "compare_field": {
+          "field": "cost",
+          "op": "gte"
+         }
+        }
+       ]
+      },
+      "cost": {
+       "type": "decimal"
+      },
+      "rate": {
+       "type": "float",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "rules": [
+        {
+         "not_null": true
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "rule_for_deletes",
+   "why": "Only a closed order is deleted. The rule sees the row as it was.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "value.eq",
+         "value": "closed"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "delete"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "rule_of_rows_below",
+   "why": "A rule about all lines together says for which writes it is.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "all",
+         "rules": [
+          {
+           "op": "collection.count",
+           "min": 1
+          },
+          {
+           "op": "collection.sum",
+           "path": [
+            "quantity"
+           ],
+           "max": 100
+          }
+         ]
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "rules_of_a_command",
+   "why": "Nothing says what this command writes, so the rules of its inputs hold whenever it runs.",
+   "change": {
+    "actions": {
+     "print": {
+      "targets": {
+       "max": 5
+      },
+      "host": {
+       "command": "orders.print"
+      },
+      "inputs": {
+       "copies": {
+        "type": "integer",
+        "rules": [
+         {
+          "between": {
+           "min": 1,
+           "max": 9
+          }
+         }
+        ]
+       },
+       "tray": {
+        "type": "string",
+        "normalize": [
+         "trim"
+        ],
+        "rules": [
+         {
+          "one_of": [
+           "a",
+           "b"
+          ],
+          "when": {
+           "field": "copies",
+           "gt": 1
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "parameter_types",
+   "why": "In place of a list a parameter has the type of the entries or array, and in place of a period string.",
+   "change": {
+    "source": {
+     "columns": {
+      "ordered_on": {
+       "type": "date"
+      },
+      "price": {
+       "type": "decimal"
+      },
+      "tags": {
+       "type": "array",
+       "items": "string"
+      },
+      "data": {
+       "type": "json"
+      }
+     }
+    },
+    "query_library": {
+     "segments": {
+      "some": {
+       "parameters": {
+        "a": {
+         "type": "string"
+        },
+        "all": {
+         "type": "array"
+        },
+        "p": {
+         "type": "string"
+        },
+        "n": {
+         "type": "integer"
+        },
+        "j": {
+         "type": "json"
+        },
+        "t": {
+         "type": "citext"
+        }
+       },
+       "filters": [
+        [
+         "in",
+         "status",
+         [
+          "param",
+          "a"
+         ]
+        ],
+        [
+         "not_in",
+         "status",
+         [
+          "param",
+          "all"
+         ]
+        ],
+        [
+         "on",
+         "ordered_on",
+         [
+          "param",
+          "p"
+         ]
+        ],
+        [
+         "date_shortcut",
+         "ordered_on",
+         [
+          "param",
+          "p"
+         ]
+        ],
+        [
+         "between",
+         "price",
+         [
+          "param",
+          "n"
+         ],
+         10
+        ],
+        [
+         "json_contains",
+         "data",
+         [
+          "param",
+          "j"
+         ]
+        ],
+        [
+         "array_overlap",
+         "tags",
+         [
+          "param",
+          "t"
+         ]
+        ],
+        [
+         "starts_with",
+         "status",
+         [
+          "param",
+          "t"
+         ]
+        ],
+        [
+         "exists",
+         "lines",
+         [
+          "eq",
+          "quantity",
+          [
+           "param",
+           "n"
+          ]
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "comparators_of_a_type",
+   "why": "The comparators of a column and of a filter suit the type.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "comparators": [
+        "eq",
+        "in",
+        "starts_with_ci",
+        "is_null"
+       ]
+      },
+      "data": {
+       "type": "json",
+       "comparators": [
+        "json_contains",
+        "not_null"
+       ]
+      }
+     }
+    },
+    "filters": {
+     "status": {
+      "field": "status",
+      "comparators": [
+       "starts_with_ci"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "import_of_an_action",
+   "why": "An import may run an action of the domain, with its inputs.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {}
+      }
+     }
+    },
+    "imports": {
+     "contract_version": 1,
+     "enabled": true,
+     "field_policy": "declared_only",
+     "fields": {
+      "status": {
+       "sources": [
+        "column"
+       ]
+      }
+     },
+     "key_sets": [
+      {
+       "id": "pk",
+       "fields": [
+        "id"
+       ]
+      }
+     ],
+     "actions": {
+      "note": {
+       "inputs": {
+        "to": {
+         "sources": [
+          "column"
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "number_in_annotations",
+   "why": "The fingerprint leaves the annotations out, so any number may stand there.",
+   "change": {
+    "annotations": {
+     "tool": {
+      "seed": 12345678901234567891
+     }
+    }
+   }
+  },
+  {
+   "id": "rule_of_an_input_of_a_case",
+   "why": "The rule may name an input that only one case has.",
+   "change": {
+    "actions": {
+     "note": {
+      "cases": [
+       {
+        "when": {
+         "how": "a"
+        },
+        "update": {
+         "status": [
+          "input",
+          "to"
+         ]
+        },
+        "inputs": {
+         "to": {}
+        }
+       },
+       {
+        "when": {
+         "how": "b"
+        },
+        "update": {
+         "status": "open"
+        }
+       }
+      ],
+      "inputs": {
+       "how": {
+        "type": "string",
+        "required": true
+       }
+      }
+     }
+    },
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "value.compare_path",
+         "path": [
+          "how"
+         ],
+         "comparison": "neq"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "action_input",
+         "path": [
+          "to"
+         ],
+         "action": "note"
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "rule_of_unique_rows",
+   "why": "No two lines name one product.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "collection.unique_by",
+         "paths": [
+          [
+           "product_id"
+          ]
+         ]
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   }
   }
  ],
  "refused": [
@@ -11037,6 +11636,175 @@
    ]
   },
   {
+   "id": "owner_key_written_elsewhere",
+   "why": "The customer owns the orders by another entry for the same table, and a caller would give an order to another customer.",
+   "change": {
+    "source": {
+     "columns": {
+      "customer_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "customers": {
+      "associations": {
+       "orders": {
+        "to": "placed_orders",
+        "on": {
+         "id": "customer_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true
+       }
+      }
+     },
+     "placed_orders": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "customer_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "key_column_written",
+     "pointer": "/source/columns/customer_id"
+    }
+   ]
+  },
+  {
+   "id": "owner_key_filled_elsewhere",
+   "why": "The same, with the longer name of the table.",
+   "change": {
+    "source": {
+     "columns": {
+      "customer_id": {
+       "write": [
+        "insert",
+        "fill"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "customers": {
+      "associations": {
+       "orders": {
+        "to": "placed_orders",
+        "on": {
+         "id": "customer_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true
+       }
+      }
+     },
+     "placed_orders": {
+      "source_table": "app.orders",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "customer_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "key_column_written",
+     "pointer": "/source/columns/customer_id"
+    }
+   ]
+  },
+  {
+   "id": "owner_key_from_host_elsewhere",
+   "why": "The host would do it in every update.",
+   "change": {
+    "source": {
+     "columns": {
+      "customer_id": {
+       "write": null,
+       "value_from": {
+        "context": "customer_id",
+        "on": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "schemas": {
+     "customers": {
+      "associations": {
+       "orders": {
+        "to": "placed_orders",
+        "on": {
+         "id": "customer_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true
+       }
+      }
+     },
+     "placed_orders": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "customer_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "key_column_written",
+     "pointer": "/source/columns/customer_id"
+    }
+   ]
+  },
+  {
    "id": "primary_key_changed",
    "why": "A row keeps its key.",
    "change": {
@@ -13153,6 +13921,73 @@
    ]
   },
   {
+   "id": "action_moves_owner_elsewhere",
+   "why": "An action gives an order to another customer, and another entry says that the customer owns it.",
+   "change": {
+    "source": {
+     "columns": {
+      "customer_id": {
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "customers": {
+      "associations": {
+       "orders": {
+        "to": "placed_orders",
+        "on": {
+         "id": "customer_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true
+       }
+      }
+     },
+     "placed_orders": {
+      "source_table": "orders",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "customer_id": {
+        "type": "bigint"
+       }
+      }
+     }
+    },
+    "actions": {
+     "give": {
+      "inputs": {
+       "to": {}
+      },
+      "update": {
+       "customer_id": [
+        "input",
+        "to"
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "scope_column_written",
+     "pointer": "/actions/give/update/customer_id"
+    }
+   ]
+  },
+  {
    "id": "action_case_repeats",
    "why": "The action and its case both set the status.",
    "change": {
@@ -13532,6 +14367,118 @@
     {
      "code": "conflict_target_not_declared",
      "pointer": "/actions/put"
+    }
+   ]
+  },
+  {
+   "id": "action_upsert_targets",
+   "why": "The inputs say which row it is, or it makes a new one.",
+   "change": {
+    "actions": {
+     "put": {
+      "conflict_target": [
+       "id"
+      ],
+      "inputs": {
+       "id": {},
+       "customer": {}
+      },
+      "targets": {
+       "max": 2
+      },
+      "upsert": {
+       "id": [
+        "input",
+        "id"
+       ],
+       "customer_id": [
+        "input",
+        "customer"
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_action_targets",
+     "pointer": "/actions/put/targets"
+    }
+   ]
+  },
+  {
+   "id": "action_guard_on_upsert",
+   "why": "The row may be new, and then there is nothing to ask about.",
+   "change": {
+    "actions": {
+     "put": {
+      "conflict_target": [
+       "id"
+      ],
+      "inputs": {
+       "id": {},
+       "customer": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ],
+      "upsert": {
+       "id": [
+        "input",
+        "id"
+       ],
+       "customer_id": [
+        "input",
+        "customer"
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "action_preconditions_unsupported_operation",
+     "pointer": "/actions/put/if"
+    }
+   ]
+  },
+  {
+   "id": "action_upsert_may_leave",
+   "why": "Every row of an upsert meets the required filters.",
+   "change": {
+    "actions": {
+     "put": {
+      "conflict_target": [
+       "id"
+      ],
+      "inputs": {
+       "id": {},
+       "customer": {}
+      },
+      "may_leave": [
+       "status"
+      ],
+      "upsert": {
+       "id": [
+        "input",
+        "id"
+       ],
+       "customer_id": [
+        "input",
+        "customer"
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "may_leave_not_limited",
+     "pointer": "/actions/put/may_leave"
     }
    ]
   },
@@ -21336,6 +22283,25 @@
    ]
   },
   {
+   "id": "capability_twice",
+   "why": "What a caller needs stands in capability.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "capability_target": "orders"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "unknown_domain_key",
+     "pointer": "/source/columns/status/capability_target"
+    }
+   ]
+  },
+  {
    "id": "index_of_one_database",
    "why": "An index of SQLite is a setting of its adapter.",
    "change": {
@@ -23137,6 +24103,1972 @@
     {
      "code": "ownership_contradiction",
      "pointer": "/source/associations/long_profile"
+    }
+   ]
+  },
+  {
+   "id": "rule_path_unknown",
+   "why": "The rule is for a column that is not there.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "state"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_path_below",
+   "why": "A check of one row below stands in the table of these rows.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines",
+          "quantity"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_compares_unknown",
+   "why": "The other column is not there.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "value.compare_path",
+         "path": [
+          "state"
+         ],
+         "comparison": "eq"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_condition_unknown",
+   "why": "The condition asks for a column that is not there, in both forms.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "condition": {
+         "op": "path.test",
+         "path": [
+          "state"
+         ],
+         "test": {
+          "op": "presence.required"
+         }
+        }
+       }
+      }
+     },
+     "columns": {
+      "status": {
+       "rules": [
+        {
+         "nonblank": true,
+         "when": {
+          "field": "state",
+          "present": true
+         }
+        },
+        {
+         "equals_field": "state"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/status/rules/0"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/status/rules/1"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_action_unknown",
+   "why": "The rule is for an action that is not there.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "action_input",
+         "path": [
+          "to"
+         ],
+         "action": "note"
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_input_unknown",
+   "why": "The action has no such input.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {}
+      }
+     }
+    },
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "action_input",
+         "path": [
+          "from"
+         ],
+         "action": "note"
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_of_an_input_names_a_column",
+   "why": "The rule sees the inputs of the action, and status is a column.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {
+        "rules": [
+         {
+          "equals_field": "status"
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/actions/note/inputs/to/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "rule_only_for_deletes",
+   "why": "A delete writes no column, so nothing asks the rule.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "rules": [
+        {
+         "nonblank": true,
+         "on": [
+          "delete"
+         ]
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/status/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "rule_for_another_write",
+   "why": "The action updates, and the rule is for inserts.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {
+        "rules": [
+         {
+          "nonblank": true,
+          "on": [
+           "insert"
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/actions/note/inputs/to/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "rule_for_no_known_write",
+   "why": "Nothing says what the command writes, so on can name nothing.",
+   "change": {
+    "actions": {
+     "print": {
+      "host": {
+       "command": "orders.print"
+      },
+      "inputs": {
+       "copies": {
+        "type": "integer",
+        "rules": [
+         {
+          "gt": 0,
+          "on": [
+           "update"
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/actions/print/inputs/copies/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "rule_of_a_float",
+   "why": "Data Rules knows no exact number for a float.",
+   "change": {
+    "source": {
+     "columns": {
+      "rate": {
+       "type": "float",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "rules": [
+        {
+         "gt": 0
+        },
+        {
+         "any": [
+          {
+           "absent": true
+          },
+          {
+           "type": "decimal"
+          }
+         ]
+        }
+       ]
+      },
+      "price": {
+       "type": "decimal",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "rules": [
+        {
+         "compare_field": {
+          "field": "rate",
+          "op": "lt"
+         }
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/price/rules/0"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/rate/rules/0"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/rate/rules/1"
+    }
+   ]
+  },
+  {
+   "id": "rule_of_a_float_below",
+   "why": "The sum over the lines is one of floats.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "collection.sum",
+         "path": [
+          "weight"
+         ],
+         "max": 100
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert"
+        ]
+       }
+      }
+     }
+    },
+    "schemas": {
+     "lines": {
+      "columns": {
+       "weight": {
+        "type": "float"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_of_a_decimal_as_text",
+   "why": "1.5 may be written as 1.50, so a check of the text would hold by chance.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "path.test",
+         "path": [
+          "price"
+         ],
+         "test": {
+          "op": "membership.in",
+          "values": [
+           "1.5"
+          ]
+         }
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     },
+     "columns": {
+      "price": {
+       "type": "decimal",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "rules": [
+        {
+         "eq": "1.5"
+        },
+        {
+         "not": {
+          "neq": "1.5"
+         }
+        },
+        {
+         "all": [
+          {
+           "gt": 0
+          },
+          {
+           "one_of": [
+            "1.5"
+           ]
+          }
+         ]
+        },
+        {
+         "not_one_of": [
+          "0"
+         ]
+        },
+        {
+         "integer": true
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "status": {
+       "rules": [
+        {
+         "nonblank": true,
+         "when": {
+          "field": "price",
+          "eq": "1.5"
+         }
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/price/rules/0"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/price/rules/1"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/price/rules/2"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/price/rules/3"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/price/rules/4"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/price/rules/5"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/status/rules/0"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_below_deleted",
+   "why": "The lines go with the order, so a delete does not count them.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "collection.count",
+         "min": 1
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert",
+         "delete"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_below_for_every_write",
+   "why": "A rule that names no write holds for a delete too.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "collection.count",
+         "min": 1
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_of_the_input_deleted",
+   "why": "A delete sends no values.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "input",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     },
+     "columns": {
+      "status": {
+       "rules": [
+        {
+         "nonblank": true,
+         "stage": "input",
+         "on": [
+          "insert",
+          "delete"
+         ]
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/status/rules/0"
+    },
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "normalizer_of_the_input",
+   "why": "Nothing would store what comes out.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {
+       "tidy": {
+        "version": "1",
+        "steps": [
+         {
+          "op": "text.trim",
+          "profile": "ascii_whitespace_v1"
+         }
+        ]
+       }
+      },
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "input",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert"
+        ],
+        "normalizer": {
+         "id": "tidy",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "normalizers_differ",
+   "why": "The column and the contract change one value in two ways.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {
+       "tidy": {
+        "version": "1",
+        "steps": [
+         {
+          "op": "text.trim",
+          "profile": "ascii_whitespace_v1"
+         },
+         {
+          "op": "text.uppercase",
+          "profile": "ascii_v1"
+         }
+        ]
+       }
+      },
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "normalizer": {
+         "id": "tidy",
+         "version": "1"
+        }
+       }
+      }
+     },
+     "columns": {
+      "status": {
+       "normalize": [
+        "trim"
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/status/normalize"
+    }
+   ]
+  },
+  {
+   "id": "normalizers_of_an_input_differ",
+   "why": "The input and the contract change one value in two ways.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {
+        "normalize": [
+         "uppercase"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {
+       "tidy": {
+        "version": "1",
+        "steps": [
+         {
+          "op": "text.trim",
+          "profile": "ascii_whitespace_v1"
+         }
+        ]
+       }
+      },
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "action_input",
+         "path": [
+          "to"
+         ],
+         "action": "note"
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "normalizer": {
+         "id": "tidy",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/actions/note/inputs/to/normalize"
+    }
+   ]
+  },
+  {
+   "id": "normalizers_in_rules_differ",
+   "why": "Two bindings change one value in two ways.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {
+       "tidy": {
+        "version": "1",
+        "steps": [
+         {
+          "op": "text.trim",
+          "profile": "ascii_whitespace_v1"
+         }
+        ]
+       },
+       "loud": {
+        "version": "1",
+        "steps": [
+         {
+          "op": "text.uppercase",
+          "profile": "ascii_v1"
+         }
+        ]
+       }
+      },
+      "bindings": {
+       "a": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "normalizer": {
+         "id": "tidy",
+         "version": "1"
+        }
+       },
+       "b": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "normalizer": {
+         "id": "loud",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/b"
+    }
+   ]
+  },
+  {
+   "id": "rule_without_form",
+   "why": "The bound is no exact number.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "rules": [
+        {
+         "gt": 1.5
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/source/columns/status/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "parameter_type_wrong",
+   "why": "A parameter has another type than what it stands for.",
+   "change": {
+    "source": {
+     "columns": {
+      "ordered_on": {
+       "type": "date"
+      },
+      "tags": {
+       "type": "array",
+       "items": "string"
+      }
+     }
+    },
+    "query_library": {
+     "segments": {
+      "some": {
+       "parameters": {
+        "n": {
+         "type": "integer"
+        },
+        "d": {
+         "type": "date"
+        },
+        "all": {
+         "type": "array"
+        }
+       },
+       "filters": [
+        [
+         "gte",
+         "ordered_on",
+         [
+          "param",
+          "n"
+         ]
+        ],
+        [
+         "in",
+         "status",
+         [
+          "param",
+          "n"
+         ]
+        ],
+        [
+         "on",
+         "ordered_on",
+         [
+          "param",
+          "d"
+         ]
+        ],
+        [
+         "array_contains",
+         "tags",
+         [
+          "param",
+          "n"
+         ]
+        ],
+        [
+         "eq",
+         "status",
+         [
+          "param",
+          "all"
+         ]
+        ],
+        [
+         "not",
+         [
+          "or",
+          [
+           [
+            "eq",
+            "status",
+            "open"
+           ],
+           [
+            "eq",
+            "status",
+            [
+             "param",
+             "d"
+            ]
+           ]
+          ]
+         ]
+        ],
+        [
+         "exists",
+         "lines",
+         [
+          "eq",
+          "quantity",
+          [
+           "param",
+           "d"
+          ]
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/query_library/segments/some/filters/0"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/query_library/segments/some/filters/1"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/query_library/segments/some/filters/2"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/query_library/segments/some/filters/3"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/query_library/segments/some/filters/4"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/query_library/segments/some/filters/5"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/query_library/segments/some/filters/6"
+    }
+   ]
+  },
+  {
+   "id": "comparator_type_wrong",
+   "why": "A comparator that the type of the column does not take.",
+   "change": {
+    "source": {
+     "columns": {
+      "margin": {
+       "comparators": [
+        "eq",
+        "starts_with"
+       ]
+      },
+      "data": {
+       "type": "json",
+       "comparators": [
+        "eq"
+       ]
+      },
+      "odd": {
+       "type": "unknown",
+       "comparators": [
+        "is_null",
+        "gt"
+       ]
+      }
+     }
+    },
+    "filters": {
+     "id": {
+      "field": "id",
+      "comparators": [
+       "eq",
+       "text_contains"
+      ]
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/filters/id/comparators/1"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/data/comparators/0"
+    },
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/margin/comparators/1"
+    },
+    {
+     "code": "unknown_type_compared",
+     "pointer": "/source/columns/odd/comparators/1"
+    }
+   ]
+  },
+  {
+   "id": "required_group_withheld",
+   "why": "A group shows its value.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "selectable": false
+      }
+     }
+    },
+    "required_group_by": [
+     "status"
+    ],
+    "default_selected": [
+     "id"
+    ]
+   },
+   "findings": [
+    {
+     "code": "field_not_selectable",
+     "pointer": "/required_group_by/0"
+    }
+   ]
+  },
+  {
+   "id": "import_names_nothing",
+   "why": "A key, an action and an input that are not there.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {}
+      }
+     }
+    },
+    "imports": {
+     "contract_version": 1,
+     "enabled": true,
+     "field_policy": "declared_only",
+     "fields": {
+      "status": {
+       "sources": [
+        "column"
+       ]
+      }
+     },
+     "key_sets": [
+      {
+       "id": "pk",
+       "fields": [
+        "id",
+        "number"
+       ]
+      }
+     ],
+     "actions": {
+      "note": {
+       "inputs": {
+        "from": {
+         "sources": [
+          "column"
+         ]
+        }
+       }
+      },
+      "close": {
+       "inputs": {}
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "import_not_writable",
+     "pointer": "/imports/actions/close"
+    },
+    {
+     "code": "action_input_not_found",
+     "pointer": "/imports/actions/note/inputs/from"
+    },
+    {
+     "code": "write_field_not_found",
+     "pointer": "/imports/key_sets/0/fields/1"
+    }
+   ]
+  },
+  {
+   "id": "number_no_double",
+   "why": "The fingerprint would hold 12345678901234567000.",
+   "change": {
+    "source": {
+     "columns": {
+      "rate": {
+       "type": "float",
+       "default": 12345678901234567891
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/source/columns/rate/default"
+    }
+   ]
+  },
+  {
+   "id": "rule_unique_by_unknown",
+   "why": "The lines have no such column.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "collection.unique_by",
+         "paths": [
+          [
+           "quantity"
+          ],
+          [
+           "colour"
+          ]
+         ]
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_unique_by_float",
+   "why": "The lines are told apart by a float.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "collection.unique_by",
+         "paths": [
+          [
+           "weight"
+          ]
+         ]
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "lines"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "schemas": {
+     "lines": {
+      "columns": {
+       "weight": {
+        "type": "float"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_below_deleted_in_a_condition",
+   "why": "Only the condition is about the lines, and they go with the order too.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        },
+        "operations": [
+         "delete"
+        ],
+        "condition": {
+         "op": "path.test",
+         "path": [
+          "lines"
+         ],
+         "test": {
+          "op": "collection.count",
+          "min": 1
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_below_deleted_in_a_part",
+   "why": "A part of the rule is about the lines.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "any",
+         "rules": [
+          {
+           "op": "presence.required"
+          },
+          {
+           "op": "path.test",
+           "path": [
+            "lines"
+           ],
+           "test": {
+            "op": "collection.count",
+            "min": 1
+           }
+          }
+         ]
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "status"
+         ]
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "normalizers_of_two_tables_differ",
+   "why": "The rules of two tables change one input in two ways.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {}
+      }
+     }
+    },
+    "schemas": {
+     "customers": {
+      "rules": {
+       "schema": "selecto.data_rules.v1",
+       "definitions": {
+        "some": {
+         "version": "1",
+         "test": {
+          "op": "presence.required"
+         }
+        }
+       },
+       "normalizers": {
+        "tidy": {
+         "version": "1",
+         "steps": [
+          {
+           "op": "text.trim",
+           "profile": "ascii_whitespace_v1"
+          }
+         ]
+        }
+       },
+       "bindings": {
+        "some": {
+         "subject": {
+          "scope": "action_input",
+          "path": [
+           "to"
+          ],
+          "action": "note"
+         },
+         "rule": {
+          "id": "some",
+          "version": "1"
+         },
+         "normalizer": {
+          "id": "tidy",
+          "version": "1"
+         }
+        }
+       }
+      }
+     },
+     "lines": {
+      "rules": {
+       "schema": "selecto.data_rules.v1",
+       "definitions": {
+        "some": {
+         "version": "1",
+         "test": {
+          "op": "presence.required"
+         }
+        }
+       },
+       "normalizers": {
+        "tidy": {
+         "version": "1",
+         "steps": [
+          {
+           "op": "text.trim",
+           "profile": "ascii_whitespace_v1"
+          },
+          {
+           "op": "text.uppercase",
+           "profile": "ascii_v1"
+          }
+         ]
+        }
+       },
+       "bindings": {
+        "some": {
+         "subject": {
+          "scope": "action_input",
+          "path": [
+           "to"
+          ],
+          "action": "note"
+         },
+         "rule": {
+          "id": "some",
+          "version": "1"
+         },
+         "normalizer": {
+          "id": "tidy",
+          "version": "1"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/schemas/lines/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_inside_a_text",
+   "why": "Nothing stands inside a text.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": [
+        "input",
+        "to"
+       ]
+      },
+      "inputs": {
+       "to": {}
+      }
+     }
+    },
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "some": {
+        "version": "1",
+        "test": {
+         "op": "presence.required"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "some": {
+        "subject": {
+         "scope": "action_input",
+         "path": [
+          "to",
+          "word"
+         ],
+         "action": "note"
+        },
+        "rule": {
+         "id": "some",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/rules/bindings/some"
+    }
+   ]
+  },
+  {
+   "id": "rule_of_an_input_of_another_case",
+   "why": "The rule holds in both cases, and one of them has no reason.",
+   "change": {
+    "actions": {
+     "note": {
+      "cases": [
+       {
+        "when": {
+         "how": "a"
+        },
+        "update": {
+         "status": [
+          "input",
+          "to"
+         ]
+        },
+        "inputs": {
+         "to": {}
+        }
+       },
+       {
+        "when": {
+         "how": "b"
+        },
+        "update": {
+         "status": "open"
+        }
+       }
+      ],
+      "inputs": {
+       "how": {
+        "type": "string",
+        "required": true,
+        "rules": [
+         {
+          "equals_field": "to"
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/actions/note/inputs/how/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "rule_unique_by_unknown_field",
+   "why": "An entry of the input has no such field.",
+   "change": {
+    "actions": {
+     "note": {
+      "update": {
+       "status": "open"
+      },
+      "targets": {
+       "max": 1
+      },
+      "inputs": {
+       "parts": {
+        "type": "collection",
+        "item": {
+         "code": {
+          "type": "string"
+         }
+        },
+        "rules": [
+         {
+          "unique_by": [
+           "code"
+          ]
+         },
+         {
+          "unique_by": [
+           "colour"
+          ]
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/actions/note/inputs/parts/rules/1"
+    }
+   ]
+  },
+  {
+   "id": "rule_below_deleted_in_a_when",
+   "why": "The condition of a short rule is about the lines, and they go with the order.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "rules": [
+        {
+         "nonblank": true,
+         "on": [
+          "insert",
+          "delete"
+         ],
+         "when": {
+          "field": "lines",
+          "count": {
+           "min": 1
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/source/columns/status/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "rule_of_a_group",
+   "why": "A rule at an input of a group names an input that is not there.",
+   "change": {
+    "actions": {
+     "note": {
+      "targets": {
+       "max": 4
+      },
+      "update": {
+       "status": "open"
+      },
+      "groups": {
+       "inputs": {
+        "box": {
+         "type": "string",
+         "rules": [
+          {
+           "equals_field": "crate"
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_rules",
+     "pointer": "/actions/note/groups/inputs/box/rules/0"
     }
    ]
   }

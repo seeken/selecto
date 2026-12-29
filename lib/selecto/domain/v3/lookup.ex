@@ -141,7 +141,7 @@ defmodule Selecto.Domain.V3.Lookup do
     all_tenants? = Map.get(v3, "tenants") == "all"
     has_tenant? = Map.has_key?(Check.scopes(d, "source"), "tenant")
 
-    if not all_tenants? and has_tenant? and is_nil(Map.get(caller, "tenant")) do
+    if not all_tenants? and has_tenant? and Map.get(caller, "tenant") in [nil, ""] do
       refuse(403, "missing_tenant_scope", "tenant scope is required")
     else
       :ok

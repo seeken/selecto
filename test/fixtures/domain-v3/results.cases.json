@@ -1,7 +1,7 @@
 {
  "format": "selecto.domain-v3-results",
  "format_version": 1,
- "note": "What a query or a write gives, for the rules of domain-v3.md that no check on load can show. Each case is the domain with its change applied as a JSON merge patch (RFC 7386), and starts from the same rows. caller has the tenant and the site of who asks, who has no capability. rows of a case come to those of the file. queries: query has the members of a request of the Explorer (remote-query-explorer-v1.md), and ordering and view name one of the query_library; rows are those of the answer, in their order, or refused says why there are none. A core that offers no such request passes over the case. features: required_order_by is that member of the features document of the Explorer, for this caller. writes: insert has the values of a new row, update those that change in the row with the key, upsert the values of a row that is recognised by id, and delete is the key of a row. context has the values that the host gives in this write, and database those that a trigger then changes in the row. returning is what the write asks to get back, and answer that part of the written row. A name of an association has the rows below: a list of new ones under insert, the keys of those that go under delete, or a full list under all. after lists the primary keys that are in the named tables at the end, of every tenant. refused says why nothing is written, in a word of this file and not of an answer: cases with the same word MUST get the same answer.",
+ "note": "What a query or a write gives, for the rules of domain-v3.md that no check on load can show. Each case is the domain with its change applied as a JSON merge patch (RFC 7386), and starts from the same rows. caller has the tenant and the site of who asks, who has no capability. A case may have another caller, whose members take the place of those. rows of a case come to those of the file. queries: query has the members of a request of the Explorer (remote-query-explorer-v1.md), and ordering, view and projection name one of the query_library; rows are those of the answer, in their order, or refused says why there are none. A core that offers no such request passes over the case. features: required_order_by is that member of the features document of the Explorer, for this caller. writes: insert has the values of a new row, update those that change in the row with the key, upsert the values of a row that is recognised by id, and delete is the key of a row. context has the values that the host gives in this write, and database those that a trigger then changes in the row. returning is what the write asks to get back, and answer that part of the written row. A name of an association has the rows below: a list of new ones under insert, the keys of those that go under delete, or a full list under all. after lists the primary keys that are in the named tables at the end, of every tenant. refused says why nothing is written, in a word of this file and not of an answer: cases with the same word MUST get the same answer.",
  "domain": {
   "schema_version": 3,
   "name": "people",
@@ -201,15 +201,22 @@
    }
   },
   "writes": {
-   "insert": {},
-   "update": {},
-   "delete": {},
+   "insert": {
+    "returning": "all"
+   },
+   "update": {
+    "returning": "all"
+   },
+   "delete": {
+    "returning": "all"
+   },
    "upsert": {
     "conflict_targets": [
      [
       "id"
      ]
-    ]
+    ],
+    "returning": "all"
    }
   }
  },
@@ -1083,6 +1090,322 @@
     ]
    },
    "refused": "not_read"
+  },
+  {
+   "id": "tenant_empty",
+   "why": "An empty text is no tenant.",
+   "caller": {
+    "tenant": ""
+   },
+   "query": {
+    "select": [
+     "id"
+    ]
+   },
+   "refused": "no_tenant"
+  },
+  {
+   "id": "tenant_null",
+   "why": "And neither is null.",
+   "caller": {
+    "tenant": null
+   },
+   "query": {
+    "select": [
+     "id"
+    ]
+   },
+   "refused": "no_tenant"
+  },
+  {
+   "id": "select_missing",
+   "why": "The domain says nothing that a query shows by itself, and this one names nothing.",
+   "change": {
+    "default_selected": null
+   },
+   "query": {
+    "limit": 2
+   },
+   "refused": "no_field"
+  },
+  {
+   "id": "select_usual_withheld",
+   "why": "The caller did not ask for the rank, so it is left out.",
+   "change": {
+    "capabilities": {
+     "ranks": {
+      "operations": [
+       "select"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "rank": {
+       "capability": "ranks"
+      }
+     }
+    },
+    "default_selected": [
+     "id",
+     "rank"
+    ]
+   },
+   "query": {
+    "limit": 2,
+    "order_by": [
+     {
+      "field": "id",
+      "direction": "asc"
+     }
+    ]
+   },
+   "rows": [
+    [
+     2
+    ],
+    [
+     3
+    ]
+   ]
+  },
+  {
+   "id": "projection_withheld",
+   "why": "The caller asks for all of the projection, and may not see the rank.",
+   "change": {
+    "capabilities": {
+     "ranks": {
+      "operations": [
+       "select"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "rank": {
+       "capability": "ranks"
+      }
+     }
+    },
+    "query_library": {
+     "projections": {
+      "card": {
+       "fields": [
+        "id",
+        "rank"
+       ]
+      }
+     }
+    }
+   },
+   "query": {
+    "projection": "card"
+   },
+   "refused": "not_allowed"
+  },
+  {
+   "id": "projection_order",
+   "why": "First its own fields, then those of card and more, and none twice.",
+   "change": {
+    "query_library": {
+     "projections": {
+      "all": {
+       "fields": [
+        "name"
+       ],
+       "projections": [
+        "more",
+        "card"
+       ]
+      },
+      "card": {
+       "fields": [
+        "id",
+        "name"
+       ]
+      },
+      "more": {
+       "fields": [
+        "rank"
+       ]
+      }
+     }
+    }
+   },
+   "query": {
+    "projection": "all",
+    "limit": 2
+   },
+   "rows": [
+    [
+     "Ben",
+     9,
+     2
+    ],
+    [
+     "Cy",
+     9,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "required_shown_retarget",
+   "why": "A team has people of several ranks, so the rank is left out.",
+   "change": {
+    "required_selected": [
+     "rank"
+    ]
+   },
+   "query": {
+    "retarget": "team",
+    "select": [
+     "team.name"
+    ]
+   },
+   "rows": [
+    [
+     "Blue"
+    ],
+    [
+     "Red"
+    ]
+   ]
+  },
+  {
+   "id": "required_shown_no_group",
+   "why": "Every query shows the name, and a group of a rank has several.",
+   "change": {
+    "required_selected": [
+     "name"
+    ]
+   },
+   "query": {
+    "group_by": [
+     "rank"
+    ],
+    "select": [
+     "rank",
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ]
+   },
+   "refused": "no_group"
+  },
+  {
+   "id": "group_withheld",
+   "why": "A group would show the rank.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "selectable": false
+      }
+     }
+    }
+   },
+   "query": {
+    "group_by": [
+     "rank"
+    ],
+    "select": [
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ]
+   },
+   "refused": "group_not_selectable"
+  },
+  {
+   "id": "order_many_not_shown",
+   "why": "Ben has two notes and one row, which would stand in two places.",
+   "query": {
+    "select": [
+     "id"
+    ],
+    "order_by": [
+     {
+      "field": "notes.id",
+      "direction": "asc"
+     }
+    ]
+   },
+   "refused": "order_many"
+  },
+  {
+   "id": "required_shown_no_right",
+   "why": "Every query shows the rank, and this caller may not see it. So there are no groups.",
+   "change": {
+    "required_selected": [
+     "rank"
+    ],
+    "capabilities": {
+     "ranks": {
+      "operations": [
+       "select"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "rank": {
+       "capability": "ranks"
+      }
+     }
+    }
+   },
+   "query": {
+    "group_by": [
+     "name"
+    ],
+    "select": [
+     "name",
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ]
+   },
+   "refused": "no_group"
+  },
+  {
+   "id": "required_group_no_right",
+   "why": "Every query is about ranks, and this caller may not see them.",
+   "change": {
+    "required_group_by": [
+     "rank"
+    ],
+    "capabilities": {
+     "ranks": {
+      "operations": [
+       "select"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "rank": {
+       "capability": "ranks"
+      }
+     }
+    }
+   },
+   "query": {
+    "group_by": [
+     "name"
+    ],
+    "select": [
+     "name",
+     {
+      "aggregate": "count",
+      "alias": "n"
+     }
+    ]
+   },
+   "refused": "required_group_withheld"
   }
  ],
  "features": [
@@ -4043,6 +4366,676 @@
     "team_id": 1
    },
    "refused": "left_filter"
+  },
+  {
+   "id": "required_left_empty",
+   "why": "Dee has no rank from before, and this write does not touch it.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ],
+       "required": true
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 4
+   },
+   "values": {
+    "name": "Di"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "required_emptied",
+   "why": "The write itself would empty it.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ],
+       "required": true
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": null
+   },
+   "refused": "required"
+  },
+  {
+   "id": "upsert_required_missing",
+   "why": "Ada is there, and an insert would need the rank.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ],
+       "required": true
+      }
+     }
+    }
+   },
+   "upsert": {
+    "id": 1,
+    "name": "Al"
+   },
+   "refused": "required"
+  },
+  {
+   "id": "upsert_only_update",
+   "why": "A new row could not have this rank, so none gets it.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "update"
+       ]
+      }
+     }
+    }
+   },
+   "upsert": {
+    "id": 1,
+    "rank": 3
+   },
+   "refused": "not_writable"
+  },
+  {
+   "id": "reference_again",
+   "why": "Ada is in the blue team from before. A write that names it again names a team that nobody may name now.",
+   "change": {
+    "source": {
+     "columns": {
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": {
+        "schema": "teams",
+        "where": [
+         [
+          "eq",
+          "name",
+          "Red"
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 1
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_left_alone",
+   "why": "This write does not name the team.",
+   "change": {
+    "source": {
+     "columns": {
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": {
+        "schema": "teams",
+        "where": [
+         [
+          "eq",
+          "name",
+          "Red"
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "full_list_new_key",
+   "why": "An insert may set the id of a note, so 19 is a new one.",
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "notes": {
+     "all": [
+      {
+       "id": 11
+      },
+      {
+       "id": 19
+      }
+     ]
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     13,
+     14,
+     15,
+     16,
+     19
+    ]
+   }
+  },
+  {
+   "id": "full_list_unknown_key",
+   "why": "No insert sets the id, so the note 19 has to be there.",
+   "change": {
+    "schemas": {
+     "notes": {
+      "columns": {
+       "id": {
+        "write": null
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "notes": {
+     "all": [
+      {
+       "id": 11
+      },
+      {
+       "id": 19
+      }
+     ]
+    }
+   },
+   "refused": "no_row_below"
+  },
+  {
+   "id": "full_list_sent_back",
+   "why": "void is what it was, and still a value that no update sets.",
+   "change": {
+    "schemas": {
+     "notes": {
+      "columns": {
+       "void": {
+        "write": [
+         "insert"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "notes": {
+     "all": [
+      {
+       "id": 11,
+       "void": false
+      },
+      {
+       "id": 12
+      }
+     ]
+    }
+   },
+   "refused": "not_writable_below"
+  },
+  {
+   "id": "returning_undeclared",
+   "why": "The domain does not say that an update returns anything.",
+   "change": {
+    "writes": {
+     "update": {
+      "returning": null
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "returning": [
+    "name"
+   ],
+   "refused": "not_returned"
+  },
+  {
+   "id": "normalized",
+   "why": "What the write gives is changed first.",
+   "change": {
+    "source": {
+     "columns": {
+      "name": {
+       "normalize": [
+        "trim",
+        "uppercase"
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": " al "
+   },
+   "returning": [
+    "name"
+   ],
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "answer": {
+    "name": "AL"
+   }
+  },
+  {
+   "id": "normalized_not_stored",
+   "why": "The name is not part of this write, so it stays as it is.",
+   "change": {
+    "source": {
+     "columns": {
+      "name": {
+       "normalize": [
+        "trim",
+        "uppercase"
+       ]
+      },
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "rank": 2
+   },
+   "returning": [
+    "name",
+    "rank"
+   ],
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "answer": {
+    "name": "Ada",
+    "rank": 2
+   }
+  },
+  {
+   "id": "rule_of_a_delete",
+   "why": "The rule sees Ada as she was.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "named": {
+        "version": "1",
+        "test": {
+         "op": "value.eq",
+         "value": "Ada"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "named": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "name"
+         ]
+        },
+        "operations": [
+         "delete"
+        ],
+        "rule": {
+         "id": "named",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "id": 1
+   },
+   "after": {
+    "people": [
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "profiles": [
+     8
+    ]
+   }
+  },
+  {
+   "id": "rule_against_a_delete",
+   "why": "Only somebody called Ben may be deleted.",
+   "change": {
+    "source": {
+     "rules": {
+      "schema": "selecto.data_rules.v1",
+      "definitions": {
+       "named": {
+        "version": "1",
+        "test": {
+         "op": "value.eq",
+         "value": "Ben"
+        }
+       }
+      },
+      "normalizers": {},
+      "bindings": {
+       "named": {
+        "subject": {
+         "scope": "candidate",
+         "path": [
+          "name"
+         ]
+        },
+        "operations": [
+         "delete"
+        ],
+        "rule": {
+         "id": "named",
+         "version": "1"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "id": 1
+   },
+   "refused": "rule"
+  },
+  {
+   "id": "absent_in_an_insert",
+   "why": "Nobody gives the name, so it is missing.",
+   "change": {
+    "source": {
+     "columns": {
+      "name": {
+       "rules": [
+        {
+         "absent": true
+        }
+       ]
+      }
+     }
+    }
+   },
+   "insert": {
+    "id": 7
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   }
+  },
+  {
+   "id": "absent_and_null",
+   "why": "null is a value that the caller gives.",
+   "change": {
+    "source": {
+     "columns": {
+      "name": {
+       "rules": [
+        {
+         "absent": true
+        }
+       ]
+      }
+     }
+    }
+   },
+   "insert": {
+    "id": 7,
+    "name": null
+   },
+   "refused": "rule"
+  },
+  {
+   "id": "absent_in_an_update",
+   "why": "In a row that is there no column is missing.",
+   "change": {
+    "source": {
+     "columns": {
+      "name": {
+       "rules": [
+        {
+         "absent": true
+        }
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": null
+   },
+   "refused": "rule"
+  },
+  {
+   "id": "rule_older_row",
+   "why": "Dee has no rank from before, and this update does not give one.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ],
+       "rules": [
+        {
+         "not_null": true
+        }
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 4
+   },
+   "values": {
+    "name": "Di"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "rule_older_row_upsert",
+   "why": "An upsert is held to the rules for inserts too, whatever it changes.",
+   "change": {
+    "source": {
+     "columns": {
+      "rank": {
+       "write": [
+        "insert",
+        "update"
+       ],
+       "rules": [
+        {
+         "not_null": true,
+         "on": [
+          "insert"
+         ]
+        }
+       ]
+      }
+     }
+    }
+   },
+   "upsert": {
+    "id": 4,
+    "name": "Di"
+   },
+   "refused": "rule"
+  },
+  {
+   "id": "step_none",
+   "why": "The value that is there is no step.",
+   "change": {
+    "source": {
+     "columns": {
+      "name": {
+       "transitions": {
+        "Ada": [
+         "Al"
+        ],
+        "Al": []
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "step_not_declared",
+   "why": "No step leads from Ada to Di.",
+   "change": {
+    "source": {
+     "columns": {
+      "name": {
+       "transitions": {
+        "Ada": [
+         "Al"
+        ],
+        "Al": []
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Di"
+   },
+   "refused": "no_step"
   }
  ]
 }

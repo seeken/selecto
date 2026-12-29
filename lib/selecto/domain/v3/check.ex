@@ -9,6 +9,7 @@ defmodule Selecto.Domain.V3.Check do
   alias Selecto.Domain.V3.Decode
   alias Selecto.Domain.V3.Derived
   alias Selecto.Domain.V3.JSONSchema
+  alias Selecto.Domain.V3.Rules
   alias Selecto.Domain.V3.Types
   alias Selecto.Domain.V3.Values
 
@@ -631,7 +632,8 @@ defmodule Selecto.Domain.V3.Check do
   # ------------------------------------------------------------------ State & Table Indexing
 
   @doc false
-  def new_state(document), do: %{raw: document, findings: [], tables: %{}, further: %{}}
+  def new_state(document),
+    do: %{raw: document, findings: [], tables: %{}, further: %{}, normalized: %{}}
 
   @doc false
   def add(d, code, pointer, message) do
@@ -653,7 +655,7 @@ defmodule Selecto.Domain.V3.Check do
 
   @doc false
   def read(d) do
-    d = %{d | tables: %{}, further: %{}}
+    d = %{d | tables: %{}, further: %{}, normalized: %{}}
     d = enter(d, "source", to_map_or_nil(Map.get(d.raw, "source")))
 
     d =
@@ -868,6 +870,52 @@ defmodule Selecto.Domain.V3.Check do
     |> Derived.limits_on_themselves()
     |> check_references()
     |> Values.fixed_values()
+    |> check_doubles()
+  end
+
+  defp check_doubles(d) do
+    d.raw
+    |> sorted_keys()
+    |> Enum.reduce(d, fn key, acc ->
+      if key == "annotations" do
+        acc
+      else
+        doubles(acc, Map.get(acc.raw, key), "/" <> Decode.escape_pointer(key))
+      end
+    end)
+  end
+
+  defp doubles(d, value, at) when is_map(value) and not is_struct(value) do
+    value
+    |> sorted_keys()
+    |> Enum.reduce(d, fn key, acc ->
+      doubles(acc, Map.get(value, key), at <> "/" <> Decode.escape_pointer(key))
+    end)
+  end
+
+  defp doubles(d, value, at) when is_list(value) do
+    value
+    |> Enum.with_index()
+    |> Enum.reduce(d, fn {one, i}, acc ->
+      doubles(acc, one, "#{at}/#{i}")
+    end)
+  end
+
+  defp doubles(d, value, at) do
+    if Decode.json_number?(value) and not Decode.exact_double?(value) do
+      if Enum.any?(d.findings, fn one -> one.pointer == at end) do
+        d
+      else
+        add(
+          d,
+          "invalid_domain",
+          at,
+          "#{Decode.number_raw(value)} is not exactly a double, and the fingerprint would hold another number; write it as a text"
+        )
+      end
+    else
+      d
+    end
   end
 
   # ------------------------------------------------------------------ Whose rows
@@ -1237,7 +1285,7 @@ defmodule Selecto.Domain.V3.Check do
         end)
       end)
 
-    d = check_rules(d, to_map_or_nil(Map.get(table, "rules")), at <> "/rules")
+    d = Rules.check_table_rules(d, id)
 
     label = text(Map.get(table, "label_field"))
 
@@ -1451,6 +1499,15 @@ defmodule Selecto.Domain.V3.Check do
     |> Enum.reduce(d, fn name, acc ->
       col = to_map(Map.get(cols, name))
 
+      acc =
+        Types.suited(
+          acc,
+          Map.get(col, "comparators"),
+          Types.kind_of(col),
+          name,
+          at <> name <> "/comparators"
+        )
+
       link_id_field = text(Map.get(to_map(Map.get(col, "link")), "id_field"))
 
       acc =
@@ -1516,10 +1573,11 @@ defmodule Selecto.Domain.V3.Check do
         end
 
       writers = str_list(Map.get(col, "write")) ++ host_writes(col)
+      changes? = "update" in writers or "fill" in writers
 
       acc =
         cond do
-          name in pk and ("update" in writers or "fill" in writers) ->
+          name in pk and changes? ->
             add(
               acc,
               "key_column_written",
@@ -1533,6 +1591,14 @@ defmodule Selecto.Domain.V3.Check do
               "key_column_written",
               at <> name,
               "a row gets #{name} from the row that owns it"
+            )
+
+          changes? and owner_key_elsewhere?(acc, id, name) ->
+            add(
+              acc,
+              "key_column_written",
+              at <> name,
+              "another entry for this table says that #{name} shows which row owns a row, and that never changes"
             )
 
           true ->
@@ -1949,6 +2015,16 @@ defmodule Selecto.Domain.V3.Check do
           column in map_values(to_map(Map.get(a, "on")))
       end)
     end)
+  end
+
+  defp owner_key_elsewhere?(d, id, column) do
+    table = text(Map.get(Map.get(d.tables, id, %{}), "source_table"))
+
+    table != "" and
+      Enum.any?(ids(d), fn other ->
+        name = text(Map.get(Map.get(d.tables, other, %{}), "source_table"))
+        other != id and name != "" and same_table?(table, name) and owner_key?(d, other, column)
+      end)
   end
 
   defp never_filled?(d, id, name, column) do
@@ -2863,17 +2939,61 @@ defmodule Selecto.Domain.V3.Check do
               end
             end)
 
-          imports
-          |> Map.get("key_sets")
-          |> to_list()
-          |> Enum.with_index()
-          |> Enum.reduce(d, fn {set, i}, acc ->
-            check_sought(
-              acc,
-              "source",
-              str_list(Map.get(to_map(set), "fields")),
-              "/imports/key_sets/#{i}/fields"
-            )
+          d =
+            imports
+            |> Map.get("key_sets")
+            |> to_list()
+            |> Enum.with_index()
+            |> Enum.reduce(d, fn {set, i}, acc ->
+              at = "/imports/key_sets/#{i}/fields"
+              key_fields = str_list(Map.get(to_map(set), "fields"))
+              acc = check_sought(acc, "source", key_fields, at)
+
+              key_fields
+              |> Enum.with_index()
+              |> Enum.reduce(acc, fn {field, j}, a ->
+                if not stored?(a, "source", field) do
+                  add(
+                    a,
+                    "write_field_not_found",
+                    "#{at}/#{j}",
+                    "the starting table has no stored column #{field}"
+                  )
+                else
+                  a
+                end
+              end)
+            end)
+
+          imp_actions = to_map(Map.get(imports, "actions"))
+          declared_actions = to_map(Map.get(d.raw, "actions"))
+
+          imp_actions
+          |> sorted_keys()
+          |> Enum.reduce(d, fn name, acc ->
+            at = "/imports/actions/" <> Decode.escape_pointer(name)
+
+            if Map.get(declared_actions, name) == nil do
+              add(acc, "import_not_writable", at, "there is no action #{name}")
+            else
+              {inputs, _goes} = Rules.inputs_of(acc, name)
+              imp_inputs = to_map(Map.get(to_map(Map.get(imp_actions, name)), "inputs"))
+
+              imp_inputs
+              |> sorted_keys()
+              |> Enum.reduce(acc, fn input, a ->
+                if Map.get(inputs, input) == nil do
+                  add(
+                    a,
+                    "action_input_not_found",
+                    at <> "/inputs/" <> Decode.escape_pointer(input),
+                    "the action #{name} has no input #{input}"
+                  )
+                else
+                  a
+                end
+              end)
+            end
           end)
         end
     end
@@ -2889,15 +3009,6 @@ defmodule Selecto.Domain.V3.Check do
       )
     else
       d
-    end
-  end
-
-  defp check_rules(d, nil, _at), do: d
-
-  defp check_rules(d, rules, at) do
-    case validate_data_rules_contract(rules) do
-      :ok -> d
-      {:error, msg} -> add(d, "invalid_rules", at, msg)
     end
   end
 
@@ -3036,6 +3147,26 @@ defmodule Selecto.Domain.V3.Check do
     d = check_selected(d, Map.get(d.raw, "required_selected"), "/required_selected", "select")
     d = check_selected(d, Map.get(d.raw, "required_group_by"), "/required_group_by", "group")
 
+    d =
+      d.raw
+      |> Map.get("required_group_by")
+      |> to_list()
+      |> Enum.with_index()
+      |> Enum.reduce(d, fn {field, i}, acc ->
+        col = resolve(acc, "source", text(field))
+
+        if col != nil and Map.get(col, "selectable") == false and not unread?(col) do
+          add(
+            acc,
+            "field_not_selectable",
+            "/required_group_by/#{i}",
+            "a group shows its value, and #{field} is not selectable"
+          )
+        else
+          acc
+        end
+      end)
+
     page = to_map(Map.get(d.raw, "pagination"))
 
     d =
@@ -3080,11 +3211,20 @@ defmodule Selecto.Domain.V3.Check do
           allowed != [] and
             Enum.any?(str_list(Map.get(entry, "comparators")), fn one -> one not in allowed end)
 
-        if wider? or Map.get(col, "filterable") == false do
-          add(acc, "filter_widens_column", at, "the column allows less than this entry offers")
-        else
-          acc
-        end
+        acc =
+          if wider? or Map.get(col, "filterable") == false do
+            add(acc, "filter_widens_column", at, "the column allows less than this entry offers")
+          else
+            acc
+          end
+
+        Types.suited(
+          acc,
+          Map.get(entry, "comparators"),
+          Types.kind_of(col),
+          field,
+          at <> "/comparators"
+        )
       end)
 
     d = check_imports(d)
@@ -3880,6 +4020,39 @@ defmodule Selecto.Domain.V3.Check do
         {d, goes, existing?} =
           Enum.reduce(commands, {d, %{}, init_existing}, fn one, {acc, acc_goes, acc_existing} ->
             {acc, own} = check_command(acc, one)
+
+            operation =
+              case word do
+                "host" ->
+                  {host, _} = cmd_part(one, "host")
+                  text(Map.get(to_map(host), "counts_as"))
+
+                "events" ->
+                  ""
+
+                other ->
+                  other
+              end
+
+            acc =
+              acc
+              |> Rules.input_rules(
+                id,
+                to_map(Map.get(action, "inputs")),
+                one.inputs,
+                own,
+                operation,
+                at <> "/inputs"
+              )
+              |> Rules.input_rules(
+                id,
+                to_map(Map.get(one.one || %{}, "inputs")),
+                one.inputs,
+                own,
+                operation,
+                one.place <> "/inputs"
+              )
+
             case_inputs = to_map(Map.get(one.one || %{}, "inputs"))
 
             acc_goes =
@@ -3928,7 +4101,27 @@ defmodule Selecto.Domain.V3.Check do
 
         d = check_offers(d, to_map(Map.get(action, "form")), at <> "/form")
 
-        groups_inputs = to_map(Map.get(to_map(Map.get(action, "groups")), "inputs"))
+        groups_raw = Map.get(to_map(Map.get(action, "groups")), "inputs")
+        groups_inputs = to_map(groups_raw)
+
+        d =
+          if is_plain_map?(groups_raw) do
+            first_cmd = hd(commands)
+            all_in = Map.merge(to_map(first_cmd.inputs), groups_inputs)
+            {host_part, _} = cmd_part(first_cmd, "host")
+
+            Rules.input_rules(
+              d,
+              "",
+              groups_inputs,
+              all_in,
+              goes,
+              text(Map.get(to_map(host_part), "counts_as")),
+              at <> "/groups/inputs"
+            )
+          else
+            d
+          end
 
         d =
           groups_inputs
@@ -4301,7 +4494,8 @@ defmodule Selecto.Domain.V3.Check do
                 c.word == "update" and name in pk ->
                   add(acc, "primary_key_written", ptr, "a primary key never changes")
 
-                c.word == "update" and owner_key?(acc, "source", name) ->
+                c.word == "update" and
+                    (owner_key?(acc, "source", name) or owner_key_elsewhere?(acc, "source", name)) ->
                   add(
                     acc,
                     "scope_column_written",
@@ -4741,7 +4935,15 @@ defmodule Selecto.Domain.V3.Check do
             acc =
               check_filter_values(acc, filter, ptr, to_map(Map.get(segment, "parameters")), false)
 
-            check_probes(acc, "", filter, ptr)
+            acc = check_probes(acc, "", filter, ptr)
+
+            Types.parameter_types(
+              acc,
+              "source",
+              filter,
+              ptr,
+              to_map(Map.get(segment, "parameters"))
+            )
           end)
 
         uses =
@@ -5079,7 +5281,8 @@ defmodule Selecto.Domain.V3.Check do
 
   # ------------------------------------------------------------------ Data Rules Contract Validation
 
-  defp validate_data_rules_contract(val) when is_map(val) do
+  @doc false
+  def validate_data_rules_contract(val) when is_map(val) do
     cond do
       not only_keys?(val, ~w(schema definitions normalizers bindings)) or
           text(Map.get(val, "schema")) != "selecto.data_rules.v1" ->
@@ -5106,7 +5309,7 @@ defmodule Selecto.Domain.V3.Check do
     end
   end
 
-  defp validate_data_rules_contract(_), do: {:error, "data-rules contract envelope is invalid"}
+  def validate_data_rules_contract(_), do: {:error, "data-rules contract envelope is invalid"}
 
   defp validate_rule_defs(defs) do
     defs

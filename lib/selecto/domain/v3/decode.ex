@@ -300,22 +300,12 @@ defmodule Selecto.Domain.V3.Decode do
   defp factor_out(n, _p, count), do: {count, n}
 
   defp decode_float_raw(raw) do
-    rat = exact_rat(raw)
-
     case Float.parse(raw) do
       {f, ""} ->
-        cond do
-          is_nil(rat) ->
-            %JsonNumber{raw: raw}
-
-          f == 0.0 and rat != {0, 1} ->
-            %JsonNumber{raw: raw}
-
-          trunc(f) == f and elem(rat, 1) != 1 ->
-            %JsonNumber{raw: raw}
-
-          true ->
-            f
+        if exact_double_raw?(raw, f) do
+          f
+        else
+          %JsonNumber{raw: raw}
         end
 
       _ ->
@@ -323,6 +313,78 @@ defmodule Selecto.Domain.V3.Decode do
     end
   rescue
     _ -> %JsonNumber{raw: raw}
+  end
+
+  @doc """
+  Reports whether a decoded JSON number is represented identically by its
+  IEEE-754 double shortest decimal form (RFC 8785). Mirrors `doubles` in
+  `selecto-protocol/internal/domainv3/check.go`.
+  """
+  @spec exact_double?(term()) :: boolean()
+  def exact_double?(0), do: true
+
+  def exact_double?(v) when is_integer(v) do
+    try do
+      double = :erlang.float(v)
+      again = exact_rat(:erlang.float_to_binary(double, [:short]))
+      again != nil and {v, 1} == again
+    rescue
+      ArgumentError -> false
+    end
+  end
+
+  def exact_double?(v) when is_float(v), do: true
+
+  def exact_double?(%JsonNumber{raw: raw}) do
+    case Float.parse(raw) do
+      {double, ""} -> exact_double_raw?(raw, double)
+      _ -> false
+    end
+  rescue
+    _ -> false
+  end
+
+  def exact_double?(_), do: false
+
+  defp exact_double_raw?(raw, double) do
+    digits = raw |> String.downcase() |> String.split("e", parts: 2) |> hd()
+
+    cond do
+      double == 0.0 and not Regex.match?(~r/[1-9]/, digits) ->
+        true
+
+      double == 0.0 ->
+        false
+
+      true ->
+        written = exact_rat_for_double(raw)
+        again = exact_rat(:erlang.float_to_binary(double, [:short]))
+        written != nil and again != nil and written == again
+    end
+  end
+
+  defp exact_rat_for_double(word) when is_binary(word) do
+    case exact_rat(word) do
+      nil ->
+        # Allow a valid IEEE-754 double with a >3-digit exponent that cancels out
+        # leading/trailing digits (e.g. 0.000...1e1000).
+        if byte_size(word) <= 4096 do
+          case Regex.run(@number_parts_re, word) do
+            [_, sign, whole, frac, exp_str] ->
+              exp = String.to_integer(exp_str)
+              total_exp = exp - byte_size(frac)
+              if abs(total_exp) <= 4500, do: build_rat(sign, whole, frac, exp_str), else: nil
+
+            _ ->
+              nil
+          end
+        else
+          nil
+        end
+
+      rat ->
+        rat
+    end
   end
 
   @doc "JSON value equality (treats mathematically equal numbers as equal, e.g. `1` and `1.0`)."
@@ -381,11 +443,16 @@ defmodule Selecto.Domain.V3.Decode do
   defp encode_jcs(false), do: "false"
 
   defp encode_jcs(v) when is_integer(v) do
-    if abs(v) > @max_safe_jcs_int do
-      raise ArgumentError, "integer #{v} is outside RFC 8785 safe range"
-    end
+    cond do
+      abs(v) <= @max_safe_jcs_int ->
+        Integer.to_string(v)
 
-    Integer.to_string(v)
+      exact_double?(v) ->
+        jcs_float(:erlang.float(v))
+
+      true ->
+        raise ArgumentError, "integer #{v} is outside RFC 8785 safe range"
+    end
   end
 
   defp encode_jcs(v) when is_float(v), do: jcs_float(v)

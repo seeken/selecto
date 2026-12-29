@@ -152,11 +152,22 @@ defmodule Selecto.DomainV3ConformanceTest do
                Enum.map(result["errors"], &Map.take(&1, ["code", "pointer"]))
     end
 
-    test "preserves exact number distinctions for integer/decimal checks" do
+    test "preserves exact number distinctions for integer/decimal and IEEE-754 double checks" do
       for word <- ["1.00000000000000000001", "1e-9999999", "1e9999999", "9007199254740993"] do
         {:ok, num} = Decode.decode_any(word)
         assert {:error, _} = Values.written("integer", num), "#{word} should not pass as integer"
+        refute Decode.exact_double?(num), "#{word} should not be an exact double"
       end
+
+      for word <- ["0.1", "1.5", "0e9999999", "9007199254740992", "9007199254740994"] do
+        {:ok, num} = Decode.decode_any(word)
+        assert Decode.exact_double?(num), "#{word} should be an exact double"
+      end
+
+      assert {:ok, non_double_float} = Decode.decode_any("0.10000000000000001")
+      refute Decode.exact_double?(non_double_float)
+
+      assert :extension_not_installed in Selecto.Error.Codes.all()
 
       assert Values.plainly("1e-2") == "0.01"
       assert Values.plainly("1.5E3") == "1500"

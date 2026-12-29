@@ -1799,9 +1799,6 @@
           "description": "The capability that a caller needs to see it.",
           "$ref": "#/$defs/key"
         },
-        "capability_target": {
-          "$ref": "#/$defs/text"
-        },
         "link": {
           "type": "object",
           "additionalProperties": false,

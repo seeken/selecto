@@ -366,6 +366,121 @@ defmodule Selecto.Domain.V3.Types do
 
   def fits(d, _id, _this, _filter, _at), do: d
 
+  @doc "Checks that each comparator in `comparators` suits the type `kind` of its column."
+  @spec suited(map(), term(), String.t(), String.t(), String.t()) :: map()
+  def suited(d, comparators, kind, path, at) do
+    comparators
+    |> Selecto.Domain.V3.Check.str_list()
+    |> Enum.with_index()
+    |> Enum.reduce(d, fn {word, i}, acc ->
+      if kind == "" or word in ["is_null", "not_null"] do
+        acc
+      else
+        ptr = "#{at}/#{i}"
+
+        case suits(word, kind) do
+          {what, false} when kind == "unknown" or what == "" ->
+            unordered(acc, kind, path, ptr)
+
+          {what, false} ->
+            Selecto.Domain.V3.Check.add(
+              acc,
+              "value_type_mismatch",
+              ptr,
+              "#{word} takes #{what}, and #{path} is of type #{kind}"
+            )
+
+          _ ->
+            acc
+        end
+      end
+    end)
+  end
+
+  @doc """
+  Checks that each `["param", name]` in `filter` has a type compatible with the
+  column beside it (or array/period/JSON as appropriate).
+  """
+  @spec parameter_types(map(), String.t(), term(), String.t(), map()) :: map()
+  def parameter_types(d, id, filter, at, parameters)
+      when is_list(filter) and length(filter) >= 2 do
+    word = text(Enum.at(filter, 0))
+
+    case word do
+      w when w in ["and", "or"] ->
+        filter
+        |> Enum.at(1)
+        |> to_list()
+        |> Enum.reduce(d, fn child, acc -> parameter_types(acc, id, child, at, parameters) end)
+
+      "not" ->
+        parameter_types(d, id, Enum.at(filter, 1), at, parameters)
+
+      "exists" ->
+        to = Selecto.Domain.V3.Check.reach(d, id, text(Enum.at(filter, 1)))
+
+        if to != "" and length(filter) == 3 do
+          parameter_types(d, to, Enum.at(filter, 2), at, parameters)
+        else
+          d
+        end
+
+      _ ->
+        column = Selecto.Domain.V3.Check.resolve(d, id, text(Enum.at(filter, 1))) || %{}
+        kind = text(Map.get(column, "type"))
+
+        case suits(word, kind_of(column)) do
+          {_what, false} ->
+            d
+
+          _ ->
+            {kind, whole?} =
+              case word do
+                w when w in ["in", "not_in"] ->
+                  {_, w?} = Selecto.Domain.V3.Check.handed(Enum.at(filter, 2))
+                  {kind, w?}
+
+                w when w in ["array_contains", "array_contained", "array_overlap"] ->
+                  {_, w?} = Selecto.Domain.V3.Check.handed(Enum.at(filter, 2))
+                  {text(Map.get(column, "items")), w?}
+
+                w when w in ["on", "date_shortcut"] ->
+                  {"string", false}
+
+                _ ->
+                  {kind, false}
+              end
+
+            Selecto.Domain.V3.Check.walk_filter(
+              filter,
+              d,
+              fn acc, _ -> acc end,
+              fn acc, source, name ->
+                given = text(Map.get(to_map(Map.get(parameters, name)), "type"))
+
+                if source != "param" or given == "" or (whole? and given == "array") do
+                  acc
+                else
+                  if not stands_for?(given, kind) and not stands_for?(kind, given) do
+                    Selecto.Domain.V3.Check.add(
+                      acc,
+                      "value_type_mismatch",
+                      at,
+                      "the parameter #{name} is of type #{given}, and stands for #{kind}"
+                    )
+                  else
+                    acc
+                  end
+                end
+              end,
+              fn acc, _, _ -> acc end
+            )
+        end
+    end
+  end
+
+  def parameter_types(d, _id, _filter, _at, _parameters), do: d
+
   defp denies(d, id, filter, at) do
     {d, _found} =
       Selecto.Domain.V3.Check.walk_filter(

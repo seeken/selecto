@@ -76,14 +76,199 @@ defmodule Selecto.Domain.V3.Query do
     caller = build_caller(opts)
     context = Keyword.get(opts, :context, %{})
 
-    case check_readable(d, "source", ask) do
-      :ok ->
-        run_query_sql(adapter, connection, d, v3, caller, context, ask)
-
-      {:error, _} = err ->
-        err
+    with :ok <- check_readable(d, "source", ask),
+         {:ok, ask} <- prepare_and_validate_ask(d, v3, caller, ask) do
+      run_query_sql(adapter, connection, d, v3, caller, context, ask)
     end
   end
+
+  defp prepare_and_validate_ask(d, v3, caller, ask) do
+    all_tenants? = Map.get(v3, "tenants") == "all"
+    src_scopes = Check.scopes(d, "source")
+
+    missing_scope? =
+      not all_tenants? and
+        Enum.any?(src_scopes, fn {sc, _col} ->
+          SQL.scope_val(caller, sc) in [nil, ""]
+        end)
+
+    if missing_scope? do
+      {:error, %{code: "no_tenant", message: "tenant or scope is required"}}
+    else
+      caps = Check.str_list(Map.get(caller, "capabilities"))
+
+      lacks? = fn field ->
+        col = Check.resolve(d, "source", field)
+        cap = if is_map(col), do: Map.get(col, "capability"), else: nil
+        cap != nil and cap not in caps
+      end
+
+      with {:ok, ask} <- resolve_ask_select(d, v3, ask, lacks?),
+           :ok <- check_ask_groups_and_orders(d, v3, ask, lacks?) do
+        {:ok, ask}
+      end
+    end
+  end
+
+  defp resolve_ask_select(d, v3, ask, lacks?) do
+    proj_name =
+      case text(Map.get(ask, "projection")) do
+        "" ->
+          if Map.get(ask, "select") == nil do
+            vname = text(Map.get(ask, "view"))
+
+            v3
+            |> Map.get("query_library")
+            |> to_map()
+            |> Map.get("views")
+            |> to_map()
+            |> Map.get(vname)
+            |> to_map()
+            |> Map.get("projection")
+            |> text()
+          else
+            ""
+          end
+
+        name ->
+          name
+      end
+
+    cond do
+      proj_name != "" ->
+        sel = projected_fields(v3, proj_name)
+
+        with :ok <- check_readable(d, "source", sel) do
+          if Enum.any?(sel, fn entry ->
+               f = extract_select_field(entry)
+               f != "" and lacks?.(f)
+             end) do
+            {:error, %{code: "not_allowed", message: "caller lacks required capability"}}
+          else
+            {:ok, Map.put(ask, "select", sel)}
+          end
+        end
+
+      Map.get(ask, "select") == nil ->
+        case Map.get(v3, "default_selected") do
+          nil ->
+            {:error, %{code: "no_field", message: "query names no fields"}}
+
+          defaults ->
+            shown =
+              defaults
+              |> to_list()
+              |> Enum.reject(fn entry ->
+                f = extract_select_field(entry)
+                f != "" and lacks?.(f)
+              end)
+
+            {:ok, Map.put(ask, "select", shown)}
+        end
+
+      true ->
+        selects = to_list(Map.get(ask, "select"))
+
+        if Enum.any?(selects, fn entry ->
+             f = extract_select_field(entry)
+             f != "" and lacks?.(f)
+           end) do
+          {:error, %{code: "not_allowed", message: "caller lacks required capability"}}
+        else
+          {:ok, ask}
+        end
+    end
+  end
+
+  defp check_ask_groups_and_orders(d, v3, ask, lacks?) do
+    groups = Check.str_list(Map.get(ask, "group_by"))
+    target = text(Map.get(ask, "retarget"))
+    selects = to_list(Map.get(ask, "select"))
+
+    active_req_groups =
+      v3
+      |> Map.get("required_group_by")
+      |> Check.str_list()
+      |> Enum.filter(fn f -> target == "" or String.starts_with?(f, target <> ".") end)
+
+    active_req_selected =
+      v3
+      |> Map.get("required_selected")
+      |> Check.str_list()
+      |> Enum.filter(fn f -> target == "" or String.starts_with?(f, target <> ".") end)
+
+    active_req_order_fields =
+      v3
+      |> Map.get("required_order_by")
+      |> to_list()
+      |> Enum.map(fn entry -> entry |> Check.str_list() |> Enum.at(0, "") end)
+      |> Enum.filter(fn f ->
+        f != "" and (target == "" or String.starts_with?(f, target <> "."))
+      end)
+
+    order_fields =
+      (ask |> Map.get("order_by") |> to_list() |> Enum.map(&text(Map.get(to_map(&1), "field")))) ++
+        active_req_order_fields
+
+    cond do
+      Enum.any?(groups, fn field ->
+        Map.get(Check.resolve(d, "source", field) || %{}, "selectable") == false
+      end) ->
+        {:error, %{code: "group_not_selectable", message: "cannot group by non-selectable field"}}
+
+      Enum.any?(groups, lacks?) ->
+        {:error, %{code: "not_allowed", message: "caller lacks required capability"}}
+
+      Enum.any?(active_req_groups, lacks?) ->
+        {:error,
+         %{code: "required_group_withheld", message: "caller lacks capability for required group"}}
+
+      groups != [] and Enum.any?(active_req_selected, fn f -> f not in groups end) ->
+        {:error, %{code: "no_group", message: "grouped query must group by required_selected"}}
+
+      groups == [] and
+          Enum.any?(order_fields, fn field ->
+            Check.many?(d, "source", field) and
+                not Enum.any?(selects, fn sel ->
+                  sf = extract_select_field(sel)
+                  sf != "" and Check.way_to(sf) == Check.way_to(field)
+                end)
+          end) ->
+        {:error,
+         %{code: "order_many", message: "cannot order by many association without selecting it"}}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp projected_fields(v3, name) do
+    do_projected_fields(v3, name) |> Enum.uniq()
+  end
+
+  defp do_projected_fields(v3, name) do
+    projs =
+      v3
+      |> Map.get("query_library")
+      |> to_map()
+      |> Map.get("projections")
+      |> to_map()
+
+    proj = to_map(Map.get(projs, name))
+    own = to_list(Map.get(proj, "fields"))
+
+    included =
+      proj
+      |> Map.get("projections")
+      |> Check.str_list()
+      |> Enum.flat_map(&do_projected_fields(v3, &1))
+
+    own ++ included
+  end
+
+  defp extract_select_field(entry) when is_binary(entry), do: entry
+  defp extract_select_field(%{"field" => f}) when is_binary(f), do: f
+  defp extract_select_field(_), do: ""
 
   @doc "Verifies that no field path anywhere in `value` names a `hidden` or `write_only` column or hidden association."
   @spec check_readable(map(), String.t(), term()) :: :ok | {:error, query_error()}

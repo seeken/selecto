@@ -158,9 +158,15 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
     Enum.map(rows, fn [id] -> id end)
   end
 
-  defp caller_opts do
-    scopes = Map.drop(@caller, ["tenant"])
-    [tenant: @caller["tenant"], scopes: scopes]
+  defp caller_opts(entry \\ %{}) do
+    merged = Map.merge(@caller, Map.get(entry, "caller") || %{})
+    scopes = Map.drop(merged, ["tenant", "capabilities"])
+
+    [
+      tenant: Map.get(merged, "tenant"),
+      scopes: scopes,
+      capabilities: Map.get(merged, "capabilities", [])
+    ]
   end
 
   describe "results.cases.json queries" do
@@ -173,7 +179,7 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
         {db, selecto} = setup_case_db(v3_doc, nil, nil)
 
         try do
-          result = Query.execute(selecto, @entry["query"], caller_opts())
+          result = Query.execute(selecto, @entry["query"], caller_opts(@entry))
 
           if @entry["refused"] != nil do
             assert {:error, err} = result,
@@ -217,7 +223,7 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
         {db, selecto} = setup_case_db(v3_doc, @entry["rows"], @entry["database"])
 
         try do
-          result = Write.execute(selecto, @entry, caller_opts())
+          result = Write.execute(selecto, @entry, caller_opts(@entry))
 
           if @entry["refused"] != nil do
             assert {:error, err} = result,
@@ -260,7 +266,7 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
             {db, selecto} = setup_case_db(v3_doc, entry["rows"], entry["database"])
 
             try do
-              {:error, err} = Write.execute(selecto, entry, caller_opts())
+              {:error, err} = Write.execute(selecto, entry, caller_opts(entry))
               err
             after
               Exqlite.Sqlite3.close(db)
@@ -569,6 +575,82 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
                    %{"update" => %{"id" => 203}, "values" => %{"boss_id" => 32}},
                    caller_opts()
                  )
+      after
+        Exqlite.Sqlite3.close(db)
+      end
+    end
+
+    test "decimal equals_field and compare_field rules compare numerically" do
+      v3_doc =
+        Decode.merge_patch(@base_domain, %{
+          "source" => %{
+            "columns" => %{
+              "price" => %{
+                "type" => "decimal",
+                "write" => ["insert", "update"],
+                "rules" => [
+                  %{"equals_field" => "list_price"},
+                  %{"compare_field" => %{"field" => "cost", "op" => "gt"}}
+                ]
+              },
+              "list_price" => %{"type" => "decimal", "write" => ["insert", "update"]},
+              "cost" => %{"type" => "decimal", "write" => ["insert", "update"]}
+            }
+          }
+        })
+
+      assert Check.check(v3_doc) == []
+
+      {db, selecto} = setup_case_db(v3_doc, nil, nil)
+
+      try do
+        # "10.5" == "10.50" numerically and "10.5" > "2.0" numerically (not lexicographically!)
+        assert {:ok, _} =
+                 Write.execute(
+                   selecto,
+                   %{
+                     "insert" => %{
+                       "id" => 70,
+                       "name" => "Dec",
+                       "price" => "10.5",
+                       "list_price" => "10.50",
+                       "cost" => "2.0"
+                     }
+                   },
+                   caller_opts()
+                 )
+
+        assert {:error, %{code: "rule"}} =
+                 Write.execute(
+                   selecto,
+                   %{
+                     "insert" => %{
+                       "id" => 71,
+                       "name" => "BadDec",
+                       "price" => "1.5",
+                       "list_price" => "1.50",
+                       "cost" => "2.0"
+                     }
+                   },
+                   caller_opts()
+                 )
+      after
+        Exqlite.Sqlite3.close(db)
+      end
+    end
+
+    test "required_order_by along many association refuses query that does not select from it" do
+      v3_doc =
+        Decode.merge_patch(@base_domain, %{
+          "required_order_by" => [["notes.id", "asc"]]
+        })
+
+      assert Check.check(v3_doc) == []
+      {db, selecto} = setup_case_db(v3_doc, nil, nil)
+
+      try do
+        assert {:error, %{code: "order_many"}} =
+                 Query.execute(selecto, %{"select" => ["id"]}, caller_opts())
       after
         Exqlite.Sqlite3.close(db)
       end

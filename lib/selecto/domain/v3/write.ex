@@ -20,9 +20,11 @@ defmodule Selecto.Domain.V3.Write do
   """
 
   alias Selecto.Domain.V3.Check
+  alias Selecto.Domain.V3.Decode
   alias Selecto.Domain.V3.Derived
   alias Selecto.Domain.V3.Query
   alias Selecto.Domain.V3.SQL
+  alias Selecto.Domain.V3.Values
 
   @type write_error :: %{code: String.t(), message: String.t()}
 
@@ -54,30 +56,91 @@ defmodule Selecto.Domain.V3.Write do
     caller = build_caller(opts)
     host_context = Map.merge(Keyword.get(opts, :context, %{}), to_map(Map.get(spec, "context")))
     returning = Map.get(spec, "returning")
+    operation = detect_operation(spec)
 
-    with :ok <- check_returning(d, returning) do
+    with :ok <- check_caller_scopes(d, v3, caller),
+         :ok <- check_returning(d, v3, operation, returning) do
       in_transaction(adapter, connection, fn ->
-        do_execute(adapter, connection, d, v3, caller, host_context, spec, returning)
+        do_execute(adapter, connection, d, v3, caller, host_context, spec, operation, returning)
       end)
     end
   end
 
-  defp check_returning(_d, nil), do: :ok
-  defp check_returning(_d, "all"), do: :ok
-
-  defp check_returning(d, returning) when is_list(returning) do
-    Query.check_readable(d, "source", returning)
+  defp detect_operation(spec) do
+    cond do
+      Map.get(spec, "insert") != nil -> "insert"
+      Map.get(spec, "upsert") != nil -> "upsert"
+      Map.get(spec, "delete") != nil -> "delete"
+      true -> "update"
+    end
   end
 
-  defp check_returning(_d, _), do: :ok
+  defp check_caller_scopes(d, v3, caller) do
+    all_tenants? = Map.get(v3, "tenants") == "all"
+    src_scopes = Check.scopes(d, "source")
 
-  defp do_execute(adapter, conn, d, v3, caller, host_context, spec, returning) do
-    {op, key_map, values, again?} = classify_write(adapter, conn, d, caller, spec)
+    missing? =
+      not all_tenants? and
+        Enum.any?(src_scopes, fn {sc, _col} ->
+          SQL.scope_val(caller, sc) in [nil, ""]
+        end)
+
+    if missing? do
+      refuse("no_tenant", :missing_tenant_scope, "tenant or scope is required")
+    else
+      :ok
+    end
+  end
+
+  defp check_returning(_d, _v3, _operation, nil), do: :ok
+
+  defp check_returning(d, v3, operation, returning) do
+    read_check =
+      if is_list(returning) do
+        Query.check_readable(d, "source", returning)
+      else
+        :ok
+      end
+
+    with :ok <- read_check do
+      declared =
+        v3
+        |> Map.get("writes")
+        |> to_map()
+        |> Map.get(operation)
+        |> to_map()
+        |> Map.get("returning")
+
+      cond do
+        declared == nil ->
+          refuse(
+            "not_returned",
+            :returning_not_declared,
+            "returning is not declared for this write"
+          )
+
+        is_list(declared) and is_list(returning) and
+            Enum.any?(returning, fn f -> f not in declared end) ->
+          refuse(
+            "not_returned",
+            :returning_not_declared,
+            "returning is not declared for this write"
+          )
+
+        true ->
+          :ok
+      end
+    end
+  end
+
+  defp do_execute(adapter, conn, d, v3, caller, host_context, spec, operation, returning) do
+    {op, key_map, raw_values, again?} = classify_write(adapter, conn, d, caller, spec)
 
     case op do
       :delete ->
         with {:ok, existing} <-
                fetch_scoped_meeting_row(adapter, conn, d, v3, caller, host_context, key_map),
+             :ok <- check_rules(d, v3, existing, %{}, "delete"),
              :ok <-
                remove_row_recursive(adapter, conn, d, caller, host_context, "source", existing) do
           {:ok, %{row: nil}}
@@ -86,10 +149,23 @@ defmodule Selecto.Domain.V3.Write do
       :update ->
         with {:ok, existing} <-
                fetch_scoped_meeting_row(adapter, conn, d, v3, caller, host_context, key_map),
+             {:ok, values} <-
+               accepts_and_normalize(d, v3, existing, raw_values, operation, again?),
              :ok <- check_fill_columns(v3, existing, values, again?),
              {:ok, row_after_scalar} <-
                apply_source_update(adapter, conn, d, v3, caller, host_context, existing, values),
-             :ok <- check_references(adapter, conn, d, caller, "source", row_after_scalar, values),
+             :ok <- check_rules(d, v3, row_after_scalar, values, operation),
+             :ok <-
+               check_references(
+                 adapter,
+                 conn,
+                 d,
+                 caller,
+                 host_context,
+                 "source",
+                 row_after_scalar,
+                 values
+               ),
              :ok <-
                apply_owned_children(
                  adapter,
@@ -119,9 +195,21 @@ defmodule Selecto.Domain.V3.Write do
         end
 
       :insert ->
-        with {:ok, inserted_row} <-
+        with {:ok, values} <- accepts_and_normalize(d, v3, %{}, raw_values, operation, false),
+             {:ok, inserted_row} <-
                apply_source_insert(adapter, conn, d, v3, caller, host_context, values),
-             :ok <- check_references(adapter, conn, d, caller, "source", inserted_row, values),
+             :ok <- check_rules(d, v3, inserted_row, values, operation),
+             :ok <-
+               check_references(
+                 adapter,
+                 conn,
+                 d,
+                 caller,
+                 host_context,
+                 "source",
+                 inserted_row,
+                 values
+               ),
              :ok <-
                apply_owned_children(
                  adapter,
@@ -164,8 +252,7 @@ defmodule Selecto.Domain.V3.Write do
             {:insert, %{}, uvals, false}
 
           _existing ->
-            update_vals = Map.drop(uvals, pk_cols)
-            {:update, key, update_vals, true}
+            {:update, key, uvals, true}
         end
 
       Map.get(spec, "delete") != nil ->
@@ -178,6 +265,431 @@ defmodule Selecto.Domain.V3.Write do
         {:insert, %{}, to_map(Map.get(spec, "insert")), false}
     end
   end
+
+  # ------------------------------------------------------------------ Accepts, Normalize, Rules
+
+  defp accepts_and_normalize(d, v3, existing, values, operation, again?) do
+    cols = to_map(Map.get(to_map(Map.get(v3, "source")), "columns"))
+    scope_cols = Check.scopes(d, "source") |> Map.values() |> Enum.map(&to_string/1)
+
+    res =
+      cols
+      |> sorted_keys()
+      |> Enum.reduce_while({:ok, values}, fn name, {:ok, acc_vals} ->
+        col = to_map(Map.get(cols, name))
+        given? = Map.has_key?(acc_vals, name)
+        raw_val = Map.get(acc_vals, name)
+        permits = Check.str_list(Map.get(col, "write"))
+
+        permitted? =
+          case operation do
+            "upsert" -> "insert" in permits
+            "insert" -> "insert" in permits
+            "update" -> "update" in permits or "fill" in permits
+            _ -> false
+          end
+
+        cond do
+          given? and not permitted? ->
+            {:halt, refuse("not_writable", :field_not_writable, "column is not writable")}
+
+          true ->
+            {acc_vals, cur_val} =
+              if given? and is_binary(raw_val) do
+                norm = apply_normalize_steps(raw_val, Check.str_list(Map.get(col, "normalize")))
+                {Map.put(acc_vals, name, norm), norm}
+              else
+                {acc_vals, raw_val}
+              end
+
+            filled_elsewhere? =
+              not given? and
+                (Map.has_key?(col, "default") or
+                   (operation in ["insert", "upsert"] and "insert" in Check.host_writes(col)) or
+                   name in scope_cols)
+
+            required_missing? =
+              Map.get(col, "required") == true and cur_val == nil and not filled_elsewhere? and
+                (given? or operation != "update")
+
+            steps = to_map_or_nil(Map.get(col, "transitions"))
+
+            bad_transition? =
+              given? and steps != nil and operation == "update" and
+                not scalar_same?(Map.get(existing, name), cur_val) and
+                not transition_allowed?(steps, Map.get(existing, name), cur_val)
+
+            cond do
+              required_missing? ->
+                {:halt, refuse("required", :required_field_missing, "required column is missing")}
+
+              bad_transition? ->
+                {:halt, refuse("no_step", :transition_not_allowed, "transition is not declared")}
+
+              true ->
+                {:cont, {:ok, acc_vals}}
+            end
+        end
+      end)
+
+    with {:ok, acc_vals} <- res do
+      final_vals =
+        if again? do
+          # For an existing row in upsert, drop columns that only insert sets.
+          Enum.reject(acc_vals, fn {name, _val} ->
+            case Map.get(cols, name) do
+              nil ->
+                false
+
+              col ->
+                permits = Check.str_list(Map.get(to_map(col), "write"))
+                "update" not in permits and "fill" not in permits
+            end
+          end)
+          |> Map.new()
+        else
+          acc_vals
+        end
+
+      {:ok, final_vals}
+    end
+  end
+
+  defp apply_normalize_steps(word, []), do: word
+
+  defp apply_normalize_steps(word, [step | rest]) when is_binary(word) do
+    next =
+      case step do
+        "trim" -> ascii_trim(word)
+        "uppercase" -> String.upcase(word)
+        "lowercase" -> String.downcase(word)
+        "nfc" -> :unicode.characters_to_nfc_binary(word)
+        "line_endings" -> word |> String.replace("\r\n", "\n") |> String.replace("\r", "\n")
+        "empty_to_null" -> if(word == "", do: nil, else: word)
+        _ -> word
+      end
+
+    if is_binary(next), do: apply_normalize_steps(next, rest), else: next
+  end
+
+  defp apply_normalize_steps(val, _steps), do: val
+
+  # Six ASCII whitespace characters per data-rules-v1.md: space, \t, \n, \v, \f, \r.
+  defp ascii_trim(bin) do
+    bin
+    |> trim_leading_ascii()
+    |> trim_trailing_ascii()
+  end
+
+  defp trim_leading_ascii(<<b, rest::binary>>) when b == ?\s or (b >= ?\t and b <= ?\r),
+    do: trim_leading_ascii(rest)
+
+  defp trim_leading_ascii(bin), do: bin
+
+  defp trim_trailing_ascii(bin) do
+    sz = byte_size(bin)
+
+    if sz == 0 do
+      ""
+    else
+      b = :binary.at(bin, sz - 1)
+
+      if b == ?\s or (b >= ?\t and b <= ?\r) do
+        trim_trailing_ascii(:binary.part(bin, 0, sz - 1))
+      else
+        bin
+      end
+    end
+  end
+
+  defp normalize_row_values(cols, entry) do
+    Enum.reduce(entry, %{}, fn {name, val}, acc ->
+      norm =
+        if is_binary(val) do
+          steps = Check.str_list(Map.get(to_map(Map.get(cols, name)), "normalize"))
+          apply_normalize_steps(val, steps)
+        else
+          val
+        end
+
+      Map.put(acc, name, norm)
+    end)
+  end
+
+  defp transition_allowed?(steps, from_val, to_val) do
+    from_key = if from_val == nil, do: "", else: to_string(from_val)
+
+    case Map.get(steps, from_key) do
+      allowed when is_list(allowed) ->
+        Enum.any?(allowed, fn candidate -> scalar_same?(candidate, to_val) end)
+
+      _ ->
+        false
+    end
+  end
+
+  @rule_besides MapSet.new(~w(message id on stage enforcement version match))
+
+  defp check_rules(d, v3, row, values, operation) do
+    source = to_map(Map.get(v3, "source"))
+    cols = to_map(Map.get(source, "columns"))
+
+    asked? = fn name, on ->
+      case operation do
+        "update" -> Map.has_key?(values, name) and "update" in on
+        "upsert" -> Enum.any?(on, &(&1 != "delete"))
+        op -> op in on
+      end
+    end
+
+    short_ok? =
+      Enum.all?(cols, fn {name, raw_col} ->
+        raw_col
+        |> to_map()
+        |> Map.get("rules")
+        |> to_list()
+        |> Enum.all?(fn raw_rule ->
+          rule = to_map(raw_rule)
+
+          on =
+            case Check.str_list(Map.get(rule, "on")) do
+              [] -> ["insert", "update", "upsert"]
+              named -> named
+            end
+
+          if asked?.(name, on) do
+            short_rule_holds?(d, rule, name, row, values, operation)
+          else
+            true
+          end
+        end)
+      end)
+
+    rules = to_map(Map.get(source, "rules"))
+    defs = to_map(Map.get(rules, "definitions"))
+    bindings = to_map(Map.get(rules, "bindings"))
+
+    full_ok? =
+      Enum.all?(bindings, fn {_bname, raw_binding} ->
+        binding = to_map(raw_binding)
+        subject = to_map(Map.get(binding, "subject"))
+
+        if Map.get(subject, "scope") == "action_input" do
+          true
+        else
+          path = Check.str_list(Map.get(subject, "path"))
+          name = List.first(path) || ""
+
+          on =
+            case Check.str_list(Map.get(binding, "operations")) do
+              [] -> ["insert", "update", "upsert", "delete"]
+              named -> named
+            end
+
+          if asked?.(name, on) do
+            def_id = text(Map.get(to_map(Map.get(binding, "rule")), "id"))
+            test = to_map(Map.get(to_map(Map.get(defs, def_id)), "test"))
+            cond_test = to_map_or_nil(Map.get(binding, "condition"))
+
+            cond_holds? =
+              if cond_test != nil,
+                do: full_test_holds?(d, cond_test, name, row, values, operation),
+                else: true
+
+            if cond_holds? do
+              full_test_holds?(d, test, name, row, values, operation)
+            else
+              true
+            end
+          else
+            true
+          end
+        end
+      end)
+
+    if short_ok? and full_ok? do
+      :ok
+    else
+      refuse("rule", :data_rule_failed, "row violates data rule")
+    end
+  end
+
+  defp short_rule_holds?(d, rule, name, row, values, operation) do
+    cond_ok? =
+      case to_map_or_nil(Map.get(rule, "when")) do
+        nil ->
+          true
+
+        when_rule ->
+          wfield = text(Map.get(when_rule, "field"))
+          target = if wfield == "", do: name, else: wfield
+          short_rule_holds?(d, Map.delete(when_rule, "field"), target, row, values, operation)
+      end
+
+    if not cond_ok? do
+      true
+    else
+      Enum.all?(rule, fn {word, wanted} ->
+        cond do
+          MapSet.member?(@rule_besides, word) or word in ["when", "field"] ->
+            true
+
+          word == "all" ->
+            Enum.all?(
+              to_list(wanted),
+              &short_rule_holds?(d, to_map(&1), name, row, values, operation)
+            )
+
+          word == "any" ->
+            Enum.any?(
+              to_list(wanted),
+              &short_rule_holds?(d, to_map(&1), name, row, values, operation)
+            )
+
+          word == "not" ->
+            not short_rule_holds?(d, to_map(wanted), name, row, values, operation)
+
+          true ->
+            rule_check_holds?(d, word, name, wanted, row, values, operation)
+        end
+      end)
+    end
+  end
+
+  defp full_test_holds?(d, test, name, row, values, operation) do
+    case text(Map.get(test, "op")) do
+      "all" ->
+        Enum.all?(
+          to_list(Map.get(test, "rules")),
+          &full_test_holds?(d, to_map(&1), name, row, values, operation)
+        )
+
+      "any" ->
+        Enum.any?(
+          to_list(Map.get(test, "rules")),
+          &full_test_holds?(d, to_map(&1), name, row, values, operation)
+        )
+
+      "not" ->
+        not full_test_holds?(d, to_map(Map.get(test, "rule")), name, row, values, operation)
+
+      "path.test" ->
+        target = test |> Map.get("path") |> Check.str_list() |> List.first() || name
+        full_test_holds?(d, to_map(Map.get(test, "test")), target, row, values, operation)
+
+      "value.compare_path" ->
+        other = test |> Map.get("path") |> Check.str_list() |> List.first() || ""
+        cmp = text(Map.get(test, "comparison"))
+        compare_fields_hold?(d, name, other, cmp, row)
+
+      op ->
+        word =
+          case String.split(op, ".", parts: 2) do
+            [_, w] -> w
+            [w] -> w
+          end
+
+        wanted = Map.get(test, "value") || Map.get(test, "values") || test
+        rule_check_holds?(d, word, name, wanted, row, values, operation)
+    end
+  end
+
+  defp rule_check_holds?(d, word, name, wanted, row, values, operation) do
+    val = Map.get(row, name)
+    given? = Map.has_key?(values, name)
+
+    case word do
+      w when w in ["not_null", "non_null"] ->
+        val != nil
+
+      w when w in ["present", "required"] ->
+        val != nil and (not is_binary(val) or ascii_trim(val) != "")
+
+      "absent" ->
+        operation == "insert" and not given?
+
+      "eq" ->
+        scalar_same?(val, wanted)
+
+      "neq" ->
+        not scalar_same?(val, wanted)
+
+      w when w in ["one_of", "in"] ->
+        Enum.any?(to_list(wanted), &scalar_same?(val, &1))
+
+      w when w in ["not_one_of", "not_in"] ->
+        not Enum.any?(to_list(wanted), &scalar_same?(val, &1))
+
+      "equals_field" ->
+        other = if is_list(wanted), do: List.first(wanted), else: text(wanted)
+        compare_fields_hold?(d, name, other, "eq", row)
+
+      "compare_field" ->
+        cfg = to_map(wanted)
+
+        other =
+          cfg
+          |> Map.get("field")
+          |> then(fn f -> if is_list(f), do: List.first(f), else: text(f) end)
+
+        cmp = text(Map.get(cfg, "op"))
+        compare_fields_hold?(d, name, other, cmp, row)
+
+      _ ->
+        true
+    end
+  end
+
+  defp compare_fields_hold?(d, left_name, right_name, cmp, row) do
+    left = canonicalize_rule_val(d, left_name, Map.get(row, left_name))
+    right = canonicalize_rule_val(d, right_name, Map.get(row, right_name))
+
+    cond do
+      left == nil or right == nil ->
+        case cmp do
+          "eq" -> left == right
+          "neq" -> left != right
+          _ -> false
+        end
+
+      Decode.exact_rat(left) != nil and Decode.exact_rat(right) != nil ->
+        ord = Decode.rat_compare(Decode.exact_rat(left), Decode.exact_rat(right))
+
+        case cmp do
+          "eq" -> ord == :eq
+          "neq" -> ord != :eq
+          "gt" -> ord == :gt
+          "gte" -> ord in [:gt, :eq]
+          "lt" -> ord == :lt
+          "lte" -> ord in [:lt, :eq]
+          _ -> false
+        end
+
+      true ->
+        case cmp do
+          "eq" -> scalar_same?(left, right)
+          "neq" -> not scalar_same?(left, right)
+          "gt" -> to_string(left) > to_string(right)
+          "gte" -> to_string(left) >= to_string(right)
+          "lt" -> to_string(left) < to_string(right)
+          "lte" -> to_string(left) <= to_string(right)
+          _ -> false
+        end
+    end
+  end
+
+  defp canonicalize_rule_val(d, col_name, val) when val != nil do
+    if Check.column_type(d, "source", col_name) == "decimal" do
+      case Values.written("decimal", val) do
+        {:ok, canon} -> canon
+        _ -> val
+      end
+    else
+      val
+    end
+  end
+
+  defp canonicalize_rule_val(_d, _col_name, nil), do: nil
 
   # ------------------------------------------------------------------ Fill (Write-Once)
 
@@ -294,33 +806,37 @@ defmodule Selecto.Domain.V3.Write do
     end)
   end
 
-  # ------------------------------------------------------------------ Reference Checks (including on_scopes)
+  # ------------------------------------------------------------------ Reference Checks (including on_scopes & refers_to.where)
 
-  defp check_references(adapter, conn, d, caller, table_id, row, values) do
-    with :ok <- check_table_guards(adapter, conn, d, caller, table_id, row, values),
-         :ok <- check_join_table_guards(adapter, conn, d, caller, table_id, row, values) do
-      check_column_refers_to(adapter, conn, d, caller, table_id, row, values)
+  defp check_references(adapter, conn, d, caller, host_context, table_id, row, values) do
+    with :ok <- check_table_guards(adapter, conn, d, caller, host_context, table_id, row, values),
+         :ok <-
+           check_join_table_guards(adapter, conn, d, caller, host_context, table_id, row, values) do
+      check_column_refers_to(adapter, conn, d, caller, host_context, table_id, row, values)
     end
   end
 
-  defp check_table_guards(adapter, conn, d, caller, table_id, row, values) do
+  defp check_table_guards(adapter, conn, d, caller, host_context, table_id, row, values) do
     Enum.reduce_while(Check.guards(d, table_id), :ok, fn g, :ok ->
       on = to_map(Map.get(g.association, "on"))
       to = text(Map.get(g.association, "to"))
       through_schema = text(Map.get(to_map(Map.get(g.association, "through")), "schema"))
       between_on = Check.between(d, table_id, g.association)
 
-      with :ok <- check_reference_key(adapter, conn, d, caller, row, values, on, to),
+      with :ok <-
+             check_reference_key(adapter, conn, d, caller, host_context, row, values, on, to, []),
            :ok <-
              check_reference_key(
                adapter,
                conn,
                d,
                caller,
+               host_context,
                row,
                values,
                between_on,
-               through_schema
+               through_schema,
+               []
              ) do
         {:cont, :ok}
       else
@@ -329,7 +845,7 @@ defmodule Selecto.Domain.V3.Write do
     end)
   end
 
-  defp check_join_table_guards(adapter, conn, d, caller, table_id, row, values) do
+  defp check_join_table_guards(adapter, conn, d, caller, host_context, table_id, row, values) do
     Enum.reduce_while(Check.ids(d), :ok, fn holder, :ok ->
       Enum.reduce_while(Check.guards(d, holder), :ok, fn g, :ok ->
         through = to_map(Map.get(g.association, "through"))
@@ -347,8 +863,32 @@ defmodule Selecto.Domain.V3.Write do
               Map.put(acc, text(Map.get(from_map, column)), column)
             end)
 
-          with :ok <- check_reference_key(adapter, conn, d, caller, row, values, through_to, to),
-               :ok <- check_reference_key(adapter, conn, d, caller, row, values, near, holder) do
+          with :ok <-
+                 check_reference_key(
+                   adapter,
+                   conn,
+                   d,
+                   caller,
+                   host_context,
+                   row,
+                   values,
+                   through_to,
+                   to,
+                   []
+                 ),
+               :ok <-
+                 check_reference_key(
+                   adapter,
+                   conn,
+                   d,
+                   caller,
+                   host_context,
+                   row,
+                   values,
+                   near,
+                   holder,
+                   []
+                 ) do
             {:cont, :ok}
           else
             err -> {:halt, err}
@@ -364,17 +904,30 @@ defmodule Selecto.Domain.V3.Write do
     end)
   end
 
-  defp check_column_refers_to(adapter, conn, d, caller, table_id, row, values) do
+  defp check_column_refers_to(adapter, conn, d, caller, host_context, table_id, row, values) do
     cols = to_map(Map.get(Map.get(d.tables, table_id, %{}), "columns"))
 
     cols
     |> sorted_keys()
     |> Enum.reduce_while(:ok, fn name, :ok ->
-      {target, _limited} = Check.referred(Map.get(to_map(Map.get(cols, name)), "refers_to"))
+      {target, limited} = Check.referred(Map.get(to_map(Map.get(cols, name)), "refers_to"))
 
       case Check.row_key(d, target) do
         [pk] when target != "" ->
-          case check_reference_key(adapter, conn, d, caller, row, values, %{name => pk}, target) do
+          where_filters = if is_map(limited), do: to_list(Map.get(limited, "where")), else: []
+
+          case check_reference_key(
+                 adapter,
+                 conn,
+                 d,
+                 caller,
+                 host_context,
+                 row,
+                 values,
+                 %{name => pk},
+                 target,
+                 where_filters
+               ) do
             :ok -> {:cont, :ok}
             err -> {:halt, err}
           end
@@ -385,10 +938,25 @@ defmodule Selecto.Domain.V3.Write do
     end)
   end
 
-  defp check_reference_key(_adapter, _conn, _d, _caller, _row, _values, nil, _to), do: :ok
-  defp check_reference_key(_adapter, _conn, _d, _caller, _row, _values, _on, ""), do: :ok
+  defp check_reference_key(_adapter, _conn, _d, _caller, _ctx, _row, _values, nil, _to, _where),
+    do: :ok
 
-  defp check_reference_key(adapter, conn, d, caller, row, values, on, to) when is_map(on) do
+  defp check_reference_key(_adapter, _conn, _d, _caller, _ctx, _row, _values, _on, "", _where),
+    do: :ok
+
+  defp check_reference_key(
+         adapter,
+         conn,
+         d,
+         caller,
+         host_context,
+         row,
+         values,
+         on,
+         to,
+         where_filters
+       )
+       when is_map(on) do
     if map_size(on) == 0 or Derived.derived?(d, to) do
       :ok
     else
@@ -402,12 +970,58 @@ defmodule Selecto.Domain.V3.Write do
           nil ->
             refuse("no_reference", :foreign_key_violation, "referenced row not found")
 
-          _ ->
-            :ok
+          found ->
+            if where_filters == [] or
+                 row_meets_table_filters?(
+                   adapter,
+                   conn,
+                   d,
+                   caller,
+                   host_context,
+                   to,
+                   found,
+                   where_filters
+                 ) do
+              :ok
+            else
+              refuse("no_reference", :foreign_key_violation, "referenced row not found")
+            end
         end
       else
         :ok
       end
+    end
+  end
+
+  defp row_meets_table_filters?(adapter, conn, d, caller, host_context, table_id, row, filters) do
+    tbl = Map.get(d.tables, table_id, %{})
+    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
+    alias_name = "__ref"
+
+    {pk_conds, params} =
+      Enum.reduce(pk_cols, {[], []}, fn pk, {acc, p} ->
+        {ph, p2} = SQL.bind(adapter, Map.get(row, pk), p)
+        {acc ++ [SQL.qualified(adapter, alias_name, pk) <> " = " <> ph], p2}
+      end)
+
+    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: host_context]
+
+    {filter_conds, params, _seq} =
+      Enum.reduce(filters, {[], params, 0}, fn f, {acc, p, s} ->
+        {fsql, p2, s2} =
+          SQL.compile_filter(adapter, d, caller, f, table_id, alias_name, empty_opts, p, s)
+
+        {acc ++ [SQL.truth_sql(fsql)], p2, s2}
+      end)
+
+    sql =
+      "SELECT 1 FROM #{tname} AS #{SQL.quote_ident(adapter, alias_name)} WHERE " <>
+        Enum.join(pk_conds ++ filter_conds, " AND ") <> " LIMIT 1"
+
+    case SQL.query(adapter, conn, sql, params) do
+      {:ok, %{rows: [_ | _]}} -> true
+      _ -> false
     end
   end
 
@@ -466,7 +1080,18 @@ defmodule Selecto.Domain.V3.Write do
       refuse("too_many_below", :cardinality_exceeded, "too many child rows")
     else
       with :ok <-
-             insert_owned_children(adapter, conn, d, caller, to, to_cols, on, parent_row, inserts),
+             insert_owned_children(
+               adapter,
+               conn,
+               d,
+               caller,
+               host_context,
+               to,
+               to_cols,
+               on,
+               parent_row,
+               inserts
+             ),
            :ok <-
              delete_owned_children(
                adapter,
@@ -505,9 +1130,20 @@ defmodule Selecto.Domain.V3.Write do
     end
   end
 
-  defp insert_owned_children(adapter, conn, d, caller, to, to_cols, on, parent_row, inserts) do
+  defp insert_owned_children(
+         adapter,
+         conn,
+         d,
+         caller,
+         host_context,
+         to,
+         to_cols,
+         on,
+         parent_row,
+         inserts
+       ) do
     Enum.reduce_while(inserts, :ok, fn raw_item, :ok ->
-      item = to_map(raw_item)
+      item = normalize_row_values(to_cols, to_map(raw_item))
 
       added =
         Enum.reduce(to_cols, %{}, fn {cname, cmeta}, acc ->
@@ -529,7 +1165,7 @@ defmodule Selecto.Domain.V3.Write do
           Map.put(acc, text(there), Map.get(parent_row, here))
         end)
 
-      with :ok <- check_references(adapter, conn, d, caller, to, added, item),
+      with :ok <- check_references(adapter, conn, d, caller, host_context, to, added, item),
            {:ok, _} <- insert_sql_row(adapter, conn, d, to, added) do
         {:cont, :ok}
       else
@@ -581,28 +1217,143 @@ defmodule Selecto.Domain.V3.Write do
          all_list
        )
        when is_list(all_list) do
-    shown = fetch_shown_children(adapter, conn, d, caller, host_context, a, parent_row)
+    to_tbl = Map.get(d.tables, to, %{})
+    to_cols = to_map(Map.get(to_tbl, "columns"))
+    on = to_map(Map.get(a, "on"))
 
-    Enum.reduce_while(shown, :ok, fn one, :ok ->
-      kept? =
-        Enum.any?(all_list, fn entry ->
-          scalar_same?(Map.get(to_map(entry), "id"), Map.get(one, "id"))
-        end)
-
-      cond do
-        kept? ->
-          {:cont, :ok}
-
-        Map.get(a, "left_out") == "refuse" ->
-          {:halt, refuse("left_out", :omission_refused, "omitted child rows are not allowed")}
-
-        true ->
-          case delete_sql_row_by_pk(adapter, conn, d, to, one) do
-            :ok -> {:cont, :ok}
-            err -> {:halt, err}
-          end
+    id_cols =
+      case Check.str_list(Map.get(a, "identity")) do
+        [] -> Check.row_key(d, to)
+        ident -> ident
       end
-    end)
+
+    shown = fetch_shown_children(adapter, conn, d, caller, host_context, a, parent_row)
+    normalized_all = Enum.map(all_list, &normalize_row_values(to_cols, to_map(&1)))
+
+    step1 =
+      Enum.reduce_while(normalized_all, :ok, fn entry, :ok ->
+        key = Map.new(id_cols, fn c -> {c, Map.get(entry, c)} end)
+        existing = Enum.find(shown, fn one -> row_matches_key?(one, key) end)
+
+        if existing == nil do
+          can_insert_key? =
+            Enum.all?(id_cols, fn c ->
+              "insert" in Check.str_list(Map.get(to_map(Map.get(to_cols, c)), "write"))
+            end)
+
+          if not can_insert_key? do
+            {:halt, refuse("no_row_below", :child_missing, "child row not found")}
+          else
+            case insert_owned_children(
+                   adapter,
+                   conn,
+                   d,
+                   caller,
+                   host_context,
+                   to,
+                   to_cols,
+                   on,
+                   parent_row,
+                   [entry]
+                 ) do
+              :ok -> {:cont, :ok}
+              err -> {:halt, err}
+            end
+          end
+        else
+          non_id_keys = Map.keys(entry) -- id_cols
+
+          not_writable? =
+            Enum.any?(non_id_keys, fn name ->
+              "update" not in Check.str_list(Map.get(to_map(Map.get(to_cols, name)), "write"))
+            end)
+
+          if not_writable? do
+            {:halt,
+             refuse(
+               "not_writable_below",
+               :field_not_updatable,
+               "child column is not writable on update"
+             )}
+          else
+            if non_id_keys == [] do
+              {:cont, :ok}
+            else
+              updates = Map.take(entry, non_id_keys)
+
+              with {:ok, updated} <- update_sql_row_by_pk(adapter, conn, d, to, existing, updates),
+                   :ok <-
+                     check_references(
+                       adapter,
+                       conn,
+                       d,
+                       caller,
+                       host_context,
+                       to,
+                       updated,
+                       updates
+                     ) do
+                {:cont, :ok}
+              else
+                err -> {:halt, err}
+              end
+            end
+          end
+        end
+      end)
+
+    with :ok <- step1 do
+      Enum.reduce_while(shown, :ok, fn one, :ok ->
+        kept? =
+          Enum.any?(normalized_all, fn entry ->
+            key = Map.new(id_cols, fn c -> {c, Map.get(entry, c)} end)
+            row_matches_key?(one, key)
+          end)
+
+        cond do
+          kept? ->
+            {:cont, :ok}
+
+          Map.get(a, "left_out") == "refuse" ->
+            {:halt, refuse("left_out", :omission_refused, "omitted child rows are not allowed")}
+
+          true ->
+            case delete_sql_row_by_pk(adapter, conn, d, to, one) do
+              :ok -> {:cont, :ok}
+              err -> {:halt, err}
+            end
+        end
+      end)
+    end
+  end
+
+  defp update_sql_row_by_pk(adapter, conn, d, table_id, existing, updates) do
+    tbl = Map.get(d.tables, table_id, %{})
+    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
+
+    {set_parts, params} =
+      updates
+      |> sorted_keys()
+      |> Enum.reduce({[], []}, fn col, {acc, p} ->
+        {ph, p2} = SQL.bind(adapter, Map.get(updates, col), p)
+        {acc ++ ["#{SQL.quote_ident(adapter, col)} = #{ph}"], p2}
+      end)
+
+    {where_parts, params} =
+      Enum.reduce(pk_cols, {[], params}, fn pk, {acc, p} ->
+        {ph, p2} = SQL.bind(adapter, Map.get(existing, pk), p)
+        {acc ++ ["#{SQL.quote_ident(adapter, pk)} = #{ph}"], p2}
+      end)
+
+    sql =
+      "UPDATE #{tname} SET " <>
+        Enum.join(set_parts, ", ") <> " WHERE " <> Enum.join(where_parts, " AND ")
+
+    case SQL.query(adapter, conn, sql, params) do
+      {:ok, _} -> {:ok, Map.merge(existing, updates)}
+      {:error, _reason} -> refuse("write_failed", :execution_failed, "update failed")
+    end
   end
 
   # ------------------------------------------------------------------ 2-Phase Owned Delete Guard
