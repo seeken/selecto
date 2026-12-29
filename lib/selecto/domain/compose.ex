@@ -28,7 +28,7 @@ defmodule Selecto.Domain.Compose do
            ]
          )}
 
-      not V3.Check.version_3?(raw_v3(domain)) ->
+      explicit_non_v3?(raw_v3(domain)) ->
         {:error,
          Diagnostics.new(
            errors: [
@@ -48,6 +48,23 @@ defmodule Selecto.Domain.Compose do
 
   defp raw_v3(%{v3_document: doc}) when is_map(doc), do: doc
   defp raw_v3(doc), do: doc
+
+  defp explicit_non_v3?(doc) when is_map(doc) do
+    case Map.fetch(doc, "schema_version") do
+      {:ok, 3} ->
+        false
+
+      {:ok, _} ->
+        true
+
+      :error ->
+        case Map.fetch(doc, :schema_version) do
+          {:ok, 3} -> false
+          {:ok, _} -> true
+          :error -> false
+        end
+    end
+  end
 
   defp compose_v3(domain, overlays) do
     overlay_list =

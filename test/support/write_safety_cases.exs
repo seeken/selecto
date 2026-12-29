@@ -602,7 +602,7 @@ defmodule SelectoTest.WriteSafetyCases do
     {:ok, exported} = Selecto.Domain.contract_json(domain)
 
     case check do
-      "fingerprint" -> Selecto.Domain.SchemaV2.fingerprint(exported)
+      "fingerprint" -> Selecto.Domain.V3.Decode.fingerprint(exported)
       "contract" -> contract.scope[:shared]
       "export" -> exported["writes"]["scope"]["shared"]
     end
