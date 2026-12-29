@@ -2202,6 +2202,58 @@
             "field",
             "buckets"
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "call"
+            },
+            "function": {
+              "description": "An entry of functions.",
+              "$ref": "#/$defs/name"
+            },
+            "args": {
+              "description": "Fields and fixed values, in the order of the arguments that Selecto does not fill itself.",
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [
+                      {
+                        "const": "field"
+                      },
+                      {
+                        "$ref": "#/$defs/path"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [
+                      {
+                        "const": "literal"
+                      },
+                      {
+                        "$ref": "#/$defs/setScalar"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "function",
+            "args"
+          ]
         }
       ]
     },

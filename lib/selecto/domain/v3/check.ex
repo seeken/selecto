@@ -156,7 +156,66 @@ defmodule Selecto.Domain.V3.Check do
         end)
       end)
 
+    actions = to_map(Map.get(d.raw, "actions"))
+
+    d =
+      actions
+      |> sorted_keys()
+      |> Enum.reduce(d, fn name, acc ->
+        unseen(
+          acc,
+          to_map(Map.get(actions, name)),
+          "/actions/" <> Decode.escape_pointer(name) <> "/confirmation/show"
+        )
+      end)
+
     tidy(d.findings)
+  end
+
+  defp unseen(d, action, at) do
+    confirmation = to_map(Map.get(action, "confirmation"))
+    show = str_list(Map.get(confirmation, "show"))
+
+    if Map.get(confirmation, "required") != true or show == [] do
+      d
+    else
+      src_cols = to_map(Map.get(Map.get(d.tables, "source", %{}), "columns"))
+      parts = [action | to_list(Map.get(action, "cases"))]
+
+      missing =
+        Enum.reduce(parts, [], fn value, acc ->
+          part = to_map(value)
+
+          Enum.reduce(~w(insert update upsert), acc, fn word, acc2 ->
+            part
+            |> Map.get(word)
+            |> to_map()
+            |> sorted_keys()
+            |> Enum.reduce(acc2, fn name, acc3 ->
+              col = to_map(Map.get(src_cols, name))
+
+              if stored?(d, "source", name) and not unread?(col) and
+                   Map.get(col, "selectable") != false and name not in show and
+                   name not in acc3 do
+                acc3 ++ [name]
+              else
+                acc3
+              end
+            end)
+          end)
+        end)
+
+      if missing != [] do
+        add(
+          d,
+          "change_not_shown",
+          at,
+          "the action sets #{Enum.join(missing, ", ")} too, and whoever confirms it is not told"
+        )
+      else
+        d
+      end
+    end
   end
 
   defp overlapping(d, buckets, at) do
@@ -1234,6 +1293,18 @@ defmodule Selecto.Domain.V3.Check do
       end
 
     d =
+      if Map.get(table, "row_revision") != nil and Map.get(cols, "row_revision") != nil do
+        add(
+          d,
+          "invalid_domain",
+          at <> "/columns/row_revision",
+          "requests have the revision of a row under this name"
+        )
+      else
+        d
+      end
+
+    d =
       table
       |> Map.get("row_revision")
       |> to_map()
@@ -2145,9 +2216,25 @@ defmodule Selecto.Domain.V3.Check do
             fn acc, path, filter -> exists_check(acc, id, path, filter, at) end
           )
 
+        single = value_fields(Map.get(computed, "expression"))
+
+        {d, single} =
+          if Map.get(computed, "kind") == "call" do
+            d = check_called(d, id, computed, at)
+
+            arg_fields =
+              computed
+              |> Map.get("args")
+              |> to_list()
+              |> Enum.flat_map(&value_fields/1)
+
+            {d, single ++ arg_fields}
+          else
+            {d, single}
+          end
+
         single =
-          value_fields(Map.get(computed, "expression")) ++
-            Enum.map(["from", "to", "field"], fn k -> text(Map.get(computed, k)) end)
+          single ++ Enum.map(["from", "to", "field"], fn k -> text(Map.get(computed, k)) end)
 
         d =
           Enum.reduce(single, d, fn path, acc ->
@@ -2160,6 +2247,99 @@ defmodule Selecto.Domain.V3.Check do
 
         d = no_values(d, id, Map.get(computed, "expression"), at)
         else_last(d, Map.get(computed, "expression"), at)
+    end
+  end
+
+  defp check_called(d, id, computed, at) do
+    fn_name = text(Map.get(computed, "function"))
+    function = to_map_or_nil(Map.get(to_map(Map.get(d.raw, "functions")), fn_name))
+    allowed = str_list(Map.get(function || %{}, "allowed_in"))
+
+    disallowed =
+      if allowed != [] do
+        Enum.find(["select", "filter", "order", "group"], fn place -> place not in allowed end)
+      else
+        nil
+      end
+
+    if disallowed != nil do
+      add(
+        d,
+        "invalid_function_call",
+        at,
+        "a column stands in #{disallowed} too, and #{fn_name} may not"
+      )
+    else
+      d =
+        if Map.get(function || %{}, "reads") == "tenanted" and shared?(d, id) do
+          add(
+            d,
+            "shared_to_tenant",
+            at,
+            "#{id} is shared by all tenants, and #{fn_name} reads rows of one"
+          )
+        else
+          d
+        end
+
+      given =
+        computed
+        |> Map.get("args")
+        |> to_list()
+        |> Enum.map(fn argument -> Enum.at(to_list(argument), 1) end)
+
+      if function != nil and Map.get(function, "kind") != "table" and
+           form_of(d, id, computed) == nil do
+        add(d, "invalid_function_call", at, "#{fn_name} does not take these arguments")
+      else
+        call(d, id, ["udf", Map.get(computed, "function"), given], "select", at, fn acc, _, _ ->
+          acc
+        end)
+      end
+    end
+  end
+
+  @doc false
+  def form_of(d, id, computed) do
+    given = to_list(Map.get(computed, "args"))
+    fn_name = text(Map.get(computed, "function"))
+    function = to_map_or_nil(Map.get(to_map(Map.get(d.raw, "functions")), fn_name))
+
+    if function == nil do
+      nil
+    else
+      Enum.reduce(function_forms(function), nil, fn form, found ->
+        args = to_list(Map.get(to_map(form), "args"))
+
+        {i, fits?, wanted_rev, values_rev} =
+          Enum.reduce(args, {0, true, [], []}, fn argument, {idx, ok?, w_acc, v_acc} ->
+            arg_map = to_map(argument)
+            source = text(Map.get(arg_map, "source"))
+
+            if source == "tenant" or source == "" do
+              {idx, ok?, w_acc, v_acc}
+            else
+              g_list = to_list(Enum.at(given, idx))
+              selector? = source == "selector"
+              field? = Enum.at(g_list, 0) == "field"
+              next_ok? = ok? and idx < length(given) and selector? == field?
+
+              if next_ok? do
+                {idx + 1, true, [{source, text(Map.get(arg_map, "type"))} | w_acc],
+                 [Enum.at(g_list, 1) | v_acc]}
+              else
+                {idx + 1, false, w_acc, v_acc}
+              end
+            end
+          end)
+
+        if fits? and i == length(given) and
+             (found == nil or typed?(d, id, Enum.reverse(wanted_rev), Enum.reverse(values_rev))) do
+          to_map_or_nil(form)
+        else
+          found
+        end
+      end)
     end
   end
 
@@ -2264,6 +2444,14 @@ defmodule Selecto.Domain.V3.Check do
         else
           a
         end
+      end)
+
+    acc =
+      computed
+      |> Map.get("args")
+      |> to_list()
+      |> Enum.reduce(acc, fn argument, a ->
+        walk_value(argument, a, field_cb, exists_cb)
       end)
 
     if Map.get(computed, "kind") == "predicate" do
@@ -2836,8 +3024,9 @@ defmodule Selecto.Domain.V3.Check do
   defp written_by?(d, path) do
     way = way_to(path)
 
-    case Enum.reduce_while(String.split(way, "."), {"source", []}, fn step, {cur, _may} ->
-           may =
+    case Enum.reduce_while(String.split(way, "."), {"source", ["insert", "update"]}, fn step,
+                                                                                        {cur, may} ->
+           write =
              d.tables
              |> Map.get(cur, %{})
              |> Map.get("associations")
@@ -2847,10 +3036,17 @@ defmodule Selecto.Domain.V3.Check do
              |> Map.get("write")
              |> str_list()
 
-           if may == [] do
+           write =
+             if "update" in may do
+               write
+             else
+               Enum.filter(write, fn one -> one == "insert" and "insert" in may end)
+             end
+
+           if write == [] do
              {:halt, :none}
            else
-             {:cont, {leads_to(d, cur, step), may}}
+             {:cont, {leads_to(d, cur, step), write}}
            end
          end) do
       :none ->
@@ -2921,21 +3117,36 @@ defmodule Selecto.Domain.V3.Check do
              Map.get(writes, "upsert") == nil do
           add(d, "import_not_writable", "/imports", "writes opens neither insert nor update")
         else
+          scope_cols = map_values(scopes(d, "source"))
           fields = to_map(Map.get(imports, "fields"))
 
           d =
             fields
             |> sorted_keys()
             |> Enum.reduce(d, fn field, acc ->
-              if not permits?(acc, "insert", field) and not permits?(acc, "update", field) do
-                add(
-                  acc,
-                  "import_not_writable",
-                  "/imports/fields/" <> field,
-                  "#{field} does not say write"
-                )
-              else
-                acc
+              matches? = Map.get(to_map(Map.get(fields, field)), "match_only") == true
+
+              cond do
+                matches? and not stored?(acc, "source", field) ->
+                  add(
+                    acc,
+                    "write_field_not_found",
+                    "/imports/fields/" <> field,
+                    "the starting table has no stored column #{field}"
+                  )
+
+                field in scope_cols or
+                    (not matches? and not permits?(acc, "insert", field) and
+                       not permits?(acc, "update", field)) ->
+                  add(
+                    acc,
+                    "import_not_writable",
+                    "/imports/fields/" <> field,
+                    "#{field} does not say write"
+                  )
+
+                true ->
+                  acc
               end
             end)
 
@@ -2945,24 +3156,57 @@ defmodule Selecto.Domain.V3.Check do
             |> to_list()
             |> Enum.with_index()
             |> Enum.reduce(d, fn {set, i}, acc ->
+              key = to_map(set)
               at = "/imports/key_sets/#{i}/fields"
-              key_fields = str_list(Map.get(to_map(set), "fields"))
+              key_fields = str_list(Map.get(key, "fields"))
               acc = check_sought(acc, "source", key_fields, at)
 
-              key_fields
-              |> Enum.with_index()
-              |> Enum.reduce(acc, fn {field, j}, a ->
-                if not stored?(a, "source", field) do
-                  add(
-                    a,
-                    "write_field_not_found",
-                    "#{at}/#{j}",
-                    "the starting table has no stored column #{field}"
-                  )
-                else
-                  a
+              acc =
+                key_fields
+                |> Enum.with_index()
+                |> Enum.reduce(acc, fn {field, j}, a ->
+                  cond do
+                    not stored?(a, "source", field) ->
+                      add(
+                        a,
+                        "write_field_not_found",
+                        "#{at}/#{j}",
+                        "the starting table has no stored column #{field}"
+                      )
+
+                    Map.get(fields, field) == nil ->
+                      add(
+                        a,
+                        "invalid_import",
+                        "#{at}/#{j}",
+                        "#{field} is not among the fields of the import, so nothing gives its value"
+                      )
+
+                    true ->
+                      a
+                  end
+                end)
+
+              Enum.reduce(
+                [
+                  {"allowed_on_match", "default_on_match"},
+                  {"allowed_on_missing", "default_on_missing"}
+                ],
+                acc,
+                fn {allowed, chosen}, a ->
+                  if Map.get(key, allowed) != nil and Map.get(key, chosen) != nil and
+                       text(Map.get(key, chosen)) not in str_list(Map.get(key, allowed)) do
+                    add(
+                      a,
+                      "invalid_import",
+                      "/imports/key_sets/#{i}/#{chosen}",
+                      "#{Map.get(key, chosen)} is not in #{allowed}"
+                    )
+                  else
+                    a
+                  end
                 end
-              end)
+              )
             end)
 
           imp_actions = to_map(Map.get(imports, "actions"))
@@ -2979,15 +3223,36 @@ defmodule Selecto.Domain.V3.Check do
               {inputs, _goes} = Rules.inputs_of(acc, name)
               imp_inputs = to_map(Map.get(to_map(Map.get(imp_actions, name)), "inputs"))
 
-              imp_inputs
+              acc =
+                imp_inputs
+                |> sorted_keys()
+                |> Enum.reduce(acc, fn input, a ->
+                  if Map.get(inputs, input) == nil do
+                    add(
+                      a,
+                      "action_input_not_found",
+                      at <> "/inputs/" <> Decode.escape_pointer(input),
+                      "the action #{name} has no input #{input}"
+                    )
+                  else
+                    a
+                  end
+                end)
+
+              action_inputs = to_map(Map.get(to_map(Map.get(declared_actions, name)), "inputs"))
+
+              action_inputs
               |> sorted_keys()
               |> Enum.reduce(acc, fn input, a ->
-                if Map.get(inputs, input) == nil do
+                one = to_map(Map.get(action_inputs, input))
+
+                if Map.get(one, "required") == true and Map.get(one, "default") == nil and
+                     Map.get(imp_inputs, input) == nil do
                   add(
                     a,
-                    "action_input_not_found",
-                    at <> "/inputs/" <> Decode.escape_pointer(input),
-                    "the action #{name} has no input #{input}"
+                    "invalid_import",
+                    at <> "/inputs",
+                    "the action #{name} needs the input #{input}, and nothing fills it"
                   )
                 else
                   a
@@ -4101,6 +4366,19 @@ defmodule Selecto.Domain.V3.Check do
 
         d = check_offers(d, to_map(Map.get(action, "form")), at <> "/form")
 
+        d =
+          if Map.get(action, "groups") != nil and
+               (word != "host" or Map.get(action, "targets") == nil) do
+            add(
+              d,
+              "invalid_action_groups",
+              at <> "/groups",
+              "only a command of the host takes groups, and it needs targets to divide"
+            )
+          else
+            d
+          end
+
         groups_raw = Map.get(to_map(Map.get(action, "groups")), "inputs")
         groups_inputs = to_map(groups_raw)
 
@@ -4367,11 +4645,22 @@ defmodule Selecto.Domain.V3.Check do
               acc
           end
 
-        check_inputs(
+        from_input = text(Map.get(patch, "from_input"))
+        acc = check_inputs(acc, %{from_input => nil}, c.inputs, p_at <> "/from_input")
+
+        place =
+          if to_map_or_nil(Map.get(to_map(Map.get(c.one || %{}, "inputs")), from_input)) != nil,
+            do: c.place,
+            else: c.at
+
+        changes? = c.word != "insert" and "update" in str_list(Map.get(below, "write"))
+
+        check_entries(
           acc,
-          %{text(Map.get(patch, "from_input")) => nil},
-          c.inputs,
-          p_at <> "/from_input"
+          leads_to(acc, "source", target_name),
+          to_map(Map.get(to_map(Map.get(c.inputs, from_input)), "item")),
+          changes?,
+          place <> "/inputs/" <> Decode.escape_pointer(from_input) <> "/item"
         )
       end)
 
@@ -4605,6 +4894,62 @@ defmodule Selecto.Domain.V3.Check do
 
       {d, goes}
     end
+  end
+
+  defp check_entries(d, id, item, changes?, at) do
+    assocs = to_map(Map.get(Map.get(d.tables, id, %{}), "associations"))
+
+    item
+    |> sorted_keys()
+    |> Enum.reduce(d, fn name, acc ->
+      case to_map_or_nil(Map.get(assocs, name)) do
+        nil ->
+          acc
+
+        below ->
+          field = to_map(Map.get(item, name))
+          f_at = at <> "/" <> Decode.escape_pointer(name)
+
+          cond do
+            Map.get(below, "write") == nil ->
+              add(
+                acc,
+                "association_not_writable",
+                f_at,
+                "#{name} is no association that may be written"
+              )
+
+            Map.get(field, "type") != "collection" ->
+              add(
+                acc,
+                "action_input_type_undeclared",
+                f_at,
+                "#{name} holds rows below the entry, so it is a collection"
+              )
+
+            true ->
+              acc =
+                if changes? and Map.get(below, "left_out") == nil do
+                  add(
+                    acc,
+                    "left_out_undeclared",
+                    f_at,
+                    "the list may leave out rows below, and left_out of #{name} does not say what happens to them"
+                  )
+                else
+                  acc
+                end
+
+              check_entries(
+                acc,
+                leads_to(acc, id, name),
+                to_map(Map.get(field, "item")),
+                changes? and "update" in str_list(Map.get(below, "write")),
+                f_at <> "/item"
+              )
+          end
+      end
+    end)
   end
 
   defp excludes?(kind, filter, value) do

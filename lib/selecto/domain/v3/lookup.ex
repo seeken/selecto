@@ -191,7 +191,7 @@ defmodule Selecto.Domain.V3.Lookup do
 
         inp =
           if further != "" and inp != nil,
-            do: to_map_or_nil(Map.get(to_map(Map.get(inp, "item")), further)),
+            do: entry(inp, further),
             else: inp
 
         if inp == nil do
@@ -309,8 +309,17 @@ defmodule Selecto.Domain.V3.Lookup do
     end)
   end
 
+  defp entry(input, path) do
+    Enum.reduce(String.split(path, "."), input, fn step, cur ->
+      case to_map_or_nil(cur) do
+        nil -> nil
+        m -> to_map_or_nil(Map.get(to_map(Map.get(m, "item")), step))
+      end
+    end)
+  end
+
   defp resolve_nested_action_input(d, v3, caller, action, inp, name, further, selected) do
-    case to_map_or_nil(Map.get(to_map(Map.get(inp, "item")), further)) do
+    case entry(inp, further) do
       item when is_map(item) ->
         {:ok,
          %{
@@ -1454,7 +1463,7 @@ defmodule Selecto.Domain.V3.Lookup do
 
               inp ->
                 if further != "" do
-                  case to_map_or_nil(Map.get(to_map(Map.get(inp, "item")), further)) do
+                  case entry(inp, further) do
                     nil ->
                       []
 

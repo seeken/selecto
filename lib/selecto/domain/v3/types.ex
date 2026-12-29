@@ -197,6 +197,19 @@ defmodule Selecto.Domain.V3.Types do
         {d, kind} = type_of(d, id, id, Map.get(computed, "expression"), at)
         check_computed_stands_for(d, kind, here, at)
 
+      "call" ->
+        form = Selecto.Domain.V3.Check.form_of(d, id, computed) || %{}
+
+        func =
+          d.raw
+          |> Map.get("functions")
+          |> to_map()
+          |> Map.get(text(Map.get(computed, "function")))
+          |> to_map()
+
+        kind = text(Map.get(form, "returns") || Map.get(func, "returns"))
+        check_computed_stands_for(d, kind, here, at)
+
       "bucket" ->
         {d, kind} = type_of(d, id, id, ["bucket", ["field", Map.get(computed, "field")]], at)
         check_computed_stands_for(d, kind, here, at)

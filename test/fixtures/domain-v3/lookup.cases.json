@@ -653,6 +653,35 @@
      }
     }
    },
+   "spares": {
+    "source_table": "part_spares",
+    "primary_key": "id",
+    "rows": "owned",
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "part_id": {
+      "type": "bigint"
+     },
+     "product_id": {
+      "type": "bigint",
+      "write": [
+       "insert"
+      ]
+     }
+    },
+    "associations": {
+     "product": {
+      "to": "products",
+      "on": {
+       "product_id": "id"
+      },
+      "cardinality": "one",
+      "join": "left"
+     }
+    }
+   },
    "parts": {
     "source_table": "job_parts",
     "primary_key": "id",
@@ -694,6 +723,19 @@
      }
     },
     "associations": {
+     "spares": {
+      "to": "spares",
+      "on": {
+       "id": "part_id"
+      },
+      "cardinality": "many",
+      "join": "left",
+      "owned": true,
+      "write": [
+       "insert"
+      ],
+      "left_out": "keep"
+     },
      "product": {
       "to": "products",
       "on": {
@@ -1490,6 +1532,31 @@
           true
          ]
         ]
+       }
+      }
+     }
+    }
+   },
+   "fit": {
+    "host": {
+     "command": "fit"
+    },
+    "inputs": {
+     "kits": {
+      "type": "collection",
+      "item": {
+       "product": {
+        "type": "bigint",
+        "refers_to": "products"
+       },
+       "tools": {
+        "type": "collection",
+        "item": {
+         "product": {
+          "type": "bigint",
+          "refers_to": "products"
+         }
+        }
        }
       }
      }
@@ -3079,10 +3146,12 @@
   {"id": "unknown_column", "why": "There is no such column.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "asigned_to"}}, "status": 422, "error": "invalid_field"},
   {"id": "association_named", "why": "The place is the column, and not the association.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer"}}, "status": 422, "error": "invalid_field"},
   {"id": "column_of_reference", "why": "Only rows below are a place, not the table that a column refers to.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer.name"}}, "status": 422, "error": "invalid_field"},
+  {"id": "column_of_reference_further", "why": "The same below a row below.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.product.name"}}, "status": 422, "error": "invalid_field"},
   {"id": "association", "why": "The association guards the column. The required filter leaves out the closed region, and an empty one, which is not known to differ.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "customer_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}], "has_more": false},
   {"id": "hidden_path", "why": "The domain hides the region behind this association.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "backup_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {}}, {"key": 12, "label": "Birch Mill", "show": {}}, {"key": 13, "label": "Cedar Inn", "show": {}}, {"key": 14, "label": "Dune Cafe", "show": {}}], "has_more": false},
   {"id": "required_filter_of_another_association", "why": "The required filter speaks of customer and not of payer.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "payer_id"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}, {"key": 13, "label": "Cedar Inn", "show": {"region": "closed"}}, {"key": 14, "label": "Dune Cafe", "show": {"region": null}}], "has_more": false},
   {"id": "rows_below", "why": "Products are shared by all sites, and come by their rank.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.product_id"}}, "rows": [{"key": 32, "label": "Pump", "show": {}}, {"key": 33, "label": "Valve", "show": {}}, {"key": 31, "label": "Belt", "show": {}}], "has_more": false},
+  {"id": "rows_below_further", "why": "A spare part belongs to a part of the job, two levels down.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.spares.product_id"}, "search": "pump"}, "rows": [{"key": 32, "label": "Pump", "show": {}}], "has_more": false},
   {"id": "order_withheld", "why": "This caller may not see the rank, so the products come by their key.", "caller": "storeman", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.product_id"}}, "rows": [{"key": 31, "label": "Belt", "show": {}}, {"key": 32, "label": "Pump", "show": {}}, {"key": 33, "label": "Valve", "show": {}}], "has_more": false},
   {"id": "capability_of_lookup", "why": "The lookup itself needs a capability.", "caller": "clerk", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "parts.product_id"}}, "status": 403, "error": "operation_forbidden"},
   {"id": "subject_customer", "why": "The kind says that a customer is meant.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"column": "subject_id"}, "with": {"subject_kind": "customer"}}, "rows": [{"key": 11, "label": "Alder Farm", "show": {"region": "west"}}, {"key": 12, "label": "Birch Mill", "show": {"region": "east"}}, {"key": 13, "label": "Cedar Inn", "show": {"region": "closed"}}, {"key": 14, "label": "Dune Cafe", "show": {"region": null}}], "has_more": false},
@@ -3108,6 +3177,10 @@
   {"id": "action_and_group", "why": "The action and its groups have an input of the same name. This is the one of the action.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "input": "packer"}}, "rows": [{"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}], "has_more": false},
   {"id": "group_input", "why": "This is the one of the groups.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "group_input": "packer"}}, "rows": [{"key": 1, "label": "Ada Hill", "show": {"role": "technician", "phone": "555-01"}}, {"key": 2, "label": "Adam Roe", "show": {"role": "lead", "phone": "555-02"}}, {"key": 3, "label": "Bert 100% Oak", "show": {"role": "technician", "phone": null}}], "has_more": false},
   {"id": "action_list", "why": "A column of the rows to which the list goes.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "order", "input": "parts.product_id"}, "search": "PUMP"}, "rows": [{"key": 32, "label": "Pump", "show": {}}], "has_more": false},
+  {"id": "action_list_further", "why": "The path goes on where an entry of the list has rows below itself.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "order", "input": "parts.spares.product_id"}, "search": "PUMP"}, "rows": [{"key": 32, "label": "Pump", "show": {}}], "has_more": false},
+  {"id": "action_item", "why": "A field that the list declares itself, and hands to nobody but the host.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "fit", "input": "kits.product"}, "search": "pump"}, "rows": [{"key": 32, "label": "Pump", "show": {}}], "has_more": false},
+  {"id": "action_item_further", "why": "A field of a list in an entry of a list.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "fit", "input": "kits.tools.product"}, "search": "pump"}, "rows": [{"key": 32, "label": "Pump", "show": {}}], "has_more": false},
+  {"id": "action_item_unknown", "why": "No such field there.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "fit", "input": "kits.tools.price"}}, "status": 422, "error": "invalid_field"},
   {"id": "host_rows", "why": "The host offers these rows.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "input": "carrier"}}, "status": 501, "error": "operation_unsupported"},
   {"id": "host_rows_read_only", "why": "Who may not run the action does not learn of them.", "caller": "reader", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "ship", "input": "carrier"}}, "status": 403, "error": "operation_forbidden"},
   {"id": "unknown_action", "why": "There is no such action.", "caller": "office", "request": {"format": "selecto.lookup", "format_version": 1, "for": {"action": "asign", "input": "technician"}}, "status": 422, "error": "invalid_field"},

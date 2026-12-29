@@ -566,6 +566,86 @@
    }
   },
   {
+   "id": "command_that_counts",
+   "why": "The command changes the row, so the core looks at it afterwards. Its input is an object that stays in one piece.",
+   "change": {
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 50
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ],
+      "inputs": {
+       "box": {
+        "type": "object",
+        "item": {
+         "width": {
+          "type": "integer",
+          "required": true
+         }
+        }
+       }
+      },
+      "host": {
+       "command": "orders.ship",
+       "counts_as": "update"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "action_events",
+   "why": "The stream is that of the row, and both events are declared.",
+   "change": {
+    "events": {
+     "shipped": {
+      "schema_version": 1,
+      "data": {
+       "carrier": {
+        "type": "string",
+        "required": true
+       }
+      }
+     },
+     "held": {
+      "schema_version": 2
+     }
+    },
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 1
+      },
+      "inputs": {
+       "carrier": {
+        "type": "string",
+        "required": true
+       }
+      },
+      "events": {
+       "aggregate": "order",
+       "stream_id": [
+        "target",
+        "id"
+       ],
+       "consistency": "expected_version",
+       "possible_events": [
+        "shipped",
+        "held"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
    "id": "value_from_host",
    "why": "The host gives a value, or the clock does.",
    "change": {
@@ -823,6 +903,62 @@
     "default_selected": [
      "id"
     ]
+   }
+  },
+  {
+   "id": "hidden_path_not_reached",
+   "why": "marks only takes changes, and a line that is there takes none. So nobody writes the word.",
+   "change": {
+    "hidden_paths": [
+     "lines.marks.word"
+    ],
+    "source": {
+     "associations": {
+      "lines": {
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "update"
+        ]
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
    }
   },
   {
@@ -7427,6 +7563,245 @@
    }
   },
   {
+   "id": "patch_deep_of_a_new_row",
+   "why": "Nor has a new line of a new order any marks yet.",
+   "change": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": null
+      }
+     }
+    },
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection",
+        "item": {
+         "product_id": {},
+         "marks": {
+          "type": "collection",
+          "item": {
+           "word": {}
+          }
+         }
+        }
+       }
+      },
+      "insert": {
+       "status": "open",
+       "customer_id": 1
+      },
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "patch_deep_only_new_lines",
+   "why": "The association only takes new lines, so the marks of one that is there are left alone.",
+   "change": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": "keep",
+       "write": [
+        "insert"
+       ]
+      }
+     }
+    },
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection",
+        "item": {
+         "product_id": {},
+         "marks": {
+          "type": "collection",
+          "item": {
+           "word": {}
+          }
+         }
+        }
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "patch_deep",
+   "why": "An entry of the list has a list of its own, and both say what they leave out.",
+   "change": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert",
+         "delete"
+        ],
+        "left_out": "delete"
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": "keep"
+      }
+     }
+    },
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection",
+        "item": {
+         "id": {},
+         "product_id": {},
+         "marks": {
+          "type": "collection",
+          "item": {
+           "word": {}
+          }
+         }
+        }
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
    "id": "may_leave_of_host_value",
    "why": "The host gives the column its value in every update, so this action changes it as well.",
    "change": {
@@ -8597,6 +8972,12 @@
        "sources": [
         "column"
        ]
+      },
+      "id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
       }
      },
      "key_sets": [
@@ -8618,6 +8999,47 @@
        }
       }
      }
+    }
+   }
+  },
+  {
+   "id": "import_matches_by_key",
+   "why": "id recognises the row and is never set, so it needs no write.",
+   "change": {
+    "imports": {
+     "contract_version": 1,
+     "enabled": true,
+     "field_policy": "declared_only",
+     "fields": {
+      "id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
+      },
+      "status": {
+       "sources": [
+        "column"
+       ],
+       "transforms": [
+        "trim"
+       ],
+       "blank_policy": "error"
+      }
+     },
+     "key_sets": [
+      {
+       "id": "pk",
+       "fields": [
+        "id"
+       ],
+       "allowed_on_match": [
+        "update",
+        "skip"
+       ],
+       "default_on_match": "skip"
+      }
+     ]
     }
    }
   },
@@ -8743,6 +9165,160 @@
          "update"
         ]
        }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "computed_call",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "app.score",
+      "reads": "tenanted",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "tenant",
+        "type": "bigint",
+        "source": "tenant"
+       },
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "integer",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "computed_call_predicate",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "predicate",
+      "sql_name": "app.score",
+      "reads": "none",
+      "returns": "boolean",
+      "args": [
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ],
+      "allowed_in": [
+       "select",
+       "filter",
+       "order",
+       "group"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "boolean",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "confirmed_change_not_shown",
+   "change": {
+    "actions": {
+     "close": {
+      "targets": {
+       "max": 10
+      },
+      "update": {
+       "status": "closed",
+       "customer_id": 1
+      },
+      "confirmation": {
+       "required": true,
+       "show": [
+        "id",
+        "status"
+       ]
+      }
+     }
+    }
+   },
+   "warnings": [
+    {
+     "code": "change_not_shown",
+     "pointer": "/actions/close/confirmation/show"
+    }
+   ]
+  },
+  {
+   "id": "confirmed_change_shown",
+   "change": {
+    "actions": {
+     "close": {
+      "targets": {
+       "max": 10
+      },
+      "update": {
+       "status": "closed"
+      },
+      "confirmation": {
+       "required": true,
+       "show": [
+        "id",
+        "status"
+       ]
       }
      }
     }
@@ -12274,6 +12850,12 @@
        "sources": [
         "column"
        ]
+      },
+      "id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
       }
      },
      "key_sets": [
@@ -12290,6 +12872,198 @@
     {
      "code": "import_not_writable",
      "pointer": "/imports/fields/tenant_id"
+    }
+   ]
+  },
+  {
+   "id": "import_key_not_given",
+   "why": "Nothing in the file gives the id.",
+   "change": {
+    "imports": {
+     "contract_version": 1,
+     "enabled": true,
+     "field_policy": "declared_only",
+     "fields": {
+      "status": {
+       "sources": [
+        "column"
+       ]
+      }
+     },
+     "key_sets": [
+      {
+       "id": "pk",
+       "fields": [
+        "id"
+       ]
+      }
+     ]
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_import",
+     "pointer": "/imports/key_sets/0/fields/0"
+    }
+   ]
+  },
+  {
+   "id": "import_default_not_allowed",
+   "why": "The default is not among what is allowed.",
+   "change": {
+    "imports": {
+     "contract_version": 1,
+     "enabled": true,
+     "field_policy": "declared_only",
+     "fields": {
+      "id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
+      },
+      "status": {
+       "sources": [
+        "column"
+       ],
+       "transforms": [
+        "trim"
+       ],
+       "blank_policy": "error"
+      }
+     },
+     "key_sets": [
+      {
+       "id": "pk",
+       "fields": [
+        "id"
+       ],
+       "allowed_on_missing": [
+        "skip",
+        "error"
+       ],
+       "default_on_missing": "insert"
+      }
+     ]
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_import",
+     "pointer": "/imports/key_sets/0/default_on_missing"
+    }
+   ]
+  },
+  {
+   "id": "import_tenant_to_match",
+   "why": "The tenant comes from the caller also where it only recognises a row.",
+   "change": {
+    "imports": {
+     "contract_version": 1,
+     "enabled": true,
+     "field_policy": "declared_only",
+     "fields": {
+      "id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
+      },
+      "status": {
+       "sources": [
+        "column"
+       ],
+       "transforms": [
+        "trim"
+       ],
+       "blank_policy": "error"
+      },
+      "tenant_id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
+      }
+     },
+     "key_sets": [
+      {
+       "id": "pk",
+       "fields": [
+        "id"
+       ]
+      }
+     ]
+    }
+   },
+   "findings": [
+    {
+     "code": "import_not_writable",
+     "pointer": "/imports/fields/tenant_id"
+    }
+   ]
+  },
+  {
+   "id": "import_input_missing",
+   "why": "The action needs a reason, and the file gives none.",
+   "change": {
+    "imports": {
+     "contract_version": 1,
+     "enabled": true,
+     "field_policy": "declared_only",
+     "fields": {
+      "id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
+      },
+      "status": {
+       "sources": [
+        "column"
+       ],
+       "transforms": [
+        "trim"
+       ],
+       "blank_policy": "error"
+      }
+     },
+     "key_sets": [
+      {
+       "id": "pk",
+       "fields": [
+        "id"
+       ]
+      }
+     ],
+     "actions": {
+      "why": {
+       "inputs": {}
+      }
+     }
+    },
+    "actions": {
+     "why": {
+      "inputs": {
+       "reason": {
+        "type": "string",
+        "required": true
+       },
+       "by": {
+        "type": "string",
+        "required": true,
+        "default": "x"
+       }
+      },
+      "update": {
+       "status": "open"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_import",
+     "pointer": "/imports/actions/why/inputs"
     }
    ]
   },
@@ -12819,9 +13593,6 @@
    "change": {
     "actions": {
      "move": {
-      "update": {
-       "customer_id": 7
-      },
       "groups": {
        "inputs": {
         "x": {
@@ -12829,6 +13600,12 @@
          "default": "bad"
         }
        }
+      },
+      "targets": {
+       "max": 4
+      },
+      "host": {
+       "command": "orders.move"
       }
      }
     }
@@ -12837,6 +13614,57 @@
     {
      "code": "value_form",
      "pointer": "/actions/move/groups/inputs/x/default"
+    }
+   ]
+  },
+  {
+   "id": "groups_without_command",
+   "why": "Nothing would become of what the caller gives for a group.",
+   "change": {
+    "actions": {
+     "note": {
+      "targets": {
+       "max": 4
+      },
+      "update": {
+       "status": "open"
+      },
+      "groups": {
+       "inputs": {
+        "box": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_action_groups",
+     "pointer": "/actions/note/groups"
+    }
+   ]
+  },
+  {
+   "id": "groups_without_targets",
+   "why": "There are no rows to divide.",
+   "change": {
+    "actions": {
+     "ship": {
+      "host": {
+       "command": "ship"
+      },
+      "groups": {
+       "max": 2
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_action_groups",
+     "pointer": "/actions/ship/groups"
     }
    ]
   },
@@ -18421,6 +19249,367 @@
     {
      "code": "left_out_undeclared",
      "pointer": "/actions/correct/collection_patches/lines/target"
+    }
+   ]
+  },
+  {
+   "id": "patch_deep_left_out_undeclared",
+   "why": "A line that is there may have a mark that its list does not name.",
+   "change": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert"
+        ]
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": "keep"
+      }
+     }
+    },
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection",
+        "item": {
+         "marks": {
+          "type": "collection",
+          "item": {
+           "word": {}
+          }
+         }
+        }
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "left_out_undeclared",
+     "pointer": "/actions/correct/inputs/lines/item/marks"
+    }
+   ]
+  },
+  {
+   "id": "patch_deep_left_out_third_level",
+   "why": "The same one level further, for the dots of a mark.",
+   "change": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert",
+         "update"
+        ],
+        "left_out": "keep"
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      },
+      "associations": {
+       "dots": {
+        "to": "dots",
+        "on": {
+         "id": "mark_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert"
+        ]
+       }
+      }
+     },
+     "dots": {
+      "source_table": "dots",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "mark_id": {
+        "type": "bigint"
+       },
+       "size": {
+        "type": "integer",
+        "write": [
+         "insert"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": "keep"
+      }
+     }
+    },
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection",
+        "item": {
+         "marks": {
+          "type": "collection",
+          "item": {
+           "word": {},
+           "dots": {
+            "type": "collection",
+            "item": {
+             "size": {}
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "left_out_undeclared",
+     "pointer": "/actions/correct/inputs/lines/item/marks/item/dots"
+    }
+   ]
+  },
+  {
+   "id": "patch_deep_read_only",
+   "why": "Nobody writes marks.",
+   "change": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": null
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": "keep"
+      }
+     }
+    },
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection",
+        "item": {
+         "marks": {
+          "type": "collection",
+          "item": {
+           "word": {}
+          }
+         }
+        }
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "association_not_writable",
+     "pointer": "/actions/correct/inputs/lines/item/marks"
+    }
+   ]
+  },
+  {
+   "id": "patch_deep_no_list",
+   "why": "The rows below a line are a list.",
+   "change": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "marks": {
+        "to": "marks",
+        "on": {
+         "id": "line_id"
+        },
+        "cardinality": "many",
+        "join": "left",
+        "owned": true,
+        "write": [
+         "insert"
+        ],
+        "left_out": "keep"
+       }
+      }
+     },
+     "marks": {
+      "source_table": "marks",
+      "primary_key": "id",
+      "rows": "owned",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "line_id": {
+        "type": "bigint"
+       },
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": "keep"
+      }
+     }
+    },
+    "actions": {
+     "correct": {
+      "inputs": {
+       "lines": {
+        "type": "collection",
+        "item": {
+         "marks": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "lines"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "action_input_type_undeclared",
+     "pointer": "/actions/correct/inputs/lines/item/marks"
     }
    ]
   },
@@ -25458,6 +26647,18 @@
        "sources": [
         "column"
        ]
+      },
+      "id": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
+      },
+      "number": {
+       "sources": [
+        "column"
+       ],
+       "match_only": true
       }
      },
      "key_sets": [
@@ -25493,6 +26694,10 @@
     {
      "code": "action_input_not_found",
      "pointer": "/imports/actions/note/inputs/from"
+    },
+    {
+     "code": "write_field_not_found",
+     "pointer": "/imports/fields/number"
     },
     {
      "code": "write_field_not_found",
@@ -26047,9 +27252,6 @@
       "targets": {
        "max": 4
       },
-      "update": {
-       "status": "open"
-      },
       "groups": {
        "inputs": {
         "box": {
@@ -26061,6 +27263,9 @@
          ]
         }
        }
+      },
+      "host": {
+       "command": "orders.note"
       }
      }
     }
@@ -26069,6 +27274,442 @@
     {
      "code": "invalid_rules",
      "pointer": "/actions/note/groups/inputs/box/rules/0"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_unknown",
+   "change": {
+    "source": {
+     "columns": {
+      "score": {
+       "type": "integer",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "function_not_found",
+     "pointer": "/source/columns/score/computed"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_place",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "app.score",
+      "reads": "none",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ],
+      "allowed_in": [
+       "select",
+       "filter"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "integer",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_function_call",
+     "pointer": "/source/columns/score/computed"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_table",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "table",
+      "sql_name": "app.score",
+      "reads": "none",
+      "returns": {
+       "columns": {
+        "n": {
+         "type": "integer"
+        }
+       }
+      },
+      "args": [
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "integer",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_function_call",
+     "pointer": "/source/columns/score/computed"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_fixed_for_field",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "app.score",
+      "reads": "none",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "integer",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "literal",
+          1
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_function_call",
+     "pointer": "/source/columns/score/computed"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_argument_type",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "app.score",
+      "reads": "none",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "integer",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "status"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/score/computed/2/0"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_type",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "app.score",
+      "reads": "none",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "string",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/score/computed"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_along_many",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "app.score",
+      "reads": "none",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "score": {
+       "type": "integer",
+       "computed": {
+        "kind": "call",
+        "function": "score",
+        "args": [
+         [
+          "field",
+          "lines.id"
+         ],
+         [
+          "literal",
+          30
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_along_many",
+     "pointer": "/source/columns/score/computed"
+    }
+   ]
+  },
+  {
+   "id": "computed_call_shared_to_tenant",
+   "change": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "app.score",
+      "reads": "tenanted",
+      "returns": "integer",
+      "args": [
+       {
+        "name": "tenant",
+        "type": "bigint",
+        "source": "tenant"
+       },
+       {
+        "name": "order_id",
+        "type": "bigint",
+        "source": "selector"
+       },
+       {
+        "name": "days",
+        "type": "integer",
+        "source": "value"
+       }
+      ]
+     }
+    },
+    "schemas": {
+     "products": {
+      "columns": {
+       "score": {
+        "type": "integer",
+        "computed": {
+         "kind": "call",
+         "function": "score",
+         "args": [
+          [
+           "field",
+           "id"
+          ],
+          [
+           "literal",
+           30
+          ]
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "shared_to_tenant",
+     "pointer": "/schemas/products/columns/score/computed"
+    }
+   ]
+  },
+  {
+   "id": "row_revision_as_column",
+   "change": {
+    "source": {
+     "columns": {
+      "row_revision": {
+       "type": "string"
+      }
+     },
+     "row_revision": {
+      "columns": [
+       "status"
+      ]
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/source/columns/row_revision"
     }
    ]
   }

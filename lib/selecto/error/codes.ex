@@ -65,6 +65,7 @@ defmodule Selecto.Error.Codes do
     call_site_not_allowed
     candidate_state_limit_exceeded
     candidate_state_unavailable
+    change_not_shown
     capability_empty_operations
     capability_missing_operations
     capability_resolver_exception
@@ -205,6 +206,7 @@ defmodule Selecto.Error.Codes do
     invalid_action_execution_operation
     invalid_action_execution_set
     invalid_action_filter
+    invalid_action_groups
     invalid_action_id
     invalid_action_input_id
     invalid_action_input_required
@@ -370,6 +372,7 @@ defmodule Selecto.Error.Codes do
     invalid_function_verification_call
     invalid_function_verification_mode
     invalid_graph
+    invalid_import
     invalid_import_action_input_spec
     invalid_import_action_inputs
     invalid_import_action_spec
