@@ -77,7 +77,7 @@ defmodule Selecto.Domain.V3.Query do
     context = Keyword.get(opts, :context, %{})
 
     with :ok <- check_readable(d, "source", ask),
-         :ok <- check_caller_fields(d, caller, ask),
+         :ok <- check_caller_fields(d, v3, caller, ask),
          {:ok, ask} <- prepare_and_validate_ask(d, v3, caller, ask) do
       run_query_sql(adapter, connection, d, v3, caller, context, ask)
     end
@@ -321,7 +321,8 @@ defmodule Selecto.Domain.V3.Query do
 
   # Refuses a request whose filters or orders name a field that this caller may not read:
   # either would tell its value. What the author of the domain wrote is not looked at.
-  defp check_caller_fields(d, caller, ask) do
+  # A named ordering is like a projection: the caller asks for what it names.
+  defp check_caller_fields(d, v3, caller, ask) do
     caps = Check.str_list(Map.get(caller, "capabilities"))
 
     filtered = ask |> Map.get("filters") |> to_list() |> Enum.flat_map(&filter_paths(&1, ""))
@@ -329,7 +330,19 @@ defmodule Selecto.Domain.V3.Query do
     ordered =
       ask |> Map.get("order_by") |> to_list() |> Enum.map(&text(Map.get(to_map(&1), "field")))
 
-    Enum.find_value(filtered ++ ordered, :ok, &caller_field_error(d, caps, &1))
+    library = v3 |> Map.get("query_library") |> to_map()
+
+    view =
+      library |> Map.get("views") |> to_map() |> Map.get(text(Map.get(ask, "view"))) |> to_map()
+
+    named =
+      for name <- [text(Map.get(ask, "ordering")), text(Map.get(view, "ordering"))],
+          ordering = library |> Map.get("orderings") |> to_map() |> Map.get(name) |> to_map(),
+          entry <- to_list(Map.get(ordering, "order_by")),
+          [field | _] <- [Check.str_list(entry)],
+          do: field
+
+    Enum.find_value(filtered ++ ordered ++ named, :ok, &caller_field_error(d, caps, &1))
   end
 
   defp caller_field_error(d, caps, path) do

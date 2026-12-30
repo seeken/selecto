@@ -18,7 +18,10 @@ defmodule Selecto.DomainV3CapabilityTest do
     "default_selected" => ["id"],
     "required_filters" => [["ne", "status", "draft"]],
     "required_order_by" => [["status", "desc"]],
-    "query_library" => %{"orderings" => %{"by_status" => %{"order_by" => [["status", "asc"]]}}},
+    "query_library" => %{
+      "orderings" => %{"by_status" => %{"order_by" => [["status", "asc"]]}},
+      "views" => %{"sorted" => %{"ordering" => "by_status"}}
+    },
     "source" => %{
       "source_table" => "orders",
       "primary_key" => "id",
@@ -94,6 +97,8 @@ defmodule Selecto.DomainV3CapabilityTest do
         {"behind an association", %{"filters" => [["eq", "customer.phone", "555-1"]]}},
         {"inside an exists", %{"filters" => [["exists", "customer", ["eq", "phone", "555-1"]]]}},
         {"an order", %{"order_by" => [%{"field" => "status", "direction" => "asc"}]}},
+        {"a named ordering", %{"ordering" => "by_status"}},
+        {"the ordering of a view", %{"view" => "sorted"}},
         {"an order behind an association",
          %{"order_by" => [%{"field" => "customer.phone", "direction" => "asc"}]}}
       ] do
@@ -125,9 +130,6 @@ defmodule Selecto.DomainV3CapabilityTest do
     # The domain leaves the draft out and sorts by the status.
     assert {:ok, %{rows: [[2], [1]]}} = Query.execute(selecto, %{"select" => ["id"]}, tenant: 42)
     assert {:ok, %{rows: [[3]]}} = Query.execute(selecto, %{"select" => ["id"]}, tenant: 7)
-
-    assert {:ok, %{rows: [[2], [1]]}} =
-             Query.execute(selecto, %{"select" => ["id"], "ordering" => "by_status"}, tenant: 42)
 
     request = %{
       "select" => ["id"],
