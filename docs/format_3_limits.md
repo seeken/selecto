@@ -12,8 +12,9 @@ works.
 
 | The domain says | The engine |
 | --- | --- |
+| `rows` with a `tenant` | Refuses a query with `missing_tenant_scope` until the host names the tenant: with `Selecto.with_tenant/2`, or with a required filter that gives the domain's tenant column a value or a list of values. A condition that names none (`:not_null`, `!=`), a filter of the domain itself, `required: false`, `require_tenant: false` and another `tenant_field` do not count. A write takes `Selecto.with_tenant/2` only |
 | `where` of an association | Keeps it for this association only. A comparison with `["this", column]` may stand alone or beside `is_null` in an `or`, with up to eight of them |
-| `where` with `starts_with`, a value of the host (`["context", …]`), or `this` inside `not` | Refuses the association |
+| `where` with a computed column, `starts_with`, a value of the host (`["context", …]`), or `this` inside `not` | Refuses the association |
 | `where` in `through` | Refuses the association |
 | `required_filters` with `starts_with` or a value of the host | Refuses the table |
 | `rows` with a scope beside `tenant` | Refuses the table |
@@ -31,13 +32,16 @@ works.
 | `default` | A new row stores it in a column that has no value, a hidden one too. An upsert leaves the row that it finds as it is |
 | `transitions` | Keeps them in an update. Refuses them in an upsert, and with a computed value |
 | `value_from` | Sets the value in the writes that `on` names, and refuses one from the caller |
-| An association by the primary key, or `refers_to` | The row that is named has to be there and be the tenant's own, or shared |
+| An association by the primary key, or `refers_to` | The row that is named has to be there and be the tenant's own, or shared. This holds too where the column is the row's own key or a part of it, as in a table of links |
+| An association by several columns beside the tenant's | Refuses a write that sets one of them |
 | `through` | The same for the columns that name the row in between, and for those of the join table |
 | `refers_to` with a `where` | Refuses a write that sets the column |
 | Several associations with `this` on one column, such as a note on a customer or on a vendor | Refuses a write that sets the column, with `foreign_key_relation_ambiguous` |
 | Rows below: `min_items`, `max_items`, `unique_by`, `where`, `write` | Keeps them |
 | `max_changes` | Keeps it, and takes explicit changes only |
-| `left_out` | Takes a full list if it is `keep` or `delete`. Otherwise explicit changes only |
+| `left_out` | Takes a full list if it is `keep`, or if it is `delete` and the rows of the list have no rows below themselves. Otherwise explicit changes only, and a list without a `mode` adds its rows |
+| A full list with an entry that has a key | Takes it for a change of a stored row. A new row comes without its key, or as an explicit `create` |
+| Rows below a table without a column that a caller may set | Refuses to write them, with `write_policy_missing` |
 | Any association to rows below | Refuses a delete of the row above |
 | `actions` | Refuses them, with `missing_action_execution` |
 

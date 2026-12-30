@@ -359,6 +359,9 @@ defmodule Selecto.Tenant do
   2. tenant context `:required` / `:require_tenant`
   3. domain `:tenant_required` / `:require_tenant`
   4. inferred true for `tenant_mode` in shared-column/shared-rls/schema modes
+
+  A domain of format 3 whose rows are a tenant's always requires one, whatever the
+  options and the context say.
   """
   @spec tenant_required?(Selecto.Types.t(), keyword()) :: boolean()
   def tenant_required?(selecto, opts \\ []) do
@@ -367,6 +370,9 @@ defmodule Selecto.Tenant do
     domain_required = domain_requirement(domain)
 
     cond do
+      always_required?(selecto) ->
+        true
+
       is_boolean(Keyword.get(opts, :require_tenant)) ->
         Keyword.get(opts, :require_tenant)
 
@@ -383,6 +389,12 @@ defmodule Selecto.Tenant do
         tenant_mode_requires_scope?(map_get(context, :tenant_mode))
     end
   end
+
+  # A document of format 3 says whose rows a table holds, and nothing lifts that.
+  defp always_required?(%{domain: domain}) when is_map(domain),
+    do: map_get(domain, :schema_version) == 3 and domain_requirement(domain) == {:ok, true}
+
+  defp always_required?(_selecto), do: false
 
   @doc """
   Validate tenant scope requirements for read and derivation paths.
@@ -1537,12 +1549,30 @@ defmodule Selecto.Tenant do
       required_values == [] ->
         :valid
 
+      always_required?(selecto) and not host_gave_tenant?(selecto) ->
+        {:invalid, "required but missing", %{code: :tenant_scope_missing}}
+
       length(Enum.uniq(required_values)) > 1 ->
         {:invalid, "ambiguous", %{code: :tenant_scope_ambiguous, filter_values: required_values}}
 
       true ->
         :valid
     end
+  end
+
+  # Whether the host required a value of the domain's own tenant column. A condition such as
+  # "not empty" or "not tenant 8" names no tenant, and what the domain itself requires of the
+  # column comes from its author, who knows no caller.
+  defp host_gave_tenant?(selecto) do
+    set = Map.get(selecto, :set) || %{}
+    own = Map.get(selecto.domain, :required_filters, [])
+    field = domain_tenant_field(selecto)
+
+    field != nil and
+      set
+      |> Map.get(:required_filters, [])
+      |> Enum.reject(&(&1 in own))
+      |> Enum.any?(&conjunct?(&1, field))
   end
 
   # A trusted tenant is bound onto the root of every read. A
