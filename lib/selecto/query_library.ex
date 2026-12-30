@@ -14,6 +14,7 @@ defmodule Selecto.QueryLibrary do
   """
 
   alias Selecto.Builder.Provenance
+  alias Selecto.Domain.CallerCapabilities
 
   @registries [:segments, :projections, :orderings, :views]
   @parameter_types ~w(string integer float decimal boolean date datetime naive_datetime utc_datetime uuid)a
@@ -104,9 +105,9 @@ defmodule Selecto.QueryLibrary do
   @doc "Applies a named ordering while preserving required domain ordering."
   @spec apply_ordering(Selecto.t(), definition_id()) :: Selecto.t()
   def apply_ordering(%Selecto{} = selecto, ordering_id) do
-    required = map_value(selecto.domain, :required_order_by) || []
+    required = CallerCapabilities.required_orders(selecto)
     order_by = ordering_entries(selecto, ordering_id)
-    combined = Enum.uniq(List.wrap(required) ++ order_by)
+    combined = Enum.uniq(required ++ order_by)
     selecto = put_in(selecto.set.order_by, [])
 
     selecto =

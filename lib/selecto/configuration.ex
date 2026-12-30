@@ -52,6 +52,8 @@ defmodule Selecto.Configuration do
     `:auto` delegates version-specific behavior to the configured adapter.
   - `:public_read_timeout` - milliseconds after which a read for a public caller ends
     (default: the adapter's); `0` for no limit of its own.
+  - `:capabilities` - the names of the capabilities that the caller has (default: none). A
+    column with another `capability` is withheld from them, as one in `redact_fields` is.
 
   ## Implementation examples
 
@@ -159,6 +161,13 @@ defmodule Selecto.Configuration do
     domain = Selecto.PathAliases.normalize!(domain)
     :ok = Selecto.Domain.LookupVisibility.check!(domain)
 
+    # A part is of the caller of the whole, whose domain has this already.
+    {domain, caller_requires} =
+      if whole?,
+        do:
+          Selecto.Domain.CallerCapabilities.withhold(domain, Keyword.get(opts, :capabilities, [])),
+        else: {domain, nil}
+
     # Validate and build metadata before acquiring a connection. Invalid
     # declarations must not open an adapter-owned resource on their way out.
     config = configure_domain(domain, extension_specs)
@@ -171,6 +180,11 @@ defmodule Selecto.Configuration do
 
     config =
       if shared_words == [], do: config, else: Map.put(config, :shared_words, shared_words)
+
+    config =
+      if caller_requires,
+        do: Map.put(config, :caller_requires, caller_requires),
+        else: config
 
     policy = Selecto.Policy.new!(domain, config, opts)
 
@@ -233,7 +247,11 @@ defmodule Selecto.Configuration do
         filtered: [],
         required_filters: Map.get(domain, :required_filters, []),
         post_retarget_filters: [],
-        order_by: Map.get(domain, :required_order_by, []),
+        order_by:
+          if(caller_requires,
+            do: caller_requires.orders,
+            else: Map.get(domain, :required_order_by, [])
+          ),
         group_by: Map.get(domain, :required_group_by, [])
       }
     }

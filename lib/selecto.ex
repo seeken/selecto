@@ -209,7 +209,8 @@ defmodule Selecto do
   `:pool_options`, `:rollup_sort_fix` (`:auto`, true, false), `:mode`
   (`:permissive`, `:strict`), `:domain_sql` (`:declared`, `:forbid`),
   `:public_read_timeout` (milliseconds for a read of a public caller, `0` for no limit of
-  its own; the default is the adapter's), and a trusted `:provider` module. Borrowed connections and supervised pools remain owned by
+  its own; the default is the adapter's), `:capabilities` (those that the caller has, by
+  default none; a column with another `capability` is withheld), and a trusted `:provider` module. Borrowed connections and supervised pools remain owned by
   the host. Disabling validation does not bypass governance requirements.
 
       {:ok, engine} = Selecto.configure(domain, MyApp.SelectoPool,

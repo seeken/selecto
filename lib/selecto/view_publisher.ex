@@ -138,7 +138,11 @@ defmodule Selecto.ViewPublisher do
       {:error, [":adapter is required for published view compilation"]}
     else
       runtime = RuntimeContext.new(adapter, :view_publisher)
-      selecto = Selecto.configure!(domain, runtime, validate: false)
+      # Whoever reads the view has its capability, and none that we know of beside it.
+      capabilities = for name <- [spec[:capability] || spec["capability"]], name, do: "#{name}"
+
+      selecto =
+        Selecto.configure!(domain, runtime, validate: false, capabilities: capabilities)
 
       if is_function(query_builder, 1) do
         case query_builder.(selecto) do

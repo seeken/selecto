@@ -8,6 +8,7 @@ defmodule Selecto.Builder.Sql.Order do
   """
 
   alias Selecto.AdapterSQL
+  alias Selecto.Builder.Provenance
   alias Selecto.Builder.ScopeRefusal
   alias Selecto.Builder.SetOperations
   alias Selecto.Builder.Sql
@@ -70,7 +71,8 @@ defmodule Selecto.Builder.Sql.Order do
 
   def build(selecto) do
     {joins, clauses_iodata, params} =
-      selecto.set.order_by
+      selecto
+      |> orders()
       |> Enum.reduce(
         {[], [], []},
         fn g, {joins, clauses, params} ->
@@ -87,6 +89,18 @@ defmodule Selecto.Builder.Sql.Order do
     clause_parts = Enum.intersperse(clauses_iodata, ", ")
     {joins, clause_parts, params}
   end
+
+  # Beside groups or aggregates, a caller has no group for a field that they may not name,
+  # so the domain's order by it is left out.
+  defp orders(%{set: set} = selecto) do
+    if grouped?(selecto) or Enum.any?(List.wrap(Map.get(set, :selected)), &aggregate?/1),
+      do: Enum.reject(set.order_by, &required_order?/1),
+      else: set.order_by
+  end
+
+  defp required_order?({:selecto_internal, _tag, {:required_order, _field}}), do: true
+  defp required_order?({left, right}), do: required_order?(left) or required_order?(right)
+  defp required_order?(_order), do: false
 
   # Build CASE expression for ORDER BY clause
   defp build_order_case_expression(selecto, when_clauses, else_clause) do
@@ -148,6 +162,13 @@ defmodule Selecto.Builder.Sql.Order do
     else
       ordered_position(selecto, order, dir)
     end
+  end
+
+  # The domain's own order, by a field that this caller may not name.
+  defp ordered(selecto, {:selecto_internal, tag, {:required_order, field}}, dir) do
+    if Provenance.generated_tag?(tag),
+      do: ordered(Provenance.scope(selecto), field, dir),
+      else: raise(ArgumentError, "invalid internal selector provenance")
   end
 
   defp ordered(selecto, order, dir), do: placed_or_plain(selecto, order, dir)

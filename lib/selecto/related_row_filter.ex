@@ -421,7 +421,16 @@ defmodule Selecto.RelatedRowFilter do
     end)
   end
 
-  @marks [:hidden, :internal, :redacted, "hidden", "internal", "redacted"]
+  @marks [
+    :hidden,
+    :internal,
+    :redacted,
+    :capability,
+    "hidden",
+    "internal",
+    "redacted",
+    "capability"
+  ]
   defp unmarked({name, %{} = column}), do: {name, Map.drop(column, @marks)}
   defp unmarked(entry), do: entry
 

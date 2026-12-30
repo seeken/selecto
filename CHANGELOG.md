@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Security, breaking: a column with a `capability` is withheld from a caller who lacks it, as one
+  in `redact_fields` is, in every clause of a query, in joined tables, after a retarget, in named
+  projections, orderings and queries, and in what a write through the engine reads or returns.
+  Before, only `Selecto.Domain.V3.Query` looked at the capability. Name what the caller has when
+  you configure the engine: `Selecto.configure(domain, conn, capabilities: ["orders.status"])`.
+  Without the option a caller has none. `default_selected` and `required_selected` leave the
+  column out. A published view shows such a column only if the view has that same
+  `capability`. See [What the caller may see](docs/engine_configuration.md#what-the-caller-may-see).
+- Security, breaking: `Selecto.Domain.V3.Query.execute/3` refuses a filter, an order or a named
+  ordering by a column whose `capability` the caller lacks, with `not_allowed`. Before, it looked
+  at selections, projections and groups only, so a caller could find out the value. It also
+  refuses a hidden column inside an `exists`, with `not_read`: names there were looked up at the
+  source of the query.
+- Fixed: a named ordering of a format 3 document, such as `["id", "asc"]`, works in
+  `Selecto.QueryLibrary.apply_ordering/2`. It was refused with "Field 'asc' not found".
 - [Domains that no longer load](docs/unsafe-domains.md) lists every case with its code and its
   cure.
 - Added: `tenant_field: false` on a joined table or a join table says that all tenants share

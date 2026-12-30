@@ -58,6 +58,7 @@ defmodule Selecto.Retarget do
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.Sql
   alias Selecto.Builder.Sql.Helpers
+  alias Selecto.Domain.CallerCapabilities
   alias Selecto.SQL.Params
 
   alias Selecto.Types
@@ -129,6 +130,7 @@ defmodule Selecto.Retarget do
 
   @doc "Reroot existing target-prefixed output intent while preserving the original filters as context."
   def reroot_query(%Selecto{} = query, target, opts \\ []) do
+    :ok = CallerCapabilities.check_groups!(query)
     output = retarget(query, target, opts)
     path = get_retarget_config(output).path
     selected = Enum.map(query.set.selected, &reroot_expression(&1, path))
@@ -168,6 +170,9 @@ defmodule Selecto.Retarget do
 
   defp reroot_expression({:func, name, args, opts}, path),
     do: {:func, name, Enum.map(args, &reroot_expression(&1, path)), opts}
+
+  defp reroot_expression({:selecto_internal, tag, {:required_order, field}}, path),
+    do: {:selecto_internal, tag, {:required_order, reroot_expression(field, path)}}
 
   defp reroot_expression({:selecto_internal, tag, {:group_spelling, field}}, path),
     do: {:selecto_internal, tag, {:group_spelling, reroot_expression(field, path)}}

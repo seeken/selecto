@@ -33,6 +33,32 @@ connection input explicitly.
 The portable write side of the adapter contract is described in the
 [write adapter protocol](write_adapter_protocol.md).
 
+## What the caller may see
+
+A column with a `capability` is there for callers who have it. Name them when you configure the
+engine of a request:
+
+```elixir
+{:ok, selecto} =
+  Selecto.configure(domain, MyApp.Repo, adapter: MyApp.Adapter, capabilities: user.capabilities)
+```
+
+Without the option a caller has none. A column that they lack the capability for is withheld as
+one in `redact_fields` is: no selection, filter, order, group or aggregate, no joined table and
+no write through this engine reads it.
+
+- `default_selected` and `required_selected` leave it out, because the caller did not ask for it.
+- What the author wrote still uses it: `required_filters`, `required_order_by`, segments and
+  computed columns. A named projection, ordering or query that shows it is refused.
+- A query with groups is refused if the domain requires a group for the column, or shows it in
+  every query.
+
+A published view shows such a column only if the view's own `capability` is that of the column:
+its readers have that one.
+
+`Selecto.Domain.V3.Query.execute/3` takes its own `:capabilities`. A write that is built from a
+domain map and not from an engine names no caller, and is the host's own.
+
 ## Configuration providers
 
 A trusted application provider can derive a domain from another configuration

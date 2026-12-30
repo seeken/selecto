@@ -188,6 +188,7 @@ defmodule Selecto.QueryValidator do
     case selector do
       {:revision_storage, _field} -> :ok
       {:association_aggregate, _spec, _alias} -> :ok
+      {:required_order, _field} -> :ok
       {:association_count, field} -> validate_selector!(selecto, field)
       {:group_spelling, field} -> validate_selector!(selecto, field)
       _ -> raise ArgumentError, "unknown internal selector"
@@ -198,6 +199,7 @@ defmodule Selecto.QueryValidator do
        when is_tuple(selector) and tuple_size(selector) > 0 and
               elem(selector, 0) in [
                 :revision_storage,
+                :required_order,
                 :association_aggregate,
                 :association_count,
                 :group_spelling

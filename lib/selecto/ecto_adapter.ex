@@ -78,7 +78,7 @@ defmodule Selecto.EctoAdapter do
     Selecto.configure!(
       domain,
       db_conn,
-      Keyword.take(opts, [:adapter, :validate, :mode, :domain_sql])
+      Keyword.take(opts, [:adapter, :validate, :mode, :domain_sql, :capabilities])
     )
   end
 

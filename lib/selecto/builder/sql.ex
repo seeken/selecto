@@ -51,6 +51,7 @@ defmodule Selecto.Builder.Sql do
   alias Selecto.Builder.Window
   alias Selecto.Dialect.Collection.Operation, as: CollectionOperation
   alias Selecto.Dialect.TableFunction.Join, as: TableFunctionJoin
+  alias Selecto.Domain.CallerCapabilities
   alias Selecto.Domain.Contract.Shared.Core, as: ContractCore
   alias Selecto.Domain.JoinConditions
   alias Selecto.Domain.JoinRules
@@ -1073,6 +1074,7 @@ defmodule Selecto.Builder.Sql do
   defp build_group_by(%{set: %{group_by: []}}), do: {[], [], []}
 
   defp build_group_by(selecto) do
+    :ok = CallerCapabilities.check_groups!(selecto)
     Group.build(selecto)
   end
 

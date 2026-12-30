@@ -225,6 +225,11 @@ defmodule Selecto.Domain.LookupVisibility do
     end
   end
 
+  @doc false
+  # Whether no reader sees the field at `path`.
+  @spec withheld_path?(map(), String.t()) :: boolean()
+  def withheld_path?(domain, path), do: withheld?(domain, path)
+
   # `path` goes by associations or, as lookups also allow, is `schema.field`. A
   # schema id tells no path, so the domain's own list does not count for it.
   defp withheld?(domain, path) do
