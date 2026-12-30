@@ -77,6 +77,7 @@ defmodule Selecto.Domain.V3.Query do
     context = Keyword.get(opts, :context, %{})
 
     with :ok <- check_readable(d, "source", ask),
+         :ok <- check_caller_fields(d, caller, ask),
          {:ok, ask} <- prepare_and_validate_ask(d, v3, caller, ask) do
       run_query_sql(adapter, connection, d, v3, caller, context, ask)
     end
@@ -317,6 +318,67 @@ defmodule Selecto.Domain.V3.Query do
       nil
     end
   end
+
+  # Refuses a request whose filters or orders name a field that this caller may not read:
+  # either would tell its value. What the author of the domain wrote is not looked at.
+  defp check_caller_fields(d, caller, ask) do
+    caps = Check.str_list(Map.get(caller, "capabilities"))
+
+    filtered = ask |> Map.get("filters") |> to_list() |> Enum.flat_map(&filter_paths(&1, ""))
+
+    ordered =
+      ask |> Map.get("order_by") |> to_list() |> Enum.map(&text(Map.get(to_map(&1), "field")))
+
+    Enum.find_value(filtered ++ ordered, :ok, &caller_field_error(d, caps, &1))
+  end
+
+  defp caller_field_error(d, caps, path) do
+    way = Check.way_to(path)
+    steps = if way == "", do: [], else: String.split(way, ".")
+    table = Enum.reduce(steps, "source", &Check.leads_to(d, &2, &1))
+    name = path |> String.split(".") |> List.last()
+
+    col =
+      d.tables |> Map.get(table) |> to_map() |> Map.get("columns") |> to_map() |> Map.get(name)
+
+    capability = if is_map(col), do: Map.get(col, "capability")
+
+    # A name without a path may be one that the request gives to an aggregate.
+    unknown? = if name == "", do: table == "", else: col == nil and way != ""
+
+    cond do
+      unknown? or Check.unread?(col) or Check.closed?(d, "source", way) or
+          Check.hidden_path?(d, "", path) ->
+        {:error, %{code: "not_read", message: "field is not readable"}}
+
+      capability != nil and capability not in caps ->
+        {:error, %{code: "not_allowed", message: "caller lacks required capability"}}
+
+      true ->
+        nil
+    end
+  end
+
+  # The fields that a filter names, each with its full path from the source. Inside an
+  # `exists` the names start at the table that it leads to. The associations that an
+  # `exists` follows are there too, with a dot at the end.
+  defp filter_paths([op, [first | _] = items], at) when op in ["and", "or"] and is_list(first),
+    do: Enum.flat_map(items, &filter_paths(&1, at))
+
+  defp filter_paths([op | items], at) when op in ["and", "or", "not"],
+    do: Enum.flat_map(items, &filter_paths(&1, at))
+
+  defp filter_paths(["exists", path | inner], at) do
+    way = at <> text(path) <> "."
+    [way | Enum.flat_map(Enum.take(inner, 1), &filter_paths(&1, way))]
+  end
+
+  defp filter_paths([op, path, ["field", other]], at)
+       when op not in ["in", "not_in"] and is_binary(other),
+       do: [at <> text(path), at <> other]
+
+  defp filter_paths([_op, path | _rest], at), do: [at <> text(path)]
+  defp filter_paths(_other, _at), do: []
 
   # ------------------------------------------------------------------ SQL Compilation & Execution
 
