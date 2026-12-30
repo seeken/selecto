@@ -207,6 +207,10 @@ defmodule Selecto.RelatedRowFilter do
     source = query.domain.source
     {key, association, target} = hop!(query.domain, source, name)
 
+    # The author of the domain may ask for the rows of an association that is closed to callers.
+    if M.map_value(association, :hidden) == true and query.set[:trusted_domain_filter] != true,
+      do: invalid!("association #{name} is hidden")
+
     association =
       Map.merge(
         association,

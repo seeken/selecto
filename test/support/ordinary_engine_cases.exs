@@ -271,6 +271,72 @@ defmodule SelectoTest.OrdinaryEngineCases do
                    read(connection, [{@lines ++ ["where"], @open}, column.(count)], ["id", "n"])
         end
 
+        test "does not take a hidden association, except where the author does", %{
+          connection: connection
+        } do
+          hidden = fn change ->
+            change = [{@customer ++ ["hidden"], true}, {@lines ++ ["hidden"], true} | change]
+            change |> domain() |> engine(connection, [])
+          end
+
+          for ask <- [
+                &Selecto.select(&1, ["customer.name"]),
+                &Selecto.filter(&1, {"customer.name", "live"}),
+                &Selecto.order_by(&1, "customer.name"),
+                &Selecto.filter(&1, {:related_exists, "customer"}),
+                &Selecto.filter(&1, {:not, {:related_exists, "lines"}}),
+                &Selecto.select(&1, [{:count, "lines.id"}]),
+                &(&1 |> Selecto.retarget("customer") |> Selecto.select(["id"])),
+                &Selecto.subselect(&1, [
+                  %{target_schema: "lines", join_path: ["lines"], fields: [], alias: "below"}
+                ])
+              ] do
+            answer = fn engine ->
+              try do
+                engine |> Selecto.select(["id"]) |> ask.() |> Selecto.execute() |> elem(0)
+              rescue
+                _error in [ArgumentError, Selecto.Error, Selecto.Retarget.Error] -> :error
+              end
+            end
+
+            assert {ask, answer.(engine(domain([]), connection, []))} == {ask, :ok}
+            assert {ask, answer.(hidden.([]))} == {ask, :error}
+          end
+
+          count = %{
+            "kind" => "association_aggregate",
+            "association" => "lines",
+            "function" => "count",
+            "field" => "id"
+          }
+
+          live = %{
+            "kind" => "predicate",
+            "expression" => ["exists", "customer", ["eq", "name", "live"]]
+          }
+
+          columns = [
+            {["source", "columns", "count"], %{"type" => "integer", "computed" => count}},
+            {["source", "columns", "live"], %{"type" => "boolean", "computed" => live}}
+          ]
+
+          own = Selecto.select(hidden.(columns), ["id", "count", "live"])
+          assert {:ok, {rows, _, _}} = own |> Selecto.order_by("id") |> Selecto.execute()
+
+          assert Enum.map(rows, fn [id, n, live] -> [id, n, live in [1, true]] end) == [
+                   [1, 2, true],
+                   [2, 0, false]
+                 ]
+
+          for filter <- [
+                ["eq", "customer.name", "live"],
+                ["exists", "customer", ["eq", "name", "live"]]
+              ] do
+            limited = Selecto.select(hidden.([{["required_filters"], [filter]}]), ["id"])
+            assert {:ok, {[[1]], _, _}} = Selecto.execute(limited)
+          end
+        end
+
         test "calls a function only for a caller who has its capability", %{
           connection: connection
         } do

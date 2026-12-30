@@ -4110,7 +4110,7 @@ defmodule SelectoUpdato.PortableCommand do
         target = association_target(schemas, Core.map_value(association, :queryable)),
         TableFilters.of(target) != [],
         # The `where` of an association says what is read by it, not what a key may name.
-        Core.map_value(target, :where_of_association) != true,
+        is_nil(Core.map_value(target, :where_of_association)),
         association_cardinality(association, target, related_key, false) == :one do
       reference = %{
         relation: to_string(target_relation(target, root)),

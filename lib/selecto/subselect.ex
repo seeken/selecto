@@ -549,14 +549,37 @@ defmodule Selecto.Subselect do
   defp validate_relationship_path(selecto, subselect_config) do
     case Map.get(subselect_config, :join_path) do
       join_path when is_list(join_path) and join_path != [] ->
-        Selecto.Retarget.validate_retarget_path(selecto, join_path)
+        with :ok <- Selecto.Retarget.validate_retarget_path(selecto, join_path),
+             do: open_path(selecto.domain, join_path)
 
       _ ->
         case resolve_join_path(selecto, subselect_config.target_schema) do
-          {:ok, _path} -> :ok
+          {:ok, path} -> open_path(selecto.domain, path)
           {:error, reason} -> {:error, "Cannot reach target schema: #{reason}"}
         end
     end
+  end
+
+  # The rows of a hidden association are not shown, nor how many there are.
+  defp open_path(domain, path) do
+    path
+    |> Enum.reduce_while(domain.source, fn step, relation ->
+      association = named(relation[:associations], step)
+
+      if association[:hidden] == true,
+        do: {:halt, {:error, "Association #{step} is hidden"}},
+        else: {:cont, named(domain.schemas, association[:queryable] || step)}
+    end)
+    |> case do
+      {:error, _reason} = error -> error
+      _relation -> :ok
+    end
+  end
+
+  defp named(map, name) do
+    Enum.find_value(map || %{}, %{}, fn {key, value} ->
+      if to_string(key) == to_string(name) and is_map(value), do: value
+    end)
   end
 
   defp normalize_schema_reference(schema) when is_binary(schema) do

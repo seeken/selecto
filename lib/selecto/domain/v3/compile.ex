@@ -226,12 +226,9 @@ defmodule Selecto.Domain.V3.Compile do
       end
 
     domain =
-      case Map.get(v3, "hidden_paths") do
-        paths when is_list(paths) and paths != [] ->
-          Map.put(domain, :redact_fields, paths)
-
-        _ ->
-          domain
+      case List.wrap(Map.get(v3, "hidden_paths")) ++ closed_paths(root, tables, [], false, []) do
+        [] -> domain
+        paths -> Map.put(domain, :redact_fields, Enum.uniq(paths))
       end
 
     domain =
@@ -465,7 +462,7 @@ defmodule Selecto.Domain.V3.Compile do
       relation =
         target
         |> runtime_relation(tables, target.schema_name)
-        |> Map.put(:where_of_association, true)
+        |> Map.put(:where_of_association, a["to_schema"])
 
       case narrowed do
         {:rows, filters, _conditions} -> {schema, Map.put(relation, :required_filters, filters)}
@@ -563,7 +560,7 @@ defmodule Selecto.Domain.V3.Compile do
       |> maybe_put(:default_aggregate, Map.get(col, "default_aggregate"))
       |> maybe_put(:default_grouping, Map.get(col, "default_grouping"))
       |> maybe_put(:capability, Map.get(col, "capability"))
-      |> maybe_put(:computed, compile_computed(Map.get(col, "computed")))
+      |> maybe_put(:computed, col |> Map.get("computed") |> count_none() |> compile_computed())
       |> maybe_put(:comparators, Map.get(col, "comparators"))
       |> maybe_put(:aggregate_functions, Map.get(col, "aggregate_functions"))
       |> maybe_put(:transitions, Map.get(col, "transitions"))
@@ -581,6 +578,12 @@ defmodule Selecto.Domain.V3.Compile do
       base
     end
   end
+
+  # In this format a count of no rows is 0.
+  defp count_none(%{"kind" => "association_aggregate", "function" => "count"} = computed),
+    do: Map.put_new(computed, "default", 0)
+
+  defp count_none(computed), do: computed
 
   # The engine takes one filter here. A form that it does not know stays, and refuses the
   # column.
@@ -733,6 +736,32 @@ defmodule Selecto.Domain.V3.Compile do
         Map.put(acc, aname, entry)
       end
     end)
+  end
+
+  # `"hidden": true` closes an association: every field of each path that takes it is
+  # withheld, as one in `hidden_paths` is.
+  defp closed_paths(tbl, tables, path, closed?, seen_places) do
+    own =
+      if closed?, do: Enum.map(sorted_keys(tbl.columns), &Enum.join(path ++ [&1], ".")), else: []
+
+    below =
+      for name <- sorted_keys(tbl.associations),
+          a = Map.fetch!(tbl.associations, name),
+          place = {tbl.id, name},
+          place not in seen_places,
+          target = tables[a["to_schema"]],
+          target != nil,
+          field <-
+            closed_paths(
+              target,
+              tables,
+              path ++ [name],
+              closed? or a["hidden"] == true,
+              [place | seen_places]
+            ),
+          do: field
+
+    own ++ below
   end
 
   defp compile_writes(v3_writes, tbl, tables, all_tenants?, seen_tables) do

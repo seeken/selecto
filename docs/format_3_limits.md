@@ -18,6 +18,7 @@ works.
 | `required_filters` with `starts_with` or a value of the host | Refuses the table |
 | `rows` with a scope beside `tenant` | Refuses the table |
 | A derived table: `query` or `entries` | Refuses it. `values` works |
+| `"hidden": true` of an association | Refuses each field behind it, its rows in `related_exists` and collections, and a retarget to it. What the author wrote may use it |
 | `comparators` and `aggregate_functions` of a column | Keeps them |
 | `where` of a computed count or sum | Keeps it, with that of the association |
 | `capability` of a function | Withholds the function from a caller who lacks it |
