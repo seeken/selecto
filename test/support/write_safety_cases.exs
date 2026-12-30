@@ -1,9 +1,14 @@
+Code.require_file("elixir_domain.exs", __DIR__)
+
 defmodule SelectoTest.WriteSafetyCases do
   @moduledoc false
   # Runs the shared write-safety cases (test/fixtures/write_safety): every way
   # into a write, under every limit of a host, with every attack on it. The cases
   # state the outcome. This file says how each way is taken here; the tests of an
   # adapter load it and give the database.
+  #
+  # Each case runs with a domain as Elixir code writes it, and once more with one of
+  # format 3 where that can say the same. "3 " before its name marks the second.
 
   @path Path.expand("../fixtures/write_safety/cases.v1.json", __DIR__)
   @external_resource @path
@@ -25,6 +30,11 @@ defmodule SelectoTest.WriteSafetyCases do
               _header, value, _shared ->
                 value
             end)
+
+  # The same domains in format 3, by their names.
+  @format_3_path Path.expand("../fixtures/write_safety/domains.v3.json", __DIR__)
+  @external_resource @format_3_path
+  @format_3 @format_3_path |> File.read!() |> Jason.decode!()
 
   # Combinations that this library does not have. "*" stands for every name.
   @absent [
@@ -60,7 +70,12 @@ defmodule SelectoTest.WriteSafetyCases do
       :no_tenant_field
     ],
     "mixed_tenants" => [:tenant_scope_mismatch],
-    "invalid_write" => [:invalid_write, :invalid_graph, :query_rule_not_evaluable],
+    "invalid_write" => [
+      :invalid_write,
+      :invalid_graph,
+      :query_rule_not_evaluable,
+      :write_field_not_writable
+    ],
     "unsupported" => [
       :required_data_rule_pending,
       :delete_rule_strategy_unsupported,
@@ -69,8 +84,45 @@ defmodule SelectoTest.WriteSafetyCases do
     "conflict" => [:native_constraint_violation, :database_unique_violation],
     "reserved_metadata" => [:reserved_metadata],
     "context_mismatch" => [:db_context_tenant_mismatch],
-    "invalid_domain" => [:invalid_domain, :invalid_tenant_field]
+    "invalid_domain" => [
+      :invalid_domain,
+      :invalid_tenant_field,
+      # In a document of format 3.
+      "invalid_rows",
+      "missing_rows",
+      "ownership_contradiction",
+      "shared_to_tenant",
+      "unknown_domain_key"
+    ]
   }
+
+  # Cases that a domain of format 3 cannot state, beside those whose domain is not in
+  # domains.v3.json.
+  @not_in_format_3 [
+    {~r"^shared/engine_tenant/(insert|update)_reference$",
+     "a shared table never leads to a table with tenants"},
+    {~r"^shared/graph/(open_child|tenant_child|root_insert_(open|tenant)_child|root_update_tenant)",
+     "every table says whose rows it holds, and a shared row owns no tenant's"},
+    {~r"^shared/graph/(shared_child_open_grandchild|limited_parent_shared_child)",
+     "every table says whose rows it holds, and a tenant's row owns no shared one"},
+    {~r"^shared/unmarked/", "every table says whose rows it holds"}
+  ]
+
+  # What the engine refuses of a domain of format 3, with what the caller or the domain has to
+  # do instead, if there is something: then the case has to end as stated.
+  @refused_in_format_3 [
+    {:tenant_never_named, [:missing_tenant_scope], nil},
+    {:action, [:missing_action_execution, :invalid_action_intent], nil},
+    {:upsert_below, [:conflict_target_not_declared, :missing_tenant_scope], nil},
+    {:delete_above, [:unsupported_feature, :missing_tenant_scope], :nothing_below},
+    {:delete_between, [:unsupported_feature], :nothing_further},
+    {:list_between, [:invalid_graph], :nothing_further},
+    {:tenant_not_bound, [:missing_tenant_scope], :tenant_bound},
+    {:key_of_nobody, [:cardinality_mismatch, :missing_tenant_scope], nil},
+    {:leave_below, [:query_rule_violation, :cardinality_mismatch], nil},
+    {:new_row_in_list, [:write_field_not_writable, :missing_tenant_scope, :cardinality_mismatch],
+     :without_key}
+  ]
 
   @changing ~r/^\s*(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|WITH\b.*\b(?:INSERT INTO|UPDATE|DELETE FROM|MERGE INTO))\b/is
 
@@ -80,12 +132,163 @@ defmodule SelectoTest.WriteSafetyCases do
   def cases(databases \\ []) do
     for shape <- @document["cases"],
         Enum.all?(shape["databases"] || [], &(&1 in databases)),
+        format <- [nil, 3],
+        format == nil or in_format_3?(shape),
         form <- forms(shape),
-        do: Map.put(shape, "form", form)
+        do: shape |> in_format(format) |> Map.put("form", form)
   end
 
-  def name(%{"id" => id, "form" => form}),
-    do: id <> if(form == "engine", do: "", else: " #{form}")
+  def name(%{"id" => id, "form" => form} = shape) do
+    if(shape["format"], do: "3 ", else: "") <>
+      id <> if(form == "engine", do: "", else: " #{form}")
+  end
+
+  # -- Format 3 -----------------------------------------------------------------
+
+  defp in_format_3?(%{"id" => id} = shape) do
+    Enum.all?(used_domains(shape), &is_map_key(@format_3["domains"], &1)) and
+      not Enum.any?(@not_in_format_3, fn {stated, _reason} -> id =~ stated end)
+  end
+
+  defp used_domains(shape) do
+    members = for %{"members" => members} <- shape["writes"], member <- members, do: member
+    [shape["domain"] | Enum.map(members, & &1["domain"])]
+  end
+
+  defp in_format(shape, nil), do: shape
+
+  defp in_format(shape, 3) do
+    writes =
+      for write <- shape["writes"] do
+        case write do
+          %{"members" => members} ->
+            %{write | "members" => Enum.map(members, &%{&1 | "domain" => "3 " <> &1["domain"]})}
+
+          _other ->
+            write
+        end
+      end
+
+    Map.merge(shape, %{"format" => 3, "domain" => "3 " <> shape["domain"], "writes" => writes})
+  end
+
+  def refusals_in_format_3, do: @refused_in_format_3
+
+  # The refusals of @refused_in_format_3 that a case meets.
+  def refused_in_format_3(%{"format" => 3} = shape),
+    do: Enum.filter(@refused_in_format_3, fn {what, _codes, _instead} -> meets?(shape, what) end)
+
+  def refused_in_format_3(_shape), do: []
+
+  defp meets?(shape, :action), do: shape["way"] == "action"
+
+  defp meets?(shape, :upsert_below),
+    do: Enum.any?(children_of(shape), &(&1["operation"] == "upsert"))
+
+  defp meets?(shape, :delete_above) do
+    "3 " <> name = shape["domain"]
+    associations = Map.values(@format_3["domains"][name]["source"]["associations"])
+
+    Enum.any?(associations, & &1["owned"]) and
+      Enum.any?(shape["writes"], &(&1["command"]["operation"] == "delete"))
+  end
+
+  # A row of the shared steps has marks below.
+  defp meets?(%{"domain" => "3 rates_shared_steps"} = shape, :delete_between),
+    do: Enum.any?(children_of(shape), &(&1["operation"] == "delete"))
+
+  defp meets?(shape, :list_between), do: shape["domain"] == "3 rates_shared_steps_sync"
+
+  # An upsert that is to be refused because only a filter names the tenant.
+  defp meets?(%{"attack" => "dropped_limit"} = shape, :tenant_never_named),
+    do: meets?(shape, :tenant_not_bound)
+
+  # A filter on the tenant's column limits the rows, and does not say for whom a write is.
+  # What a caller gives with a single write does.
+  defp meets?(%{"domain" => "3 " <> name} = shape, :tenant_not_bound) do
+    is_map(@format_3["domains"][name]["source"]["rows"]) and
+      Enum.any?(shape["limits"], &(&1["field"] == "tenant_id")) and
+      not Enum.any?(shape["limits"], &(&1["kind"] == "engine_tenant")) and
+      not Enum.any?(shape["limits"], fn limit ->
+        limit["kind"] == "context_filter" and limit["field"] == "tenant_id" and
+          shape["way"] in ["single", "guarded", "multi"]
+      end) and
+      not Enum.any?(shape["writes"], &is_map_key(&1["command"]["scope"] || %{}, "tenant_id"))
+  end
+
+  defp meets?(shape, :key_of_nobody),
+    do: String.ends_with?(shape["id"], ["/shared_key_absent", "/shared_key_per_tenant"])
+
+  defp meets?(shape, :leave_below),
+    do: shape["id"] =~ ~r"^(nested_update|sync)/required_filter/may_leave/"
+
+  defp meets?(shape, :new_row_in_list) do
+    shape["way"] == "sync" and
+      Enum.any?(children_of(shape), &is_map_key(&1["set"] || %{}, "id"))
+  end
+
+  defp meets?(_shape, _what), do: false
+
+  defp children_of(shape),
+    do: Enum.flat_map(shape["writes"], &below(&1["children"]))
+
+  defp below(children), do: Enum.flat_map(children || [], &[&1 | below(&1["children"])])
+
+  defp instead(shape, :nothing_below), do: Map.update!(shape, "domain", &(&1 <> " alone"))
+  defp instead(shape, :nothing_further), do: Map.update!(shape, "domain", &(&1 <> " flat"))
+
+  defp instead(shape, :tenant_bound) do
+    [tenant] =
+      for %{"field" => "tenant_id", "value" => tenant} <- shape["limits"], uniq: true, do: tenant
+
+    Map.update!(shape, "limits", &[%{"kind" => "engine_tenant", "value" => tenant} | &1])
+  end
+
+  defp instead(shape, :without_key) do
+    without = fn child -> Map.update(child, "set", %{}, &Map.drop(&1, ["id", "tenant_id"])) end
+
+    Map.update!(shape, "writes", fn writes ->
+      for write <- writes, do: Map.update!(write, "children", &Enum.map(&1, without))
+    end)
+  end
+
+  @doc "What is wrong with a case: each of its writes is run."
+  def check(db, shape) do
+    case refused_in_format_3(shape) do
+      [] ->
+        faults(shape["expect"], outcomes(db, shape))
+
+      refusals ->
+        codes = Enum.flat_map(refusals, fn {_what, codes, _instead} -> codes end)
+        ways = Enum.map(refusals, fn {_what, _codes, instead} -> instead end)
+
+        done =
+          if nil in ways do
+            []
+          else
+            shape = Enum.reduce(ways, shape, &instead(&2, &1))
+            faults(shape["expect"], outcomes(db, shape))
+          end
+
+        outcomes = outcomes(db, shape)
+
+        # What refuses the case as it stands may come first.
+        if faults(shape["expect"], outcomes) == [],
+          do: done,
+          else: refusal_in_format_3(codes, outcomes) ++ done
+    end
+  end
+
+  # One of the refusals, without a change of a row.
+  defp refusal_in_format_3(codes, outcomes) do
+    Enum.flat_map(outcomes, fn outcome ->
+      cond do
+        outcome.refusal == nil -> ["allowed in format 3"]
+        Enum.any?(outcome.refusal.codes, &(&1 in codes)) -> []
+        true -> ["refused in format 3 with another error: " <> outcome.refusal.text]
+      end ++ row_faults(%{}, outcome.rows)
+    end)
+  end
 
   # A write starts from the engine that runs it, or from the domain alone.
   defp forms(%{"way" => way}) when way in ["single", "guarded"], do: ["engine", "domain"]
@@ -264,6 +467,8 @@ defmodule SelectoTest.WriteSafetyCases do
 
   # Cases about a domain that leads from a shared table to the accounts of a tenant: one of
   # orders without a tenant column, and rates that refer to an account.
+  def refused_to_load?(%{"format" => 3}), do: false
+
   def refused_to_load?(%{"id" => id, "domain" => domain}) do
     String.starts_with?(domain, "orders_no_tenant") or
       id in ["shared/engine_tenant/insert_reference", "shared/engine_tenant/update_reference"]
@@ -298,16 +503,38 @@ defmodule SelectoTest.WriteSafetyCases do
     |> put_in(["writes", "relationships"], relationships)
   end
 
+  defp document("3 " <> name) do
+    case String.split(name, " ") do
+      [name] ->
+        Map.fetch!(@format_3["domains"], name)
+
+      # Without its rows below.
+      [name, "alone"] ->
+        without_owned(@format_3["domains"][name], ["source"])
+
+      # Without the rows below its rows below.
+      [name, "flat"] ->
+        document = @format_3["domains"][name]
+        schemas = Map.keys(document["schemas"])
+        Enum.reduce(schemas, document, &without_owned(&2, ["schemas", &1]))
+    end
+  end
+
+  defp without_owned(document, table) do
+    update_in(document, table, fn table ->
+      Map.update(table, "associations", %{}, fn associations ->
+        Map.reject(associations, fn {_name, association} -> association["owned"] end)
+      end)
+    end)
+  end
+
+  defp document(name), do: safe(name)
+
   # A domain as its host loads it, once.
   defp domain(name) do
     loaded =
       with nil <- :persistent_term.get({__MODULE__, name}, nil) do
-        loaded =
-          name
-          |> safe()
-          |> Jason.encode!()
-          |> Selecto.Domain.load_json()
-
+        loaded = name |> document() |> load()
         :persistent_term.put({__MODULE__, name}, loaded)
         loaded
       end
@@ -385,7 +612,7 @@ defmodule SelectoTest.WriteSafetyCases do
   end
 
   defp take(_nested, %{"root" => root, "relationship" => name} = write, given) do
-    children = %{name => children(write)}
+    children = %{name => write |> children() |> stated(given.domain)}
 
     operation =
       if root["operation"] == "read",
@@ -403,6 +630,12 @@ defmodule SelectoTest.WriteSafetyCases do
     do: %{operation | metadata: Map.merge(operation.metadata, metadata)}
 
   defp request(operation, _elsewhere), do: operation
+
+  # Where format 3 allows no full list, one that says nothing of itself adds rows.
+  defp stated(list, "3 " <> _name) when is_list(list),
+    do: %{"mode" => "full_set", "items" => list}
+
+  defp stated(children, _domain), do: children
 
   defp children(%{"sync" => true, "children" => children}), do: Enum.map(children, &row/1)
 
@@ -468,7 +701,7 @@ defmodule SelectoTest.WriteSafetyCases do
         query =
           Enum.reduce(guard["members"] || [], query, fn tenant, query ->
             {member, []} =
-              engine(given.db, "orders", [
+              engine(given.db, orders_of(given.domain), [
                 %{"kind" => "required_predicate", "field" => "tenant_id", "value" => tenant}
               ])
 
@@ -478,6 +711,9 @@ defmodule SelectoTest.WriteSafetyCases do
         SelectoUpdato.enforce_query(operation, query)
     end
   end
+
+  defp orders_of("3 " <> _name), do: "3 orders"
+  defp orders_of(_name), do: "orders"
 
   # -- What is wrong with the outcomes of a case --------------------------------
 
@@ -566,16 +802,60 @@ defmodule SelectoTest.WriteSafetyCases do
 
   # -- The mark of a shared table in its domain -----------------------------------
 
-  def domain_cases, do: @shared["domain_cases"]
+  # A document says it and is what an exported domain is compared with; a domain that Elixir
+  # code writes is none.
+  def domain_cases do
+    written =
+      Enum.reject(
+        @shared["domain_cases"],
+        &(&1["check"] in ["round_trip", "fingerprint", "contract", "export"])
+      )
+
+    written ++
+      for(
+        shape <- @format_3["domain_cases"],
+        do: %{shape | "id" => "3 " <> shape["id"], "domain" => "3 " <> shape["domain"]}
+      )
+  end
 
   # What the domain of a case ends with: the codes of its refusal, or none.
   def domain_codes(db, %{"check" => "load"} = shape) do
-    case load(changed(safe(shape["domain"]), shape["change"])) do
-      {:ok, _domain} -> []
-      {:error, error} -> [error.code, error.type]
+    case load(changed(document(shape["domain"]), shape["change"])) do
+      {:ok, domain} -> if shape["id"] =~ "/child_", do: codes_below(db, domain), else: []
+      {:error, error} -> load_codes(error)
     end
     |> tap(fn _codes -> statements(db.recorder) end)
   end
+
+  # Elixir code may write the domain of rows below as it likes: a write of them checks it.
+  defp codes_below(db, domain) do
+    fill_tables(db)
+    statements(db.recorder)
+
+    result =
+      domain
+      |> Selecto.configure!(db.connection, adapter: db.adapter)
+      |> Selecto.with_tenant(%{tenant_id: 10})
+      |> Selecto.write()
+      |> SelectoUpdato.filters([{"id", 1}])
+      |> SelectoUpdato.anchor(%{
+        "steps" => %{"mode" => "delta", "update" => [%{"id" => 1, "qty" => 7}]}
+      })
+      |> SelectoUpdato.execute()
+
+    case {result, Enum.filter(statements(db.recorder), &changes?/1)} do
+      {{:error, error}, []} -> [error.code, error.type]
+      other -> [inspect(other)]
+    end
+  end
+
+  # What is wrong with the domain, whether a load or the check of the domain says it.
+  defp load_codes(%Selecto.Domain.Diagnostics{errors: errors}), do: Enum.map(errors, & &1.code)
+
+  defp load_codes(%{details: %{errors: errors}} = error),
+    do: [error.code, error.type | Enum.map(errors, & &1.code)]
+
+  defp load_codes(error), do: [error.code, error.type]
 
   def domain_codes(db, %{"check" => "change_loaded"} = shape) do
     loaded = domain(shape["domain"])
@@ -589,8 +869,11 @@ defmodule SelectoTest.WriteSafetyCases do
   end
 
   def domain_codes(_db, %{"check" => check} = shape) do
-    document = safe(shape["domain"])
-    {_mark, plain} = pop_in(document, ["writes", "scope", "shared"])
+    document = document(shape["domain"] <> " alone")
+    # The same table with a tenant.
+    columns = Map.put(document["source"]["columns"], "tenant_id", %{"type" => "integer"})
+    source = %{document["source"] | "rows" => %{"tenant" => "tenant_id"}, "columns" => columns}
+    plain = %{document | "source" => source}
     [marked, plain] = for document <- [document, plain], do: held(document, check)
 
     if marked != plain and marked != nil, do: [], else: [:not_held]
@@ -604,7 +887,7 @@ defmodule SelectoTest.WriteSafetyCases do
     case check do
       "fingerprint" -> Selecto.Domain.V3.Decode.fingerprint(exported)
       "contract" -> contract.scope[:shared]
-      "export" -> exported["writes"]["scope"]["shared"]
+      "export" -> exported["source"]["rows"]
     end
   end
 
@@ -635,7 +918,10 @@ defmodule SelectoTest.WriteSafetyCases do
     end
   end
 
-  defp load(document), do: document |> Jason.encode!() |> Selecto.Domain.load_json()
+  defp load(%{"schema_version" => 3} = document),
+    do: document |> Jason.encode!() |> Selecto.Domain.load_json()
+
+  defp load(document), do: SelectoTest.ElixirDomain.load(document)
 
   defp changed(domain, changes) do
     Enum.reduce(changes, domain, fn %{"path" => path, "value" => value}, domain ->
@@ -712,12 +998,9 @@ defmodule SelectoTest.WriteSafetyCases do
           not WriteSafetyCases.absent?(shape) do
         @shape shape
         test WriteSafetyCases.name(shape), %{db: db} do
-          if WriteSafetyCases.refused_to_load?(@shape) do
-            assert WriteSafetyCases.load_refusal(@shape) == :shared_to_tenant
-          else
-            outcomes = WriteSafetyCases.outcomes(db, @shape)
-            assert WriteSafetyCases.faults(@shape["expect"], outcomes) == []
-          end
+          if WriteSafetyCases.refused_to_load?(@shape),
+            do: assert(WriteSafetyCases.load_refusal(@shape) == :shared_to_tenant),
+            else: assert(WriteSafetyCases.check(db, @shape) == [])
         end
       end
 
@@ -731,6 +1014,16 @@ defmodule SelectoTest.WriteSafetyCases do
 
       test "a broken expectation is noticed", %{db: db} do
         assert WriteSafetyCases.missed_faults(db) == []
+      end
+
+      test "every refusal of format 3 concerns a case" do
+        for {what, _codes, _instead} = refusal <- WriteSafetyCases.refusals_in_format_3() do
+          assert Enum.any?(
+                   WriteSafetyCases.cases(),
+                   &(refusal in WriteSafetyCases.refused_in_format_3(&1))
+                 ),
+                 inspect(what)
+        end
       end
 
       test "every stated absence concerns a case" do

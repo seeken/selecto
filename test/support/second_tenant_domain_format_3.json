@@ -1,0 +1,244 @@
+{
+  "name": "orders",
+  "schema_version": 3,
+  "schemas": {
+    "agents": {
+      "columns": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "site_id": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "integer"
+        }
+      },
+      "primary_key": "id",
+      "rows": {
+        "tenant": "tenant_id"
+      },
+      "source_table": "st_agents"
+    },
+    "customers": {
+      "associations": {
+        "agent": {
+          "cardinality": "one",
+          "join": "left",
+          "on": {
+            "agent_id": "id"
+          },
+          "to": "agents"
+        }
+      },
+      "columns": {
+        "agent_id": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "site_id": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "integer"
+        }
+      },
+      "primary_key": "id",
+      "rows": {
+        "tenant": "tenant_id"
+      },
+      "source_table": "st_customers"
+    },
+    "depots": {
+      "columns": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "site_id": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "integer"
+        }
+      },
+      "primary_key": "id",
+      "rows": {
+        "tenant": "tenant_id"
+      },
+      "source_table": "st_depots"
+    },
+    "lines": {
+      "columns": {
+        "id": {
+          "type": "integer"
+        },
+        "order_id": {
+          "type": "integer"
+        },
+        "qty": {
+          "type": "integer"
+        },
+        "site_id": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "integer"
+        }
+      },
+      "primary_key": "id",
+      "rows": {
+        "tenant": "tenant_id"
+      },
+      "source_table": "st_lines"
+    },
+    "order_tags": {
+      "columns": {
+        "id": {
+          "type": "integer"
+        },
+        "order_id": {
+          "type": "integer"
+        },
+        "site_id": {
+          "type": "integer"
+        },
+        "tag_id": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "integer"
+        }
+      },
+      "primary_key": "id",
+      "rows": {
+        "tenant": "tenant_id"
+      },
+      "source_table": "st_order_tags"
+    },
+    "sites": {
+      "columns": {
+        "name": {
+          "type": "string"
+        },
+        "site_id": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "integer"
+        }
+      },
+      "primary_key": "site_id",
+      "rows": {
+        "tenant": "tenant_id"
+      },
+      "source_table": "st_sites"
+    },
+    "tags": {
+      "columns": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "site_id": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "integer"
+        }
+      },
+      "primary_key": "id",
+      "rows": {
+        "tenant": "tenant_id"
+      },
+      "source_table": "st_tags"
+    }
+  },
+  "source": {
+    "associations": {
+      "customer": {
+        "cardinality": "one",
+        "join": "left",
+        "on": {
+          "customer_id": "id"
+        },
+        "to": "customers"
+      },
+      "depot": {
+        "cardinality": "one",
+        "join": "left",
+        "on": {
+          "depot_id": "id"
+        },
+        "to": "depots"
+      },
+      "destination": {
+        "cardinality": "one",
+        "join": "left",
+        "on": {
+          "to_site": "site_id"
+        },
+        "to": "sites"
+      },
+      "lines": {
+        "cardinality": "many",
+        "join": "left",
+        "on": {
+          "id": "order_id"
+        },
+        "to": "lines"
+      },
+      "tags": {
+        "cardinality": "many",
+        "join": "left",
+        "through": {
+          "from": {
+            "id": "order_id"
+          },
+          "schema": "order_tags",
+          "to": {
+            "tag_id": "id"
+          }
+        },
+        "to": "tags"
+      }
+    },
+    "columns": {
+      "customer_id": {
+        "type": "integer"
+      },
+      "depot_id": {
+        "type": "integer"
+      },
+      "id": {
+        "type": "integer"
+      },
+      "site_id": {
+        "type": "integer"
+      },
+      "tenant_id": {
+        "type": "integer"
+      },
+      "to_site": {
+        "type": "integer"
+      }
+    },
+    "primary_key": "id",
+    "rows": {
+      "tenant": "tenant_id"
+    },
+    "source_table": "st_orders"
+  }
+}

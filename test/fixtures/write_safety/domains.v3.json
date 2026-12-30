@@ -1,0 +1,9371 @@
+{
+ "about": [
+  "The domains of cases.v1.json and shared.v1.json in format 3, by their names there. One that is missing says something that format 3 cannot: that nobody says whose rows a table holds, or two different things about it. domain_cases takes the place of the list of that name in shared.v1.json."
+ ],
+ "domain_cases": [
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "rows"
+     ],
+     "value": false
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/value_false"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "rows"
+     ],
+     "value": null
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/value_null"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "rows"
+     ],
+     "value": 1
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/value_number"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "rows"
+     ],
+     "value": "true"
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/value_string"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "rows"
+     ],
+     "value": "owned"
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/value_owned"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "rows"
+     ],
+     "value": [
+      true
+     ]
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/value_list"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "rows"
+     ],
+     "value": {
+      "value": true
+     }
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/value_map"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "source",
+      "tenant_field"
+     ],
+     "value": "region"
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/with_tenant_field"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "writes",
+      "scope",
+      "tenant"
+     ],
+     "value": {
+      "field": "region",
+      "required": true
+     }
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/with_scope_tenant"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "writes",
+      "scope",
+      "tenant"
+     ],
+     "value": {
+      "field": "region",
+      "required": false
+     }
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/with_scope_tenant_optional"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "tenant_required"
+     ],
+     "value": true
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/with_tenant_required"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "writes",
+      "update",
+      "may_leave"
+     ],
+     "value": [
+      "region"
+     ]
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared_eu",
+   "expect": {
+    "outcome": "allowed"
+   },
+   "id": "shared/domain/with_may_leave"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "schemas",
+      "steps",
+      "rows"
+     ],
+     "value": "owned"
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/child_owned_refused"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "schemas",
+      "steps",
+      "rows"
+     ],
+     "value": {
+      "tenant": "code"
+     }
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/child_tenant_refused"
+  },
+  {
+   "change": [
+    {
+     "path": [
+      "schemas",
+      "steps",
+      "rows"
+     ],
+     "value": false
+    }
+   ],
+   "check": "load",
+   "domain": "rates_shared",
+   "expect": {
+    "error": [
+     "invalid_domain"
+    ],
+    "outcome": "refused"
+   },
+   "id": "shared/domain/child_value"
+  },
+  {
+   "change": [],
+   "check": "round_trip",
+   "domain": "rates_shared",
+   "expect": {
+    "outcome": "allowed"
+   },
+   "id": "shared/domain/round_trip"
+  },
+  {
+   "change": [],
+   "check": "fingerprint",
+   "domain": "rates_shared",
+   "expect": {
+    "outcome": "allowed"
+   },
+   "id": "shared/domain/fingerprint"
+  },
+  {
+   "change": [],
+   "check": "contract",
+   "domain": "rates_shared",
+   "expect": {
+    "outcome": "allowed"
+   },
+   "id": "shared/domain/contract"
+  },
+  {
+   "change": [],
+   "check": "export",
+   "domain": "rates_shared",
+   "expect": {
+    "outcome": "allowed"
+   },
+   "id": "shared/domain/export"
+  }
+ ],
+ "domains": {
+  "claims_child_pairs_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "payers": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "shares": {
+     "associations": {
+      "payer": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "payer_id": "id"
+       },
+       "to": "payer"
+      }
+     },
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "line_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "payer_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "unit_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "claim_shares"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "shares": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "shares",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "refers_to": "payers",
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "refers_to": "units",
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_filtered_units": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "unit": {
+     "columns": {
+      "code": {
+       "type": "string"
+      },
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "unit": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "unit_id": "id"
+      },
+      "to": "unit",
+      "where": [
+       [
+        "eq",
+        "code",
+        "a"
+       ]
+      ]
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "refers_to": "payer",
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_org_key_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "org": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "id"
+     },
+     "source_table": "orgs"
+    }
+   },
+   "source": {
+    "associations": {
+     "org": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "tenant_id": "id"
+      },
+      "to": "org"
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_own_match_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "refers_to": "units",
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_own_pairs_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "refers_to": "units",
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_own_where_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer",
+      "where": [
+       [
+        "eq",
+        "tenant_id",
+        10
+       ]
+      ]
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "refers_to": "units",
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_match_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "lines": {
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "claim_lines"
+    },
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_pairs_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "lines": {
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "claim_lines"
+    },
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_pairs_declared_sync": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "lines": {
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "claim_lines"
+    },
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_pairs_deep_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "lines": {
+     "associations": {
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "line_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "payer_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "unit_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "claim_lines"
+    },
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "line_id": {
+       "type": "integer"
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "line_marks"
+    },
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_pairs_tenant_child_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "shares": {
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "line_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "claim_shares"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     },
+     "shares": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "shares",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_pairs_tenant_child_declared_sync": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "shares": {
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "line_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "claim_shares"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer"
+     },
+     "shares": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "shares",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_where_declared": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "lines": {
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "claim_lines"
+    },
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer",
+      "where": [
+       [
+        "eq",
+        "tenant_id",
+        10
+       ]
+      ]
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "claims_root_where_declared_sync": {
+   "domain_version": "1",
+   "name": "claims",
+   "schema_version": 3,
+   "schemas": {
+    "lines": {
+     "columns": {
+      "claim_id": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "payer_id": {
+       "refers_to": "payer",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "unit_id": {
+       "refers_to": "units",
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "claim_lines"
+    },
+    "payer": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "payers"
+    },
+    "units": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "units"
+    }
+   },
+   "source": {
+    "associations": {
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "claim_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "payer": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "payer_id": "id"
+      },
+      "to": "payer",
+      "where": [
+       [
+        "eq",
+        "tenant_id",
+        10
+       ]
+      ]
+     }
+    },
+    "columns": {
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "payer_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     },
+     "unit_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "claims"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_bounded": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "max_items": 10,
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "max_items": 10,
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_bounded_open": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "max_items": 10,
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "max_items": 10,
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_deep": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      },
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "line_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "line_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "rules": {
+      "bindings": {
+       "qty": {
+        "rule": {
+         "id": "positive",
+         "version": 1
+        },
+        "subject": {
+         "path": [
+          "qty"
+         ],
+         "scope": "candidate"
+        }
+       }
+      },
+      "definitions": {
+       "positive": {
+        "test": {
+         "bound": "0",
+         "op": "number.gt"
+        },
+        "version": 1
+       }
+      },
+      "normalizers": {},
+      "schema": "selecto.data_rules.v1"
+     },
+     "source_table": "marks"
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      },
+      "stamps": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "note_id"
+       },
+       "owned": true,
+       "to": "stamps",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    },
+    "stamps": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "note_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "rules": {
+      "bindings": {
+       "qty": {
+        "rule": {
+         "id": "positive",
+         "version": 1
+        },
+        "subject": {
+         "path": [
+          "qty"
+         ],
+         "scope": "candidate"
+        }
+       }
+      },
+      "definitions": {
+       "positive": {
+        "test": {
+         "bound": "0",
+         "op": "number.gt"
+        },
+        "version": 1
+       }
+      },
+      "normalizers": {},
+      "schema": "selecto.data_rules.v1"
+     },
+     "source_table": "stamps"
+    },
+    "tags": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "rules": {
+      "bindings": {
+       "qty": {
+        "rule": {
+         "id": "positive",
+         "version": 1
+        },
+        "subject": {
+         "path": [
+          "qty"
+         ],
+         "scope": "candidate"
+        }
+       }
+      },
+      "definitions": {
+       "positive": {
+        "test": {
+         "bound": "0",
+         "op": "number.gt"
+        },
+        "version": 1
+       }
+      },
+      "normalizers": {},
+      "schema": "selecto.data_rules.v1"
+     },
+     "source_table": "tags"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "tags": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "tags",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_deep_free": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      },
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "line_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "line_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "marks"
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      },
+      "stamps": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "note_id"
+       },
+       "owned": true,
+       "to": "stamps",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    },
+    "stamps": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "note_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "stamps"
+    },
+    "tags": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "tags"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "tags": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "tags",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_deep_lines": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      },
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "line_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "rules": {
+      "bindings": {
+       "qty": {
+        "rule": {
+         "id": "positive",
+         "version": 1
+        },
+        "subject": {
+         "path": [
+          "qty"
+         ],
+         "scope": "candidate"
+        }
+       }
+      },
+      "definitions": {
+       "positive": {
+        "test": {
+         "bound": "0",
+         "op": "number.gt"
+        },
+        "version": 1
+       }
+      },
+      "normalizers": {},
+      "schema": "selecto.data_rules.v1"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "line_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "marks"
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      },
+      "stamps": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "note_id"
+       },
+       "owned": true,
+       "to": "stamps",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    },
+    "stamps": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "note_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "stamps"
+    },
+    "tags": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "tags"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "tags": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "tags",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_eu": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "required_filters": [
+    [
+     "eq",
+     "region",
+     "eu"
+    ]
+   ],
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_eu_leave": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "may_leave": [
+      "region"
+     ],
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "required_filters": [
+    [
+     "eq",
+     "region",
+     "eu"
+    ]
+   ],
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {
+     "may_leave": [
+      "region"
+     ]
+    },
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_lines_eu": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "where": [
+       [
+        "eq",
+        "region",
+        "eu"
+       ]
+      ],
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_lines_eu_leave": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "where": [
+       [
+        "eq",
+        "region",
+        "eu"
+       ]
+      ],
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_lines_eu_sync": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "where": [
+       [
+        "eq",
+        "region",
+        "eu"
+       ]
+      ],
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_lines_eu_sync_leave": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "where": [
+       [
+        "eq",
+        "region",
+        "eu"
+       ]
+      ],
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_notes": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      },
+      "stamps": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "note_id"
+       },
+       "owned": true,
+       "to": "stamps",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    },
+    "stamps": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "note_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "stamps"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_notes_shared": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "notes": {
+     "associations": {
+      "stamps": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "note_id"
+       },
+       "owned": true,
+       "to": "stamps",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "notes"
+    },
+    "stamps": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "note_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "stamps"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "to": "notes"
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_open": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_ruled": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "rules": {
+      "bindings": {
+       "qty": {
+        "rule": {
+         "id": "positive",
+         "version": 1
+        },
+        "subject": {
+         "path": [
+          "qty"
+         ],
+         "scope": "candidate"
+        }
+       }
+      },
+      "definitions": {
+       "positive": {
+        "test": {
+         "bound": "0",
+         "op": "number.gt"
+        },
+        "version": 1
+       }
+      },
+      "normalizers": {},
+      "schema": "selecto.data_rules.v1"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "rules": {
+      "bindings": {
+       "qty": {
+        "rule": {
+         "id": "positive",
+         "version": 1
+        },
+        "subject": {
+         "path": [
+          "qty"
+         ],
+         "scope": "candidate"
+        }
+       }
+      },
+      "definitions": {
+       "positive": {
+        "test": {
+         "bound": "0",
+         "op": "number.gt"
+        },
+        "version": 1
+       }
+      },
+      "normalizers": {},
+      "schema": "selecto.data_rules.v1"
+     },
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "min_items": 1,
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "min_items": 1,
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_sync": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "orders_sync_open": {
+   "actions": {
+    "set_account": {
+     "capability": "orders.change",
+     "inputs": {
+      "account_id": {
+       "required": true
+      }
+     },
+     "update": {
+      "account_id": [
+       "input",
+       "account_id"
+      ]
+     }
+    },
+    "set_region": {
+     "capability": "orders.change",
+     "inputs": {
+      "region": {
+       "required": true
+      }
+     },
+     "update": {
+      "region": [
+       "input",
+       "region"
+      ]
+     }
+    },
+    "set_status": {
+     "capability": "orders.change",
+     "inputs": {
+      "status": {
+       "required": true
+      }
+     },
+     "update": {
+      "status": [
+       "input",
+       "status"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "orders.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "orders",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    },
+    "lines": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "region": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "lines",
+     "unique_keys": {
+      "by_code": [
+       "code"
+      ]
+     }
+    },
+    "notes": {
+     "associations": {
+      "account": {
+       "cardinality": "one",
+       "join": "left",
+       "on": {
+        "account_id": "id"
+       },
+       "to": "account"
+      }
+     },
+     "columns": {
+      "account_id": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "order_id": {
+       "type": "integer"
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "primary_key": "id",
+     "rows": "owned",
+     "source_table": "notes"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "account_id": "id"
+      },
+      "to": "account"
+     },
+     "lines": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "lines",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     },
+     "notes": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "order_id"
+      },
+      "owned": true,
+      "to": "notes",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "orders"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "tenant_id",
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "profiles": {
+   "domain_version": "1",
+   "name": "profiles",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "id"
+      },
+      "to": "account"
+     }
+    },
+    "columns": {
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "profiles"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {}
+   }
+  },
+  "profiles_open": {
+   "domain_version": "1",
+   "name": "profiles",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "id"
+      },
+      "to": "account"
+     }
+    },
+    "columns": {
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "profiles"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {}
+   }
+  },
+  "profiles_per_tenant": {
+   "domain_version": "1",
+   "name": "profiles",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "id"
+      },
+      "to": "account"
+     }
+    },
+    "columns": {
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "profiles"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {}
+   }
+  },
+  "profiles_per_tenant_open": {
+   "domain_version": "1",
+   "name": "profiles",
+   "schema_version": 3,
+   "schemas": {
+    "account": {
+     "columns": {
+      "id": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tenant_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": {
+      "tenant": "tenant_id"
+     },
+     "source_table": "accounts"
+    }
+   },
+   "source": {
+    "associations": {
+     "account": {
+      "cardinality": "one",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "id"
+      },
+      "to": "account"
+     }
+    },
+    "columns": {
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "tenant_id": {
+      "type": "integer"
+     }
+    },
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "source_table": "profiles"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {}
+   }
+  },
+  "rates_shared": {
+   "actions": {
+    "set_name": {
+     "capability": "rates.change",
+     "inputs": {
+      "name": {
+       "required": true
+      }
+     },
+     "update": {
+      "name": [
+       "input",
+       "name"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "rates.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "rates",
+   "schema_version": 3,
+   "schemas": {
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "step_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "step_marks"
+    },
+    "steps": {
+     "associations": {
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "step_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "rate_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "rate_steps"
+    }
+   },
+   "source": {
+    "associations": {
+     "steps": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "rate_id"
+      },
+      "owned": true,
+      "to": "steps",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": "shared",
+    "source_table": "rates"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "rates_shared_eu": {
+   "actions": {
+    "set_name": {
+     "capability": "rates.change",
+     "inputs": {
+      "name": {
+       "required": true
+      }
+     },
+     "update": {
+      "name": [
+       "input",
+       "name"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "rates.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "rates",
+   "required_filters": [
+    [
+     "eq",
+     "region",
+     "eu"
+    ]
+   ],
+   "schema_version": 3,
+   "schemas": {
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "step_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "step_marks"
+    },
+    "steps": {
+     "associations": {
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "step_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "rate_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "rate_steps"
+    }
+   },
+   "source": {
+    "associations": {
+     "steps": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "rate_id"
+      },
+      "owned": true,
+      "to": "steps",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": "shared",
+    "source_table": "rates"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "rates_shared_eu_leave": {
+   "actions": {
+    "set_name": {
+     "capability": "rates.change",
+     "inputs": {
+      "name": {
+       "required": true
+      }
+     },
+     "update": {
+      "name": [
+       "input",
+       "name"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "rates.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "rates",
+   "required_filters": [
+    [
+     "eq",
+     "region",
+     "eu"
+    ]
+   ],
+   "schema_version": 3,
+   "schemas": {
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "step_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "step_marks"
+    },
+    "steps": {
+     "associations": {
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "step_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "rate_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "rate_steps"
+    }
+   },
+   "source": {
+    "associations": {
+     "steps": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "rate_id"
+      },
+      "owned": true,
+      "to": "steps",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": "shared",
+    "source_table": "rates"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {
+     "may_leave": [
+      "region"
+     ]
+    },
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "rates_shared_steps": {
+   "actions": {
+    "set_name": {
+     "capability": "rates.change",
+     "inputs": {
+      "name": {
+       "required": true
+      }
+     },
+     "update": {
+      "name": [
+       "input",
+       "name"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "rates.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "rates",
+   "schema_version": 3,
+   "schemas": {
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "step_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "step_marks"
+    },
+    "steps": {
+     "associations": {
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "step_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "rate_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "rate_steps"
+    }
+   },
+   "source": {
+    "associations": {
+     "steps": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "on": {
+       "id": "rate_id"
+      },
+      "owned": true,
+      "to": "steps",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": "shared",
+    "source_table": "rates"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "rates_shared_steps_sync": {
+   "actions": {
+    "set_name": {
+     "capability": "rates.change",
+     "inputs": {
+      "name": {
+       "required": true
+      }
+     },
+     "update": {
+      "name": [
+       "input",
+       "name"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "rates.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "rates",
+   "schema_version": 3,
+   "schemas": {
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "step_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "step_marks"
+    },
+    "steps": {
+     "associations": {
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "step_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "rate_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "rate_steps"
+    }
+   },
+   "source": {
+    "associations": {
+     "steps": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "rate_id"
+      },
+      "owned": true,
+      "to": "steps",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": "shared",
+    "source_table": "rates"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "code"
+      ]
+     ]
+    }
+   }
+  },
+  "rates_shared_sync": {
+   "actions": {
+    "set_name": {
+     "capability": "rates.change",
+     "inputs": {
+      "name": {
+       "required": true
+      }
+     },
+     "update": {
+      "name": [
+       "input",
+       "name"
+      ]
+     }
+    }
+   },
+   "capabilities": {
+    "rates.change": {
+     "operations": [
+      "action",
+      "update"
+     ]
+    }
+   },
+   "domain_version": "1",
+   "name": "rates",
+   "schema_version": 3,
+   "schemas": {
+    "marks": {
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "step_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "step_marks"
+    },
+    "steps": {
+     "associations": {
+      "marks": {
+       "cardinality": "many",
+       "join": "left",
+       "on": {
+        "id": "step_id"
+       },
+       "owned": true,
+       "to": "marks",
+       "write": [
+        "insert",
+        "update",
+        "delete"
+       ]
+      }
+     },
+     "columns": {
+      "code": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "id": {
+       "type": "integer",
+       "write": [
+        "insert"
+       ]
+      },
+      "qty": {
+       "type": "integer",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "rate_id": {
+       "type": "integer"
+      }
+     },
+     "primary_key": "id",
+     "rows": "shared",
+     "source_table": "rate_steps"
+    }
+   },
+   "source": {
+    "associations": {
+     "steps": {
+      "cardinality": "many",
+      "hidden": true,
+      "join": "left",
+      "left_out": "delete",
+      "on": {
+       "id": "rate_id"
+      },
+      "owned": true,
+      "to": "steps",
+      "write": [
+       "insert",
+       "update",
+       "delete"
+      ]
+     }
+    },
+    "columns": {
+     "account_id": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "code": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "id": {
+      "type": "integer",
+      "write": [
+       "insert"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     },
+     "region": {
+      "type": "string",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "primary_key": "id",
+    "rows": "shared",
+    "source_table": "rates"
+   },
+   "writes": {
+    "delete": {},
+    "insert": {},
+    "update": {},
+    "upsert": {
+     "conflict_targets": [
+      [
+       "id"
+      ],
+      [
+       "code"
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "format": "selecto.write_safety.domains",
+ "format_version": 1
+}

@@ -1,14 +1,20 @@
+Code.require_file("elixir_domain.exs", __DIR__)
+
 defmodule SelectoTest.TableFilterCases do
   @moduledoc false
   # A table states filters of its own. The relation then reads its own copy of the table,
   # from which the other rows were deleted: each read must answer the same on tables that
   # really are such copies. The cases are in table_filter_cases.json, shared with the other
   # languages. The tests of an adapter load this file and give the database.
+  #
+  # Each case runs with a domain as Elixir code writes it, and once more with one of format 3
+  # where that can say the same. "3 " before the name of a domain marks the second.
 
   import ExUnit.Assertions
   alias Selecto.Expr
 
   @path Path.join(__DIR__, "table_filter_cases.json")
+  @format_3_path Path.join(__DIR__, "table_filter_cases_format_3.json")
   # A nested upsert is an insert, or an update of the row that it finds: here it is held to
   # the filter like these, and not refused as in other languages.
   @lines %{"tenant_id" => 7, "product_id" => 1, "qty" => 1}
@@ -40,17 +46,20 @@ defmodule SelectoTest.TableFilterCases do
                     }
                   end)
 
+  # The domains whose root has no tenant.
+  @shared ["catalogue", "catalogue_inner", "catalogue_right", "catalogue_full"]
+
   @callers [{"7", 7}, {"8", 8}, {"none", nil}]
 
   # `without`: what the database cannot do, in a read or a write.
   defmacro __using__(opts) do
     quote do
-      @external_resource SelectoTest.TableFilterCases.path()
+      for path <- SelectoTest.TableFilterCases.paths(), do: @external_resource(path)
       @without unquote(opts)[:without] || []
       alias SelectoTest.TableFilterCases, as: FilterCases
 
       for read <- FilterCases.all()["reads"],
-          name <- read["domains"],
+          name <- FilterCases.domains(read),
           {caller, tenant} <- FilterCases.callers(read) do
         @read read
         @case_domain name
@@ -79,18 +88,50 @@ defmodule SelectoTest.TableFilterCases do
         end
       end
 
-      for type <- ["left", "inner", "right", "full"] do
+      for form <- ["", "3 "], type <- ["left", "inner", "right", "full"] do
         @join_type type
-        test "an aggregate beside a #{type} join", %{db: db} do
-          FilterCases.aggregate_beside(db, @join_type)
+        @form form
+        test "#{form}an aggregate beside a #{type} join", %{db: db} do
+          FilterCases.aggregate_beside(db, @form, @join_type)
         end
       end
     end
   end
 
-  def path, do: @path
-  def all, do: @path |> File.read!() |> Jason.decode!()
-  def writes, do: Enum.reject(all()["writes"], &(&1["id"] == "nested upsert")) ++ @nested_upserts
+  def paths, do: [@path, @format_3_path]
+
+  # An Explorer publishes a document, and those are of format 3.
+  def all do
+    @path
+    |> File.read!()
+    |> Jason.decode!()
+    |> Map.update!("explorer", fn cases ->
+      for item <- cases, do: Map.update!(item, "domain", &("3 " <> &1))
+    end)
+  end
+
+  def format_3, do: @format_3_path |> File.read!() |> Jason.decode!()
+
+  @doc "The domains of a read, those of format 3 too."
+  def domains(%{"domains" => names}) do
+    absent = format_3()["absent"]
+    names ++ for name <- names, not is_map_key(absent, name), do: "3 " <> name
+  end
+
+  def writes do
+    writes = all()["writes"]
+    %{"writes" => other, "more_writes" => more, "absent" => absent} = format_3()
+
+    format_3 =
+      for %{"id" => id, "domain" => domain} = write <- writes ++ more,
+          not is_map_key(absent, id) and not is_map_key(absent, domain) do
+        write = Map.merge(write, other[id] || %{})
+        %{write | "id" => "3 " <> id, "domain" => "3 " <> write["domain"]}
+      end
+
+    Enum.reject(writes, &(&1["id"] == "nested upsert")) ++ @nested_upserts ++ format_3
+  end
+
   def callers(%{"bound" => true}), do: Enum.take(@callers, 2)
   def callers(_read), do: @callers
 
@@ -124,9 +165,12 @@ defmodule SelectoTest.TableFilterCases do
   defp literal(value) when is_binary(value), do: "'#{value}'"
   defp literal(value), do: to_string(value)
 
-  def document(name) do
-    case all()["domains"][name] do
-      %{"base" => base, "change" => change} -> base |> document() |> changed(change)
+  def document("3 " <> name), do: document(format_3()["domains"], name)
+  def document(name), do: document(all()["domains"], name)
+
+  defp document(domains, name) do
+    case domains[name] do
+      %{"base" => base, "change" => change} -> domains |> document(base) |> changed(change)
       document -> document
     end
   end
@@ -138,6 +182,26 @@ defmodule SelectoTest.TableFilterCases do
       end)
 
   @doc "Every relation with filters reads the table that has only its rows."
+  def copied(%{"schema_version" => 3, "source" => source, "schemas" => schemas} = document) do
+    # Every association with a filter leads to the table that has only its rows.
+    tables = Map.new(schemas, fn {name, schema} -> {name, led_to_kept(schema)} end)
+
+    kept =
+      Map.new(tables, fn {name, schema} ->
+        {name <> "_kept", Map.update!(schema, "source_table", &(&1 <> "_kept"))}
+      end)
+
+    # A query filters what its joins give too, so the filter itself stays.
+    source = led_to_kept(source)
+
+    source =
+      if document["required_filters"],
+        do: Map.update!(source, "source_table", &(&1 <> "_kept")),
+        else: source
+
+    %{document | "source" => source, "schemas" => Map.merge(tables, kept)}
+  end
+
   def copied(%{"source" => source, "schemas" => schemas} = document) do
     # A join table still needs its description.
     tables =
@@ -155,12 +219,43 @@ defmodule SelectoTest.TableFilterCases do
     if filters == [], do: relation, else: Map.update!(relation, "source_table", &(&1 <> "_kept"))
   end
 
-  def load(document), do: document |> Jason.encode!() |> Selecto.Domain.load_json()
+  defp led_to_kept(table) do
+    Map.update(table, "associations", %{}, fn associations ->
+      Map.new(associations, fn
+        {name, %{"where" => _filters, "to" => to} = association} ->
+          {name, association |> Map.delete("where") |> Map.put("to", to <> "_kept")}
+
+        other ->
+          other
+      end)
+    end)
+  end
+
+  def load(%{"schema_version" => 3} = document),
+    do: document |> Jason.encode!() |> Selecto.Domain.load_json()
+
+  def load(document), do: SelectoTest.ElixirDomain.load(document)
 
   def engine(db, document, tenant) do
     {:ok, domain} = load(document)
     engine = Selecto.configure!(domain, db.connection, adapter: db.adapter)
     if tenant, do: Selecto.with_tenant(engine, tenant), else: engine
+  end
+
+  # Format 3 answers nobody who does not say for which tenant they ask.
+  def same_as_copy(db, read, "3 " <> name, {"none", nil}, _without) when name not in @shared do
+    for copy? <- [false, true] do
+      assert {:error, error} = rows(fn -> query(db, read, nil, "3 " <> name, copy?) end)
+      # A condition that cannot follow to the new root is refused before that.
+      retargeted? = error.code == :retarget and read["retarget"] != nil
+      assert error.code == :missing_tenant_scope or retargeted?
+    end
+  end
+
+  # What the engine refuses of format 3, for every caller.
+  def same_as_copy(db, read, "3 computed" = name, {_caller, tenant}, _without) do
+    assert {:error, error} = rows(fn -> query(db, read, tenant, name, false) end)
+    assert error.code == :unsupported_feature
   end
 
   def same_as_copy(db, read, name, {caller, tenant}, without) do
@@ -178,9 +273,14 @@ defmodule SelectoTest.TableFilterCases do
 
       _answers ->
         assert got == want
-        assert got == plain(read["rows"][name][caller])
+        assert got == plain(expected(read, name)[caller])
     end
   end
+
+  defp expected(read, "3 " <> name),
+    do: format_3()["reads"][read["id"]][name] || read["rows"][name]
+
+  defp expected(read, name), do: read["rows"][name]
 
   defp unable?(read, name, without) do
     Enum.any?(without, fn
@@ -199,14 +299,16 @@ defmodule SelectoTest.TableFilterCases do
     end
   rescue
     error in Selecto.Builder.ScopeRefusal -> {:error, Selecto.Error.from_reason(error)}
+    error in Selecto.Error -> {:error, error}
     # Without a tenant, some conditions cannot follow a query to its new root.
     error in Selecto.Retarget.Error -> {:error, %{code: :retarget, error: error}}
   end
 
   defp query(db, asked, tenant, name, copy?) do
     form = if copy?, do: &copied/1, else: & &1
+    format = if String.starts_with?(name, "3 "), do: "3 ", else: ""
     engine = engine(db, form.(document(name)), tenant)
-    built = asked(engine, asked, &engine(db, form.(document(&1)), tenant))
+    built = asked(engine, asked, &engine(db, form.(document(format <> &1)), tenant))
 
     case asked["union"] do
       nil -> built
@@ -369,15 +471,49 @@ defmodule SelectoTest.TableFilterCases do
 
   defp part(db, document, tenant) do
     assert {:error, %Selecto.Error{code: :shared_to_tenant}} = load(document)
-    domain = Selecto.Domain.JsonRuntime.from_document(document)
+    domain = SelectoTest.ElixirDomain.unchecked(document)
     engine = Selecto.configure_part!(domain, db.connection, adapter: db.adapter)
     if tenant, do: Selecto.with_tenant(engine, tenant), else: engine
   end
 
   # Line 3, of order 2, has a pen too, but is hidden.
-  def aggregate_beside(db, type) do
+  def aggregate_beside(db, form, type) do
     fill(db)
+    document = pens_beside(form, type)
 
+    for copy <- [& &1, &copied/1] do
+      case rows(fn -> db |> engine(copy.(document), 7) |> Selecto.select(["id", "pens"]) end) do
+        {:error, error} -> assert error.code == :unsupported_feature
+        rows -> assert rows == [[1, 3], [2, nil], [3, nil], [4, nil], [7, nil]]
+      end
+    end
+  end
+
+  defp pens_beside("3 ", type) do
+    pens = %{
+      "kind" => "association_aggregate",
+      "association" => "lines",
+      "function" => "sum",
+      "field" => "qty",
+      "where" => [["eq", "product.name", "pen"]]
+    }
+
+    integer = %{"type" => "integer"}
+    shop = document("3 shop")
+
+    changed(shop, [
+      [["source", "field_order"], ["id", "tenant_id", "pens"]],
+      [
+        ["source", "columns"],
+        %{"id" => integer, "tenant_id" => integer, "pens" => Map.put(integer, "computed", pens)}
+      ],
+      [["source", "associations"], Map.take(shop["source"]["associations"], ["lines"])],
+      [["schemas", "lines", "associations", "product", "join"], type],
+      [["retarget"], %{"targets" => %{"lines" => %{}}}]
+    ])
+  end
+
+  defp pens_beside("", type) do
     pens = %{
       "kind" => "association_aggregate",
       "association" => "lines",
@@ -388,30 +524,22 @@ defmodule SelectoTest.TableFilterCases do
     pens = Map.put(pens, "where", ["eq", "product.name", "pen"])
     integer = %{"type" => "integer"}
 
-    document =
-      changed(document("shop"), [
-        [["source", "fields"], ["id", "tenant_id", "pens"]],
-        [
-          ["source", "columns"],
-          %{"id" => integer, "tenant_id" => integer, "pens" => Map.put(integer, "computed", pens)}
-        ],
-        [
-          ["source", "associations"],
-          Map.take(document("shop")["source"]["associations"], ["lines"])
-        ],
-        [
-          ["joins"],
-          %{"lines" => %{"type" => "left", "joins" => %{"product" => %{"type" => type}}}}
-        ],
-        [["retarget"], %{}]
-      ])
-
-    for form <- [& &1, &copied/1] do
-      case rows(fn -> db |> engine(form.(document), 7) |> Selecto.select(["id", "pens"]) end) do
-        {:error, error} -> assert error.code == :unsupported_feature
-        rows -> assert rows == [[1, 3], [2, nil], [3, nil], [4, nil], [7, nil]]
-      end
-    end
+    changed(document("shop"), [
+      [["source", "fields"], ["id", "tenant_id", "pens"]],
+      [
+        ["source", "columns"],
+        %{"id" => integer, "tenant_id" => integer, "pens" => Map.put(integer, "computed", pens)}
+      ],
+      [
+        ["source", "associations"],
+        Map.take(document("shop")["source"]["associations"], ["lines"])
+      ],
+      [
+        ["joins"],
+        %{"lines" => %{"type" => "left", "joins" => %{"product" => %{"type" => type}}}}
+      ],
+      [["retarget"], %{}]
+    ])
   end
 
   # -- writes ----------------------------------------------------------------------
@@ -465,6 +593,22 @@ defmodule SelectoTest.TableFilterCases do
       rows = sql(db, "SELECT #{Enum.join(names, ", ")} FROM #{table}")
       {table, Map.new(rows, fn row -> {hd(row), names |> Enum.zip(row) |> Map.new()} end)}
     end
+  end
+
+  defp write(%{"domain" => "3 " <> _name = name} = write) do
+    document = document(name)
+    children = write["children"]
+
+    # Selecto writes the tenant and the key of the row above.
+    ours = &Map.update(&1, "set", nil, fn set -> set && Map.delete(set, "tenant_id") end)
+    children = children && Map.update!(children, "rows", fn rows -> Enum.map(rows, ours) end)
+
+    document =
+      if children["sync"],
+        do: put_in(document, ["source", "associations", "lines", "left_out"], "delete"),
+        else: document
+
+    {document, fn domain -> operation(domain, ours.(write), children) end}
   end
 
   defp write(%{"domain" => name} = write) do
