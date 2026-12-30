@@ -10,6 +10,8 @@
   Without the option a caller has none. `default_selected` and `required_selected` leave the
   column out. A published view shows such a column only if the view has that same
   `capability`. See [What the caller may see](docs/engine_configuration.md#what-the-caller-may-see).
+- Added: `Selecto.capabilities/1` returns the capabilities that an engine was configured with, for
+  a host that configures a second engine for the same caller.
 - Security, breaking: `Selecto.Domain.V3.Query.execute/3` refuses a filter, an order or a named
   ordering by a column whose `capability` the caller lacks, with `not_allowed`. Before, it looked
   at selections, projections and groups only, so a caller could find out the value. It also

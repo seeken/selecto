@@ -53,6 +53,9 @@ no write through this engine reads it.
 - A query with groups is refused if the domain requires a group for the column, or shows it in
   every query.
 
+`Selecto.capabilities/1` returns the list of an engine. Give it again when you configure a second
+engine from the domain of the first.
+
 A published view shows such a column only if the view's own `capability` is that of the column:
 its readers have that one.
 

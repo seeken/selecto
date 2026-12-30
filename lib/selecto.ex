@@ -231,6 +231,19 @@ defmodule Selecto do
     end)
   end
 
+  @doc """
+  The names of the capabilities that the caller of this engine has: those that the host gave
+  as `capabilities:` to `configure/3`. Give them again when you configure another engine from
+  the domain of this one, for the same caller.
+
+      Selecto.configure!(engine.domain, connection,
+        adapter: engine.adapter,
+        capabilities: Selecto.capabilities(engine)
+      )
+  """
+  @spec capabilities(t()) :: [String.t()]
+  def capabilities(%Selecto{config: config}), do: Map.get(config, :capabilities, [])
+
   @doc false
   # Only for a part of the domain of a configured engine; see
   # `Selecto.Configuration.configure_part/3`.

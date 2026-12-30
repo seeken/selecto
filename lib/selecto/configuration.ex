@@ -233,6 +233,12 @@ defmodule Selecto.Configuration do
         :error -> config
       end
 
+    config =
+      case Keyword.get(opts, :capabilities, []) do
+        [] -> config
+        names -> Map.put(config, :capabilities, Enum.uniq(names))
+      end
+
     %Selecto{
       runtime: runtime,
       adapter: adapter,

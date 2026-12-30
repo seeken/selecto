@@ -270,6 +270,23 @@ defmodule Selecto.ColumnCapabilityTest do
     error -> Exception.message(error) =~ "status"
   end
 
+  test "an engine says which capabilities its caller has", %{db: db} do
+    selecto = engine(db, capabilities: @both ++ @both)
+    assert Selecto.capabilities(selecto) == @both
+    assert Selecto.capabilities(engine(db, [])) == []
+
+    again =
+      Selecto.configure!(selecto.domain, db,
+        adapter: selecto.adapter,
+        capabilities: Selecto.capabilities(selecto)
+      )
+
+    assert Selecto.with_tenant(again, 42).domain == selecto.domain
+    # A list that is longer brings nothing back that this caller lacked.
+    narrow = engine(db, [])
+    assert engine(db, [capabilities: @both], narrow.domain).domain == narrow.domain
+  end
+
   test "the names of capabilities are a list of texts", %{db: db} do
     for wrong <- ["orders.status", [:status], nil] do
       assert_raise NimbleOptions.ValidationError, fn ->

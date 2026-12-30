@@ -783,7 +783,7 @@ defmodule Selecto.Retarget do
     policy = selecto.policy || %Selecto.Policy{}
 
     [adapter: selecto.adapter, mode: policy.mode, domain_sql: policy.domain_sql] ++
-      Keyword.take(Map.to_list(selecto.config), [:public_read_timeout])
+      Keyword.take(Map.to_list(selecto.config), [:public_read_timeout, :capabilities])
   end
 
   ## Tenant scope
