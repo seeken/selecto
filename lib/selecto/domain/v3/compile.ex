@@ -555,6 +555,8 @@ defmodule Selecto.Domain.V3.Compile do
       |> maybe_put(:nullable, Map.get(col, "nullable"))
       |> maybe_put(:required, Map.get(col, "required"))
       |> maybe_put(:default, Map.get(col, "default"))
+      |> maybe_put(:default_stored, if(Map.has_key?(col, "default"), do: true))
+      |> maybe_put(:unit, Map.get(col, "unit"))
       |> maybe_put(:format, Map.get(col, "format"))
       |> maybe_put(:text_case, Map.get(col, "text_case"))
       |> maybe_put(:default_aggregate, Map.get(col, "default_aggregate"))
@@ -828,7 +830,11 @@ defmodule Selecto.Domain.V3.Compile do
               do: true
             )
           )
-          |> maybe_put("required", if(Map.get(col, "required") == true, do: true))
+          # What `default` gives is not asked for. `never_empty` refuses NULL either way.
+          |> maybe_put(
+            "required",
+            if(Map.get(col, "required") == true and not Map.has_key?(col, "default"), do: true)
+          )
           |> maybe_put("default", Map.get(col, "default"))
           |> maybe_put("rules", Map.get(col, "rules"))
           |> maybe_put("normalize", Map.get(col, "normalize"))

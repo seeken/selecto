@@ -402,9 +402,12 @@ defmodule Selecto.Domain do
 
   @doc false
   # Validates an internal Elixir runtime domain map (without an explicit v1/v2
-  # schema_version) or a Domain v3 document for runtime subsystems (WriteContract,
-  # Choices, CompositionContract). Explicit v1/v2 documents are always refused.
+  # schema_version) or a Domain v3 document, compiled or not, for runtime subsystems
+  # (WriteContract, Choices, CompositionContract, CoDomain).
+  # Explicit v1/v2 documents are always refused.
   @spec validate_runtime(term()) :: {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
+  def validate_runtime(%{v3_document: %{}} = compiled), do: validate(compiled)
+
   def validate_runtime(domain) when is_map(domain) and not is_struct(domain) do
     explicit_version = Map.get(domain, "schema_version", Map.get(domain, :schema_version))
 

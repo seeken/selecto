@@ -16,6 +16,12 @@
   written. Every write was refused.
 - Fixed: a computed `count` of a format 3 domain is 0 where there are no rows. It was empty.
 - Fixed: `value_from` with `"on": ["update"]` sets the column in updates only.
+- Fixed: a new row stores the `default` of each column of a format 3 domain that nobody gave a
+  value, a hidden one too, and `required` is met by it. It was not stored, so the column was empty
+  or had the default of the database. An upsert does not write it to the row that it finds.
+- Fixed: a domain written in Elixir may have `co_domains` again. Each was refused with
+  `invalid_schema_version`.
+- Fixed: the `unit` of a column of a format 3 domain reaches the packages that show it.
 - Security, breaking: a column with a `capability` is withheld from a caller who lacks it, as one
   in `redact_fields` is, in every clause of a query, in joined tables, after a retarget, in named
   projections, orderings and queries, and in what a write through the engine reads or returns.

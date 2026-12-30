@@ -11,7 +11,7 @@ defmodule Selecto.CoDomain do
   def definition(source, id) do
     source = if match?(%Selecto{}, source), do: source.domain, else: source
 
-    case Selecto.Domain.validate(source) do
+    case Selecto.Domain.validate_runtime(source) do
       {:ok, domain, _} ->
         case fetch(domain.co_domains, id) do
           nil -> raise ArgumentError, "unknown co-domain"

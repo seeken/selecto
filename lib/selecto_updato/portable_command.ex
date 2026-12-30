@@ -3321,7 +3321,7 @@ defmodule SelectoUpdato.PortableCommand do
 
       WriteContract.writable?(contract, :update, field) and
         spec_value(spec, :immutable) != true and
-        spec_value(spec, :write_once) != true and
+        spec_value(spec, :write_once) != true and spec_value(spec, :defaulted) != true and
         spec_value(spec, :server_managed) != true and not forbidden_field?(spec, :update)
     end)
     |> Enum.map(& &1.field)

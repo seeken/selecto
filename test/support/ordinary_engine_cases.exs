@@ -554,6 +554,71 @@ defmodule SelectoTest.OrdinaryEngineCases do
           assert write(connection, change, &insert(&1, %{"id" => 9})) != :ok
         end
 
+        test "stores the default of a column in a new row that has no value for it", %{
+          connection: connection
+        } do
+          note = &{["source", "columns", "note"], Map.merge(%{"type" => "string"}, &1)}
+          hidden = note.(%{"default" => "std", "hidden" => true, "required" => true})
+          open = note.(%{"default" => "std", "write" => @both, "required" => true})
+          only_std = {["required_filters"], [["in", "note", ["std", "N1"]]]}
+          upserts = {["writes", "upsert"], %{"conflict_targets" => [["tenant_id", "id"]]}}
+          note_of = &stored(connection, "SELECT note FROM orders WHERE id = #{&1}")
+
+          for change <- [[hidden], [open], [hidden, only_std]] do
+            assert write(connection, change, &insert(&1, %{"id" => 9})) == :ok
+            assert note_of.(9) == [["std"]]
+            stored(connection, "DELETE FROM orders WHERE id = 9")
+
+            # An update does not go back to it.
+            assert write(connection, change, &update(&1, 1, %{"amount" => 11})) == :ok
+            assert note_of.(1) == [["N1"]]
+          end
+
+          # A value that is given stays, NULL is no way round `required`, and nobody sets a
+          # hidden column.
+          assert write(connection, [open], &insert(&1, %{"id" => 9, "note" => "own"})) == :ok
+          assert note_of.(9) == [["own"]]
+          stored(connection, "DELETE FROM orders WHERE id = 9")
+          assert write(connection, [open], &insert(&1, %{"id" => 9, "note" => nil})) != :ok
+          assert write(connection, [hidden], &insert(&1, %{"id" => 9, "note" => "own"})) != :ok
+          assert note_of.(9) == []
+
+          # Rows below too.
+          rows =
+            &insert(&1, %{"id" => 9, "lines" => [%{"id" => 7}, %{"id" => 8, "sku" => "own"}]})
+
+          id =
+            {["schemas", "lines", "columns", "id"], %{"type" => "integer", "write" => ["insert"]}}
+
+          assert write(connection, [id | lines(%{}, %{"default" => "std"})], rows) == :ok
+          assert stored(connection, "SELECT sku FROM lines WHERE id > 6") == [["std"], ["own"]]
+
+          # An upsert stores it in a new row and leaves the row that it finds as it is. The
+          # key of this table has the tenant in it.
+          for sql <- [
+                "DROP TABLE orders",
+                "CREATE TABLE orders (id INT, tenant_id INT, note TEXT, amount INT, PRIMARY KEY (tenant_id, id))",
+                "INSERT INTO orders VALUES (1, 7, 'N1', 10)"
+              ],
+              do: stored(connection, sql)
+
+          upserts = {["writes", "upsert"], %{"conflict_targets" => [["tenant_id", "id"]]}}
+
+          upsert = fn row ->
+            &(&1
+              |> SelectoUpdato.upsert(row)
+              |> SelectoUpdato.conflict_target(["tenant_id", "id"]))
+          end
+
+          for {column, id} <- [{hidden, 8}, {open, 9}], given <- [1, id] do
+            row = upsert.(%{"id" => given, "amount" => given})
+            assert write(connection, [upserts, column], row) == :ok
+          end
+
+          assert stored(connection, "SELECT id, note, amount FROM orders ORDER BY id") ==
+                   [[1, "N1", 1], [8, "std", 8], [9, "std", 9]]
+        end
+
         test "does no action, because the engine cannot keep all that one says", %{
           connection: connection
         } do

@@ -27,6 +27,39 @@ defmodule Selecto.HostBindings do
   def discovery_source(source, _domain), do: source
 
   def prepare(operation, contract, context) do
+    with {:ok, operation, contract} <- bind(operation, contract, context),
+         do: stored_defaults(operation, contract, defaults(operation, contract))
+  end
+
+  # What a new row stores in a column that nobody gave a value: the `default` of a format 3
+  # domain. An upsert does not write it to the row that it finds.
+  defp stored_defaults(operation, contract, []), do: {:ok, operation, contract}
+
+  defp stored_defaults(operation, contract, defaults) do
+    fields =
+      Enum.reduce(defaults, contract.fields, fn {field, _value}, fields ->
+        own = %{insertable: true, defaulted: true}
+        Map.update(fields, field, own, &Map.merge(&1, own))
+      end)
+
+    attrs = Map.merge(Map.new(defaults), operation.attrs || %{})
+    {:ok, %{operation | attrs: attrs}, %{contract | fields: fields}}
+  end
+
+  defp defaults(%{type: type, attrs: attrs}, contract)
+       when type in [:insert, :upsert] and (is_map(attrs) or is_nil(attrs)) do
+    given = MapSet.new(Map.keys(attrs || %{}), &to_string/1)
+
+    for {field, column} <- M.map_value(contract.source, :columns) || %{},
+        M.map_value(column, :default_stored) == true,
+        field = to_string(field),
+        not MapSet.member?(given, field),
+        do: {field, M.map_value(column, :default)}
+  end
+
+  defp defaults(_operation, _contract), do: []
+
+  defp bind(operation, contract, context) do
     Enum.reduce_while(contract.host_bound_fields, {:ok, operation, contract}, fn {field, spec},
                                                                                  {:ok, op,
                                                                                   compiled} ->

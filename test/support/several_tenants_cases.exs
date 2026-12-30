@@ -226,8 +226,11 @@ defmodule SelectoTest.SeveralTenantsCases do
   defp keep(domain, _write), do: domain
 
   # The document in the spelling of an Elixir domain.
+  # Such a domain names no version of the document format.
   defp spelled(%{} = map) do
-    Map.new(map, fn
+    map
+    |> Map.delete("schema_version")
+    |> Map.new(fn
       {key, value}
       when key in ["source_table", "relation", "name", "tenant_field"] and is_binary(value) ->
         {String.to_atom(key), value}

@@ -207,8 +207,11 @@ defmodule SelectoTest.ChildConditionCases do
   end
 
   # The document in the spelling of an Elixir domain. A `where` holds values of the rows.
+  # Such a domain names no version of the document format.
   defp spelled(%{} = map) do
-    Map.new(map, fn
+    map
+    |> Map.delete("schema_version")
+    |> Map.new(fn
       {key, value} when key in ["source_table", "name"] and is_binary(value) ->
         {String.to_atom(key), value}
 

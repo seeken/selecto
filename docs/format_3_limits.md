@@ -28,6 +28,7 @@ works.
 | The domain says | The engine |
 | --- | --- |
 | `rules`, `normalize`, `required` | Keeps them. NULL in a required column is `missing_required_write_fields` |
+| `default` | A new row stores it in a column that has no value, a hidden one too. An upsert leaves the row that it finds as it is |
 | `transitions` | Keeps them in an update. Refuses them in an upsert, and with a computed value |
 | `value_from` | Sets the value in the writes that `on` names, and refuses one from the caller |
 | An association by the primary key, or `refers_to` | The row that is named has to be there and be the tenant's own, or shared |

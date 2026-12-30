@@ -292,8 +292,11 @@ defmodule SelectoTest.ParentTypeCases do
 
   defp put_source(writes), do: writes
 
+  # Such a domain names no version of the document format.
   defp spelled(%{} = map) do
-    Map.new(map, fn
+    map
+    |> Map.delete("schema_version")
+    |> Map.new(fn
       {key, value}
       when key in ["source_table", "relation", "name", "default"] and is_binary(value) ->
         {String.to_atom(key), value}
