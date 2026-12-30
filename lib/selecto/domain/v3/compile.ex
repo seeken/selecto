@@ -874,6 +874,22 @@ defmodule Selecto.Domain.V3.Compile do
 
   defp compile_query_library(nil), do: nil
 
+  defp compile_query_library(%{"orderings" => orderings} = library) when is_map(orderings) do
+    compiled =
+      Map.new(orderings, fn
+        {id, %{"order_by" => orders} = spec} when is_list(orders) ->
+          {id, Map.put(spec, "order_by", compile_orders(orders))}
+
+        entry ->
+          entry
+      end)
+
+    library
+    |> Map.delete("orderings")
+    |> compile_query_library()
+    |> Map.put("orderings", compiled)
+  end
+
   defp compile_query_library(library) when is_map(library) do
     case Map.get(library, "segments") do
       segments when is_map(segments) ->
