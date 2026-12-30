@@ -263,7 +263,9 @@ defmodule Selecto.Domain.WriteContract do
              source: Map.get(compiled, :source, normalized.source),
              schemas: Map.get(compiled, :schemas, normalized.schemas),
              joins: Map.get(compiled, :joins, normalized.joins),
-             writes: Map.get(compiled, :writes, normalized.writes)
+             writes: Map.get(compiled, :writes, normalized.writes),
+             # With those that stand in the columns.
+             rules: Map.get(compiled, :rules, %{})
          }}
 
       {:error, diagnostics} ->

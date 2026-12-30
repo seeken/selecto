@@ -98,7 +98,6 @@ defmodule SelectoTest.OwnedPairingCases do
       {:ok, domain} ->
         domain =
           domain
-          |> normalize_computed_where()
           |> then(fn d ->
             case @limits[tenant]["filter"] do
               nil -> d
@@ -114,31 +113,6 @@ defmodule SelectoTest.OwnedPairingCases do
       {:error, %Selecto.Error{code: code}} ->
         {:error, to_string(code)}
     end
-  end
-
-  # V3.Compile passes Domain v3 `computed.where` (a list of filters) verbatim, while
-  # Selecto.AssociationAggregate expects a single filter AST.
-  defp normalize_computed_where(domain) do
-    domain
-    |> Map.update!(:source, &normalize_rel_computed_where/1)
-    |> Map.update!(:schemas, fn schemas ->
-      Map.new(schemas, fn {k, rel} -> {k, normalize_rel_computed_where(rel)} end)
-    end)
-  end
-
-  defp normalize_rel_computed_where(rel) do
-    Map.update!(rel, :columns, fn cols ->
-      Map.new(cols, fn
-        {cname, %{computed: %{"where" => [single]} = comp} = col} when is_list(single) ->
-          {cname, %{col | computed: %{comp | "where" => single}}}
-
-        {cname, %{computed: %{"where" => many} = comp} = col} when is_list(many) and many != [] ->
-          {cname, %{col | computed: %{comp | "where" => ["and", many]}}}
-
-        other ->
-          other
-      end)
-    end)
   end
 
   defp form("joined", query), do: Selecto.select(query, ["lines.item.name"])

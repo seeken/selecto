@@ -54,6 +54,7 @@ defmodule Selecto.MixProject do
           "docs/telemetry.md",
           "docs/domain_check.md",
           "docs/unsafe-domains.md",
+          "docs/format_3_limits.md",
           "docs/contexts.md",
           "docs/host_business_logic.md",
           "docs/selecto_and_ash.md",
@@ -237,6 +238,7 @@ defmodule Selecto.MixProject do
         "priv/schemas/domain-v3",
         "docs/domain_check.md",
         "docs/unsafe-domains.md",
+        "docs/format_3_limits.md",
         "priv/query_enforced_scalar_v2_type_classes.json",
         "guides",
         ".formatter.exs"

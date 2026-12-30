@@ -5,6 +5,7 @@ defmodule Selecto.Domain.TableFilters do
   # were deleted. They name columns of that table only, so that they mean the same wherever
   # the relation is read (`Selecto.Builder.TableFilters`) or written.
 
+  alias Selecto.Builder.ScopeRefusal
   alias Selecto.ComputedOwnerKeys
   alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Domain.Contract.ComputedValues
@@ -25,6 +26,8 @@ defmodule Selecto.Domain.TableFilters do
   @doc "The filters that a relation states, as a query writes them. Raises for one that does not fit."
   @spec of(term()) :: [term()]
   def of(relation) do
+    :ok = refuse_unsupported!(relation)
+
     case read(relation) do
       {:ok, filters} ->
         filters
@@ -35,6 +38,28 @@ defmodule Selecto.Domain.TableFilters do
               )
     end
   end
+
+  # Every read and every write of a table asks for its filters, so what the engine cannot
+  # keep of a format 3 domain (`Selecto.Domain.V3.Ordinary`) is refused here.
+  defp refuse_unsupported!(relation) do
+    case Core.map_value(relation, :unsupported) do
+      nil ->
+        :ok
+
+      reason ->
+        ScopeRefusal.unsupported!(
+          Selecto.Error.validation_error("unsupported: #{reason}", %{
+            code: :unsupported_feature,
+            unsupported_feature: :domain_limit
+          }),
+          :unsupported_feature
+        )
+    end
+  end
+
+  @doc "One filter as a query writes it, if the engine can keep it as a filter of the table."
+  @spec fit(term(), term()) :: {:ok, term()} | {:error, String.t()}
+  def fit(filter, relation), do: filter(filter, relation)
 
   @doc "What the rows of a domain's own table have to meet: the filters of its source, then its own."
   @spec root(term()) :: [term()]
@@ -68,8 +93,8 @@ defmodule Selecto.Domain.TableFilters do
     Enum.any?(relations(domain), fn {relation, _path} ->
       table = Core.map_value(relation, :source_table)
 
-      of(relation) != [] and not is_nil(table) and not is_nil(name) and
-        Selecto.SqlName.same_table?(to_string(table), to_string(name))
+      not is_nil(table) and not is_nil(name) and
+        Selecto.SqlName.same_table?(to_string(table), to_string(name)) and of(relation) != []
     end)
   end
 
@@ -85,8 +110,11 @@ defmodule Selecto.Domain.TableFilters do
     end)
   end
 
-  defp normalize_relation(relation),
-    do: update(relation, :required_filters, fn _ -> of(relation) end)
+  defp normalize_relation(relation) do
+    if is_nil(Core.map_value(relation, :unsupported)),
+      do: update(relation, :required_filters, fn _ -> of(relation) end),
+      else: relation
+  end
 
   defp update(map, key, fun) when is_map(map) and not is_struct(map) do
     case Enum.find([key, to_string(key)], &is_map_key(map, &1)) do

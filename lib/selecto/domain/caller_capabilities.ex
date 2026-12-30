@@ -1,7 +1,7 @@
 defmodule Selecto.Domain.CallerCapabilities do
   @moduledoc false
 
-  # A column with a `capability` is there for callers who have it. For the others it is
+  # A column or a function with a `capability` is there for callers who have it. For the others it is
   # withheld as a field in `redact_fields` is, so that every clause, joined table and write
   # refuses it. What the author wrote may still use it: `required_filters`,
   # `required_order_by`, segments and computed columns.
@@ -30,6 +30,7 @@ defmodule Selecto.Domain.CallerCapabilities do
   """
   @spec withhold(map(), [String.t()]) :: {map(), required() | nil}
   def withhold(domain, capabilities) do
+    domain = withhold_functions(domain, capabilities)
     source = relation(Core.map_value(domain, :source), capabilities)
 
     schemas =
@@ -50,6 +51,27 @@ defmodule Selecto.Domain.CallerCapabilities do
       {marked, orders} = split_orders(marked)
       {marked, %{selected: selected, orders: orders}}
     end
+  end
+
+  # A function with a capability is not declared for a caller who lacks it, and no caller
+  # calls a function that the domain does not declare.
+  defp withhold_functions(domain, capabilities) do
+    case Core.map_value(domain, :functions) do
+      functions when is_map(functions) and not is_struct(functions) ->
+        shown = Map.reject(functions, fn {_name, function} -> lacks?(function, capabilities) end)
+
+        if map_size(shown) == map_size(functions),
+          do: domain,
+          else: put(domain, :functions, shown)
+
+      _none ->
+        domain
+    end
+  end
+
+  defp lacks?(declaration, capabilities) do
+    capability = is_map(declaration) && Core.map_value(declaration, :capability)
+    capability not in ["", nil, false] and to_string(capability) not in capabilities
   end
 
   @doc "The orders that a query starts with: those the domain requires."
@@ -107,10 +129,7 @@ defmodule Selecto.Domain.CallerCapabilities do
   defp relation(relation, capabilities) when is_map(relation) do
     lacking =
       for {name, column} <- columns(relation),
-          is_map(column),
-          capability = Core.map_value(column, :capability),
-          capability not in ["", nil],
-          to_string(capability) not in capabilities,
+          lacks?(column, capabilities),
           do: name
 
     if lacking == [],

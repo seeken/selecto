@@ -38,16 +38,21 @@ defmodule Selecto.TableFiltersTest do
           {{"colour", "red"}, ~r/unknown column/},
           {{"state", {:sql, "now()"}}, ~r/fixed values only/}
         ] do
-      domain = put_in(domain, [:schemas, "customers", :required_filters], [filter])
+      domain = put_in(domain, [:schemas, customers(domain), :required_filters], [filter])
 
       assert_raise Selecto.Error, message, fn -> compile(domain, ["id", "customer.name"]) end
     end
 
     domain =
-      put_in(domain, [:schemas, "customers", :required_filters], [{"state", {:in, ["a", "b"]}}])
+      put_in(domain, [:schemas, customers(domain), :required_filters], [
+        {"state", {:in, ["a", "b"]}}
+      ])
 
     assert compile(domain, ["id", "customer.name"]) =~ ~r/selecto_rows\."?state"? = ANY/
   end
+
+  # An association with a `where` leads to a schema of its own.
+  defp customers(domain), do: domain.source.associations["customer"].queryable
 
   test "a nested owned association's where clause is checked as well" do
     path = ["source", "associations", "lines", "where"]
@@ -68,7 +73,9 @@ defmodule Selecto.TableFiltersTest do
 
   test "a join that only names a table with filters is refused" do
     {:ok, domain} = Cases.load(Cases.document("shop"))
-    domain = put_in(domain, [:schemas, "customers", :required_filters], [{"state", "active"}])
+
+    domain =
+      put_in(domain, [:schemas, customers(domain), :required_filters], [{"state", "active"}])
 
     query =
       domain

@@ -8,6 +8,10 @@ defmodule Selecto.HostBindings do
   def fields(domain), do: domain |> M.map_value(:writes) |> M.map_value(:host_bound_fields) || %{}
   def readonly?(domain, field), do: match?({:ok, _}, M.fetch_key(fields(domain), field))
 
+  # `modified_at` and `modified_by` are set by an insert too, unless the domain says
+  # `"on": "update"`.
+  defp only_update?(spec), do: M.map_value(spec, :on) == "update"
+
   @doc false
   def discovery_source(source, domain) when is_map(source) do
     columns = M.map_value(source, :columns) || %{}
@@ -28,7 +32,10 @@ defmodule Selecto.HostBindings do
                                                                                   compiled} ->
       field = to_string(field)
       mode = M.map_value(spec, :mode) |> to_string()
-      applies = op.type == :insert or (op.type == :update and mode == "modified_by")
+
+      applies =
+        (op.type == :insert and not only_update?(spec)) or
+          (op.type == :update and mode == "modified_by")
 
       if mode in ~w(created_at modified_at) do
         # The database resolves these values after literal validators. They satisfy
@@ -96,7 +103,8 @@ defmodule Selecto.HostBindings do
       Enum.filter(contract.host_bound_fields, fn {_field, spec} ->
         mode = M.map_value(spec, :mode) |> to_string()
 
-        (operation.type == :insert and mode in ~w(created_at modified_at)) or
+        (operation.type == :insert and mode in ~w(created_at modified_at) and
+           not only_update?(spec)) or
           (operation.type == :update and mode == "modified_at")
       end)
 

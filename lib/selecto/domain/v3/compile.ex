@@ -9,9 +9,11 @@ defmodule Selecto.Domain.V3.Compile do
   authored identifiers).
   """
 
+  alias Selecto.Domain.Contract.ComputedPredicates
   alias Selecto.Domain.V3.Check
   alias Selecto.Domain.V3.Decode
   alias Selecto.Domain.V3.Derived
+  alias Selecto.Domain.V3.Ordinary
 
   @known_extensions MapSet.new(~w(catalog authorization))
 
@@ -118,7 +120,7 @@ defmodule Selecto.Domain.V3.Compile do
   defp build_runtime_domain(v3) do
     state = v3 |> Check.new_state() |> Check.read()
     {id_to_schema, _used} = assign_schema_names(state)
-    tables = build_tables(state, id_to_schema)
+    tables = state |> build_tables(id_to_schema) |> narrow_associations()
     root = Map.fetch!(tables, "source")
     all_tenants? = Map.get(v3, "tenants") == "all"
 
@@ -131,6 +133,8 @@ defmodule Selecto.Domain.V3.Compile do
       tables
       |> Enum.reject(fn {sname, _} -> sname == "source" end)
       |> Map.new(fn {sname, tbl} -> {sname, runtime_relation(tbl, tables, sname)} end)
+
+    schemas = Map.merge(schemas, narrowed_relations(tables))
 
     schemas =
       if has_self_ref? do
@@ -204,7 +208,17 @@ defmodule Selecto.Domain.V3.Compile do
       case Map.get(v3, "required_filters") do
         filters when is_list(filters) ->
           domain
-          |> Map.put(:required_filters, compile_filters(filters))
+          |> Map.update!(:source, fn source ->
+            maybe_put(
+              source,
+              :unsupported,
+              source[:unsupported] || Ordinary.required_filters(filters)
+            )
+          end)
+          |> Map.put(
+            :required_filters,
+            compile_filters(filters, root.primary_key |> List.wrap() |> hd())
+          )
           |> Map.put(:v3_required_filters, filters)
 
         _ ->
@@ -249,6 +263,8 @@ defmodule Selecto.Domain.V3.Compile do
       else
         domain
       end
+
+    domain = if Map.has_key?(domain, :writes), do: lower_rules(domain), else: domain
 
     if is_map(Map.get(v3, "actions")) do
       Map.put(domain, :actions, compile_actions(Map.get(v3, "actions")))
@@ -400,6 +416,66 @@ defmodule Selecto.Domain.V3.Compile do
     end)
   end
 
+  # An association with a `where` leads to a schema of its own: the same table with the
+  # rows that it means. So each way to read a table by it holds the `where`, and another
+  # association to the same table does not.
+  defp narrow_associations(tables) do
+    Map.new(tables, fn {sname, tbl} ->
+      associations =
+        Map.new(tbl.associations, fn {name, a} -> {name, narrow(name, a, tbl, tables)} end)
+
+      {sname, %{tbl | associations: associations}}
+    end)
+  end
+
+  defp narrow(name, a, tbl, tables) do
+    target = tables[a["to_schema"]]
+    through = tables[to_map(a["through"])["schema_name"]]
+    relation = target && runtime_relation(target, tables, target.schema_name)
+
+    case Ordinary.association(a, tbl, target, through, relation) do
+      :all ->
+        a
+
+      {:rows, [], conditions} ->
+        Map.put(a, "conditions", conditions)
+
+      narrowed ->
+        a
+        |> Map.put("narrowed_to", narrowed_name(tbl, name, tables))
+        |> Map.put("narrowed", narrowed)
+        |> maybe_put("conditions", conditions_of(narrowed))
+    end
+  end
+
+  defp conditions_of({:rows, _filters, [_ | _] = conditions}), do: conditions
+  defp conditions_of(_narrowed), do: nil
+
+  defp narrowed_name(tbl, name, tables) do
+    used = tables |> Map.keys() |> MapSet.new()
+    unique_schema_name("__v3_#{tbl.schema_name}__#{name}", used, 0)
+  end
+
+  defp narrowed_relations(tables) do
+    for {_sname, tbl} <- tables,
+        {_name, %{"narrowed_to" => schema, "narrowed" => narrowed} = a} <- tbl.associations,
+        target = tables[a["to_schema"]],
+        target != nil,
+        into: %{} do
+      relation =
+        target
+        |> runtime_relation(tables, target.schema_name)
+        |> Map.put(:where_of_association, true)
+
+      case narrowed do
+        {:rows, filters, _conditions} -> {schema, Map.put(relation, :required_filters, filters)}
+        {:unsupported, reason} -> {schema, Map.put(relation, :unsupported, reason)}
+      end
+    end
+  end
+
+  defp derived?(tables, a), do: match?(%{is_derived: true}, tables[a["to_schema"]])
+
   defp runtime_relation(tbl, tables, sname) do
     {columns, redacted} =
       tbl.columns
@@ -447,7 +523,12 @@ defmodule Selecto.Domain.V3.Compile do
           rel
       end
 
+    rows_below =
+      for {name, a} <- tbl.associations, a["owned"] == true, not derived?(tables, a), do: name
+
     rel
+    |> maybe_put(:unsupported, Ordinary.table(tbl))
+    |> maybe_put(:rows_below, if(rows_below != [], do: Enum.sort(rows_below)))
     |> maybe_put(:source_kind, if(tbl.source_kind != "table", do: tbl.source_kind))
     |> maybe_put(:rows, tbl.rows)
     |> maybe_put(:scopes, if(map_size(tbl.scopes) > 0, do: tbl.scopes))
@@ -482,7 +563,11 @@ defmodule Selecto.Domain.V3.Compile do
       |> maybe_put(:default_aggregate, Map.get(col, "default_aggregate"))
       |> maybe_put(:default_grouping, Map.get(col, "default_grouping"))
       |> maybe_put(:capability, Map.get(col, "capability"))
-      |> maybe_put(:computed, Map.get(col, "computed"))
+      |> maybe_put(:computed, compile_computed(Map.get(col, "computed")))
+      |> maybe_put(:comparators, Map.get(col, "comparators"))
+      |> maybe_put(:aggregate_functions, Map.get(col, "aggregate_functions"))
+      |> maybe_put(:transitions, Map.get(col, "transitions"))
+      |> maybe_put(:never_empty, if(Map.get(col, "required") == true, do: true))
 
     if write_only? do
       Map.merge(base, %{
@@ -497,9 +582,21 @@ defmodule Selecto.Domain.V3.Compile do
     end
   end
 
+  # The engine takes one filter here. A form that it does not know stays, and refuses the
+  # column.
+  defp compile_computed(%{"kind" => "association_aggregate", "where" => [_ | _] = where} = column) do
+    case {Ordinary.required_filters(where), Enum.map(where, &Ordinary.portable/1)} do
+      {nil, [filter]} -> Map.put(column, "where", filter)
+      {nil, filters} -> Map.put(column, "where", ["and", filters])
+      {_unknown, _filters} -> column
+    end
+  end
+
+  defp compile_computed(computed), do: computed
+
   defp runtime_association(aname, a, owner_tbl, tables) do
     to_sn = Map.get(a, "to_schema")
-    queryable = if to_sn == "source", do: "__v3_source", else: to_sn
+    queryable = a["narrowed_to"] || if(to_sn == "source", do: "__v3_source", else: to_sn)
     to_tbl = Map.get(tables, to_sn)
     src_scopes = owner_tbl.scopes
     tgt_scopes = if to_tbl, do: to_tbl.scopes, else: %{}
@@ -512,6 +609,7 @@ defmodule Selecto.Domain.V3.Compile do
         join: Map.get(@join_atoms, Map.get(a, "join"), :left)
       }
       |> maybe_put(:hidden, if(Map.get(a, "hidden") == true, do: true))
+      |> maybe_put(:conditions, a["conditions"])
       |> maybe_put(:key_compare, Map.get(a, "key_compare"))
       |> maybe_put(:synonyms, Map.get(a, "synonyms"))
       |> maybe_put(:label, Map.get(a, "label"))
@@ -559,16 +657,13 @@ defmodule Selecto.Domain.V3.Compile do
 
           rth =
             %{
-              schema: th_sn,
               table: if(th_tbl, do: th_tbl.source_table, else: Map.get(th, "schema")),
               owner_key:
                 if(length(fkeys) == 1,
                   do: Map.get(from_map, hd(fkeys)),
                   else: Enum.map(fkeys, &Map.get(from_map, &1))
                 ),
-              related_key: if(length(tkeys) == 1, do: hd(tkeys), else: tkeys),
-              from: from_map,
-              to: to_map_val
+              related_key: if(length(tkeys) == 1, do: hd(tkeys), else: tkeys)
             }
             |> maybe_put(
               :source_scope_key,
@@ -595,7 +690,6 @@ defmodule Selecto.Domain.V3.Compile do
               )
             )
             |> maybe_put(:target_key_cast, Map.get(th, "target_key_cast"))
-            |> maybe_put(:v3_where, Map.get(th, "where"))
 
           assoc
           |> Map.put(:owner_key, if(length(fkeys) == 1, do: hd(fkeys), else: fkeys))
@@ -724,12 +818,14 @@ defmodule Selecto.Domain.V3.Compile do
 
               hb =
                 %{"mode" => mode}
+                |> maybe_put("on", if(on == ["update"], do: "update"))
                 |> maybe_put(
                   "source",
                   if(Map.has_key?(vf, "context"), do: ["context", Map.get(vf, "context")])
                 )
 
-              {Map.put(f, "server_managed", true), Map.put(hb_acc, cname, hb)}
+              # `host_bound_fields` closes it to callers.
+              {f, Map.put(hb_acc, cname, hb)}
 
             _ ->
               {f, hb_acc}
@@ -750,21 +846,8 @@ defmodule Selecto.Domain.V3.Compile do
                 fk_acc
 
               target_tbl ->
-                pk = primary_key_without_scopes(target_tbl)
-
-                fk =
-                  %{
-                    "source" => "input",
-                    "references" => %{
-                      "relation" => target_tbl.source_table,
-                      "schema" => target_id,
-                      "field" => pk,
-                      "tenant_field" => Map.get(target_tbl.scopes, "tenant", false)
-                    }
-                  }
-                  |> maybe_put("v3_where", if(is_map(limited), do: Map.get(limited, "where")))
-
-                Map.put(fk_acc, cname, fk)
+                field = primary_key_without_scopes(target_tbl)
+                Map.put(fk_acc, cname, reference(target_tbl, field, limited))
             end
           else
             fk_acc
@@ -773,6 +856,8 @@ defmodule Selecto.Domain.V3.Compile do
         f_acc = if map_size(f) > 0, do: Map.put(f_acc, cname, f), else: f_acc
         {f_acc, hb_acc, tr_acc, fk_acc}
       end)
+
+    fks = Map.merge(join_table_references(tbl, tables), fks)
 
     relationships =
       tbl.associations
@@ -810,8 +895,20 @@ defmodule Selecto.Domain.V3.Compile do
                 else: Enum.map(on_keys, &Map.get(on, &1))
               ),
             "allowed_ops" => ops,
-            "writes" => child_writes
+            "domain" => child_domain(aname, a, to_tbl, tables, child_writes, all_tenants?)
           }
+
+          rel =
+            rel
+            |> maybe_put("min_items", Map.get(a, "min_items"))
+            |> maybe_put("max_items", Map.get(a, "max_items"))
+            |> maybe_put("unique_by", Map.get(a, "unique_by"))
+            |> maybe_put("identity_fields", Map.get(a, "identity"))
+            |> maybe_put("delete_missing", if(Map.get(a, "left_out") == "delete", do: true))
+            |> Map.put(
+              "write",
+              maybe_put(%{"modes" => sent_as(a)}, "max_mutations", Map.get(a, "max_changes"))
+            )
 
           Map.put(acc, aname, rel)
         else
@@ -829,6 +926,109 @@ defmodule Selecto.Domain.V3.Compile do
     |> maybe_put("relationships", if(map_size(relationships) > 0, do: relationships))
   end
 
+  # The columns that a join table makes references: of this table, those that name the row in
+  # between, and if this is the join table, those that name the rows at both ends. The engine
+  # guards the columns of `on` by itself.
+  defp join_table_references(tbl, tables) do
+    between =
+      for {_name, %{"through" => %{} = through}} <- tbl.associations,
+          from = to_map(through["from"]),
+          named_by(from, tbl) !=
+            named_by(Map.new(Check.str_list(tbl.primary_key), &{&1, &1}), tbl),
+          do: {from, tables[through["schema_name"]]}
+
+    ends =
+      for {_id, holder} <- tables,
+          {_name, %{"through" => %{} = through} = a} <- holder.associations,
+          %{source_table: name} <- [tables[through["schema_name"]]],
+          name == tbl.source_table,
+          reference <- [
+            {to_map(through["to"]), tables[a["to_schema"]]},
+            {Map.new(to_map(through["from"]), fn {from, to} -> {to, from} end), holder}
+          ],
+          do: reference
+
+    for {on, %{is_derived: false} = target} <- between ++ ends,
+        columns = named_by(on, tbl),
+        column <- columns,
+        given?(tbl.columns[column]),
+        into: %{} do
+      # A key of several columns cannot be guarded, so a write that gives one is refused.
+      limit = if length(columns) > 1, do: %{"where" => [on]}
+      {column, reference(target, on[column], limit)}
+    end
+  end
+
+  defp named_by(on, tbl), do: sorted_keys(on) -- Map.values(tbl.scopes)
+
+  defp given?(column),
+    do: Enum.any?(["write", "value_from", "default"], &Map.has_key?(to_map(column), &1))
+
+  # The guard compares the key and the tenant only, so a write that gives a limited reference
+  # is refused.
+  defp reference(target, field, limited) do
+    maybe_put(
+      %{
+        "source" => "input",
+        "references" => %{
+          "relation" => target.source_table,
+          "field" => field,
+          "tenant_field" => Map.get(target.scopes, "tenant", false)
+        }
+      },
+      "where",
+      reference_limit(limited, target)
+    )
+  end
+
+  # Explicit changes always, and a full list if `left_out` says what happens to the rows that
+  # it leaves out. The engine cannot refuse a list for leaving some out, and does not count
+  # those that it deletes, so it takes none in these two cases.
+  defp sent_as(%{"left_out" => left_out} = a)
+       when left_out in ["keep", "delete"] and not is_map_key(a, "max_changes"),
+       do: ["append_only", "delta", "full_set"]
+
+  defp sent_as(_association), do: ["append_only", "delta"]
+
+  # The rows below as a domain of their own, as the engine writes them.
+  defp child_domain(name, a, tbl, tables, writes, all_tenants?) do
+    schemas =
+      for {sname, other} <- tables, sname != "source", into: narrowed_relations(tables) do
+        {sname, runtime_relation(other, tables, sname)}
+      end
+
+    schemas =
+      Map.put(schemas, "__v3_source", runtime_relation(tables["source"], tables, "source"))
+
+    source = Map.get(schemas, a["narrowed_to"]) || runtime_relation(tbl, tables, tbl.schema_name)
+
+    %{name: name, source: source, schemas: schemas, joins: %{}, writes: writes}
+    |> maybe_put(:rules, tbl.rules)
+    |> maybe_put(:tenants, if(all_tenants?, do: "all"))
+    |> lower_rules()
+  end
+
+  # `rules` and `normalize` of the columns are entries of the rules of their table.
+  defp lower_rules(domain) do
+    case Selecto.Rule.FieldRules.lower(domain) do
+      {:ok, lowered, _origins} ->
+        lowered
+
+      {:error, errors} ->
+        raise Selecto.DomainValidator.ValidationError,
+          message: Enum.map_join(errors, "; ", &(&1[:message] || inspect(&1))),
+          errors: errors
+    end
+  end
+
+  defp reference_limit(limited, target) do
+    case {limited, Ordinary.table(target)} do
+      {%{"where" => where}, _reason} -> where
+      {_limited, nil} -> nil
+      {_limited, reason} -> [["unsupported", reason]]
+    end
+  end
+
   defp primary_key_without_scopes(tbl) do
     scope_vals = Map.values(tbl.scopes)
 
@@ -844,18 +1044,13 @@ defmodule Selecto.Domain.V3.Compile do
     end)
   end
 
-  defp compile_filters(filters) do
-    Enum.map(filters, fn
-      [op | _] = ast
-      when op in ~w(exists and or not eq ne neq gt gte lt lte is_null not_null in between) ->
-        try do
-          Selecto.Domain.Contract.ComputedPredicates.to_filter(ast)
-        rescue
-          _ -> ast
-        end
-
-      other ->
-        other
+  # The source is refused for a filter that the engine cannot keep. In its place stands one
+  # that no row meets.
+  defp compile_filters(filters, key) do
+    Enum.map(filters, fn filter ->
+      if Ordinary.required_filters([filter]) == nil,
+        do: filter |> Ordinary.portable() |> ComputedPredicates.to_filter(),
+        else: {:and, [{key, nil}, {key, :not_null}]}
     end)
   end
 
@@ -895,6 +1090,8 @@ defmodule Selecto.Domain.V3.Compile do
       segments when is_map(segments) ->
         compiled_segments =
           Map.new(segments, fn {id, seg} ->
+            seg = portable_segment(seg)
+
             if is_map(seg) and is_map(Map.get(seg, "parameters")) do
               params =
                 Map.new(seg["parameters"], fn {pname, pspec} ->
@@ -919,6 +1116,11 @@ defmodule Selecto.Domain.V3.Compile do
   end
 
   defp compile_query_library(other), do: other
+
+  defp portable_segment(%{"filters" => filters} = segment) when is_list(filters),
+    do: Map.put(segment, "filters", Enum.map(filters, &Ordinary.portable/1))
+
+  defp portable_segment(segment), do: segment
 
   defp compile_retarget(nil), do: nil
 

@@ -15,6 +15,7 @@ defmodule SelectoUpdato.PortableCommand do
   alias Selecto.Write.{AssociationRows, Command, RecordRequest, SharedContract}
 
   alias SelectoUpdato.{
+    ColumnLimits,
     ActionAuthorization,
     AssignmentShape,
     ChoiceMembership,
@@ -292,6 +293,7 @@ defmodule SelectoUpdato.PortableCommand do
          {:ok, assignments} <-
            apply_foreign_key_sources(assignments, operation, contract, context, opts),
          predicate <- normalized_write_once_predicate(operation, contract, assignments, predicate),
+         {:ok, predicate} <- ColumnLimits.check(operation, contract, assignments, predicate),
          :ok <- validate_values_foreign_keys(operation.domain, assignments, relation),
          {:ok, command} <-
            final_command(
@@ -4107,6 +4109,8 @@ defmodule SelectoUpdato.PortableCommand do
         is_nil(Core.map_value(association, :through)),
         target = association_target(schemas, Core.map_value(association, :queryable)),
         TableFilters.of(target) != [],
+        # The `where` of an association says what is read by it, not what a key may name.
+        Core.map_value(target, :where_of_association) != true,
         association_cardinality(association, target, related_key, false) == :one do
       reference = %{
         relation: to_string(target_relation(target, root)),

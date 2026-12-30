@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Security, breaking: `Selecto.execute/1` and `SelectoUpdato.execute/3` keep the limits of a format
+  3 domain, or refuse the query or the write with `unsupported_feature`. Before, they passed over
+  these: the `where` of an association, a scope beside the tenant, `comparators` and
+  `aggregate_functions` of a column, column `rules`, `required` in an update, `transitions`, the `capability` of a
+  function, and required filters of a form that the engine lacks. See
+  [the limits of a format 3 domain](docs/format_3_limits.md).
+- Security: a write checks the columns that a join table (`through`) makes references. Before, an
+  order that leads through its customer to a region could name the customer of another tenant.
+- Breaking: the engine refuses to delete a row that may have rows below it in a format 3 domain.
+- Fixed: format 3 domains with writable rows below, with `refers_to` or with a `through` can be
+  written. Every write was refused.
+- Fixed: `value_from` with `"on": ["update"]` sets the column in updates only.
 - Security, breaking: a column with a `capability` is withheld from a caller who lacks it, as one
   in `redact_fields` is, in every clause of a query, in joined tables, after a retarget, in named
   projections, orderings and queries, and in what a write through the engine reads or returns.

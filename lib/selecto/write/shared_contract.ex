@@ -73,7 +73,8 @@ defmodule Selecto.Write.SharedContract do
       mode = M.map_value(spec, :mode) |> M.scalar_string()
       context = M.map_value(spec, :source)
 
-      physical?(source, field) and keys?(spec, ~w(mode source)) and
+      physical?(source, field) and keys?(spec, ~w(mode source on)) and
+        M.map_value(spec, :on) in [nil, "update"] and
         case mode do
           clock when clock in ~w(created_at modified_at) ->
             is_nil(context) and

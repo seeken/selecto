@@ -189,11 +189,11 @@ defmodule Selecto.MemberTenantRowsTest do
         do: Map.put(document, "tenants", "all"),
         else: document
 
-    {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+    # The second column is one that the host limits by itself. The engine refuses a table
+    # for which the domain declares a further scope (`Selecto.Domain.V3.Ordinary`).
+    {:ok, domain} = document |> one_scope() |> Jason.encode!() |> Selecto.Domain.load_json()
     domain = Map.put(domain, :query_members, @contract["query_members"][name])
 
-    # Bridge secondary v3 rows scope into writes.scope.tenant for Selecto.Tenant.Scope
-    # until V3.Compile / Tenant.Scope propagate non-tenant rows scopes natively.
     domain =
       case document["source"]["rows"] do
         %{"tenant" => _primary} = rows when map_size(rows) > 1 ->
@@ -221,6 +221,17 @@ defmodule Selecto.MemberTenantRowsTest do
         Selecto.Tenant.require_tenant_filter(query, field, {:in, ids})
       end)
     end)
+  end
+
+  defp one_scope(document) do
+    tenant_only = fn
+      %{"rows" => %{} = rows} = table -> %{table | "rows" => Map.take(rows, ["tenant"])}
+      table -> table
+    end
+
+    document
+    |> Map.update!("source", tenant_only)
+    |> Map.update!("schemas", &Map.new(&1, fn {id, table} -> {id, tenant_only.(table)} end))
   end
 
   defp member(query, "ctes", name), do: Selecto.with_cte(query, name)
