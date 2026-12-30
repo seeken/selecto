@@ -264,7 +264,7 @@ defmodule Selecto.Domain.V3.Compile do
     domain = if Map.has_key?(domain, :writes), do: lower_rules(domain), else: domain
 
     if is_map(Map.get(v3, "actions")) do
-      Map.put(domain, :actions, compile_actions(Map.get(v3, "actions")))
+      Map.put(domain, :actions, compile_actions(Map.get(v3, "actions"), root))
     else
       domain
     end
@@ -1073,11 +1073,118 @@ defmodule Selecto.Domain.V3.Compile do
     |> List.first()
   end
 
-  defp compile_actions(v3_actions) do
-    Map.new(v3_actions, fn {id, action} ->
-      {id, Map.put(to_map(action), "v3", true)}
+  defp compile_actions(v3_actions, root) do
+    transitions =
+      root.columns
+      |> sorted_keys()
+      |> Enum.reduce(%{}, fn cname, acc ->
+        case Map.get(to_map(Map.get(root.columns, cname)), "transitions") do
+          tr when is_map(tr) -> Map.put(acc, cname, tr)
+          _ -> acc
+        end
+      end)
+
+    Map.new(v3_actions, fn {id, raw_action} ->
+      action = to_map(raw_action)
+      {execution, scope} = compile_action_execution(action)
+      {transition, preconditions} = compile_action_guards(action, execution, transitions)
+
+      compiled =
+        action
+        |> Map.put("v3", true)
+        |> maybe_put("scope", Map.get(action, "scope") || scope)
+        |> maybe_put("execution", Map.get(action, "execution") || execution)
+        |> maybe_put("transition", Map.get(action, "transition") || transition)
+        |> maybe_put(
+          "type",
+          Map.get(action, "type") || if(transition != nil, do: "transition", else: nil)
+        )
+        |> maybe_put(
+          "preconditions",
+          Map.get(action, "preconditions") ||
+            if(preconditions != [], do: preconditions, else: nil)
+        )
+
+      {id, compiled}
     end)
   end
+
+  defp compile_action_execution(action) do
+    scope = if Map.get(action, "rows") == "many", do: "bulk", else: "row"
+
+    cond do
+      is_map(Map.get(action, "update")) ->
+        {%{"kind" => "updato", "operation" => "update", "set" => Map.get(action, "update")},
+         scope}
+
+      is_map(Map.get(action, "insert")) ->
+        {%{"kind" => "updato", "operation" => "insert", "set" => Map.get(action, "insert")},
+         "collection"}
+
+      is_map(Map.get(action, "upsert")) ->
+        exec =
+          %{"kind" => "updato", "operation" => "upsert", "set" => Map.get(action, "upsert")}
+          |> maybe_put("conflict_target", Map.get(action, "conflict_target"))
+
+        {exec, scope}
+
+      Map.get(action, "delete") == true ->
+        {%{"kind" => "updato", "operation" => "delete"}, scope}
+
+      true ->
+        {nil, nil}
+    end
+  end
+
+  defp compile_action_guards(action, execution, transitions) do
+    if_list = to_list(Map.get(action, "if"))
+    set_map = if is_map(execution), do: to_map(Map.get(execution, "set")), else: %{}
+
+    {transition, remaining} =
+      Enum.reduce(if_list, {nil, []}, fn pred, {found_tr, acc} ->
+        case {found_tr, pred} do
+          {nil, ["eq", field, from_val]}
+          when is_binary(field) and is_binary(from_val) ->
+            to_val = Map.get(set_map, field)
+            allowed = get_in(transitions, [field, from_val])
+
+            if is_binary(to_val) and is_list(allowed) and to_val in allowed do
+              {%{"field" => field, "from" => from_val, "to" => to_val}, acc}
+            else
+              {nil, [pred | acc]}
+            end
+
+          _ ->
+            {found_tr, [pred | acc]}
+        end
+      end)
+
+    preconditions =
+      remaining
+      |> Enum.reverse()
+      |> Enum.map(&compile_action_precondition/1)
+
+    {transition, preconditions}
+  end
+
+  defp compile_action_precondition(["eq", field, value]), do: [field, value]
+  defp compile_action_precondition(["ne", field, value]), do: ["!=", field, value]
+  defp compile_action_precondition(["neq", field, value]), do: ["!=", field, value]
+  defp compile_action_precondition(["lt", field, value]), do: ["<", field, value]
+  defp compile_action_precondition(["lte", field, value]), do: ["<=", field, value]
+  defp compile_action_precondition(["gt", field, value]), do: [">", field, value]
+  defp compile_action_precondition(["gte", field, value]), do: [">=", field, value]
+
+  defp compile_action_precondition(["in", field, values]),
+    do: %{"field" => field, "op" => "in", "value" => values}
+
+  defp compile_action_precondition(["is_null", field]),
+    do: %{"field" => field, "op" => "is_null"}
+
+  defp compile_action_precondition(["not_null", field]),
+    do: %{"field" => field, "op" => "not_null"}
+
+  defp compile_action_precondition(other), do: other
 
   # The source is refused for a filter that the engine cannot keep. In its place stands one
   # that no row meets.
