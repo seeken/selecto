@@ -9,6 +9,18 @@
   function, `"hidden": true` of an association, and required filters of a form that the engine
   lacks. See
   [the limits of a format 3 domain](docs/format_3_limits.md).
+- Security, breaking: a query of a format 3 domain whose rows are a tenant's is refused with
+  `missing_tenant_scope` until the host names the tenant. Before, any required filter on the
+  tenant column was enough, also `["not_null", "tenant_id"]` of the domain itself, and so were
+  `required: false`, `require_tenant: false` and another `tenant_field`: such a query showed the
+  rows of every tenant.
+- Security: a write of a format 3 domain checks a reference whose column is the row's own primary
+  key, or a part of it. Before, a row of a table of links could name the row of another tenant.
+  A write that gives a reference by several columns is refused.
+- Security, breaking: a full list with `"left_out": "delete"` is refused where its rows have rows
+  below themselves. Before, those were left without the row above, or went with it unseen.
+- Fixed: rows below that are shared by all tenants, that have a key of several columns, or that
+  lie two levels down can be written in a format 3 domain.
 - Security: a write checks the columns that a join table (`through`) makes references. Before, an
   order that leads through its customer to a region could name the customer of another tenant.
 - Breaking: the engine refuses to delete a row that may have rows below it in a format 3 domain.

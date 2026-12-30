@@ -1,3 +1,5 @@
+Code.require_file("elixir_domain.exs", __DIR__)
+
 defmodule SelectoTest.JoinTablePairs do
   @moduledoc false
   # A join table counts as SQL counts it: a pair that it holds twice gives its target twice,
@@ -5,7 +7,8 @@ defmodule SelectoTest.JoinTablePairs do
   #
   # Tenant 7 has product 1 with tag 1 twice and tag 2 once, and product 2 without a tag.
   # Tenant 8 shares the tags. Its product 3 has tag 1 twice, and one of its links names
-  # product 1. The adapters' tests give `db`, an adapter with a connection.
+  # product 1. The adapters' tests give `db`, an adapter with a connection. Each test runs
+  # with the domain as Elixir code writes it, and with the same one in format 3.
 
   @tables [
     "CREATE TABLE products (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, name TEXT)",
@@ -48,7 +51,63 @@ defmodule SelectoTest.JoinTablePairs do
     }
   end
 
-  def domain(join_type) do
+  def domain(3, join_type) do
+    integer = %{"type" => "integer"}
+    name = %{"type" => "string"}
+
+    many =
+      &Map.merge(%{"to" => &1, "cardinality" => "many", "join" => &2}, &3)
+
+    through = %{
+      "schema" => "links",
+      "from" => %{"id" => "product_id"},
+      "to" => %{"tag_id" => "id"}
+    }
+
+    document = %{
+      "schema_version" => 3,
+      "name" => "products",
+      "source" => %{
+        "source_table" => "products",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "tenant_id"},
+        "columns" => %{
+          "id" => integer,
+          "tenant_id" => integer,
+          "name" => name,
+          "tag_count" => "count" |> aggregate("id") |> Map.delete("nullable"),
+          "tag_sum" => "sum" |> aggregate("id") |> Map.delete("nullable")
+        },
+        "associations" => %{"tags" => many.("tags", join_type, %{"through" => through})}
+      },
+      "schemas" => %{
+        "tags" => %{
+          "source_table" => "tags",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{"id" => integer, "name" => name},
+          "associations" => %{"marks" => many.("marks", "left", %{"on" => %{"id" => "tag_id"}})}
+        },
+        "links" => %{
+          "source_table" => "links",
+          "primary_key" => "id",
+          "rows" => %{"tenant" => "tenant_id"},
+          "columns" => Map.new(~w(id tenant_id product_id tag_id), &{&1, integer})
+        },
+        "marks" => %{
+          "source_table" => "marks",
+          "primary_key" => "id",
+          "rows" => "shared",
+          "columns" => %{"id" => integer, "tag_id" => integer, "name" => name}
+        }
+      }
+    }
+
+    {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+    domain
+  end
+
+  def domain(nil, join_type) do
     products =
       relation("products", [{"id", "integer"}, {"tenant_id", "integer"}, {"name", "string"}], %{
         "tenant_field" => "tenant_id",
@@ -93,30 +152,28 @@ defmodule SelectoTest.JoinTablePairs do
       })
 
     {:ok, domain} =
-      Selecto.Domain.load_json(
-        Jason.encode!(%{
-          "schema_version" => 1,
-          "name" => "products",
-          "domain_version" => "1",
-          "domain_fingerprint" => "sha256:" <> String.duplicate("a", 64),
-          "source" => products,
-          "schemas" => %{
-            "tags" => tags,
-            "links" => links,
-            "marks" =>
-              relation("marks", [{"id", "integer"}, {"tag_id", "integer"}, {"name", "string"}])
-          },
-          "joins" => %{
-            "tags" => %{"type" => join_type, "joins" => %{"marks" => %{"type" => "left"}}}
-          }
-        })
-      )
+      SelectoTest.ElixirDomain.load(%{
+        "name" => "products",
+        "domain_version" => "1",
+        "domain_fingerprint" => "sha256:" <> String.duplicate("a", 64),
+        "source" => products,
+        "schemas" => %{
+          "tags" => tags,
+          "links" => links,
+          "marks" =>
+            relation("marks", [{"id", "integer"}, {"tag_id", "integer"}, {"name", "string"}])
+        },
+        "joins" => %{
+          "tags" => %{"type" => join_type, "joins" => %{"marks" => %{"type" => "left"}}}
+        }
+      })
 
     domain
   end
 
   def query(db, tenant, join_type \\ "left") do
-    query = Selecto.configure!(domain(join_type), db.connection, adapter: db.adapter)
+    domain = domain(db[:format], join_type)
+    query = Selecto.configure!(domain, db.connection, adapter: db.adapter)
     if tenant, do: Selecto.with_tenant(query, tenant), else: query
   end
 
@@ -137,68 +194,94 @@ defmodule SelectoTest.JoinTablePairs do
     quote do
       alias SelectoTest.JoinTablePairs, as: Cases
 
-      test "a join gives a target once for each of its pairs", %{db: db} do
-        select = &(&1 |> Selecto.select(["id", "tags.name"]) |> Cases.rows() |> Enum.sort())
-        seven = [[1, "blue"], [1, "red"], [1, "red"]]
+      for {label, format} <- [{"", nil}, {"3 ", 3}] do
+        @format format
 
-        assert select.(Cases.query(db, 7)) == seven ++ [[2, nil]]
-        assert select.(Cases.query(db, 8)) == [[3, "red"], [3, "red"]]
-        assert select.(Cases.query(db, 7, "inner")) == seven
-        # Host code without a tenant: a link still belongs to the tenant of its product.
-        assert select.(Cases.query(db, nil)) == seven ++ [[2, nil], [3, "red"], [3, "red"]]
+        test "#{label}a join gives a target once for each of its pairs", %{db: db} do
+          db = Map.put(db, :format, @format)
+          select = &(&1 |> Selecto.select(["id", "tags.name"]) |> Cases.rows() |> Enum.sort())
+          seven = [[1, "blue"], [1, "red"], [1, "red"]]
+
+          assert select.(Cases.query(db, 7)) == seven ++ [[2, nil]]
+          assert select.(Cases.query(db, 8)) == [[3, "red"], [3, "red"]]
+          assert select.(Cases.query(db, 7, "inner")) == seven
+
+          # Host code without a tenant: a link still belongs to the tenant of its product.
+          if @format == nil,
+            do:
+              assert(select.(Cases.query(db, nil)) == seven ++ [[2, nil], [3, "red"], [3, "red"]])
+        end
+
+        test "#{label}a join beyond the target follows it", %{db: db} do
+          db = Map.put(db, :format, @format)
+          rows = db |> Cases.query(7) |> Selecto.select(["id", "tags.marks.name"]) |> Cases.rows()
+          assert Enum.sort(rows) == [[1, "m1"], [1, "m1"], [1, "m2"], [2, nil]]
+        end
+
+        test "#{label}counts and groups of a join count the pairs", %{db: db} do
+          db = Map.put(db, :format, @format)
+          query = Cases.query(db, 7)
+          assert query |> Selecto.select([{:count, "tags.id"}]) |> Cases.rows() == [[3]]
+
+          assert query
+                 |> Selecto.select(["tags.name", {:count, "tags.id"}])
+                 |> Selecto.filter({"tags.name", :not_null})
+                 |> Selecto.group_by(["tags.name"])
+                 |> Cases.rows()
+                 |> Enum.sort() == [["blue", 1], ["red", 2]]
+        end
+
+        test "#{label}a computed count and sum count the pairs", %{db: db} do
+          db = Map.put(db, :format, @format)
+
+          select =
+            &(&1 |> Selecto.select(["id", "tag_count", "tag_sum"]) |> Cases.rows() |> Enum.sort())
+
+          assert [[1, 3, 4], [2, _none, nil]] = select.(Cases.query(db, 7))
+          assert [[3, 2, 2]] = select.(Cases.query(db, 8))
+
+          if @format == nil,
+            do: assert([[1, 3, 4], [2, _none, nil], [3, 2, 2]] = select.(Cases.query(db, nil)))
+        end
+
+        test "#{label}a list holds a target once for each of its pairs", %{db: db} do
+          db = Map.put(db, :format, @format)
+
+          select =
+            &(&1
+              |> Selecto.select(["id"])
+              |> Selecto.subselect(["tags.name"])
+              |> Cases.rows()
+              |> Enum.sort())
+
+          assert [[1, tags], [2, none]] = select.(Cases.query(db, 7))
+          assert Enum.sort(tags) == ["blue", "red", "red"]
+          assert none in [nil, []]
+
+          if @format == nil do
+            assert [[1, tags], [2, _none], [3, ["red", "red"]]] = select.(Cases.query(db, nil))
+            assert Enum.sort(tags) == ["blue", "red", "red"]
+          end
+        end
+
+        test "#{label}a related filter finds an owner once", %{db: db} do
+          db = Map.put(db, :format, @format)
+
+          exists =
+            &(&1
+              |> Selecto.select(["id"])
+              |> Selecto.filter({:related_exists, "tags"})
+              |> Cases.rows()
+              |> Enum.sort())
+
+          assert exists.(Cases.query(db, 7)) == [[1]]
+          if @format == nil, do: assert(exists.(Cases.query(db, nil)) == [[1], [3]])
+        end
       end
 
-      test "a join beyond the target follows it", %{db: db} do
-        rows = db |> Cases.query(7) |> Selecto.select(["id", "tags.marks.name"]) |> Cases.rows()
-        assert Enum.sort(rows) == [[1, "m1"], [1, "m1"], [1, "m2"], [2, nil]]
-      end
-
-      test "counts and groups of a join count the pairs", %{db: db} do
-        query = Cases.query(db, 7)
-        assert query |> Selecto.select([{:count, "tags.id"}]) |> Cases.rows() == [[3]]
-
-        assert query
-               |> Selecto.select(["tags.name", {:count, "tags.id"}])
-               |> Selecto.filter({"tags.name", :not_null})
-               |> Selecto.group_by(["tags.name"])
-               |> Cases.rows()
-               |> Enum.sort() == [["blue", 1], ["red", 2]]
-      end
-
-      test "a computed count and sum count the pairs", %{db: db} do
-        select =
-          &(&1 |> Selecto.select(["id", "tag_count", "tag_sum"]) |> Cases.rows() |> Enum.sort())
-
-        assert [[1, 3, 4], [2, _none, nil]] = select.(Cases.query(db, 7))
-        assert [[3, 2, 2]] = select.(Cases.query(db, 8))
-        assert [[1, 3, 4], [2, _none, nil], [3, 2, 2]] = select.(Cases.query(db, nil))
-      end
-
-      test "a list holds a target once for each of its pairs", %{db: db} do
-        select =
-          &(&1
-            |> Selecto.select(["id"])
-            |> Selecto.subselect(["tags.name"])
-            |> Cases.rows()
-            |> Enum.sort())
-
-        assert [[1, tags], [2, none]] = select.(Cases.query(db, 7))
-        assert Enum.sort(tags) == ["blue", "red", "red"]
-        assert none in [nil, []]
-        assert [[1, tags], [2, _none], [3, ["red", "red"]]] = select.(Cases.query(db, nil))
-        assert Enum.sort(tags) == ["blue", "red", "red"]
-      end
-
-      test "a related filter finds an owner once", %{db: db} do
-        exists =
-          &(&1
-            |> Selecto.select(["id"])
-            |> Selecto.filter({:related_exists, "tags"})
-            |> Cases.rows()
-            |> Enum.sort())
-
-        assert exists.(Cases.query(db, 7)) == [[1]]
-        assert exists.(Cases.query(db, nil)) == [[1], [3]]
+      test "3 host code without a tenant is refused", %{db: db} do
+        query = db |> Map.put(:format, 3) |> Cases.query(nil) |> Selecto.select(["id"])
+        assert {:error, %{code: :missing_tenant_scope}} = Selecto.execute(query)
       end
     end
   end

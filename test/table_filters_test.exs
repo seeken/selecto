@@ -13,8 +13,20 @@ defmodule Selecto.TableFiltersTest do
 
   for item <- Cases.all()["load"] do
     @item item
-    test "load: #{item["id"]}" do
+    test "load, as Elixir writes it: #{item["id"]}" do
       document = Cases.changed(Cases.document(@item["domain"]), @item["change"])
+
+      case @item["expect"] do
+        "loaded" -> assert {:ok, _domain} = Cases.load(document)
+        "refused" -> assert {:error, _error} = Cases.load(document)
+      end
+    end
+  end
+
+  for item <- Cases.format_3()["load"] do
+    @item item
+    test "load: #{item["id"]}" do
+      document = Cases.changed(Cases.document("3 " <> @item["domain"]), @item["change"])
 
       case @item["expect"] do
         "loaded" ->
@@ -30,7 +42,7 @@ defmodule Selecto.TableFiltersTest do
   end
 
   test "the filter of a domain written in Elixir is checked too" do
-    {:ok, domain} = Cases.load(Cases.document("shop"))
+    {:ok, domain} = Cases.load(Cases.document("3 shop"))
 
     for {filter, message} <- [
           {{"orders.status", "open"}, ~r/its own table only/},
@@ -56,7 +68,7 @@ defmodule Selecto.TableFiltersTest do
 
   test "a nested owned association's where clause is checked as well" do
     path = ["source", "associations", "lines", "where"]
-    document = Cases.changed(Cases.document("writer"), [[path, [["eq", "colour", "red"]]]])
+    document = Cases.changed(Cases.document("3 writer"), [[path, [["eq", "colour", "red"]]]])
     assert {:error, %Selecto.Error{details: %{errors: errors}}} = Cases.load(document)
 
     assert Enum.any?(errors, fn %{code: code, pointer: ptr} ->
@@ -66,13 +78,13 @@ defmodule Selecto.TableFiltersTest do
   end
 
   test "an empty list says nothing" do
-    {:ok, empty} = Cases.load(Cases.document("empty"))
+    {:ok, empty} = Cases.load(Cases.document("3 empty"))
     sql = compile(empty, ["id", "customer.name"])
     refute sql =~ "selecto_rows"
   end
 
   test "a join that only names a table with filters is refused" do
-    {:ok, domain} = Cases.load(Cases.document("shop"))
+    {:ok, domain} = Cases.load(Cases.document("3 shop"))
 
     domain =
       put_in(domain, [:schemas, customers(domain), :required_filters], [{"state", "active"}])
@@ -93,7 +105,7 @@ defmodule Selecto.TableFiltersTest do
   end
 
   test "a sample is taken of the table, before its rows are left out" do
-    {:ok, domain} = Cases.load(Cases.document("open_shop"))
+    {:ok, domain} = Cases.load(Cases.document("3 open_shop"))
     domain = put_in(domain, [:source, :required_filters], [{"status", "open"}])
 
     {sql, _params} =
@@ -108,7 +120,7 @@ defmodule Selecto.TableFiltersTest do
   end
 
   test "Domain v3 check accepts join tables with or without where and validates through.where" do
-    document = Cases.document("shop")
+    document = Cases.document("3 shop")
     through = ["source", "associations", "tags", "through"]
 
     assert Check.check(document)["valid"] == true

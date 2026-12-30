@@ -68,14 +68,14 @@ defmodule SelectoTest.OwnedPairingCases do
 
   @doc false
   def answer(group, item, tenant, adapter, db) do
-    case domain(group, item["variant"], tenant) do
+    case domain(group, item["variant"]) do
       {:error, code} ->
         {:refused, code}
 
       {:ok, domain} ->
         domain
         |> Selecto.configure!(db, adapter: adapter)
-        |> then(&if(id = @limits[tenant]["tenant"], do: Selecto.with_tenant(&1, id), else: &1))
+        |> limited(@limits[tenant])
         |> then(
           &Enum.reduce(item["where"] || %{}, &1, fn at, query -> Selecto.filter(query, at) end)
         )
@@ -88,7 +88,14 @@ defmodule SelectoTest.OwnedPairingCases do
     error in ArgumentError -> {:refused, error.message |> String.split(":") |> hd()}
   end
 
-  defp domain(group, variant, tenant) do
+  defp limited(query, %{"tenant" => tenant}), do: Selecto.with_tenant(query, tenant)
+
+  defp limited(query, %{"filter" => filter}),
+    do: Selecto.with_tenant(query, %{required_filters: Enum.to_list(filter)})
+
+  defp limited(query, _none), do: query
+
+  defp domain(group, variant) do
     document =
       Enum.reduce(group["variants"][variant] || [], group["domain"], fn [path, value], document ->
         put_in(document, path, value)
@@ -96,15 +103,6 @@ defmodule SelectoTest.OwnedPairingCases do
 
     case document |> Jason.encode!() |> Selecto.Domain.load_json() do
       {:ok, domain} ->
-        domain =
-          domain
-          |> then(fn d ->
-            case @limits[tenant]["filter"] do
-              nil -> d
-              filter -> Map.put(d, :required_filters, Enum.to_list(filter))
-            end
-          end)
-
         {:ok, domain}
 
       {:error, %Selecto.Error{details: %{errors: [%{code: code} | _]}}} ->

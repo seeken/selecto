@@ -520,8 +520,7 @@ defmodule Selecto.Domain.V3.Compile do
           rel
       end
 
-    rows_below =
-      for {name, a} <- tbl.associations, a["owned"] == true, not derived?(tables, a), do: name
+    rows_below = rows_below(tbl, tables)
 
     rel
     |> maybe_put(:unsupported, Ordinary.table(tbl))
@@ -892,7 +891,17 @@ defmodule Selecto.Domain.V3.Compile do
         {f_acc, hb_acc, tr_acc, fk_acc}
       end)
 
-    fks = Map.merge(join_table_references(tbl, tables), fks)
+    own_references = own_references(tbl, tables)
+    fks = tbl |> join_table_references(tables) |> Map.merge(own_references) |> Map.merge(fks)
+
+    # A new row without its key would get one from the database, which names nobody.
+    fields =
+      for column <- Check.str_list(tbl.primary_key),
+          is_map_key(own_references, column),
+          reduce: fields do
+        fields ->
+          Map.update(fields, column, %{"required" => true}, &Map.put(&1, "required", true))
+      end
 
     relationships =
       tbl.associations
@@ -918,6 +927,7 @@ defmodule Selecto.Domain.V3.Compile do
 
           on = to_map(Map.get(a, "on"))
           on_keys = sorted_keys(on)
+          child_writes = given_by_parent(child_writes, Map.values(on))
 
           rel = %{
             "ownership" => "owned",
@@ -938,11 +948,15 @@ defmodule Selecto.Domain.V3.Compile do
             |> maybe_put("min_items", Map.get(a, "min_items"))
             |> maybe_put("max_items", Map.get(a, "max_items"))
             |> maybe_put("unique_by", Map.get(a, "unique_by"))
-            |> maybe_put("identity_fields", Map.get(a, "identity"))
+            |> Map.put("identity_fields", a["identity"] || recognised_by(to_tbl, on))
             |> maybe_put("delete_missing", if(Map.get(a, "left_out") == "delete", do: true))
             |> Map.put(
               "write",
-              maybe_put(%{"modes" => sent_as(a)}, "max_mutations", Map.get(a, "max_changes"))
+              maybe_put(
+                %{"modes" => sent_as(a, to_tbl, tables)},
+                "max_mutations",
+                Map.get(a, "max_changes")
+              )
             )
 
           Map.put(acc, aname, rel)
@@ -959,6 +973,54 @@ defmodule Selecto.Domain.V3.Compile do
     |> maybe_put("transitions", if(map_size(transitions) > 0, do: transitions))
     |> maybe_put("constraints", if(map_size(fks) > 0, do: %{"foreign_keys" => fks}))
     |> maybe_put("relationships", if(map_size(relationships) > 0, do: relationships))
+  end
+
+  # The primary key recognises a row below. What the row above and the tenant give of it is
+  # not asked for, unless that is all of it.
+  defp recognised_by(tbl, on) do
+    key = Check.str_list(tbl.primary_key)
+
+    case key -- (Map.values(on) ++ Map.values(tbl.scopes)) do
+      [] -> key
+      rest -> rest
+    end
+  end
+
+  # The key of the row above is given to a row below, not asked for.
+  defp given_by_parent(writes, columns) do
+    Map.update!(writes, "fields", fn fields ->
+      for {name, field} <- fields,
+          field = if(name in columns, do: Map.delete(field, "required"), else: field),
+          field != %{},
+          into: %{},
+          do: {name, field}
+    end)
+  end
+
+  # The engine guards a reference by one column that is not in the primary key of its own row.
+  # The others are declared to it: a primary key, or a part of one, that names a row, and a
+  # reference by several columns, which cannot be guarded, so a write that gives one is refused.
+  defp own_references(tbl, tables) do
+    own_key = Check.str_list(tbl.primary_key)
+
+    for {_name, %{"on" => %{} = on} = a} <- tbl.associations,
+        a["owned"] != true,
+        %{is_derived: false} = target <- [tables[a["to_schema"]]],
+        columns = named_by(on, tbl),
+        length(columns) > 1 or Enum.any?(columns, &(&1 in own_key)),
+        names_key?(on, target),
+        column <- columns,
+        into: %{} do
+      limit = if length(columns) > 1 or a["conditions"] not in [nil, []], do: %{"where" => [on]}
+      {column, reference(target, on[column], limit)}
+    end
+  end
+
+  # Whether `on` compares the whole primary key of the other table. Its scopes may stand beside.
+  defp names_key?(on, target) do
+    scopes = Map.values(target.scopes)
+    key = Check.str_list(target.primary_key) -- scopes
+    key != [] and Enum.sort(Map.values(on) -- scopes) == Enum.sort(key)
   end
 
   # The columns that a join table makes references: of this table, those that name the row in
@@ -1017,13 +1079,25 @@ defmodule Selecto.Domain.V3.Compile do
   end
 
   # Explicit changes always, and a full list if `left_out` says what happens to the rows that
-  # it leaves out. The engine cannot refuse a list for leaving some out, and does not count
-  # those that it deletes, so it takes none in these two cases.
-  defp sent_as(%{"left_out" => left_out} = a)
-       when left_out in ["keep", "delete"] and not is_map_key(a, "max_changes"),
-       do: ["append_only", "delta", "full_set"]
+  # it leaves out. The engine cannot refuse a list for leaving some out, does not count those
+  # that it deletes, and does not see whether they have rows below themselves. So it takes no
+  # list in these three cases.
+  defp sent_as(a, tbl, tables) do
+    list? =
+      case a["left_out"] do
+        "keep" -> true
+        "delete" -> rows_below(tbl, tables) == []
+        _refused -> false
+      end
 
-  defp sent_as(_association), do: ["append_only", "delta"]
+    if list? and not is_map_key(a, "max_changes"),
+      do: ["append_only", "delta", "full_set"],
+      else: ["append_only", "delta"]
+  end
+
+  defp rows_below(tbl, tables) do
+    for {name, a} <- tbl.associations, a["owned"] == true, not derived?(tables, a), do: name
+  end
 
   # The rows below as a domain of their own, as the engine writes them.
   defp child_domain(name, a, tbl, tables, writes, all_tenants?) do
@@ -1036,6 +1110,9 @@ defmodule Selecto.Domain.V3.Compile do
       Map.put(schemas, "__v3_source", runtime_relation(tables["source"], tables, "source"))
 
     source = Map.get(schemas, a["narrowed_to"]) || runtime_relation(tbl, tables, tbl.schema_name)
+    # The table that is written says in `writes.scope` that all tenants share it.
+    source =
+      if source[:tenant_field] == false, do: Map.delete(source, :tenant_field), else: source
 
     %{name: name, source: source, schemas: schemas, joins: %{}, writes: writes}
     |> maybe_put(:rules, tbl.rules)

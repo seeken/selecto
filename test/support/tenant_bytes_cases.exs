@@ -1,8 +1,13 @@
+Code.require_file("elixir_domain.exs", __DIR__)
+
 defmodule SelectoTest.TenantBytesCases do
   import ExUnit.Assertions
 
   # Tenants that a column's collation takes for one are different tenants, in every part
   # of a statement that a tenant limits. The cases are data, the same in every runtime.
+  #
+  # Each runs with a domain as Elixir code writes it, and with one of format 3. There the
+  # engine has to know the tenant, so a limit of the host comes beside it.
 
   @file_name Path.join(__DIR__, "tenant_bytes_cases.json")
   @external_resource @file_name
@@ -11,6 +16,77 @@ defmodule SelectoTest.TenantBytesCases do
   @sites_name Path.join(__DIR__, "second_tenant_cases.json")
   @external_resource @sites_name
   @sites @sites_name |> File.read!() |> Jason.decode!()
+
+  @format_3_name Path.join(__DIR__, "second_tenant_domain_format_3.json")
+  @external_resource @format_3_name
+  @format_3_sites @format_3_name |> File.read!() |> Jason.decode!()
+
+  # The orders, customers and lines of the cases in format 3.
+  @integer %{"type" => "integer"}
+  @own_integer %{"type" => "integer", "write" => ["insert", "update"]}
+  @own_text %{"type" => "string", "write" => ["insert", "update"]}
+  @rows %{"primary_key" => "id", "rows" => %{"tenant" => "tenant_id"}}
+  @orders_format_3 %{
+    "schema_version" => 3,
+    "name" => "orders",
+    "domain_version" => "3",
+    "source" =>
+      Map.merge(@rows, %{
+        "source_table" => "tb_orders",
+        "columns" => %{
+          "id" => %{"type" => "integer", "write" => ["insert"]},
+          "tenant_id" => %{"type" => "string"},
+          "customer_id" => @own_integer,
+          "code" => @own_text,
+          "qty" => @own_integer
+        },
+        "associations" => %{
+          "customer" => %{
+            "to" => "customers",
+            "on" => %{"customer_id" => "id"},
+            "cardinality" => "one",
+            "join" => "left"
+          },
+          "lines" => %{
+            "to" => "lines",
+            "on" => %{"id" => "order_id"},
+            "cardinality" => "many",
+            "join" => "left",
+            "owned" => true,
+            "write" => ["insert", "update", "delete"],
+            "left_out" => "delete"
+          }
+        }
+      }),
+    "schemas" => %{
+      "customers" =>
+        Map.merge(@rows, %{
+          "source_table" => "tb_customers",
+          "columns" => %{
+            "id" => @integer,
+            "tenant_id" => %{"type" => "string"},
+            "name" => %{"type" => "string"}
+          }
+        }),
+      "lines" =>
+        Map.merge(@rows, %{
+          "source_table" => "tb_lines",
+          "columns" => %{
+            "id" => @integer,
+            "tenant_id" => %{"type" => "string"},
+            "order_id" => @integer,
+            "qty" => @own_integer
+          }
+        })
+    },
+    "retarget" => %{"targets" => %{"customer" => %{}}},
+    "writes" => %{
+      "insert" => %{},
+      "update" => %{"expected_cardinality" => "many"},
+      "delete" => %{"expected_cardinality" => "many"},
+      "upsert" => %{"conflict_targets" => [["tenant_id", "code"]]}
+    }
+  }
 
   # The module that uses this gives a `connect` for each test. A connection prepares no
   # statement for more than one type of the column.
@@ -25,6 +101,13 @@ defmodule SelectoTest.TenantBytesCases do
         test "#{column["name"]}, declared #{declared}, limited by #{limit}",
              %{db: db} = context do
           Cases.check(db, context.column, context.limit, context.declared)
+        end
+      end
+
+      for column <- Cases.columns(unquote(opts[:database])), limit <- Cases.limits() do
+        @tag column: column, limit: limit
+        test "3 #{column["name"]}, limited by #{limit}", %{db: db} = context do
+          db |> Map.put(:format, 3) |> Cases.check(context.column, context.limit, "string")
         end
       end
 
@@ -44,6 +127,10 @@ defmodule SelectoTest.TenantBytesCases do
 
       test "joined rows keep to the host's site", %{db: db} do
         Cases.check_sites(db)
+      end
+
+      test "3 joined rows keep to the host's site", %{db: db} do
+        db |> Map.put(:format, 3) |> Cases.check_sites()
       end
 
       if Cases.uuid(unquote(opts[:database])) do
@@ -83,6 +170,7 @@ defmodule SelectoTest.TenantBytesCases do
     fill = fn -> fill(db, column["type"], tenants) end
     fill.()
     query = db |> configure(declared) |> limited(limit, tenants)
+    if db[:format], do: check_unbound(db, limit, tenants)
 
     if String.starts_with?(limit, "no") and folds?(db, tenants) do
       check_nothing(db, query)
@@ -108,10 +196,32 @@ defmodule SelectoTest.TenantBytesCases do
       ) != []
   end
 
+  # The host may name tenants in a filter for a read. A condition that names none, or NULL
+  # too, is no tenant, and a write takes the engine's only.
+  defp check_unbound(_db, "the engine's tenant", _tenants), do: :ok
+
+  defp check_unbound(db, limit, tenants) do
+    query = db |> configure("string") |> filtered(limit, tenants, [])
+    before = rows(db)
+
+    case "orders" |> read(query) |> Selecto.execute() do
+      {:ok, {rows, _columns, _aliases}} ->
+        assert {limit, rows} == {limit, [[1], [4], [5]]}
+        assert limit in ["a required tenant", "a required list"]
+
+      {:error, error} ->
+        assert {limit, error.code} == {limit, :missing_tenant_scope}
+        assert limit not in ["a required tenant", "a required list"]
+    end
+
+    assert {:error, _refused} = update(query, %{"qty" => 9}, {"id", 1}, {:exactly, 1})
+    assert rows(db) == before
+  end
+
   defp check_nothing(db, query) do
     before = rows(db)
     assert {:ok, {[], _columns, _aliases}} = "orders" |> read(query) |> Selecto.execute()
-    result = delete(query, {"customer_id", 12}, :many)
+    result = delete(alone(query), {"customer_id", 12}, :many)
     assert {result, rows(db)} == {result, before}
   end
 
@@ -198,18 +308,24 @@ defmodule SelectoTest.TenantBytesCases do
     Enum.each(drop ++ @sites["setup"], &sql!(db, &1))
 
     # LINES is a word of MySQL's own.
-    domain = put_in(@sites["domain"], ["joins", "lines", "alias"], "order_lines")
+    domain =
+      if db[:format],
+        do: @format_3_sites,
+        else: put_in(@sites["domain"], ["joins", "lines", "alias"], "order_lines")
+
+    join =
+      if db[:format],
+        do: ["source", "associations", "customer", "join"],
+        else: ["joins", "customer", "type"]
 
     query = &(&1 |> load() |> Selecto.configure!(db.connection, adapter: db.adapter))
-    reads = for {name, rows} <- @sites["reads"], do: {name, name, rows, domain}
+    reads = for {name, rows} <- site_reads(db[:format]), do: {name, name, rows, domain}
 
     # A row that no order leads to has no order that is limited: it is not shown at all.
     outer =
       for {type, rows} <- @sites["outer"],
           Selecto.AdapterSupport.supports_feature?(db.adapter, String.to_atom(type <> "_join")),
-          do:
-            {type <> " join", "customer", rows,
-             put_in(domain, ["joins", "customer", "type"], type)}
+          do: {type <> " join", "customer", rows, put_in(domain, join, type)}
 
     both = "tenant and site"
 
@@ -219,6 +335,13 @@ defmodule SelectoTest.TenantBytesCases do
       {"a list of sites", both, %{tenant_id: 7, required_filters: [{"site_id", {:in, [70]}}]}},
       {"tenant only", "tenant only", %{required_filters: [{"tenant_id", 7}]}}
     ]
+
+    hosts =
+      if db[:format],
+        do: [{"the engine's tenant", "tenant only", %{tenant_id: 7}} | Enum.take(hosts, -1)],
+        else: hosts
+
+    if db[:format], do: check_two_scopes(db, domain)
 
     for {host, limited, limit} <- hosts,
         {name, read, rows, domain} <- reads ++ outer do
@@ -241,6 +364,34 @@ defmodule SelectoTest.TenantBytesCases do
     end
 
     Enum.each(drop, &sql!(db, &1))
+  end
+
+  # There depot 41 is its tenant's own; the other domain takes its site for the tenant.
+  defp site_reads(3),
+    do: put_in(@sites["reads"], ["depot", "tenant only"], [[1, "ours"], [2, nil], [3, "ours"]])
+
+  defp site_reads(_elixir), do: @sites["reads"]
+
+  # A site limits the joined tables as well where the domain says that it is a scope, and the
+  # engine takes no second scope in format 3. It is refused, and no other site is shown.
+  defp check_two_scopes(db, domain) do
+    scopes = %{"tenant" => "tenant_id", "site" => "site_id"}
+
+    document =
+      domain
+      |> put_in(["source", "rows"], scopes)
+      |> put_in(["schemas", "customers", "rows"], scopes)
+
+    query = document |> load() |> Selecto.configure!(db.connection, adapter: db.adapter)
+
+    for limit <- [%{tenant_id: 7}, %{tenant_id: 7, required_filters: [{"site_id", 70}]}] do
+      result =
+        attempt(fn ->
+          "customer" |> site_read(Selecto.with_tenant(query, limit)) |> Selecto.execute()
+        end)
+
+      assert {:error, _refused} = result
+    end
   end
 
   defp plain_site([id, "[" <> _ = lines]), do: plain_site([id, Jason.decode!(lines)])
@@ -471,19 +622,20 @@ defmodule SelectoTest.TenantBytesCases do
     # Order 4, and order 2 of the other tenant.
     same = {"customer_id", 12}
     save = %{"id" => 9, "tenant_id" => own, "code" => "y", "customer_id" => 11, "qty" => 9}
+    save = &if(&1.domain[:domain_version] == "3", do: Map.delete(save, "tenant_id"), else: save)
     lines_of = fn lines -> %{"qty" => 1, "lines" => lines} end
 
     [
       {"an update of all", &update(&1, %{"qty" => 9}, same, :many),
        {[[1, 1, 11], [4, 9, 12], [5, 5, 13]], lines}},
-      {"a delete of all", &delete(&1, same, :many), {[[1, 1, 11], [5, 5, 13]], lines}},
+      {"a delete of all", &delete(alone(&1), same, :many), {[[1, 1, 11], [5, 5, 13]], lines}},
       {"an update of another", &update(&1, %{"qty" => 9}, {"id", 2}, {:exactly, 1}), :refused},
-      {"a delete of another", &delete(&1, {"id", 3}, {:exactly, 1}), :refused},
+      {"a delete of another", &delete(alone(&1), {"id", 3}, {:exactly, 1}), :refused},
       {"the customer of another", &update(&1, %{"customer_id" => 12}, {"id", 1}, {:exactly, 1}),
        :refused},
       {"the customer of a third", &update(&1, %{"customer_id" => 13}, {"id", 1}, {:exactly, 1}),
        :refused},
-      {"a save with the code of another", &save(&1, save), :either},
+      {"a save with the code of another", &save(&1, save.(&1)), :either},
       {"an own line", &nested(&1, lines_of.(%{"update" => [%{"id" => 20, "qty" => 9}]})),
        :either},
       {"a line of another", &nested(&1, lines_of.(%{"update" => [%{"id" => 21, "qty" => 9}]})),
@@ -558,10 +710,19 @@ defmodule SelectoTest.TenantBytesCases do
 
   defp limited(query, limit, tenants, more \\ [])
 
+  defp limited(%{domain: %{domain_version: "3"}} = query, limit, tenants, more)
+       when limit != "the engine's tenant",
+       do:
+         query
+         |> Selecto.with_tenant(tenants["a"])
+         |> filtered(limit, tenants, more)
+
   defp limited(query, "the engine's tenant", tenants, more),
     do: Selecto.with_tenant(query, %{tenant_id: tenants["a"], required_filters: more})
 
-  defp limited(query, limit, %{"a" => a, "b" => b} = tenants, more) do
+  defp limited(query, limit, tenants, more), do: filtered(query, limit, tenants, more)
+
+  defp filtered(query, limit, %{"a" => a, "b" => b} = tenants, more) do
     # A tenant without rows, of the column's type.
     unused = if byte_size(b) == 36, do: "0b1c2d3e-0000-4000-8000-00000000000c", else: "b"
 
@@ -576,6 +737,12 @@ defmodule SelectoTest.TenantBytesCases do
       end
 
     Selecto.with_tenant(query, %{required_filters: filters ++ more})
+  end
+
+  defp configure(%{format: 3} = db, _declared) do
+    @orders_format_3
+    |> load()
+    |> Selecto.configure!(db.connection, adapter: db.adapter)
   end
 
   defp configure(db, declared) do
@@ -630,8 +797,26 @@ defmodule SelectoTest.TenantBytesCases do
     |> Selecto.configure!(db.connection, adapter: db.adapter)
   end
 
-  defp load(document) do
+  # A row that may have rows below is not deleted: the same orders without their lines.
+  defp alone(%{domain: %{domain_version: "3"}} = query) do
+    {_lines, document} = pop_in(@orders_format_3, ["source", "associations", "lines"])
+
+    %{
+      query
+      | domain:
+          Selecto.configure!(load(document), query.connection, adapter: query.adapter).domain
+    }
+  end
+
+  defp alone(query), do: query
+
+  defp load(%{"schema_version" => 3} = document) do
     assert {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+    domain
+  end
+
+  defp load(document) do
+    assert {:ok, domain} = SelectoTest.ElixirDomain.load(document)
     domain
   end
 
