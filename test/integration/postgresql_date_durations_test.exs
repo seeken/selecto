@@ -1,3 +1,5 @@
+Code.require_file("../support/elixir_domain.exs", __DIR__)
+
 defmodule Selecto.Integration.PostgreSQLDateDurationsTest do
   @moduledoc """
   Hours between dates: a date starts at its first midnight in the effective zone.
@@ -64,7 +66,7 @@ defmodule Selecto.Integration.PostgreSQLDateDurationsTest do
     for sql <- @certification["fixture"]["setup"]["postgresql"],
         do: Postgrex.query!(conn, sql, [])
 
-    {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(@certification["fixture"]["domain"]))
+    {:ok, domain} = SelectoTest.ElixirDomain.load(@certification["fixture"]["domain"])
 
     %{conn: conn, domain: domain}
   end
