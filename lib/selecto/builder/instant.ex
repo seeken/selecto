@@ -260,6 +260,10 @@ defmodule Selecto.Builder.Instant do
   seconds or milliseconds of one.
   """
   @spec column?(term()) :: boolean()
+  def column?(%{type: type, datetime_storage: nil, epoch_storage: nil})
+      when type not in @instant_types and type not in [:epoch_datetime, "epoch_datetime"],
+      do: false
+
   def column?(%{type: type} = column),
     do: type in @instant_types or epoch?(column)
 
@@ -268,6 +272,8 @@ defmodule Selecto.Builder.Instant do
   @doc "Whether a column holds the seconds or milliseconds of an instant."
   @spec epoch?(term()) :: boolean()
   def epoch?(%{type: type}) when type in [:epoch_datetime, "epoch_datetime"], do: true
+
+  def epoch?(%{datetime_storage: nil, epoch_storage: nil}), do: false
 
   def epoch?(column),
     do: Temporal.epoch_storage(column) != nil and Temporal.date_like_type(column) != nil

@@ -87,6 +87,12 @@ defmodule Selecto.Rule.FastEvaluator do
     evaluation_limit: "rule evaluation exceeds its finite resource budget"
   }
 
+  for {code, msg} <- @messages do
+    defp message_for_code(unquote(code), _fallback), do: unquote(msg)
+  end
+
+  defp message_for_code(_code, fallback), do: fallback
+
   def evaluate(%CompiledPlan{} = plan, scope, values, opts) do
     scope_str = to_str(scope)
 
@@ -152,7 +158,7 @@ defmodule Selecto.Rule.FastEvaluator do
     auth_id = auth_stage_to_id(auth_stage)
     skip_int = if skip_norm?, do: 1, else: 0
 
-    case run_native_with_nfc(native_ref, values, auth_id, skip_int, start_rem, nil) do
+    case Native.eval_rules_group_nif(native_ref, values, auth_id, skip_int, start_rem, nil) do
       {:all_passed, final_values, spent} ->
         if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
           :atomics.put(scope_counter, 1, -1)
@@ -179,12 +185,48 @@ defmodule Selecto.Rule.FastEvaluator do
           }
         end
 
+      {:s_na, final_values, spent} ->
+        if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+          :atomics.put(scope_counter, 1, -1)
+          limit_result(bindings)
+        else
+          [cb] = bindings
+
+          %Result{
+            values: final_values,
+            disposition: :not_applicable,
+            outcomes: cb.na_outcomes_list,
+            obligations: []
+          }
+        end
+
+      {:s_f, disp, final_values, code, spent} ->
+        if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+          :atomics.put(scope_counter, 1, -1)
+          limit_result(bindings)
+        else
+          [cb] = bindings
+
+          outcomes =
+            case cb.fail_outcomes_by_code do
+              %{^code => list} -> list
+              _ -> [elem(build_single_outcome(cb, {:failed, code, ""}), 0)]
+            end
+
+          %Result{
+            values: final_values,
+            disposition: disp,
+            outcomes: outcomes,
+            obligations: []
+          }
+        end
+
       {:outcomes, disp, final_values, statuses, spent} ->
         if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
           :atomics.put(scope_counter, 1, -1)
           limit_result(bindings)
         else
-          {outcomes, obligations} = materialize_outcomes(bindings, statuses, [], [])
+          {outcomes, obligations} = materialize_outcomes_fast(bindings, statuses)
 
           %Result{
             values: final_values,
@@ -193,6 +235,43 @@ defmodule Selecto.Rule.FastEvaluator do
             obligations: obligations
           }
         end
+
+      {:need_nfc, nfc_inputs} ->
+        nfc_cache =
+          case nfc_inputs do
+            [bin] ->
+              val =
+                case :unicode.characters_to_nfc_binary(bin) do
+                  out when is_binary(out) -> out
+                  _ -> :error
+                end
+
+              {bin, val}
+
+            list ->
+              compute_nfc_map(list, %{})
+          end
+
+        handle_native_result(
+          Native.eval_rules_group_nif(
+            native_ref,
+            values,
+            auth_id,
+            skip_int,
+            start_rem,
+            nfc_cache
+          ),
+          scope_counter,
+          bindings,
+          norm_locs,
+          batch_meta,
+          all_passed,
+          all_pending,
+          all_pending_disp,
+          values,
+          auth_stage,
+          skip_norm?
+        )
 
       :limit_exceeded ->
         if scope_counter, do: :atomics.put(scope_counter, 1, -1)
@@ -203,27 +282,189 @@ defmodule Selecto.Rule.FastEvaluator do
     end
   end
 
-  defp run_native_with_nfc(native_ref, values, auth_id, skip_int, start_rem, nfc_cache) do
-    case Native.eval_rules_group(native_ref, values, auth_id, skip_int, start_rem, nfc_cache) do
-      {:need_nfc, [bin]} when nfc_cache == nil ->
-        val =
-          case :unicode.characters_to_nfc_binary(bin) do
-            out when is_binary(out) -> out
-            _ -> :error
-          end
-
-        Native.eval_rules_group(native_ref, values, auth_id, skip_int, start_rem, {bin, val})
-
-      {:need_nfc, nfc_inputs} when nfc_cache == nil ->
-        nfc_map = compute_nfc_map(nfc_inputs, %{})
-        Native.eval_rules_group(native_ref, values, auth_id, skip_int, start_rem, nfc_map)
-
-      {:need_nfc, _} ->
-        :fallback
-
-      other ->
-        other
+  defp handle_native_result(
+         {:all_passed, final_values, spent},
+         scope_counter,
+         bindings,
+         _norm_locs,
+         _batch_meta,
+         all_passed,
+         _all_pending,
+         _all_pending_disp,
+         _values,
+         _auth_stage,
+         _skip_norm?
+       ) do
+    if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+      :atomics.put(scope_counter, 1, -1)
+      limit_result(bindings)
+    else
+      %Result{values: final_values, disposition: :passed, outcomes: all_passed, obligations: []}
     end
+  end
+
+  defp handle_native_result(
+         {:all_pending, spent},
+         scope_counter,
+         bindings,
+         _norm_locs,
+         _batch_meta,
+         _all_passed,
+         all_pending,
+         all_pending_disp,
+         values,
+         _auth_stage,
+         _skip_norm?
+       ) do
+    if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+      :atomics.put(scope_counter, 1, -1)
+      limit_result(bindings)
+    else
+      %Result{
+        values: values,
+        disposition: all_pending_disp,
+        outcomes: [],
+        obligations: all_pending
+      }
+    end
+  end
+
+  defp handle_native_result(
+         {:s_na, final_values, spent},
+         scope_counter,
+         bindings,
+         _norm_locs,
+         _batch_meta,
+         _all_passed,
+         _all_pending,
+         _all_pending_disp,
+         _values,
+         _auth_stage,
+         _skip_norm?
+       ) do
+    if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+      :atomics.put(scope_counter, 1, -1)
+      limit_result(bindings)
+    else
+      [cb] = bindings
+
+      %Result{
+        values: final_values,
+        disposition: :not_applicable,
+        outcomes: cb.na_outcomes_list,
+        obligations: []
+      }
+    end
+  end
+
+  defp handle_native_result(
+         {:s_f, disp, final_values, code, spent},
+         scope_counter,
+         bindings,
+         _norm_locs,
+         _batch_meta,
+         _all_passed,
+         _all_pending,
+         _all_pending_disp,
+         _values,
+         _auth_stage,
+         _skip_norm?
+       ) do
+    if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+      :atomics.put(scope_counter, 1, -1)
+      limit_result(bindings)
+    else
+      [cb] = bindings
+
+      outcomes =
+        case cb.fail_outcomes_by_code do
+          %{^code => list} -> list
+          _ -> [elem(build_single_outcome(cb, {:failed, code, ""}), 0)]
+        end
+
+      %Result{
+        values: final_values,
+        disposition: disp,
+        outcomes: outcomes,
+        obligations: []
+      }
+    end
+  end
+
+  defp handle_native_result(
+         {:outcomes, disp, final_values, statuses, spent},
+         scope_counter,
+         bindings,
+         _norm_locs,
+         _batch_meta,
+         _all_passed,
+         _all_pending,
+         _all_pending_disp,
+         _values,
+         _auth_stage,
+         _skip_norm?
+       ) do
+    if scope_counter != nil and spent > 0 and :atomics.sub_get(scope_counter, 1, spent) < 0 do
+      :atomics.put(scope_counter, 1, -1)
+      limit_result(bindings)
+    else
+      {outcomes, obligations} = materialize_outcomes_fast(bindings, statuses)
+
+      %Result{
+        values: final_values,
+        disposition: disp,
+        outcomes: outcomes,
+        obligations: obligations
+      }
+    end
+  end
+
+  defp handle_native_result(
+         :limit_exceeded,
+         scope_counter,
+         bindings,
+         _norm_locs,
+         _batch_meta,
+         _all_passed,
+         _all_pending,
+         _all_pending_disp,
+         _values,
+         _auth_stage,
+         _skip_norm?
+       ) do
+    if scope_counter, do: :atomics.put(scope_counter, 1, -1)
+    limit_result(bindings)
+  end
+
+  defp handle_native_result(
+         _fallback_or_need_nfc,
+         _scope_counter,
+         bindings,
+         norm_locs,
+         batch_meta,
+         _all_passed,
+         _all_pending,
+         _all_pending_disp,
+         values,
+         auth_stage,
+         skip_norm?
+       ) do
+    run_with_budget(bindings, norm_locs, batch_meta, values, auth_stage, skip_norm?)
+  end
+
+  defp materialize_outcomes_fast([cb], [st]) do
+    case st do
+      :p -> {[cb.passed_outcome], []}
+      :na -> {[cb.na_outcome], []}
+      :pend -> {[], [cb.pending_obligation]}
+      {:f, code} -> {[elem(build_single_outcome(cb, {:failed, code, ""}), 0)], []}
+      {:f, code, msg} -> {[elem(build_single_outcome(cb, {:failed, code, msg}), 0)], []}
+      {:e, code} -> {[elem(build_single_outcome(cb, {:error, code, ""}), 0)], []}
+    end
+  end
+
+  defp materialize_outcomes_fast(bindings, statuses) do
+    materialize_outcomes(bindings, statuses, [], [])
   end
 
   defp compute_nfc_map([], acc), do: acc
@@ -364,7 +605,7 @@ defmodule Selecto.Rule.FastEvaluator do
   # Multi-binding path
   defp execute_bindings(bindings, norm_locs, batch_meta, values, auth_stage, skip_norm?, rem) do
     rem_before_val = rem
-    rem = check_value_budget(values, rem, 0, 32)
+    {rem, top_tc} = check_root_budget_with_top(values, rem)
     val_cost = rem_before_val - rem
 
     rem =
@@ -379,16 +620,16 @@ defmodule Selecto.Rule.FastEvaluator do
           charge_dynamic_batch_costs(bindings, val_cost, rem)
       end
 
-    {rem, path_cache} = preflight_bindings_loop(bindings, values, rem, %{})
+    {rem, path_cache} = preflight_bindings_loop(bindings, values, top_tc, rem, %{})
 
     {values, norm_errors, rem, val_cache} =
       if norm_locs == [] or skip_norm? do
         {values, nil, rem, path_cache}
       else
-        {new_values, errs, rem} =
-          normalize_all_locations(norm_locs, values, auth_stage, rem, %{})
+        {new_values, errs, rem, updated_cache} =
+          normalize_all_locations(norm_locs, values, auth_stage, rem, %{}, path_cache)
 
-        {new_values, errs, rem, if(new_values === values, do: path_cache, else: nil)}
+        {new_values, errs, rem, updated_cache}
       end
 
     {outcomes_rev, obligations_rev, has_err?, has_fail?, has_req_obl?, all_na?, rem} =
@@ -437,9 +678,9 @@ defmodule Selecto.Rule.FastEvaluator do
     )
   end
 
-  defp preflight_bindings_loop([], _values, rem, cache), do: {rem, cache}
+  defp preflight_bindings_loop([], _values, _top_tc, rem, cache), do: {rem, cache}
 
-  defp preflight_bindings_loop([cb | rest], values, rem, cache) do
+  defp preflight_bindings_loop([cb | rest], values, top_tc, rem, cache) do
     path = cb.path
 
     {orig_val, text_cost, rem, cache} =
@@ -451,7 +692,17 @@ defmodule Selecto.Rule.FastEvaluator do
           rem_before = rem
           {fetched_val, rem_after} = fetch_binding_value(values, cb, rem)
           fetch_cost = rem_before - rem_after
-          tc = compute_consumed_text_cost(fetched_val, 0)
+
+          tc =
+            case top_tc do
+              %{^path => {tc_val, max_bin}} ->
+                if max_bin > @bytes, do: Budget.refuse()
+                tc_val
+
+              _ ->
+                compute_consumed_text_cost(fetched_val, 0)
+            end
+
           {fetched_val, tc, rem_after, Map.put(cache, path, {fetched_val, fetch_cost, tc})}
       end
 
@@ -462,7 +713,7 @@ defmodule Selecto.Rule.FastEvaluator do
         do: preflight_with_meta(cb.condition, cb.cond_pf, orig_val, text_cost, values, rem),
         else: rem
 
-    preflight_bindings_loop(rest, values, rem, cache)
+    preflight_bindings_loop(rest, values, top_tc, rem, cache)
   end
 
   defp maybe_normalize_single([], values, orig_val, _auth_stage, _skip_norm?, rem) do
@@ -537,39 +788,64 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp build_single_outcome(cb, {:failed, code, fallback_msg}) do
-    msg = cb.default_msg || Map.get(@messages, code, fallback_msg)
+    msg = cb.default_msg || message_for_code(code, fallback_msg)
     outcome = %{cb.outcome_base | disposition: :failed, code: code, message: msg}
     disp = if cb.required?, do: :failed, else: :passed
     {outcome, disp}
   end
 
   defp build_single_outcome(cb, {:error, code, fallback_msg}) do
-    msg = Map.get(@messages, code, fallback_msg)
+    msg = message_for_code(code, fallback_msg)
     outcome = %{cb.outcome_base | disposition: :error, code: code, message: msg}
     {outcome, :error}
   end
 
-  defp normalize_all_locations([], values, _auth_stage, rem, errors) do
-    {values, if(map_size(errors) == 0, do: nil, else: errors), rem}
+  defp normalize_all_locations([], values, _auth_stage, rem, errors, path_cache) do
+    {values, if(map_size(errors) == 0, do: nil, else: errors), rem, path_cache}
   end
 
-  defp normalize_all_locations([loc | rest], values, auth_stage, rem, errors) do
+  defp normalize_all_locations([loc | rest], values, auth_stage, rem, errors, path_cache) do
     if loc.requires_authority? and auth_stage != loc.stage do
-      normalize_all_locations(rest, values, auth_stage, rem, errors)
+      normalize_all_locations(rest, values, auth_stage, rem, errors, path_cache)
     else
-      {val, rem} = fetch_binding_value(values, loc, rem)
+      loc_path = loc.path
+
+      {val, rem} =
+        case path_cache do
+          %{^loc_path => {cached_val, fetch_cost, _tc}} ->
+            {cached_val, spend(rem, fetch_cost)}
+
+          _ ->
+            fetch_binding_value(values, loc, rem)
+        end
 
       if val == @missing or is_nil(val) do
-        normalize_all_locations(rest, values, auth_stage, rem, errors)
+        normalize_all_locations(rest, values, auth_stage, rem, errors, path_cache)
       else
         case run_normalizer(loc.normalizer, val, rem) do
           {:ok, normalized, rem} ->
             if normalized === val do
               rem = spend(rem, if(is_map(values), do: map_size(values) + 1, else: 0))
-              normalize_all_locations(rest, values, auth_stage, rem, errors)
+              normalize_all_locations(rest, values, auth_stage, rem, errors, path_cache)
             else
               {updated, rem} = put_binding_value(values, loc, normalized, rem)
-              normalize_all_locations(rest, updated, auth_stage, rem, errors)
+
+              next_cache =
+                if path_cache != nil and loc.single_key != nil and is_map(updated) and
+                     map_size(updated) == map_size(values) and
+                     not has_nested_key?(path_cache, loc.single_key) do
+                  case Map.fetch(path_cache, loc_path) do
+                    {:ok, {_old, fetch_cost, tc}} ->
+                      Map.put(path_cache, loc_path, {normalized, fetch_cost, tc})
+
+                    :error ->
+                      nil
+                  end
+                else
+                  nil
+                end
+
+              normalize_all_locations(rest, updated, auth_stage, rem, errors, next_cache)
             end
 
           {:error, :evaluation_limit, rem} ->
@@ -580,7 +856,8 @@ defmodule Selecto.Rule.FastEvaluator do
               values,
               auth_stage,
               rem,
-              Map.put(errors, loc.location, err)
+              Map.put(errors, loc.location, err),
+              path_cache
             )
 
           {:failed, msg, rem} ->
@@ -591,12 +868,21 @@ defmodule Selecto.Rule.FastEvaluator do
               values,
               auth_stage,
               rem,
-              Map.put(errors, loc.location, err)
+              Map.put(errors, loc.location, err),
+              path_cache
             )
         end
       end
     end
   end
+
+  defp has_nested_key?(path_cache, key) do
+    check_nested_iter(:maps.next(:maps.iterator(path_cache)), key)
+  end
+
+  defp check_nested_iter(:none, _key), do: false
+  defp check_nested_iter({[k, _ | _], _v, _iter}, k), do: true
+  defp check_nested_iter({_, _, iter}, key), do: check_nested_iter(:maps.next(iter), key)
 
   defp eval_multi_bindings(
          [],
@@ -1047,10 +1333,10 @@ defmodule Selecto.Rule.FastEvaluator do
   defp apply_norm_step(:empty_to_null, val) when is_binary(val), do: {:ok, val}
   defp apply_norm_step(_, _), do: {:error, "text normalizer requires text"}
 
-  # Fast ASCII whitespace trim: spaces, \t, \r, \n, \v (11), \f (12)
+  # Fast ASCII whitespace trim using binary pattern matching (no :binary.at/2)
   defp ascii_trim(bin) do
+    left = trim_left_bytes(bin, 0)
     sz = byte_size(bin)
-    left = trim_left_idx(bin, 0, sz)
 
     if left == sz do
       ""
@@ -1065,17 +1351,10 @@ defmodule Selecto.Rule.FastEvaluator do
     end
   end
 
-  defp trim_left_idx(_bin, idx, sz) when idx >= sz, do: sz
+  defp trim_left_bytes(<<b, rest::binary>>, n) when b == ?\s or (b >= ?\t and b <= ?\r),
+    do: trim_left_bytes(rest, n + 1)
 
-  defp trim_left_idx(bin, idx, sz) do
-    b = :binary.at(bin, idx)
-
-    if b == ?\s or (b >= ?\t and b <= ?\r) do
-      trim_left_idx(bin, idx + 1, sz)
-    else
-      idx
-    end
-  end
+  defp trim_left_bytes(_bin, n), do: n
 
   defp trim_right_idx(_bin, idx, left) when idx <= left, do: left
 
@@ -1090,6 +1369,11 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp nfc_trivial_binary?(<<>>), do: true
+
+  defp nfc_trivial_binary?(<<a, b, c, d, rest::binary>>)
+       when a < 128 and b < 128 and c < 128 and d < 128,
+       do: nfc_trivial_binary?(rest)
+
   defp nfc_trivial_binary?(<<b, rest::binary>>) when b < 128, do: nfc_trivial_binary?(rest)
 
   defp nfc_trivial_binary?(<<b1, b2, rest::binary>>)
@@ -1811,17 +2095,21 @@ defmodule Selecto.Rule.FastEvaluator do
     if v1 == @missing or v2 == @missing do
       {{:failed, :missing_unique_field, "collection uniqueness fields are missing"}, rem}
     else
-      key =
-        if primitive_scalar?(v1) and primitive_scalar?(v2) do
-          {v1, v2}
-        else
-          {json_key(v1), json_key(v2)}
-        end
-
-      if Map.has_key?(seen, key) do
+      if dup? do
         eval_unique_1_2_loop(rest, k1, k2a, k2b, seen, true, rem)
       else
-        eval_unique_1_2_loop(rest, k1, k2a, k2b, Map.put(seen, key, true), dup?, rem)
+        key =
+          if primitive_scalar?(v1) and primitive_scalar?(v2) do
+            {v1, v2}
+          else
+            {json_key(v1), json_key(v2)}
+          end
+
+        if Map.has_key?(seen, key) do
+          eval_unique_1_2_loop(rest, k1, k2a, k2b, seen, true, rem)
+        else
+          eval_unique_1_2_loop(rest, k1, k2a, k2b, Map.put(seen, key, true), false, rem)
+        end
       end
     end
   end
@@ -2582,6 +2870,122 @@ defmodule Selecto.Rule.FastEvaluator do
     next
   end
 
+  # Combined root budget + top-level consumed-text single-pass traversal.
+  defp check_root_budget_with_top(val, rem) when is_map(val) and not is_struct(val) do
+    if map_size(val) > @items, do: Budget.refuse()
+    check_root_map_budget(:maps.next(:maps.iterator(val)), spend(rem, 1), %{})
+  end
+
+  defp check_root_budget_with_top(val, rem) do
+    {check_value_budget(val, rem, 0, 32), %{}}
+  end
+
+  defp check_root_map_budget(:none, rem, top_tc), do: {rem, top_tc}
+
+  defp check_root_map_budget({key, child, iter}, rem, top_tc) do
+    {key_str, rem} =
+      cond do
+        is_binary(key) ->
+          sz = byte_size(key)
+          if sz > @text_bytes or not String.valid?(key), do: Budget.refuse()
+          {key, spend(rem, sz)}
+
+        is_atom(key) ->
+          {Atom.to_string(key), rem}
+
+        true ->
+          Budget.refuse()
+      end
+
+    if is_list(child) or (is_map(child) and not is_struct(child)) do
+      {rem, tc, mb} = check_value_budget_fused(child, rem, 1, 32, 0, 0)
+      top_tc = Map.put(top_tc, [key_str], {tc, mb})
+      check_root_map_budget(:maps.next(iter), rem, top_tc)
+    else
+      rem = check_value_budget(child, rem, 1, 32)
+      check_root_map_budget(:maps.next(iter), rem, top_tc)
+    end
+  end
+
+  defp check_value_budget_fused(_val, _rem, depth, max_depth, _tc, _mb) when depth > max_depth,
+    do: Budget.refuse()
+
+  defp check_value_budget_fused(val, rem, _depth, _max_depth, tc, mb) when is_binary(val) do
+    sz = byte_size(val)
+    if sz > @text_bytes or not String.valid?(val), do: Budget.refuse()
+    {spend(rem, 1 + sz), tc + sz, max(mb, sz)}
+  end
+
+  defp check_value_budget_fused(val, rem, _depth, _max_depth, tc, mb)
+       when is_integer(val) and val >= -@max_small_int and val <= @max_small_int do
+    {spend(rem, 1 + small_int_digits(val)), tc, mb}
+  end
+
+  defp check_value_budget_fused(val, rem, _depth, _max_depth, tc, mb) when is_integer(val) do
+    {check_int_budget(val, spend(rem, 1)), tc, mb}
+  end
+
+  defp check_value_budget_fused(%Decimal{} = d, rem, _depth, _max_depth, tc, mb) do
+    {_sz, rem} = check_decimal_budget(d, spend(rem, 1))
+    {rem, tc, mb}
+  end
+
+  defp check_value_budget_fused(val, rem, depth, max_depth, tc, mb) when is_list(val) do
+    check_list_budget_fused(val, spend(rem, 1), depth, max_depth, 0, tc, mb)
+  end
+
+  defp check_value_budget_fused(val, rem, depth, max_depth, tc, mb) when is_map(val) do
+    if map_size(val) > @items, do: Budget.refuse()
+
+    if is_struct(val) do
+      {check_map_budget(:maps.next(:maps.iterator(val)), spend(rem, 1), depth + 1, max_depth), tc,
+       mb}
+    else
+      check_map_budget_fused(
+        :maps.next(:maps.iterator(val)),
+        spend(rem, 1),
+        depth + 1,
+        max_depth,
+        tc,
+        mb
+      )
+    end
+  end
+
+  defp check_value_budget_fused(_val, rem, _depth, _max_depth, tc, mb),
+    do: {spend(rem, 1), tc, mb}
+
+  defp check_list_budget_fused([], rem, _depth, _max_depth, _count, tc, mb), do: {rem, tc, mb}
+
+  defp check_list_budget_fused([_ | _], _rem, _depth, _max_depth, @items, _tc, _mb),
+    do: Budget.refuse()
+
+  defp check_list_budget_fused([head | tail], rem, depth, max_depth, count, tc, mb) do
+    {rem, tc, mb} = check_value_budget_fused(head, rem, depth + 1, max_depth, tc, mb)
+    check_list_budget_fused(tail, rem, depth, max_depth, count + 1, tc, mb)
+  end
+
+  defp check_map_budget_fused(:none, rem, _next_depth, _max_depth, tc, mb), do: {rem, tc, mb}
+
+  defp check_map_budget_fused({key, child, iter}, rem, next_depth, max_depth, tc, mb) do
+    {rem, tc, mb} =
+      cond do
+        is_binary(key) ->
+          sz = byte_size(key)
+          if sz > @text_bytes or not String.valid?(key), do: Budget.refuse()
+          {spend(rem, sz), tc + sz, max(mb, sz)}
+
+        is_atom(key) ->
+          {rem, tc, mb}
+
+        true ->
+          Budget.refuse()
+      end
+
+    {rem, tc, mb} = check_value_budget_fused(child, rem, next_depth, max_depth, tc, mb)
+    check_map_budget_fused(:maps.next(iter), rem, next_depth, max_depth, tc, mb)
+  end
+
   defp check_value_budget(_val, _rem, depth, max_depth) when depth > max_depth do
     Budget.refuse()
   end
@@ -2697,6 +3101,10 @@ defmodule Selecto.Rule.FastEvaluator do
   end
 
   defp count_unicode_scalars(<<>>, n), do: n
+
+  defp count_unicode_scalars(<<a, b, c, d, rest::binary>>, n)
+       when a < 128 and b < 128 and c < 128 and d < 128,
+       do: count_unicode_scalars(rest, n + 4)
 
   defp count_unicode_scalars(<<b, rest::binary>>, n) when b < 128,
     do: count_unicode_scalars(rest, n + 1)

@@ -49,6 +49,38 @@ defmodule Selecto.Rule.CompiledPlan do
     100_000_000_000_000_000_000_000_000_000_000_000_000
   }
 
+  @messages %{
+    required: "value is required",
+    null: "value must not be null",
+    forbidden: "value must be absent",
+    invalid_type: "value has the wrong type",
+    blank: "text must not be blank",
+    invalid_text_length: "text length is outside its declared bounds",
+    pattern_mismatch: "text does not match its declared pattern",
+    text_mismatch: "text does not contain the declared text",
+    numeric_bound: "number violates its declared bound",
+    numeric_range: "number is outside its declared range",
+    not_integer: "number must be an integer",
+    not_multiple: "number is not a declared multiple",
+    not_included: "value is not included",
+    excluded: "value is excluded",
+    not_equal: "value is not equal",
+    equal_to_excluded: "value equals the excluded value",
+    invalid_collection_count: "collection count is outside its declared bounds",
+    invalid_collection_sum: "collection sum is outside its declared bounds",
+    missing_sum_field: "collection item is missing the sum field",
+    missing_unique_field: "collection item is missing a unique field",
+    invalid_collection_item: "collection item must be an object",
+    duplicate_collection_value: "collection values must be unique",
+    missing_related_value: "related value is missing",
+    invalid_related_value_type: "related values cannot be ordered",
+    related_value_comparison: "value does not satisfy its related comparison",
+    no_rule_matched: "no rule matched",
+    negated_rule_matched: "negated rule matched",
+    normalization_error: "value could not be normalized",
+    evaluation_limit: "rule evaluation exceeds its finite resource budget"
+  }
+
   defstruct [:binding_count, :by_scope_op, :by_scope_first, :native_ref]
 
   def build(%{bindings: bindings}) when map_size(bindings) == 0 or map_size(bindings) > 1000,
@@ -72,37 +104,46 @@ defmodule Selecto.Rule.CompiledPlan do
         compile_binding(binding, compiled_defs, compiled_norms)
       end)
 
-    by_scope_op =
-      for scope <- @scopes,
-          op <- @operations,
-          matched = Enum.filter(sorted_bindings, &matches_scope_op?(&1, scope, op)),
-          matched != [],
-          into: %{} do
-        has_action_filter = scope == "action_input" and Enum.any?(matched, &(&1.action != nil))
+    {by_scope_op, _entry_cache} =
+      Enum.reduce(@scopes, {%{}, %{}}, fn scope, acc ->
+        Enum.reduce(@operations, acc, fn op, {map_acc, cache_acc} ->
+          matched = Enum.filter(sorted_bindings, &matches_scope_op?(&1, scope, op))
 
-        val =
-          if has_action_filter do
-            actions =
-              matched
-              |> Enum.map(& &1.action)
-              |> Enum.reject(&is_nil/1)
-              |> Enum.uniq()
-
-            action_map =
-              Map.new(actions, fn act ->
-                bs = Enum.filter(matched, &(&1.action == nil or &1.action == act))
-                {act, build_group_entry(bs)}
-              end)
-
-            nil_bs = Enum.filter(matched, &(&1.action == nil))
-            fallback_entry = if nil_bs == [], do: nil, else: build_group_entry(nil_bs)
-            {:by_action, action_map, fallback_entry}
+          if matched == [] do
+            {map_acc, cache_acc}
           else
-            {:direct, build_group_entry(matched)}
-          end
+            has_action_filter =
+              scope == "action_input" and Enum.any?(matched, &(&1.action != nil))
 
-        {{scope, op}, val}
-      end
+            if has_action_filter do
+              actions =
+                matched
+                |> Enum.map(& &1.action)
+                |> Enum.reject(&is_nil/1)
+                |> Enum.uniq()
+
+              {action_map, cache_acc} =
+                Enum.reduce(actions, {%{}, cache_acc}, fn act, {amap, c_acc} ->
+                  bs = Enum.filter(matched, &(&1.action == nil or &1.action == act))
+                  {entry, c_acc} = cached_group_entry(bs, c_acc)
+                  {Map.put(amap, act, entry), c_acc}
+                end)
+
+              nil_bs = Enum.filter(matched, &(&1.action == nil))
+
+              {fallback_entry, cache_acc} =
+                if nil_bs == [],
+                  do: {nil, cache_acc},
+                  else: cached_group_entry(nil_bs, cache_acc)
+
+              {Map.put(map_acc, {scope, op}, {:by_action, action_map, fallback_entry}), cache_acc}
+            else
+              {entry, cache_acc} = cached_group_entry(matched, cache_acc)
+              {Map.put(map_acc, {scope, op}, {:direct, entry}), cache_acc}
+            end
+          end
+        end)
+      end)
 
     by_scope_first =
       for scope <- @scopes,
@@ -230,6 +271,9 @@ defmodule Selecto.Rule.CompiledPlan do
       default_msg: cdef.message_default,
       passed_outcome: base_outcome,
       na_outcome: %{base_outcome | disposition: :not_applicable},
+      na_outcomes_list: [%{base_outcome | disposition: :not_applicable}],
+      fail_outcomes_by_code:
+        build_fail_outcomes_map(cdef.test, base_outcome, cdef.message_default),
       limit_outcome: %{
         base_outcome
         | disposition: :error,
@@ -455,6 +499,98 @@ defmodule Selecto.Rule.CompiledPlan do
 
   defp pow10(n) when n <= 38, do: elem(@pow10, n)
   defp pow10(n), do: Integer.pow(10, n)
+
+  defp build_fail_outcomes_map(test, base_outcome, default_msg) do
+    test
+    |> possible_failure_codes([])
+    |> Enum.uniq()
+    |> Map.new(fn code ->
+      msg = default_msg || Map.get(@messages, code, "")
+      {code, [%{base_outcome | disposition: :failed, code: code, message: msg}]}
+    end)
+  end
+
+  defp possible_failure_codes({:presence_required}, acc), do: [:required | acc]
+  defp possible_failure_codes({:presence_non_null}, acc), do: [:null | acc]
+  defp possible_failure_codes({:presence_absent}, acc), do: [:forbidden | acc]
+  defp possible_failure_codes({:type_is, _}, acc), do: [:invalid_type | acc]
+  defp possible_failure_codes({:text_nonblank}, acc), do: [:blank, :invalid_type | acc]
+
+  defp possible_failure_codes({:text_length, _, _, _}, acc),
+    do: [:invalid_text_length, :invalid_type | acc]
+
+  defp possible_failure_codes({:text_pattern, _, _}, acc),
+    do: [:pattern_mismatch, :invalid_type | acc]
+
+  defp possible_failure_codes({op, _}, acc)
+       when op in [:text_prefix, :text_suffix, :text_contains],
+       do: [:text_mismatch, :invalid_type | acc]
+
+  defp possible_failure_codes({:num_cmp, _, _}, acc), do: [:numeric_bound, :invalid_type | acc]
+
+  defp possible_failure_codes({:num_range, _, _, _, _}, acc),
+    do: [:numeric_range, :invalid_type | acc]
+
+  defp possible_failure_codes({:num_integer}, acc), do: [:not_integer, :invalid_type | acc]
+
+  defp possible_failure_codes({:num_multiple_of, _}, acc),
+    do: [:not_multiple, :invalid_type | acc]
+
+  defp possible_failure_codes({:value_eq, _, _}, acc), do: [:not_equal, :invalid_type | acc]
+
+  defp possible_failure_codes({:value_neq, _, _}, acc),
+    do: [:equal_to_excluded, :invalid_type | acc]
+
+  defp possible_failure_codes({:membership_in, _, _, _}, acc),
+    do: [:not_included, :invalid_type | acc]
+
+  defp possible_failure_codes({:membership_not_in, _, _, _}, acc),
+    do: [:excluded, :invalid_type | acc]
+
+  defp possible_failure_codes({:coll_count, _, _, _}, acc),
+    do: [:invalid_collection_count, :invalid_type | acc]
+
+  defp possible_failure_codes({:coll_sum, _, _, _, _, _}, acc),
+    do: [:invalid_collection_sum, :missing_sum_field, :invalid_sum_value, :invalid_type | acc]
+
+  defp possible_failure_codes({:coll_unique_by, _, _, _}, acc),
+    do: [
+      :duplicate_collection_value,
+      :missing_unique_field,
+      :invalid_collection_item,
+      :invalid_type | acc
+    ]
+
+  defp possible_failure_codes({:compare_path, _, _, _}, acc),
+    do: [
+      :related_value_comparison,
+      :missing_related_value,
+      :invalid_related_value_type,
+      :invalid_type | acc
+    ]
+
+  defp possible_failure_codes({:path_test, _, _, nested}, acc),
+    do: possible_failure_codes(nested, acc)
+
+  defp possible_failure_codes({:all, kids}, acc),
+    do: Enum.reduce(kids, acc, &possible_failure_codes/2)
+
+  defp possible_failure_codes({:any, _kids}, acc), do: [:no_rule_matched | acc]
+  defp possible_failure_codes({:not, _kid}, acc), do: [:negated_rule_matched | acc]
+  defp possible_failure_codes(_, acc), do: [:invalid_type | acc]
+
+  defp cached_group_entry(bindings, cache) do
+    key = Enum.map(bindings, & &1.id)
+
+    case Map.fetch(cache, key) do
+      {:ok, entry} ->
+        {entry, cache}
+
+      :error ->
+        entry = build_group_entry(bindings)
+        {entry, Map.put(cache, key, entry)}
+    end
+  end
 
   defp build_group_entry(bindings) do
     norm_locs = build_norm_locs(bindings)

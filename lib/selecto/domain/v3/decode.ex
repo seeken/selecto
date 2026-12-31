@@ -25,12 +25,26 @@ defmodule Selecto.Domain.V3.Decode do
 
   @doc "Escapes a single RFC 6901 JSON Pointer reference token."
   @spec escape_pointer(String.t() | integer()) :: String.t()
-  def escape_pointer(token) do
-    token
-    |> to_string()
-    |> String.replace("~", "~0")
-    |> String.replace("/", "~1")
+  def escape_pointer(token) when is_binary(token) do
+    if needs_pointer_escape?(token) do
+      token
+      |> String.replace("~", "~0")
+      |> String.replace("/", "~1")
+    else
+      token
+    end
   end
+
+  def escape_pointer(token) when is_integer(token), do: Integer.to_string(token)
+
+  def escape_pointer(token) do
+    escape_pointer(to_string(token))
+  end
+
+  defp needs_pointer_escape?(<<?~, _::binary>>), do: true
+  defp needs_pointer_escape?(<<?/, _::binary>>), do: true
+  defp needs_pointer_escape?(<<_, rest::binary>>), do: needs_pointer_escape?(rest)
+  defp needs_pointer_escape?(<<>>), do: false
 
   @doc "Decodes a JSON binary or validates an already-decoded map as a Domain v3 object."
   @spec decode(binary() | map()) :: {:ok, map()} | {:error, finding()}

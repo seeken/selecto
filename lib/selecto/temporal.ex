@@ -32,6 +32,10 @@ defmodule Selecto.Temporal do
   @spec date_like_type(map() | nil) :: atom() | nil
   def date_like_type(nil), do: nil
 
+  def date_like_type(%{type: type, presentation_type: nil})
+      when type not in @date_like_types and type not in [:utc_datetime_usec, :naive_datetime_usec],
+      do: nil
+
   def date_like_type(conf) when is_map(conf) do
     declared_type = normalize_type(read_conf(conf, :type))
 
@@ -54,6 +58,8 @@ defmodule Selecto.Temporal do
 
   @spec epoch_storage(map() | nil) :: :unix_seconds | :unix_milliseconds | nil
   def epoch_storage(nil), do: nil
+
+  def epoch_storage(%{datetime_storage: nil, epoch_storage: nil}), do: nil
 
   def epoch_storage(conf) when is_map(conf) do
     conf
@@ -401,6 +407,9 @@ defmodule Selecto.Temporal do
   defp normalize_epoch_storage(_value), do: nil
 
   defp read_conf(conf, key) do
-    Map.get(conf, key, Map.get(conf, Atom.to_string(key)))
+    case Map.fetch(conf, key) do
+      {:ok, value} -> value
+      :error -> Map.get(conf, Atom.to_string(key))
+    end
   end
 end

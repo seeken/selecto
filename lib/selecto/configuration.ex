@@ -177,6 +177,7 @@ defmodule Selecto.Configuration do
       |> Map.put(:domain_relations, Relations.index(domain))
       |> Map.put(:domain_text, Provenance.domain_text(domain))
       |> Map.put(:joins_text, Provenance.joins_text_index(Map.get(config, :joins, %{})))
+      |> precompute_sql_metadata(adapter)
 
     config =
       if shared_words == [], do: config, else: Map.put(config, :shared_words, shared_words)
@@ -655,5 +656,89 @@ defmodule Selecto.Configuration do
       end)
 
     {Map.put(domain, :schemas, schemas), values_relations}
+  end
+
+  # Precompute adapter quoting flags, JSON-column presence, and per-column
+  # qualified SQL selectors once at domain load so query compilation avoids
+  # re-checking adapter callbacks and re-quoting identifiers on every call.
+  defp precompute_sql_metadata(config, adapter) do
+    bare_names? = Selecto.SqlName.bare_names?(adapter)
+    joins = Map.get(config, :joins, %{})
+    columns = Map.get(config, :columns, %{})
+
+    probe_selecto = %{
+      adapter: adapter,
+      config: %{precomputed_adapter: adapter, adapter_bare_names?: bare_names?}
+    }
+
+    {updated_columns, has_json?} =
+      Enum.reduce(columns, {%{}, false}, fn {col_key, col}, {acc, json?} ->
+        is_json? = is_map(col) and Map.get(col, :type) in [:json, :jsonb]
+        next_json? = json? or is_json?
+
+        updated_col =
+          if is_map(col) and not is_map_key(col, :select) do
+            maybe_put_quoted_selector(col, joins, probe_selecto)
+          else
+            col
+          end
+
+        {Map.put(acc, col_key, updated_col), next_json?}
+      end)
+
+    config
+    |> Map.put(:columns, updated_columns)
+    |> Map.put(:precomputed_adapter, adapter)
+    |> Map.put(:adapter_bare_names?, bare_names?)
+    |> Map.put(:has_json_columns?, has_json?)
+  end
+
+  defp maybe_put_quoted_selector(col, joins, probe_selecto) do
+    field = Map.get(col, :field)
+    requires_join = Map.get(col, :requires_join, :selecto_root)
+
+    cond do
+      is_nil(field) or not (is_binary(field) or is_atom(field)) ->
+        col
+
+      requires_join == :selecto_root ->
+        field_str = if is_atom(field), do: Atom.to_string(field), else: field
+
+        if Selecto.Builder.Sql.Helpers.valid_identifier?(field_str) do
+          Map.put(
+            col,
+            :quoted_selector,
+            "selecto_root." <>
+              Selecto.Builder.Sql.Helpers.quote_identifier(probe_selecto, field_str)
+          )
+        else
+          col
+        end
+
+      is_atom(requires_join) or is_binary(requires_join) ->
+        join_info = Map.get(joins, requires_join) || Map.get(joins, to_string(requires_join))
+
+        if is_map(join_info) and Map.get(join_info, :join_type) == :star_dimension and
+             Map.get(join_info, :display_fallback) in [:dimension_key, "dimension_key"] do
+          col
+        else
+          join_str =
+            if is_atom(requires_join), do: Atom.to_string(requires_join), else: requires_join
+
+          field_str = if is_atom(field), do: Atom.to_string(field), else: field
+
+          if Selecto.Builder.Sql.Helpers.valid_identifier?(join_str) and
+               Selecto.Builder.Sql.Helpers.valid_identifier?(field_str) do
+            q_join = Selecto.Builder.Sql.Helpers.quote_identifier(probe_selecto, join_str)
+            q_field = Selecto.Builder.Sql.Helpers.quote_identifier(probe_selecto, field_str)
+            Map.put(col, :quoted_selector, q_join <> "." <> q_field)
+          else
+            col
+          end
+        end
+
+      true ->
+        col
+    end
   end
 end

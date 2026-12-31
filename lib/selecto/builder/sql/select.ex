@@ -2659,26 +2659,33 @@ defmodule Selecto.Builder.Sql.Select do
   defp prep_configured_selector(selecto, selector, retarget_aliases, conf) do
     case Map.get(conf, :select) do
       nil ->
-        # Use the database field name (field property) instead of display name (name property)
-        field_name = Map.get(conf, :field) || Map.get(conf, :name, selector)
         requires_join = Map.get(conf, :requires_join, :selecto_root)
 
-        join_alias =
-          if map_size(retarget_aliases) == 0,
-            do: requires_join,
-            else: Map.get(retarget_aliases, requires_join, requires_join)
+        if map_size(retarget_aliases) == 0 and
+             is_binary(Map.get(conf, :quoted_selector)) and
+             selecto.adapter == Map.get(selecto.config, :precomputed_adapter) do
+          {[conf.quoted_selector], requires_join, []}
+        else
+          # Use the database field name (field property) instead of display name (name property)
+          field_name = Map.get(conf, :field) || Map.get(conf, :name, selector)
 
-        field_iodata =
-          display_fallback_sql(
-            selecto,
-            requires_join,
-            join_alias,
-            field_name,
-            retarget_aliases
-          ) ||
-            [build_selector_string(selecto, join_alias, field_name)]
+          join_alias =
+            if map_size(retarget_aliases) == 0,
+              do: requires_join,
+              else: Map.get(retarget_aliases, requires_join, requires_join)
 
-        {field_iodata, requires_join, []}
+          field_iodata =
+            display_fallback_sql(
+              selecto,
+              requires_join,
+              join_alias,
+              field_name,
+              retarget_aliases
+            ) ||
+              [build_selector_string(selecto, join_alias, field_name)]
+
+          {field_iodata, requires_join, []}
+        end
 
       sub when is_binary(sub) ->
         # If the select value is a string, treat it as literal SQL

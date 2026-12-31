@@ -443,6 +443,13 @@ static inline size_t format_i64_inline(int64_t val, uint8_t *out) {
 static int is_valid_utf8_slow(const uint8_t *s, size_t len) {
     size_t i = 0;
     while (i < len) {
+        while (i + 8 <= len) {
+            uint64_t w;
+            memcpy(&w, s + i, 8);
+            if (w & 0x8080808080808080ULL) break;
+            i += 8;
+        }
+        if (i >= len) break;
         uint8_t b0 = s[i];
         if (b0 < 0x80) {
             i++;
@@ -514,19 +521,24 @@ static uint8_t formula_lead_slow(const uint8_t *s, size_t len) {
 
 static inline uint8_t delimited_scan_inline(const uint8_t *data, size_t len, const uint8_t scan_tbl[256]) {
     uint8_t flags = 0;
-    size_t i;
+    size_t i = 0;
     uint8_t first;
 
     if (len == 0) return 0;
-    for (i = 0; i < len; i++) {
-        flags |= scan_tbl[data[i]];
+    while (i + 4 <= len) {
+        flags |= scan_tbl[data[i]] | scan_tbl[data[i + 1]] |
+                 scan_tbl[data[i + 2]] | scan_tbl[data[i + 3]];
+        i += 4;
     }
-    if (flags & FLAG_NON_ASCII) {
+    while (i < len) {
+        flags |= scan_tbl[data[i++]];
+    }
+    if (__builtin_expect((flags & FLAG_NON_ASCII) != 0, 0)) {
         if (!is_valid_utf8_slow(data, len)) return FLAG_FALLBACK;
     }
     first = data[0];
-    if (first > 0x20 && first < 0x80) {
-        if (first == '=' || first == '+' || first == '-' || first == '@') {
+    if (__builtin_expect(first > 0x20 && first < 0x80, 1)) {
+        if (__builtin_expect(first == '=' || first == '+' || first == '-' || first == '@', 0)) {
             flags |= FLAG_FORMULA_LEAD;
         }
     } else if (first == '\t' || first == '\r' || first == '\n') {
@@ -630,6 +642,18 @@ static int cmp_map_entry(const void *a, const void *b) {
  * second pass). Caller must ensure `dst` has at least `src_len * 6 + 4` bytes.
  * Returns bytes written, or -1 on invalid UTF-8.
  */
+/* 0 = safe printable ASCII, 1 = escape needed (<0x20, '"', '\\'), 2 = non-ASCII (>=0x80) */
+static const uint8_t JSON_ESC_TBL[256] = {
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+    0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2, 2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,
+    2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2, 2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,
+    2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2, 2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,
+    2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2, 2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2
+};
+
 static inline ptrdiff_t json_escape_string_inline(
     const uint8_t *src,
     size_t src_len,
@@ -643,12 +667,25 @@ static inline ptrdiff_t json_escape_string_inline(
     *w++ = '"';
     if (csv_double_quotes) *w++ = '"';
 
+    while (i + 4 <= src_len) {
+        if (__builtin_expect(
+                (JSON_ESC_TBL[src[i]] | JSON_ESC_TBL[src[i + 1]] |
+                 JSON_ESC_TBL[src[i + 2]] | JSON_ESC_TBL[src[i + 3]]) == 0,
+                1)) {
+            memcpy(w, src + i, 4);
+            w += 4;
+            i += 4;
+        } else {
+            break;
+        }
+    }
     while (i < src_len) {
         uint8_t b = src[i];
-        if (b >= 0x20 && b < 0x80 && b != '"' && b != '\\') {
+        uint8_t cls = JSON_ESC_TBL[b];
+        if (__builtin_expect(cls == 0, 1)) {
             *w++ = b;
             i++;
-        } else if (b >= 0x80) {
+        } else if (cls == 2) {
             has_non_ascii = 1;
             *w++ = b;
             i++;
@@ -682,7 +719,7 @@ static inline ptrdiff_t json_escape_string_inline(
         }
     }
 
-    if (has_non_ascii && !is_valid_utf8_slow(src, src_len)) {
+    if (__builtin_expect(has_non_ascii, 0) && !is_valid_utf8_slow(src, src_len)) {
         return -1;
     }
 
@@ -695,162 +732,164 @@ static int write_json_csv_quoted(ErlNifEnv *env, ERL_NIF_TERM term, bin_writer_t
     ErlNifSInt64 iv;
     ErlNifBinary bin;
 
-    if (depth > 32) return 0;
-    if (enif_is_identical(term, ATOM_NIL)) {
-        return bw_bytes(w, (const uint8_t *)"null", 4);
-    }
-    if (enif_is_identical(term, ATOM_TRUE)) {
-        return bw_bytes(w, (const uint8_t *)"true", 4);
-    }
-    if (enif_is_identical(term, ATOM_FALSE)) {
-        return bw_bytes(w, (const uint8_t *)"false", 5);
-    }
-    if (enif_get_int64(env, term, &iv)) {
-        if (!bw_ensure(w, 24)) return 0;
-        w->len += format_i64_inline((int64_t)iv, w->bin.data + w->len);
-        return 1;
-    }
-    if (enif_inspect_binary(env, term, &bin)) {
-        size_t need = bin.size * 6 + 4;
-        ptrdiff_t written;
-        if (!bw_ensure(w, need)) return 0;
-        written = json_escape_string_inline(bin.data, bin.size, w->bin.data + w->len, 1);
-        if (written < 0) return 0;
-        w->len += (size_t)written;
-        return 1;
-    }
-    if (enif_is_list(env, term)) {
-        ERL_NIF_TERM head, tail = term;
-        int first = 1;
-        if (!bw_byte(w, '[')) return 0;
-        while (enif_get_list_cell(env, tail, &head, &tail)) {
-            if (!first && !bw_byte(w, ',')) return 0;
-            first = 0;
-            if (!write_json_csv_quoted(env, head, w, depth + 1)) return 0;
-        }
-        if (!enif_is_empty_list(env, tail)) return 0;
-        return bw_byte(w, ']');
-    }
-    if (enif_is_map(env, term)) {
-        size_t map_sz = 0;
-        ErlNifMapIterator iter;
-        ERL_NIF_TERM k, v;
+    if (__builtin_expect(depth > 32, 0)) return 0;
 
-        if (!enif_get_map_size(env, term, &map_sz)) return 0;
-        if (map_sz == 0) return bw_bytes(w, (const uint8_t *)"{}", 2);
-
-        if (map_sz == 1) {
-            if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return 0;
-            if (!enif_map_iterator_get_pair(env, &iter, &k, &v) || !enif_inspect_binary(env, k, &bin)) {
-                enif_map_iterator_destroy(env, &iter);
-                return 0;
-            }
-            enif_map_iterator_destroy(env, &iter);
+    switch (enif_term_type(env, term)) {
+        case ERL_NIF_TERM_TYPE_BITSTRING:
+            if (!enif_inspect_binary(env, term, &bin)) return 0;
             {
-                size_t need = bin.size * 6 + 6;
+                size_t need = bin.size * 6 + 4;
                 ptrdiff_t written;
-                if (!bw_ensure(w, need)) return 0;
-                w->bin.data[w->len++] = '{';
+                if (__builtin_expect(w->len + need > w->bin.size, 0) && !bw_ensure(w, need)) return 0;
                 written = json_escape_string_inline(bin.data, bin.size, w->bin.data + w->len, 1);
                 if (written < 0) return 0;
                 w->len += (size_t)written;
-                w->bin.data[w->len++] = ':';
+                return 1;
             }
-            if (!write_json_csv_quoted(env, v, w, depth + 1)) return 0;
-            return bw_byte(w, '}');
+        case ERL_NIF_TERM_TYPE_INTEGER:
+            if (!enif_get_int64(env, term, &iv)) return 0;
+            if (__builtin_expect(w->len + 24 > w->bin.size, 0) && !bw_ensure(w, 24)) return 0;
+            w->len += format_i64_inline((int64_t)iv, w->bin.data + w->len);
+            return 1;
+        case ERL_NIF_TERM_TYPE_ATOM:
+            if (term == ATOM_TRUE) return bw_bytes(w, (const uint8_t *)"true", 4);
+            if (term == ATOM_FALSE) return bw_bytes(w, (const uint8_t *)"false", 5);
+            if (term == ATOM_NIL) return bw_bytes(w, (const uint8_t *)"null", 4);
+            return 0;
+        case ERL_NIF_TERM_TYPE_LIST: {
+            ERL_NIF_TERM head, tail = term;
+            int first = 1;
+            if (!bw_byte(w, '[')) return 0;
+            while (enif_get_list_cell(env, tail, &head, &tail)) {
+                if (!first && !bw_byte(w, ',')) return 0;
+                first = 0;
+                if (!write_json_csv_quoted(env, head, w, depth + 1)) return 0;
+            }
+            if (!enif_is_empty_list(env, tail)) return 0;
+            return bw_byte(w, ']');
         }
+        case ERL_NIF_TERM_TYPE_MAP: {
+            size_t map_sz = 0;
+            ErlNifMapIterator iter;
+            ERL_NIF_TERM k, v;
 
-        if (map_sz == 2) {
-            map_entry_t e[2];
-            size_t idx = 0;
-            if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return 0;
-            while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
-                if (idx >= 2 || !enif_inspect_binary(env, k, &e[idx].key)) {
+            if (!enif_get_map_size(env, term, &map_sz)) return 0;
+            if (map_sz == 0) return bw_bytes(w, (const uint8_t *)"{}", 2);
+
+            if (map_sz == 1) {
+                if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return 0;
+                if (!enif_map_iterator_get_pair(env, &iter, &k, &v) || !enif_inspect_binary(env, k, &bin)) {
                     enif_map_iterator_destroy(env, &iter);
                     return 0;
                 }
-                e[idx].val = v;
-                idx++;
-                enif_map_iterator_next(env, &iter);
-            }
-            enif_map_iterator_destroy(env, &iter);
-            if (idx != 2) return 0;
-            if (cmp_map_entry_inline(&e[0], &e[1]) > 0) {
-                map_entry_t tmp = e[0];
-                e[0] = e[1];
-                e[1] = tmp;
-            }
-            if (!bw_byte(w, '{')) return 0;
-            for (idx = 0; idx < 2; idx++) {
-                size_t need = e[idx].key.size * 6 + 6;
-                ptrdiff_t written;
-                if (!bw_ensure(w, need)) return 0;
-                if (idx > 0) w->bin.data[w->len++] = ',';
-                written = json_escape_string_inline(e[idx].key.data, e[idx].key.size, w->bin.data + w->len, 1);
-                if (written < 0) return 0;
-                w->len += (size_t)written;
-                w->bin.data[w->len++] = ':';
-                if (!write_json_csv_quoted(env, e[idx].val, w, depth + 1)) return 0;
-            }
-            return bw_byte(w, '}');
-        }
-
-        {
-            map_entry_t stack_entries[16];
-            map_entry_t *entries = (map_sz <= 16) ? stack_entries : (map_entry_t *)enif_alloc(map_sz * sizeof(map_entry_t));
-            size_t idx = 0;
-            int ok = 1;
-            if (!entries) return 0;
-            if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) {
-                if (entries != stack_entries) enif_free(entries);
-                return 0;
-            }
-            while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
-                if (idx >= map_sz || !enif_inspect_binary(env, k, &entries[idx].key)) {
-                    ok = 0;
-                    break;
-                }
-                entries[idx].val = v;
-                idx++;
-                enif_map_iterator_next(env, &iter);
-            }
-            enif_map_iterator_destroy(env, &iter);
-            if (ok && idx == map_sz) {
-                if (map_sz <= 16) {
-                    size_t i, j;
-                    for (i = 1; i < map_sz; i++) {
-                        map_entry_t cur = entries[i];
-                        j = i;
-                        while (j > 0 && cmp_map_entry_inline(&entries[j - 1], &cur) > 0) {
-                            entries[j] = entries[j - 1];
-                            j--;
-                        }
-                        entries[j] = cur;
-                    }
-                } else {
-                    qsort(entries, map_sz, sizeof(map_entry_t), cmp_map_entry);
-                }
-                if (!bw_byte(w, '{')) ok = 0;
-                for (idx = 0; ok && idx < map_sz; idx++) {
-                    size_t need = entries[idx].key.size * 6 + 6;
+                enif_map_iterator_destroy(env, &iter);
+                {
+                    size_t need = bin.size * 6 + 6;
                     ptrdiff_t written;
-                    if (!bw_ensure(w, need)) { ok = 0; break; }
-                    if (idx > 0) w->bin.data[w->len++] = ',';
-                    written = json_escape_string_inline(entries[idx].key.data, entries[idx].key.size, w->bin.data + w->len, 1);
-                    if (written < 0) { ok = 0; break; }
+                    if (__builtin_expect(w->len + need > w->bin.size, 0) && !bw_ensure(w, need)) return 0;
+                    w->bin.data[w->len++] = '{';
+                    written = json_escape_string_inline(bin.data, bin.size, w->bin.data + w->len, 1);
+                    if (written < 0) return 0;
                     w->len += (size_t)written;
                     w->bin.data[w->len++] = ':';
-                    if (!write_json_csv_quoted(env, entries[idx].val, w, depth + 1)) { ok = 0; break; }
                 }
-                if (ok && !bw_byte(w, '}')) ok = 0;
-            } else {
-                ok = 0;
+                if (!write_json_csv_quoted(env, v, w, depth + 1)) return 0;
+                return bw_byte(w, '}');
             }
-            if (entries != stack_entries) enif_free(entries);
-            return ok;
+
+            if (map_sz == 2) {
+                map_entry_t e[2];
+                size_t idx = 0;
+                if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return 0;
+                while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
+                    if (idx >= 2 || !enif_inspect_binary(env, k, &e[idx].key)) {
+                        enif_map_iterator_destroy(env, &iter);
+                        return 0;
+                    }
+                    e[idx].val = v;
+                    idx++;
+                    enif_map_iterator_next(env, &iter);
+                }
+                enif_map_iterator_destroy(env, &iter);
+                if (idx != 2) return 0;
+                if (cmp_map_entry_inline(&e[0], &e[1]) > 0) {
+                    map_entry_t tmp = e[0];
+                    e[0] = e[1];
+                    e[1] = tmp;
+                }
+                if (!bw_byte(w, '{')) return 0;
+                for (idx = 0; idx < 2; idx++) {
+                    size_t need = e[idx].key.size * 6 + 6;
+                    ptrdiff_t written;
+                    if (__builtin_expect(w->len + need > w->bin.size, 0) && !bw_ensure(w, need)) return 0;
+                    if (idx > 0) w->bin.data[w->len++] = ',';
+                    written = json_escape_string_inline(e[idx].key.data, e[idx].key.size, w->bin.data + w->len, 1);
+                    if (written < 0) return 0;
+                    w->len += (size_t)written;
+                    w->bin.data[w->len++] = ':';
+                    if (!write_json_csv_quoted(env, e[idx].val, w, depth + 1)) return 0;
+                }
+                return bw_byte(w, '}');
+            }
+
+            {
+                map_entry_t stack_entries[16];
+                map_entry_t *entries = (map_sz <= 16) ? stack_entries : (map_entry_t *)enif_alloc(map_sz * sizeof(map_entry_t));
+                size_t idx = 0;
+                int ok = 1;
+                if (!entries) return 0;
+                if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) {
+                    if (entries != stack_entries) enif_free(entries);
+                    return 0;
+                }
+                while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
+                    if (idx >= map_sz || !enif_inspect_binary(env, k, &entries[idx].key)) {
+                        ok = 0;
+                        break;
+                    }
+                    entries[idx].val = v;
+                    idx++;
+                    enif_map_iterator_next(env, &iter);
+                }
+                enif_map_iterator_destroy(env, &iter);
+                if (ok && idx == map_sz) {
+                    if (map_sz <= 16) {
+                        size_t i, j;
+                        for (i = 1; i < map_sz; i++) {
+                            map_entry_t cur = entries[i];
+                            j = i;
+                            while (j > 0 && cmp_map_entry_inline(&entries[j - 1], &cur) > 0) {
+                                entries[j] = entries[j - 1];
+                                j--;
+                            }
+                            entries[j] = cur;
+                        }
+                    } else {
+                        qsort(entries, map_sz, sizeof(map_entry_t), cmp_map_entry);
+                    }
+                    if (!bw_byte(w, '{')) ok = 0;
+                    for (idx = 0; ok && idx < map_sz; idx++) {
+                        size_t need = entries[idx].key.size * 6 + 6;
+                        ptrdiff_t written;
+                        if (__builtin_expect(w->len + need > w->bin.size, 0) && !bw_ensure(w, need)) { ok = 0; break; }
+                        if (idx > 0) w->bin.data[w->len++] = ',';
+                        written = json_escape_string_inline(entries[idx].key.data, entries[idx].key.size, w->bin.data + w->len, 1);
+                        if (written < 0) { ok = 0; break; }
+                        w->len += (size_t)written;
+                        w->bin.data[w->len++] = ':';
+                        if (!write_json_csv_quoted(env, entries[idx].val, w, depth + 1)) { ok = 0; break; }
+                    }
+                    if (ok && !bw_byte(w, '}')) ok = 0;
+                } else {
+                    ok = 0;
+                }
+                if (entries != stack_entries) enif_free(entries);
+                return ok;
+            }
         }
+        default:
+            return 0;
     }
-    return 0;
 }
 
 static int write_nested_json(ErlNifEnv *env, ERL_NIF_TERM term, scratch_buf_t *sb, int depth) {
@@ -1071,52 +1110,61 @@ static inline int write_delimited_cell(
     bin_writer_t *w,
     scratch_buf_t *sb,
     ERL_NIF_TERM cell,
+    uint8_t sep,
     const uint8_t scan_tbl[256]
 ) {
     ErlNifBinary bin;
     ErlNifSInt64 iv;
 
-    if (cell == ATOM_NIL) {
-        return 1;
-    }
-    if (enif_get_int64(env, cell, &iv)) {
-        if (w->len + 25 > w->bin.size && !bw_ensure(w, 25)) return 0;
-        if (iv < 0) w->bin.data[w->len++] = '\'';
-        w->len += format_i64_inline((int64_t)iv, w->bin.data + w->len);
-        return 1;
-    }
-    if (cell == ATOM_TRUE) {
-        return bw_bytes(w, (const uint8_t *)"true", 4);
-    }
-    if (cell == ATOM_FALSE) {
-        return bw_bytes(w, (const uint8_t *)"false", 5);
-    }
+    if (cell == ATOM_NIL) return 1;
+    if (cell == ATOM_TRUE) return bw_bytes(w, (const uint8_t *)"true", 4);
+    if (cell == ATOM_FALSE) return bw_bytes(w, (const uint8_t *)"false", 5);
 
-    if (enif_inspect_binary(env, cell, &bin)) {
-        return write_delimited_bytes(w, bin.data, bin.size, scan_tbl);
-    }
-    if (enif_is_empty_list(env, cell)) {
-        return bw_bytes(w, (const uint8_t *)"[]", 2);
-    }
-    if (enif_is_map(env, cell)) {
-        size_t map_sz = 0;
-        if (!enif_get_map_size(env, cell, &map_sz)) return 0;
-        if (map_sz == 0) {
-            return bw_bytes(w, (const uint8_t *)"{}", 2);
+    switch (enif_term_type(env, cell)) {
+        case ERL_NIF_TERM_TYPE_BITSTRING:
+            if (!enif_inspect_binary(env, cell, &bin)) return 0;
+            return write_delimited_bytes(w, bin.data, bin.size, scan_tbl);
+
+        case ERL_NIF_TERM_TYPE_INTEGER:
+            if (!enif_get_int64(env, cell, &iv)) return 0;
+            if (__builtin_expect(w->len + 25 > w->bin.size, 0) && !bw_ensure(w, 25)) return 0;
+            if (iv < 0) w->bin.data[w->len++] = '\'';
+            w->len += format_i64_inline((int64_t)iv, w->bin.data + w->len);
+            return 1;
+
+        case ERL_NIF_TERM_TYPE_ATOM:
+            if (cell == ATOM_NIL) return 1;
+            if (cell == ATOM_TRUE) return bw_bytes(w, (const uint8_t *)"true", 4);
+            if (cell == ATOM_FALSE) return bw_bytes(w, (const uint8_t *)"false", 5);
+            return 0;
+
+        case ERL_NIF_TERM_TYPE_MAP: {
+            size_t map_sz = 0;
+            if (!enif_get_map_size(env, cell, &map_sz)) return 0;
+            if (map_sz == 0) {
+                return bw_bytes(w, (const uint8_t *)"{}", 2);
+            }
+            if (!bw_byte(w, '"')) return 0;
+            if (!write_json_csv_quoted(env, cell, w, 0)) return 0;
+            return bw_byte(w, '"');
         }
-        if (!bw_byte(w, '"')) return 0;
-        if (!write_json_csv_quoted(env, cell, w, 0)) return 0;
-        return bw_byte(w, '"');
-    }
-    if (enif_is_list(env, cell)) {
-        ERL_NIF_TERM first_el, rest_el;
-        if (enif_get_list_cell(env, cell, &first_el, &rest_el)) {
+
+        case ERL_NIF_TERM_TYPE_LIST: {
+            ERL_NIF_TERM first_el, rest_el;
+            if (!enif_get_list_cell(env, cell, &first_el, &rest_el)) {
+                return bw_bytes(w, (const uint8_t *)"[]", 2);
+            }
             int guaranteed_quoted = 0;
-            if (enif_is_binary(env, first_el)) {
+            if (sep == ',' && !enif_is_empty_list(env, rest_el)) {
                 guaranteed_quoted = 1;
-            } else if (enif_is_map(env, first_el)) {
-                size_t msz = 0;
-                if (enif_get_map_size(env, first_el, &msz) && msz > 0) guaranteed_quoted = 1;
+            } else {
+                ErlNifTermType ft = enif_term_type(env, first_el);
+                if (ft == ERL_NIF_TERM_TYPE_BITSTRING) {
+                    guaranteed_quoted = 1;
+                } else if (ft == ERL_NIF_TERM_TYPE_MAP) {
+                    size_t msz = 0;
+                    if (enif_get_map_size(env, first_el, &msz) && msz > 0) guaranteed_quoted = 1;
+                }
             }
             if (guaranteed_quoted) {
                 if (!bw_bytes(w, (const uint8_t *)"\"[", 2)) return 0;
@@ -1128,12 +1176,14 @@ static inline int write_delimited_cell(
                 if (!enif_is_empty_list(env, rest_el)) return 0;
                 return bw_bytes(w, (const uint8_t *)"]\"", 2);
             }
+            sb->len = 0;
+            if (!write_nested_json(env, cell, sb, 0)) return 0;
+            return write_delimited_bytes(w, sb->data, sb->len, scan_tbl);
         }
-        sb->len = 0;
-        if (!write_nested_json(env, cell, sb, 0)) return 0;
-        return write_delimited_bytes(w, sb->data, sb->len, scan_tbl);
+
+        default:
+            return 0;
     }
-    return 0;
 }
 
 static void delimited_scan_table(uint8_t scan_tbl[256], uint8_t sep) {
@@ -1195,7 +1245,7 @@ static ERL_NIF_TERM encode_delimited_impl(ErlNifEnv *env, int argc, const ERL_NI
         while (enif_get_list_cell(env, cell_tail, &cell_head, &cell_tail)) {
             if (c >= col_count) goto fallback;
             if (c > 0 && !bw_byte(&out, sep)) goto fallback;
-            if (!write_delimited_cell(env, &out, &scratch, cell_head, scan_tbl)) goto fallback;
+            if (!write_delimited_cell(env, &out, &scratch, cell_head, sep, scan_tbl)) goto fallback;
             c++;
         }
         if (!enif_is_empty_list(env, cell_tail) || c != col_count) goto fallback;
@@ -1245,7 +1295,7 @@ static ERL_NIF_TERM encode_delimited_chunk_impl(ErlNifEnv *env, int argc, const 
     sep = (uint8_t)sep_u;
     delimited_scan_table(scan_tbl, sep);
 
-    est_bytes = (size_t)max_bytes + (size_t)max_bytes / 4 + 256;
+    est_bytes = (size_t)max_bytes + 512;
     if (est_bytes > 64 * 1024 * 1024) est_bytes = 64 * 1024 * 1024;
     if (!bw_init(&out, est_bytes)) return ATOM_FALLBACK;
 
@@ -1263,7 +1313,7 @@ static ERL_NIF_TERM encode_delimited_chunk_impl(ErlNifEnv *env, int argc, const 
         while (enif_get_list_cell(env, cell_tail, &cell_head, &cell_tail)) {
             if (c >= col_count) goto fallback;
             if (c > 0 && !bw_byte(&out, sep)) goto fallback;
-            if (!write_delimited_cell(env, &out, &scratch, cell_head, scan_tbl)) goto fallback;
+            if (!write_delimited_cell(env, &out, &scratch, cell_head, sep, scan_tbl)) goto fallback;
             c++;
         }
         if (!enif_is_empty_list(env, cell_tail) || c != col_count) goto fallback;
@@ -1272,11 +1322,18 @@ static ERL_NIF_TERM encode_delimited_chunk_impl(ErlNifEnv *env, int argc, const 
     }
 
     if (scratch.data) enif_free(scratch.data);
+    out.allocated = 0;
+    if (out.bin.size - out.len <= 2048) {
+        ERL_NIF_TERM full_bin = enif_make_binary(env, &out.bin);
+        ERL_NIF_TERM slice = (out.len == out.bin.size)
+            ? full_bin
+            : enif_make_sub_binary(env, full_bin, 0, out.len);
+        return enif_make_tuple3(env, ATOM_OK, slice, tail);
+    }
     if (!enif_realloc_binary(&out.bin, out.len)) {
-        bw_free(&out);
+        enif_release_binary(&out.bin);
         return ATOM_FALLBACK;
     }
-    out.allocated = 0;
     return enif_make_tuple3(env, ATOM_OK, enif_make_binary(env, &out.bin), tail);
 
 fallback:

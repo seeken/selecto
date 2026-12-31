@@ -16,21 +16,26 @@ defmodule Selecto.Json do
   reference. A path that starts with the name of a join is one of the join's fields,
   also where a JSON column has the same name.
   """
+  def parse_field_reference(field, %{has_json_columns?: false}) when is_binary(field),
+    do: {:regular, field}
+
   def parse_field_reference(field, domain) when is_binary(field) do
-    columns = Map.get(domain, :columns, %{})
+    case :binary.split(field, ".") do
+      [first, rest] ->
+        columns = Map.get(domain, :columns, %{})
 
-    if String.contains?(field, ".") do
-      [first | rest] = String.split(field, ".")
+        case Map.get(columns, first) || Map.get(columns, safe_existing_atom(first)) do
+          %{type: type} when type in @json_types ->
+            if join?(domain, first),
+              do: {:regular, field},
+              else: {:json_path, first, :binary.split(rest, ".", [:global])}
 
-      case Map.get(columns, first) || Map.get(columns, safe_existing_atom(first)) do
-        %{type: type} when type in @json_types ->
-          if join?(domain, first), do: {:regular, field}, else: {:json_path, first, rest}
+          _ ->
+            {:regular, field}
+        end
 
-        _ ->
-          {:regular, field}
-      end
-    else
-      {:regular, field}
+      _ ->
+        {:regular, field}
     end
   end
 

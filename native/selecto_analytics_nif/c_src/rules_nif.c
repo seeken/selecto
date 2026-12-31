@@ -146,6 +146,8 @@ static ERL_NIF_TERM R_ATOM_UNSUPPORTED;
 static ERL_NIF_TERM R_ATOM_ALL_PASSED;
 static ERL_NIF_TERM R_ATOM_ALL_PENDING;
 static ERL_NIF_TERM R_ATOM_OUTCOMES;
+static ERL_NIF_TERM R_ATOM_SINGLE_NA;
+static ERL_NIF_TERM R_ATOM_SINGLE_FAIL;
 static ERL_NIF_TERM R_ATOM_NEED_NFC;
 static ERL_NIF_TERM R_ATOM_LIMIT_EXCEEDED;
 static ERL_NIF_TERM R_ATOM_PASSED;
@@ -300,6 +302,7 @@ _Static_assert(_Alignof(r_node_t) <= 8, "r_node_t alignment must be <= 8 for eni
 
 typedef struct {
     r_path_t path;
+    int32_t path_group_id;
     uint8_t stage_id;
     uint8_t requires_authority;
     int64_t artifact_cost;
@@ -331,6 +334,7 @@ typedef struct {
     uint8_t any_limit_exceeded;
     uint8_t all_require_authority;
     uint8_t uniform_stage_id;
+    uint8_t any_norm_overlaps_nested;
     r_binding_t *bindings;
     r_norm_loc_t *norm_locs;
     r_node_t *nodes;
@@ -461,6 +465,8 @@ static int rules_nif_load(ErlNifEnv *env) {
     R_ATOM_ALL_PASSED     = enif_make_atom(env, "all_passed");
     R_ATOM_ALL_PENDING    = enif_make_atom(env, "all_pending");
     R_ATOM_OUTCOMES       = enif_make_atom(env, "outcomes");
+    R_ATOM_SINGLE_NA      = enif_make_atom(env, "s_na");
+    R_ATOM_SINGLE_FAIL    = enif_make_atom(env, "s_f");
     R_ATOM_NEED_NFC       = enif_make_atom(env, "need_nfc");
     R_ATOM_LIMIT_EXCEEDED = enif_make_atom(env, "limit_exceeded");
     R_ATOM_PASSED         = enif_make_atom(env, "passed");
@@ -560,20 +566,118 @@ static inline int is_nfc_trivial_fast(const uint8_t *s, size_t len) {
     return 1;
 }
 
+/* Exact UAX #15 Latin-1 canonical composition for ASCII base + combining diacritic
+ * (U+0300, U+0301, U+0302, U+0303, U+0308, U+030A, U+0327) when not followed by
+ * another combining mark (>= 0xCC). Safe to run in-place (dst == src) because
+ * output length is always <= input length. Returns 1 if fully normalized, or 0
+ * to fall back to Erlang's full Unicode 16 :unicode.characters_to_nfc_binary/1.
+ */
+static inline uint8_t compose_latin1_combining(uint8_t base, uint8_t c2) {
+    switch (c2) {
+        case 0x80: /* U+0300 COMBINING GRAVE ACCENT */
+            switch (base) {
+                case 'A': return 0x80; case 'E': return 0x88; case 'I': return 0x8C;
+                case 'O': return 0x92; case 'U': return 0x99;
+                case 'a': return 0xA0; case 'e': return 0xA8; case 'i': return 0xAC;
+                case 'o': return 0xB2; case 'u': return 0xB9;
+                default: return 0;
+            }
+        case 0x81: /* U+0301 COMBINING ACUTE ACCENT */
+            switch (base) {
+                case 'A': return 0x81; case 'E': return 0x89; case 'I': return 0x8D;
+                case 'O': return 0x93; case 'U': return 0x9A; case 'Y': return 0x9D;
+                case 'a': return 0xA1; case 'e': return 0xA9; case 'i': return 0xAD;
+                case 'o': return 0xB3; case 'u': return 0xBA; case 'y': return 0xBD;
+                default: return 0;
+            }
+        case 0x82: /* U+0302 COMBINING CIRCUMFLEX ACCENT */
+            switch (base) {
+                case 'A': return 0x82; case 'E': return 0x8A; case 'I': return 0x8E;
+                case 'O': return 0x94; case 'U': return 0x9B;
+                case 'a': return 0xA2; case 'e': return 0xAA; case 'i': return 0xAE;
+                case 'o': return 0xB4; case 'u': return 0xBB;
+                default: return 0;
+            }
+        case 0x83: /* U+0303 COMBINING TILDE */
+            switch (base) {
+                case 'A': return 0x83; case 'N': return 0x91; case 'O': return 0x95;
+                case 'a': return 0xA3; case 'n': return 0xB1; case 'o': return 0xB5;
+                default: return 0;
+            }
+        case 0x88: /* U+0308 COMBINING DIAERESIS */
+            switch (base) {
+                case 'A': return 0x84; case 'E': return 0x8B; case 'I': return 0x8F;
+                case 'O': return 0x96; case 'U': return 0x9C;
+                case 'a': return 0xA4; case 'e': return 0xAB; case 'i': return 0xAF;
+                case 'o': return 0xB6; case 'u': return 0xBC; case 'y': return 0xBF;
+                default: return 0;
+            }
+        case 0x8A: /* U+030A COMBINING RING ABOVE */
+            if (base == 'A') return 0x85;
+            if (base == 'a') return 0xA5;
+            return 0;
+        case 0xA7: /* U+0327 COMBINING CEDILLA */
+            if (base == 'C') return 0x87;
+            if (base == 'c') return 0xA7;
+            return 0;
+        default:
+            return 0;
+    }
+}
+
+static int try_nfc_latin_fast(const uint8_t *src, size_t len, uint8_t *dst, size_t *out_len) {
+    size_t i = 0;
+    size_t w = 0;
+    while (i < len) {
+        uint8_t b = src[i];
+        if (b < 0x80) {
+            if (i + 2 < len && src[i + 1] == 0xCC) {
+                uint8_t c2 = src[i + 2];
+                if ((c2 & 0xC0) != 0x80) return 0;
+                /* If another byte >= 0xCC immediately follows, defer to full Unicode NFC */
+                if (i + 3 < len && src[i + 3] >= 0xCC) return 0;
+                uint8_t composed = compose_latin1_combining(b, c2);
+                if (composed == 0) return 0;
+                dst[w++] = 0xC3;
+                dst[w++] = composed;
+                i += 3;
+            } else {
+                dst[w++] = b;
+                i++;
+            }
+        } else if (b >= 0xC2 && b <= 0xCB && i + 1 < len && (src[i + 1] & 0xC0) == 0x80) {
+            /* Precomposed starter in U+0080..U+02FF; defer if followed by any combining mark */
+            if (i + 2 < len && src[i + 2] >= 0xCC) return 0;
+            dst[w++] = b;
+            dst[w++] = src[i + 1];
+            i += 2;
+        } else {
+            return 0;
+        }
+    }
+    *out_len = w;
+    return 1;
+}
+
 static inline int is_valid_utf8_fast(const uint8_t *s, size_t len) {
+    if (len < 8) {
+        uint8_t acc = 0;
+        for (size_t i = 0; i < len; i++) acc |= s[i];
+        if (__builtin_expect(acc >= 0x80, 0)) return is_valid_utf8_slow(s, len);
+        return 1;
+    }
     size_t i = 0;
     while (i + 8 <= len) {
         uint64_t w;
         memcpy(&w, s + i, 8);
-        if (w & 0x8080808080808080ULL) {
+        if (__builtin_expect((w & 0x8080808080808080ULL) != 0, 0)) {
             return is_valid_utf8_slow(s + i, len - i);
         }
         i += 8;
     }
-    while (i < len) {
-        if (s[i] >= 0x80) return is_valid_utf8_slow(s + i, len - i);
-        i++;
-    }
+    uint8_t tail = 0;
+    for (size_t j = i; j < len; j++) tail |= s[j];
+    if (__builtin_expect(tail >= 0x80, 0)) return is_valid_utf8_slow(s + i, len - i);
     return 1;
 }
 
@@ -1225,6 +1329,7 @@ static ERL_NIF_TERM compile_rules_group_impl(ErlNifEnv *env, int argc, const ERL
             if (!enif_get_list_cell(env, t, &h, &t)) goto fail;
             if (!enif_get_tuple(env, h, &na, &nt) || na != 5) goto fail;
             if (!parse_path(env, g->env, nt[0], &g->norm_locs[i].path)) goto fail;
+            g->norm_locs[i].path_group_id = -1;
             g->norm_loc_count = i + 1;
             if (!enif_get_int(env, nt[1], &st_id) || !enif_get_int(env, nt[2], &req_auth)) goto fail;
             if (!enif_get_int64(env, nt[3], &ac)) goto fail;
@@ -1278,6 +1383,9 @@ static ERL_NIF_TERM compile_rules_group_impl(ErlNifEnv *env, int argc, const ERL
 
             g->bindings[i].path_group_id = pgid;
             g->bindings[i].norm_loc_idx = (int32_t)nl_idx;
+            if (nl_idx >= 0) {
+                g->norm_locs[nl_idx].path_group_id = (int32_t)pgid;
+            }
             g->bindings[i].stage_id = (uint8_t)st_id;
             g->bindings[i].required = (uint8_t)(req ? 1 : 0);
             g->bindings[i].requires_authority = (uint8_t)(req_auth ? 1 : 0);
@@ -1305,6 +1413,30 @@ static ERL_NIF_TERM compile_rules_group_impl(ErlNifEnv *env, int argc, const ERL
         }
     }
 
+    /* Check whether any normalizer can affect nested binding paths.
+     * When false (all normalizers are single-key top-level fields not shadowed
+     * by any multi-segment binding path), step 4 can read directly from the
+     * incrementally updated path cache instead of re-fetching all bindings.
+     */
+    g->any_norm_overlaps_nested = 0;
+    for (uint32_t ni = 0; ni < g->norm_loc_count; ni++) {
+        const r_norm_loc_t *loc = &g->norm_locs[ni];
+        if (loc->path.len != 1 || loc->path_group_id < 0) {
+            g->any_norm_overlaps_nested = 1;
+            break;
+        }
+        const r_path_seg_t *nseg = &loc->path.segs[0];
+        for (uint32_t bi = 0; bi < g->binding_count; bi++) {
+            const r_path_t *bp = &g->bindings[bi].path;
+            if (bp->len > 1 && bp->segs[0].len == nseg->len &&
+                (nseg->len == 0 || memcmp(bp->segs[0].bytes, nseg->bytes, nseg->len) == 0)) {
+                g->any_norm_overlaps_nested = 1;
+                break;
+            }
+        }
+        if (g->any_norm_overlaps_nested) break;
+    }
+
     {
         ERL_NIF_TERM res = enif_make_resource(env, g);
         enif_release_resource(g);
@@ -1329,7 +1461,23 @@ typedef struct {
     ERL_NIF_TERM val;
     int64_t text_cost;
     size_t max_bin;
+    uint32_t list_len;
+    uint8_t all_plain_maps;
 } top_entry_t;
+
+typedef struct {
+    uint32_t node_idx;
+    ERL_NIF_TERM val;
+    int64_t eval_cost;
+    dec128_t total;
+} coll_sum_cache_t;
+
+typedef struct {
+    const top_entry_t *top;
+    uint32_t top_count;
+    coll_sum_cache_t sum_cache[4];
+    uint32_t sum_cache_count;
+} eval_ctx_t;
 
 static int check_value_budget_fused(
     ErlNifEnv *env,
@@ -1337,96 +1485,166 @@ static int check_value_budget_fused(
     int64_t *rem,
     int depth,
     int64_t *out_text_cost,
-    size_t *out_max_bin
+    size_t *out_max_bin,
+    int *out_is_plain_map
 ) {
     ErlNifBinary bin;
     ErlNifSInt64 iv;
-    if (depth > RULES_MAX_DEPTH) return EV_LIMIT;
+    if (out_is_plain_map) *out_is_plain_map = 0;
+    if (__builtin_expect(depth > RULES_MAX_DEPTH, 0)) return EV_LIMIT;
 
-    if (enif_inspect_binary(env, val, &bin)) {
-        if (bin.size > RULES_MAX_TEXT || !is_valid_utf8_fast(bin.data, bin.size)) return EV_LIMIT;
-        *out_text_cost += (int64_t)bin.size;
-        if (bin.size > *out_max_bin) *out_max_bin = bin.size;
-        return spend_work(rem, 1 + (int64_t)bin.size) ? EV_PASS : EV_LIMIT;
-    }
-    if (enif_get_int64(env, val, &iv)) {
-        return spend_work(rem, 1 + int64_digits((int64_t)iv)) ? EV_PASS : EV_LIMIT;
-    }
-    if (enif_is_atom(env, val)) {
-        return spend_work(rem, 1) ? EV_PASS : EV_LIMIT;
-    }
-    if (enif_is_list(env, val)) {
-        ERL_NIF_TERM head, tail = val;
-        int count = 0;
-        if (!spend_work(rem, 1)) return EV_LIMIT;
-        while (enif_get_list_cell(env, tail, &head, &tail)) {
-            if (count >= RULES_MAX_ITEMS) return EV_LIMIT;
-            int rc = check_value_budget_fused(env, head, rem, depth + 1, out_text_cost, out_max_bin);
-            if (rc != EV_PASS) return rc;
-            count++;
+    switch (enif_term_type(env, val)) {
+        case ERL_NIF_TERM_TYPE_BITSTRING:
+            if (!enif_inspect_binary(env, val, &bin)) return spend_work(rem, 1) ? EV_PASS : EV_LIMIT;
+            if (__builtin_expect(bin.size > RULES_MAX_TEXT || !is_valid_utf8_fast(bin.data, bin.size), 0)) {
+                return EV_LIMIT;
+            }
+            *out_text_cost += (int64_t)bin.size;
+            if (bin.size > *out_max_bin) *out_max_bin = bin.size;
+            return spend_work(rem, 1 + (int64_t)bin.size) ? EV_PASS : EV_LIMIT;
+
+        case ERL_NIF_TERM_TYPE_INTEGER:
+            if (enif_get_int64(env, val, &iv)) {
+                return spend_work(rem, 1 + int64_digits((int64_t)iv)) ? EV_PASS : EV_LIMIT;
+            }
+            return EV_FALLBACK;
+
+        case ERL_NIF_TERM_TYPE_ATOM:
+            return spend_work(rem, 1) ? EV_PASS : EV_LIMIT;
+
+        case ERL_NIF_TERM_TYPE_LIST: {
+            ERL_NIF_TERM head, tail = val;
+            int count = 0;
+            if (!spend_work(rem, 1)) return EV_LIMIT;
+            while (enif_get_list_cell(env, tail, &head, &tail)) {
+                if (__builtin_expect(count >= RULES_MAX_ITEMS, 0)) return EV_LIMIT;
+                int rc = check_value_budget_fused(env, head, rem, depth + 1, out_text_cost, out_max_bin, NULL);
+                if (rc != EV_PASS) return rc;
+                count++;
+            }
+            if (!enif_is_empty_list(env, tail)) return EV_FALLBACK;
+            return EV_PASS;
         }
-        if (!enif_is_empty_list(env, tail)) return EV_FALLBACK;
-        return EV_PASS;
-    }
-    if (enif_is_map(env, val)) {
-        size_t msz = 0;
-        if (!enif_get_map_size(env, val, &msz) || msz > RULES_MAX_ITEMS) return EV_LIMIT;
-        if (!spend_work(rem, 1)) return EV_LIMIT;
-        if (msz == 0) return EV_PASS;
-        ErlNifMapIterator iter;
-        ERL_NIF_TERM k, v;
-        if (!enif_map_iterator_create(env, val, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return EV_FALLBACK;
-        int rc = EV_PASS;
-        int is_struct = 0;
-        int64_t local_tc = 0;
-        size_t local_max = 0;
-        while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
-            ErlNifBinary kbin;
-            if (enif_inspect_binary(env, k, &kbin)) {
-                if (kbin.size > RULES_MAX_TEXT || !is_valid_utf8_fast(kbin.data, kbin.size) ||
-                    !spend_work(rem, (int64_t)kbin.size)) {
+
+        case ERL_NIF_TERM_TYPE_MAP: {
+            size_t msz = 0;
+            if (!enif_get_map_size(env, val, &msz) || msz > RULES_MAX_ITEMS) return EV_LIMIT;
+            if (!spend_work(rem, 1)) return EV_LIMIT;
+            if (msz == 0) {
+                if (out_is_plain_map) *out_is_plain_map = 1;
+                return EV_PASS;
+            }
+            ErlNifMapIterator iter;
+            ERL_NIF_TERM k, v;
+            if (!enif_map_iterator_create(env, val, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return EV_FALLBACK;
+            int rc = EV_PASS;
+            int is_struct = 0;
+            int64_t local_tc = 0;
+            size_t local_max = 0;
+            int64_t local_work = 0;
+            while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
+                ErlNifBinary kbin;
+                if (__builtin_expect(enif_inspect_binary(env, k, &kbin), 1)) {
+                    if (__builtin_expect(kbin.size > RULES_MAX_TEXT || !is_valid_utf8_fast(kbin.data, kbin.size), 0)) {
+                        rc = EV_LIMIT;
+                        break;
+                    }
+                    local_tc += (int64_t)kbin.size;
+                    local_work += (int64_t)kbin.size;
+                    if (kbin.size > local_max) local_max = kbin.size;
+                } else if (enif_is_atom(env, k)) {
+                    if (enif_is_identical(k, ATOM_STRUCT)) {
+                        if (enif_is_identical(v, ATOM_DECIMAL)) {
+                            rc = EV_FALLBACK;
+                            break;
+                        }
+                        is_struct = 1;
+                    }
+                } else {
                     rc = EV_LIMIT;
                     break;
                 }
-                local_tc += (int64_t)kbin.size;
-                if (kbin.size > local_max) local_max = kbin.size;
-            } else if (enif_is_atom(env, k)) {
-                if (enif_is_identical(k, ATOM_STRUCT)) {
-                    if (enif_is_identical(v, ATOM_DECIMAL)) {
-                        rc = EV_FALLBACK;
+                /* Fast inline leaf handling via single enif_term_type dispatch */
+                switch (enif_term_type(env, v)) {
+                    case ERL_NIF_TERM_TYPE_BITSTRING: {
+                        ErlNifBinary vbin;
+                        if (enif_inspect_binary(env, v, &vbin)) {
+                            if (__builtin_expect(depth + 1 > RULES_MAX_DEPTH || vbin.size > RULES_MAX_TEXT ||
+                                !is_valid_utf8_fast(vbin.data, vbin.size), 0)) {
+                                rc = EV_LIMIT;
+                                break;
+                            }
+                            local_tc += (int64_t)vbin.size;
+                            local_work += 1 + (int64_t)vbin.size;
+                            if (vbin.size > local_max) local_max = vbin.size;
+                        } else {
+                            if (__builtin_expect(depth + 1 > RULES_MAX_DEPTH, 0)) {
+                                rc = EV_LIMIT;
+                                break;
+                            }
+                            local_work += 1;
+                        }
                         break;
                     }
-                    is_struct = 1;
+                    case ERL_NIF_TERM_TYPE_INTEGER: {
+                        ErlNifSInt64 viv;
+                        if (__builtin_expect(depth + 1 > RULES_MAX_DEPTH, 0)) {
+                            rc = EV_LIMIT;
+                            break;
+                        }
+                        if (enif_get_int64(env, v, &viv)) {
+                            local_work += 1 + int64_digits((int64_t)viv);
+                        } else {
+                            rc = EV_FALLBACK;
+                        }
+                        break;
+                    }
+                    case ERL_NIF_TERM_TYPE_ATOM:
+                    case ERL_NIF_TERM_TYPE_FLOAT:
+                        if (__builtin_expect(depth + 1 > RULES_MAX_DEPTH, 0)) {
+                            rc = EV_LIMIT;
+                            break;
+                        }
+                        local_work += 1;
+                        break;
+                    default:
+                        if (local_work > 0) {
+                            if (!spend_work(rem, local_work)) {
+                                rc = EV_LIMIT;
+                                break;
+                            }
+                            local_work = 0;
+                        }
+                        rc = check_value_budget_fused(env, v, rem, depth + 1, &local_tc, &local_max, NULL);
+                        break;
                 }
-            } else {
-                rc = EV_LIMIT;
-                break;
+                if (rc != EV_PASS) break;
+                enif_map_iterator_next(env, &iter);
             }
-            rc = check_value_budget_fused(env, v, rem, depth + 1, &local_tc, &local_max);
-            if (rc != EV_PASS) break;
-            enif_map_iterator_next(env, &iter);
+            enif_map_iterator_destroy(env, &iter);
+            if (rc == EV_PASS && local_work > 0 && !spend_work(rem, local_work)) {
+                rc = EV_LIMIT;
+            }
+            if (rc == EV_PASS && !is_struct) {
+                *out_text_cost += local_tc;
+                if (local_max > *out_max_bin) *out_max_bin = local_max;
+                if (out_is_plain_map) *out_is_plain_map = 1;
+            }
+            return rc;
         }
-        enif_map_iterator_destroy(env, &iter);
-        if (rc == EV_PASS && !is_struct) {
-            *out_text_cost += local_tc;
-            if (local_max > *out_max_bin) *out_max_bin = local_max;
-        }
-        return rc;
-    }
-    if (enif_is_number(env, val)) {
-        double dv;
-        if (enif_get_double(env, val, &dv)) {
+
+        case ERL_NIF_TERM_TYPE_FLOAT:
             return spend_work(rem, 1) ? EV_PASS : EV_LIMIT;
-        }
-        return EV_FALLBACK;
+
+        default:
+            return spend_work(rem, 1) ? EV_PASS : EV_LIMIT;
     }
-    return spend_work(rem, 1) ? EV_PASS : EV_LIMIT;
 }
 
 static int check_value_budget_c(ErlNifEnv *env, ERL_NIF_TERM val, int64_t *rem, int depth) {
     int64_t dummy_tc = 0;
     size_t dummy_max = 0;
-    return check_value_budget_fused(env, val, rem, depth, &dummy_tc, &dummy_max);
+    return check_value_budget_fused(env, val, rem, depth, &dummy_tc, &dummy_max, NULL);
 }
 
 static int check_root_budget_with_top(
@@ -1469,13 +1687,47 @@ static int check_root_budget_with_top(
         }
         int64_t tc = 0;
         size_t mb = 0;
-        rc = check_value_budget_fused(env, v, rem, 1, &tc, &mb);
-        if (rc != EV_PASS) break;
-        if (cnt < 32 && (enif_is_list(env, v) || enif_is_map(env, v))) {
-            top[cnt].val = v;
-            top[cnt].text_cost = tc;
-            top[cnt].max_bin = mb;
-            cnt++;
+        uint32_t list_len = 0;
+        uint8_t all_plain_maps = 0;
+        if (enif_is_list(env, v)) {
+            if (!spend_work(rem, 1)) {
+                rc = EV_LIMIT;
+                break;
+            }
+            ERL_NIF_TERM lh, lt = v;
+            all_plain_maps = 1;
+            while (enif_get_list_cell(env, lt, &lh, &lt)) {
+                if (list_len >= RULES_MAX_ITEMS) {
+                    rc = EV_LIMIT;
+                    break;
+                }
+                int item_plain = 0;
+                rc = check_value_budget_fused(env, lh, rem, 2, &tc, &mb, &item_plain);
+                if (rc != EV_PASS) break;
+                if (!item_plain) all_plain_maps = 0;
+                list_len++;
+            }
+            if (rc == EV_PASS && !enif_is_empty_list(env, lt)) rc = EV_FALLBACK;
+            if (rc != EV_PASS) break;
+            if (cnt < 32) {
+                top[cnt].val = v;
+                top[cnt].text_cost = tc;
+                top[cnt].max_bin = mb;
+                top[cnt].list_len = list_len;
+                top[cnt].all_plain_maps = all_plain_maps;
+                cnt++;
+            }
+        } else {
+            rc = check_value_budget_fused(env, v, rem, 1, &tc, &mb, NULL);
+            if (rc != EV_PASS) break;
+            if (cnt < 32 && enif_is_map(env, v)) {
+                top[cnt].val = v;
+                top[cnt].text_cost = tc;
+                top[cnt].max_bin = mb;
+                top[cnt].list_len = 0;
+                top[cnt].all_plain_maps = 0;
+                cnt++;
+            }
         }
         enif_map_iterator_next(env, &iter);
     }
@@ -1536,13 +1788,12 @@ static inline int fetch_seg_c(
     int64_t *rem,
     ERL_NIF_TERM *out_val
 ) {
-    if (!enif_is_map(env, map)) {
+    size_t msz = 0;
+    if (!enif_get_map_size(env, map, &msz)) {
         if (!spend_work(rem, 1)) return EV_LIMIT;
         *out_val = MISSING_TERM;
         return EV_PASS;
     }
-    size_t msz = 0;
-    enif_get_map_size(env, map, &msz);
     if (!spend_work(rem, (int64_t)msz + 1)) return EV_LIMIT;
 
     ERL_NIF_TERM v;
@@ -1704,35 +1955,117 @@ static int is_exact_numeric_term(ErlNifEnv *env, ERL_NIF_TERM val) {
     return 0;
 }
 
-static int preflight_node_full(ErlNifEnv *env, const rules_group_t *g, uint32_t idx, ERL_NIF_TERM val, ERL_NIF_TERM root, int64_t *rem);
+static int preflight_node_full(ErlNifEnv *env, const rules_group_t *g, uint32_t idx, ERL_NIF_TERM val, ERL_NIF_TERM root, eval_ctx_t *ctx, int64_t *rem);
 
-static int preflight_deep_c(ErlNifEnv *env, const rules_group_t *g, uint32_t idx, ERL_NIF_TERM val, ERL_NIF_TERM root, int64_t *rem) {
+static int preflight_deep_c(ErlNifEnv *env, const rules_group_t *g, uint32_t idx, ERL_NIF_TERM val, ERL_NIF_TERM root, eval_ctx_t *ctx, int64_t *rem) {
     const r_node_t *n = &g->nodes[idx];
     switch (n->op) {
         case OP_ALL:
         case OP_ANY:
             for (uint32_t i = 0; i < n->u.combo.count; i++) {
-                int rc = preflight_deep_c(env, g, n->u.combo.kids[i], val, root, rem);
+                int rc = preflight_deep_c(env, g, n->u.combo.kids[i], val, root, ctx, rem);
                 if (rc != EV_PASS) return rc;
             }
             return EV_PASS;
         case OP_NOT:
-            return preflight_deep_c(env, g, n->u.not_op.kid_idx, val, root, rem);
+            return preflight_deep_c(env, g, n->u.not_op.kid_idx, val, root, ctx, rem);
         case OP_PATH_TEST: {
             ERL_NIF_TERM rel;
             int rc = fetch_path_c(env, root, &n->u.path_test.path, rem, &rel);
             if (rc != EV_PASS) return rc;
-            return preflight_node_full(env, g, n->u.path_test.nested_idx, rel, root, rem);
+            return preflight_node_full(env, g, n->u.path_test.nested_idx, rel, root, ctx, rem);
         }
         case OP_COLL_SUM: {
             if (val != MISSING_TERM && enif_is_list(env, val)) {
                 ERL_NIF_TERM h, t = val;
+                int can_cache = (ctx != NULL && ctx->sum_cache_count < 4);
+                dec128_t total;
+                total.coef = 0;
+                total.scale = 0;
+                total.is_small_int = 1;
+                total.cost = 1;
+                int64_t ev_rem = RULES_WORK_BUDGET;
+
                 while (enif_get_list_cell(env, t, &h, &t)) {
                     ERL_NIF_TERM rv;
+                    int64_t rb = *rem;
                     int rc = fetch_path_c(env, h, &n->u.coll_sum.path, rem, &rv);
                     if (rc != EV_PASS) return rc;
+                    int64_t fetch_c = rb - *rem;
+
+                    if (can_cache) {
+                        if (rv == MISSING_TERM || !spend_work(&ev_rem, fetch_c)) {
+                            can_cache = 0;
+                            rc = preflight_decimal_c(env, rv, rem);
+                            if (rc != EV_PASS) return rc;
+                            continue;
+                        }
+                        ErlNifSInt64 iv;
+                        ErlNifBinary bin;
+                        if (enif_get_int64(env, rv, &iv)) {
+                            int64_t d = int64_digits((int64_t)iv);
+                            if (!spend_work(rem, 1 + d)) return EV_LIMIT;
+                            dec128_t item_d;
+                            item_d.coef = (i128_t)iv;
+                            item_d.scale = 0;
+                            item_d.is_small_int = ((int64_t)iv >= -RULES_MAX_SMALL_I && (int64_t)iv <= RULES_MAX_SMALL_I) ? 1 : 0;
+                            item_d.cost = d;
+                            int64_t ev_d = item_d.is_small_int ? (1 + d) : (1 + 2 * d);
+                            dec128_t next_t;
+                            if (!spend_work(&ev_rem, ev_d) ||
+                                add_dec128(&total, &item_d, &ev_rem, &next_t) != EV_PASS) {
+                                can_cache = 0;
+                            } else {
+                                total = next_t;
+                            }
+                            continue;
+                        }
+                        if (enif_inspect_binary(env, rv, &bin)) {
+                            if (bin.size > RULES_MAX_BYTES) return EV_LIMIT;
+                            if (!spend_work(rem, (int64_t)bin.size)) return EV_LIMIT;
+                            dec128_t item_d;
+                            int64_t sig_d = 0;
+                            int prc = parse_dec128_bytes(bin.data, bin.size, &item_d, &sig_d);
+                            if (prc == 1) {
+                                if (!spend_work(rem, sig_d + item_d.cost)) return EV_LIMIT;
+                                int64_t ev_charge = (int64_t)bin.size + (item_d.is_small_int ? item_d.cost : (sig_d + item_d.cost));
+                                dec128_t next_t;
+                                if (!spend_work(&ev_rem, ev_charge) ||
+                                    add_dec128(&total, &item_d, &ev_rem, &next_t) != EV_PASS) {
+                                    can_cache = 0;
+                                } else {
+                                    total = next_t;
+                                }
+                                continue;
+                            }
+                            if (prc == -1) return EV_LIMIT;
+                            can_cache = 0;
+                            if (prc == -2) {
+                                /* Fallback to scan_dec_syntax for >38-digit preflight cost */
+                                size_t total_d = 0, s_d = 0, sc = 0;
+                                int neg = 0;
+                                if (scan_dec_syntax(bin.data, bin.size, &total_d, &s_d, &sc, &neg)) {
+                                    if (total_d > RULES_MAX_DIGITS) return EV_LIMIT;
+                                    int64_t dec_size = (sc > 0)
+                                        ? ((int64_t)(s_d > (1 + sc) ? s_d : (1 + sc)) + 2)
+                                        : (int64_t)s_d;
+                                    if (dec_size + neg > RULES_MAX_BYTES) return EV_LIMIT;
+                                    if (!spend_work(rem, (int64_t)s_d + dec_size)) return EV_LIMIT;
+                                }
+                            }
+                            continue;
+                        }
+                        can_cache = 0;
+                    }
                     rc = preflight_decimal_c(env, rv, rem);
                     if (rc != EV_PASS) return rc;
+                }
+                if (can_cache && enif_is_empty_list(env, t)) {
+                    coll_sum_cache_t *sc_entry = &ctx->sum_cache[ctx->sum_cache_count++];
+                    sc_entry->node_idx = idx;
+                    sc_entry->val = val;
+                    sc_entry->eval_cost = RULES_WORK_BUDGET - ev_rem;
+                    sc_entry->total = total;
                 }
             }
             return EV_PASS;
@@ -1759,7 +2092,7 @@ static int preflight_deep_c(ErlNifEnv *env, const rules_group_t *g, uint32_t idx
     }
 }
 
-static int preflight_node_full(ErlNifEnv *env, const rules_group_t *g, uint32_t idx, ERL_NIF_TERM val, ERL_NIF_TERM root, int64_t *rem) {
+static int preflight_node_full(ErlNifEnv *env, const rules_group_t *g, uint32_t idx, ERL_NIF_TERM val, ERL_NIF_TERM root, eval_ctx_t *ctx, int64_t *rem) {
     const r_node_t *n = &g->nodes[idx];
     if (!spend_work(rem, 1)) return EV_LIMIT;
     int64_t tc = 0;
@@ -1771,16 +2104,16 @@ static int preflight_node_full(ErlNifEnv *env, const rules_group_t *g, uint32_t 
         case OP_ALL:
         case OP_ANY:
             for (uint32_t i = 0; i < n->u.combo.count; i++) {
-                rc = preflight_node_full(env, g, n->u.combo.kids[i], val, root, rem);
+                rc = preflight_node_full(env, g, n->u.combo.kids[i], val, root, ctx, rem);
                 if (rc != EV_PASS) return rc;
             }
             return EV_PASS;
         case OP_NOT:
-            return preflight_node_full(env, g, n->u.not_op.kid_idx, val, root, rem);
+            return preflight_node_full(env, g, n->u.not_op.kid_idx, val, root, ctx, rem);
         case OP_PATH_TEST:
         case OP_COLL_SUM:
         case OP_COMPARE_PATH:
-            return preflight_deep_c(env, g, idx, val, root, rem);
+            return preflight_deep_c(env, g, idx, val, root, ctx, rem);
         case OP_NUM_CMP:
         case OP_NUM_RANGE:
         case OP_NUM_INTEGER:
@@ -1810,6 +2143,7 @@ static inline int preflight_with_meta_c(
     ERL_NIF_TERM val,
     int64_t text_cost,
     ERL_NIF_TERM root,
+    eval_ctx_t *ctx,
     int64_t *rem
 ) {
     if (!spend_work(rem, pf->nodes + text_cost * pf->nodes)) return EV_LIMIT;
@@ -1829,7 +2163,7 @@ static inline int preflight_with_meta_c(
         }
     }
     if (pf->deep) {
-        return preflight_deep_c(env, g, node_idx, val, root, rem);
+        return preflight_deep_c(env, g, node_idx, val, root, ctx, rem);
     }
     return EV_PASS;
 }
@@ -2009,6 +2343,20 @@ static int run_normalizer_c(
             }
             case NORM_NFC: {
                 if (!is_nfc_trivial_fast(cur, cur_len)) {
+                    size_t fast_len = 0;
+                    if (cur_len <= RULES_MAX_TEXT &&
+                        try_nfc_latin_fast(cur, cur_len, stack_buf, &fast_len)) {
+                        if (fast_len != cur_len ||
+                            (cur != stack_buf && fast_len > 0 && memcmp(stack_buf, cur, fast_len) != 0)) {
+                            cur = stack_buf;
+                            cur_len = fast_len;
+                            changed = 1;
+                        } else {
+                            cur = stack_buf;
+                            cur_len = fast_len;
+                        }
+                        break;
+                    }
                     ERL_NIF_TERM key_term = 0;
                     ERL_NIF_TERM cached = 0;
                     int found = 0;
@@ -2181,13 +2529,167 @@ static inline int scalar_eq_term(ErlNifEnv *env, ERL_NIF_TERM val, const r_scala
     }
 }
 
-/* Lightweight runtime scalar view for unique_by hashing & equality */
+#define SCALAR_TERM 4
+
+/* Lightweight runtime scalar/JSON view for unique_by hashing & equality */
 typedef struct {
     uint8_t kind;
     int64_t ival;
     const uint8_t *ptr;
     size_t len;
+    ERL_NIF_TERM term;
 } rt_scalar_t;
+
+static inline uint64_t hash_bytes_fast(uint64_t h, const uint8_t *ptr, size_t len) {
+    h ^= (uint64_t)len;
+    h *= 0x100000001b3ULL;
+    size_t i = 0;
+    while (i + 8 <= len) {
+        uint64_t w;
+        memcpy(&w, ptr + i, 8);
+        h ^= w;
+        h *= 0x100000001b3ULL;
+        i += 8;
+    }
+    while (i < len) {
+        h ^= ptr[i++];
+        h *= 0x100000001b3ULL;
+    }
+    return h;
+}
+
+static uint64_t hash_json_term(ErlNifEnv *env, ERL_NIF_TERM term, int depth, int *ok) {
+    ErlNifBinary bin;
+    ErlNifSInt64 iv;
+    if (depth > 16) { *ok = 0; return 0; }
+    if (enif_inspect_binary(env, term, &bin)) {
+        return hash_bytes_fast(0xcbf29ce484222325ULL ^ SCALAR_BIN, bin.data, bin.size);
+    }
+    if (enif_get_int64(env, term, &iv)) {
+        return (0xcbf29ce484222325ULL ^ SCALAR_INT ^ (uint64_t)iv) * 0x100000001b3ULL;
+    }
+    if (enif_is_identical(term, ATOM_TRUE)) return 0x9e3779b97f4a7c15ULL;
+    if (enif_is_identical(term, ATOM_FALSE)) return 0x517cc1b727220a95ULL;
+    if (enif_is_identical(term, ATOM_NIL)) return 0x123456789abcdef0ULL;
+    if (enif_is_list(env, term)) {
+        uint64_t h = 0x243f6a8885a308d3ULL;
+        ERL_NIF_TERM head, tail = term;
+        while (enif_get_list_cell(env, tail, &head, &tail)) {
+            uint64_t ch = hash_json_term(env, head, depth + 1, ok);
+            if (!*ok) return 0;
+            h ^= ch;
+            h *= 0x100000001b3ULL;
+        }
+        if (!enif_is_empty_list(env, tail)) { *ok = 0; return 0; }
+        return h;
+    }
+    size_t msz = 0;
+    if (enif_get_map_size(env, term, &msz)) {
+        ErlNifMapIterator iter;
+        ERL_NIF_TERM k, v;
+        if (!enif_map_iterator_create(env, term, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) { *ok = 0; return 0; }
+        uint64_t h = 0x13198a2e03707344ULL ^ (uint64_t)msz;
+        while (enif_map_iterator_get_pair(env, &iter, &k, &v)) {
+            ErlNifBinary kb;
+            uint64_t kh;
+            if (enif_inspect_binary(env, k, &kb)) {
+                kh = hash_bytes_fast(0xcbf29ce484222325ULL, kb.data, kb.size);
+            } else if (enif_is_atom(env, k)) {
+                if (enif_is_identical(k, ATOM_STRUCT)) {
+                    enif_map_iterator_destroy(env, &iter);
+                    *ok = 0;
+                    return 0;
+                }
+                char abuf[256];
+                int alen = enif_get_atom(env, k, abuf, sizeof(abuf), ERL_NIF_UTF8);
+                if (alen <= 0) {
+                    enif_map_iterator_destroy(env, &iter);
+                    *ok = 0;
+                    return 0;
+                }
+                kh = hash_bytes_fast(0xcbf29ce484222325ULL, (const uint8_t *)abuf, (size_t)(alen - 1));
+            } else {
+                enif_map_iterator_destroy(env, &iter);
+                *ok = 0;
+                return 0;
+            }
+            uint64_t vh = hash_json_term(env, v, depth + 1, ok);
+            if (!*ok) {
+                enif_map_iterator_destroy(env, &iter);
+                return 0;
+            }
+            /* Order-independent combination of map entries */
+            h ^= (kh * 0x9e3779b97f4a7c15ULL) ^ (vh + 0x9e3779b97f4a7c15ULL + (kh << 6) + (kh >> 2));
+            enif_map_iterator_next(env, &iter);
+        }
+        enif_map_iterator_destroy(env, &iter);
+        return h;
+    }
+    *ok = 0;
+    return 0;
+}
+
+static int eq_json_term(ErlNifEnv *env, ERL_NIF_TERM a, ERL_NIF_TERM b, int depth) {
+    if (enif_is_identical(a, b)) return 1;
+    if (depth > 16) return 0;
+    ErlNifBinary ba, bb;
+    if (enif_inspect_binary(env, a, &ba)) {
+        return enif_inspect_binary(env, b, &bb) && ba.size == bb.size &&
+               (ba.size == 0 || memcmp(ba.data, bb.data, ba.size) == 0);
+    }
+    ErlNifSInt64 ia, ib;
+    if (enif_get_int64(env, a, &ia)) {
+        return enif_get_int64(env, b, &ib) && ia == ib;
+    }
+    if (enif_is_list(env, a)) {
+        if (!enif_is_list(env, b)) return 0;
+        ERL_NIF_TERM ha, ta = a, hb, tb = b;
+        while (enif_get_list_cell(env, ta, &ha, &ta)) {
+            if (!enif_get_list_cell(env, tb, &hb, &tb)) return 0;
+            if (!eq_json_term(env, ha, hb, depth + 1)) return 0;
+        }
+        return enif_is_empty_list(env, ta) && enif_is_empty_list(env, tb);
+    }
+    size_t sa = 0, sb = 0;
+    if (enif_get_map_size(env, a, &sa)) {
+        if (!enif_get_map_size(env, b, &sb) || sa != sb) return 0;
+        ErlNifMapIterator iter;
+        ERL_NIF_TERM k, va, vb;
+        if (!enif_map_iterator_create(env, a, &iter, ERL_NIF_MAP_ITERATOR_FIRST)) return 0;
+        int same = 1;
+        while (enif_map_iterator_get_pair(env, &iter, &k, &va)) {
+            if (!enif_get_map_value(env, b, k, &vb)) {
+                /* Try atom<->binary equivalent key */
+                ErlNifBinary kb;
+                int matched = 0;
+                if (enif_inspect_binary(env, k, &kb)) {
+                    ERL_NIF_TERM ak;
+                    if (enif_make_existing_atom_len(env, (const char *)kb.data, kb.size, &ak, ERL_NIF_UTF8) &&
+                        enif_get_map_value(env, b, ak, &vb)) {
+                        matched = 1;
+                    }
+                } else if (enif_is_atom(env, k)) {
+                    char abuf[256];
+                    int alen = enif_get_atom(env, k, abuf, sizeof(abuf), ERL_NIF_UTF8);
+                    if (alen > 0) {
+                        ERL_NIF_TERM bk;
+                        unsigned char *dst = enif_make_new_binary(env, (size_t)(alen - 1), &bk);
+                        if (alen > 1) memcpy(dst, abuf, (size_t)(alen - 1));
+                        if (enif_get_map_value(env, b, bk, &vb)) {
+                            matched = 1;
+                        }
+                    }
+                }
+                if (!matched) { same = 0; break; }
+            }
+            if (!eq_json_term(env, va, vb, depth + 1)) { same = 0; break; }
+            enif_map_iterator_next(env, &iter);
+        }
+        enif_map_iterator_destroy(env, &iter);
+        return same;
+    }
+    return 0;
+}
 
 static inline int extract_rt_scalar(ErlNifEnv *env, ERL_NIF_TERM val, rt_scalar_t *out) {
     ErlNifBinary bin;
@@ -2197,6 +2699,7 @@ static inline int extract_rt_scalar(ErlNifEnv *env, ERL_NIF_TERM val, rt_scalar_
         out->ptr = bin.data;
         out->len = bin.size;
         out->ival = 0;
+        out->term = val;
         return 1;
     }
     if (enif_get_int64(env, val, &iv)) {
@@ -2204,6 +2707,7 @@ static inline int extract_rt_scalar(ErlNifEnv *env, ERL_NIF_TERM val, rt_scalar_
         out->ival = (int64_t)iv;
         out->ptr = NULL;
         out->len = 0;
+        out->term = val;
         return 1;
     }
     if (enif_is_identical(val, ATOM_TRUE)) {
@@ -2211,6 +2715,7 @@ static inline int extract_rt_scalar(ErlNifEnv *env, ERL_NIF_TERM val, rt_scalar_
         out->ival = 1;
         out->ptr = NULL;
         out->len = 0;
+        out->term = val;
         return 1;
     }
     if (enif_is_identical(val, ATOM_FALSE)) {
@@ -2218,6 +2723,7 @@ static inline int extract_rt_scalar(ErlNifEnv *env, ERL_NIF_TERM val, rt_scalar_
         out->ival = 0;
         out->ptr = NULL;
         out->len = 0;
+        out->term = val;
         return 1;
     }
     if (enif_is_identical(val, ATOM_NIL)) {
@@ -2225,6 +2731,23 @@ static inline int extract_rt_scalar(ErlNifEnv *env, ERL_NIF_TERM val, rt_scalar_
         out->ival = 0;
         out->ptr = NULL;
         out->len = 0;
+        out->term = val;
+        return 1;
+    }
+    return 0;
+}
+
+static inline int extract_rt_unique_key(ErlNifEnv *env, ERL_NIF_TERM val, rt_scalar_t *out) {
+    if (extract_rt_scalar(env, val, out)) return 1;
+    if (enif_is_map(env, val) || enif_is_list(env, val)) {
+        int ok = 1;
+        uint64_t h = hash_json_term(env, val, 0, &ok);
+        if (!ok) return 0;
+        out->kind = SCALAR_TERM;
+        out->ival = (int64_t)h;
+        out->ptr = NULL;
+        out->len = 0;
+        out->term = val;
         return 1;
     }
     return 0;
@@ -2234,26 +2757,24 @@ static inline uint64_t hash_rt_scalar(uint64_t h, const rt_scalar_t *s) {
     h ^= (uint64_t)s->kind + 0x9e3779b97f4a7c15ULL;
     h *= 0x100000001b3ULL;
     if (s->kind == SCALAR_BIN) {
-        h ^= (uint64_t)s->len;
-        h *= 0x100000001b3ULL;
-        for (size_t i = 0; i < s->len; i++) {
-            h ^= s->ptr[i];
-            h *= 0x100000001b3ULL;
-        }
-    } else if (s->kind == SCALAR_INT || s->kind == SCALAR_BOOL) {
+        return hash_bytes_fast(h, s->ptr, s->len);
+    } else if (s->kind == SCALAR_INT || s->kind == SCALAR_BOOL || s->kind == SCALAR_TERM) {
         h ^= (uint64_t)s->ival;
         h *= 0x100000001b3ULL;
     }
     return h;
 }
 
-static inline int eq_rt_scalar(const rt_scalar_t *a, const rt_scalar_t *b) {
+static inline int eq_rt_scalar(ErlNifEnv *env, const rt_scalar_t *a, const rt_scalar_t *b) {
     if (a->kind != b->kind) return 0;
     if (a->kind == SCALAR_BIN) {
         return a->len == b->len && (a->len == 0 || memcmp(a->ptr, b->ptr, a->len) == 0);
     }
     if (a->kind == SCALAR_INT || a->kind == SCALAR_BOOL) {
         return a->ival == b->ival;
+    }
+    if (a->kind == SCALAR_TERM) {
+        return a->ival == b->ival && eq_json_term(env, a->term, b->term, 0);
     }
     return 1;
 }
@@ -2262,6 +2783,8 @@ static int eval_unique_by_c(
     ErlNifEnv *env,
     const r_node_t *n,
     ERL_NIF_TERM list_val,
+    const top_entry_t *top,
+    uint32_t top_count,
     int64_t *rem,
     uint8_t *out_code
 ) {
@@ -2271,18 +2794,28 @@ static int eval_unique_by_c(
     }
     if (n->u.unique_by.cost < 0) return EV_LIMIT;
 
-    /* Pass 1: verify all items are non-struct maps and count items */
+    /* Pass 1: reuse top_entry_t check when available, else verify all items are non-struct maps */
     ERL_NIF_TERM h, t = list_val;
     uint32_t item_count = 0;
-    while (enif_get_list_cell(env, t, &h, &t)) {
-        ERL_NIF_TERM st;
-        if (!enif_is_map(env, h) || enif_get_map_value(env, h, ATOM_STRUCT, &st)) {
-            *out_code = CODE_INVALID_COLLECTION_ITEM;
-            return EV_FAIL;
+    int verified_plain = 0;
+    for (uint32_t j = 0; j < top_count; j++) {
+        if (enif_is_identical(list_val, top[j].val) && top[j].all_plain_maps) {
+            item_count = top[j].list_len;
+            verified_plain = 1;
+            break;
         }
-        item_count++;
     }
-    if (!enif_is_empty_list(env, t)) return EV_FALLBACK;
+    if (!verified_plain) {
+        while (enif_get_list_cell(env, t, &h, &t)) {
+            ERL_NIF_TERM st;
+            if (!enif_is_map(env, h) || enif_get_map_value(env, h, ATOM_STRUCT, &st)) {
+                *out_code = CODE_INVALID_COLLECTION_ITEM;
+                return EV_FAIL;
+            }
+            item_count++;
+        }
+        if (!enif_is_empty_list(env, t)) return EV_FALLBACK;
+    }
 
     if (!spend_work(rem, n->u.unique_by.cost)) return EV_LIMIT;
     if (item_count == 0) return EV_PASS;
@@ -2340,11 +2873,13 @@ static int eval_unique_by_c(
                 rc_final = EV_FAIL;
                 goto done;
             }
-            if (!extract_rt_scalar(env, fv, &row[p])) {
+            if (!extract_rt_unique_key(env, fv, &row[p])) {
                 rc_final = EV_FALLBACK;
                 goto done;
             }
-            hash = hash_rt_scalar(hash, &row[p]);
+            if (!dup_found) {
+                hash = hash_rt_scalar(hash, &row[p]);
+            }
         }
         if (!dup_found) {
             uint32_t slot = (uint32_t)hash & mask;
@@ -2357,7 +2892,7 @@ static int eval_unique_by_c(
                 const rt_scalar_t *other = &keys[(size_t)(entry - 1) * pcnt];
                 int same = 1;
                 for (uint32_t p = 0; p < pcnt; p++) {
-                    if (!eq_rt_scalar(&row[p], &other[p])) {
+                    if (!eq_rt_scalar(env, &row[p], &other[p])) {
                         same = 0;
                         break;
                     }
@@ -2423,6 +2958,7 @@ static int eval_node_c(
     uint32_t idx,
     ERL_NIF_TERM val,
     ERL_NIF_TERM root,
+    const eval_ctx_t *ctx,
     int64_t *rem,
     uint8_t *out_code
 ) {
@@ -2451,7 +2987,7 @@ static int eval_node_c(
             for (uint32_t i = 0; i < n->u.combo.count; i++) {
                 if (!spend_work(rem, 1)) return EV_LIMIT;
                 uint8_t c = 0;
-                int rc = eval_node_c(env, g, n->u.combo.kids[i], val, root, rem, &c);
+                int rc = eval_node_c(env, g, n->u.combo.kids[i], val, root, ctx, rem, &c);
                 if (rc == EV_LIMIT || rc == EV_FALLBACK) return rc;
                 if (rc == EV_ERROR && !has_err) { has_err = 1; err_code = c; }
                 else if (rc == EV_FAIL && !has_fail) { has_fail = 1; fail_code = c; }
@@ -2466,7 +3002,7 @@ static int eval_node_c(
             for (uint32_t i = 0; i < n->u.combo.count; i++) {
                 if (!spend_work(rem, 1)) return EV_LIMIT;
                 uint8_t c = 0;
-                int rc = eval_node_c(env, g, n->u.combo.kids[i], val, root, rem, &c);
+                int rc = eval_node_c(env, g, n->u.combo.kids[i], val, root, ctx, rem, &c);
                 if (rc == EV_LIMIT || rc == EV_FALLBACK) return rc;
                 if (rc == EV_PASS) any_passed = 1;
                 else if (rc == EV_ERROR && !has_err) { has_err = 1; err_code = c; }
@@ -2479,7 +3015,7 @@ static int eval_node_c(
         case OP_NOT: {
             if (!spend_work(rem, 1)) return EV_LIMIT;
             uint8_t c = 0;
-            int rc = eval_node_c(env, g, n->u.not_op.kid_idx, val, root, rem, &c);
+            int rc = eval_node_c(env, g, n->u.not_op.kid_idx, val, root, ctx, rem, &c);
             if (rc == EV_LIMIT || rc == EV_FALLBACK) return rc;
             if (rc == EV_ERROR) { *out_code = c; return EV_ERROR; }
             if (rc == EV_PASS) { *out_code = CODE_NEGATED_RULE_MATCHED; return EV_FAIL; }
@@ -2490,7 +3026,7 @@ static int eval_node_c(
             int rc = fetch_path_c(env, root, &n->u.path_test.path, rem, &rel);
             if (rc != EV_PASS) return rc;
             if (!spend_work(rem, 1)) return EV_LIMIT;
-            return eval_node_c(env, g, n->u.path_test.nested_idx, rel, root, rem, out_code);
+            return eval_node_c(env, g, n->u.path_test.nested_idx, rel, root, ctx, rem, out_code);
         }
         default:
             break;
@@ -2761,33 +3297,47 @@ static int eval_node_c(
                 return EV_FAIL;
             }
             dec128_t total;
-            total.coef = 0;
-            total.scale = 0;
-            total.is_small_int = 1;
-            total.cost = 1;
-
-            ERL_NIF_TERM h, t = val;
-            while (enif_get_list_cell(env, t, &h, &t)) {
-                ERL_NIF_TERM fv;
-                int rc = fetch_path_c(env, h, &n->u.coll_sum.path, rem, &fv);
-                if (rc != EV_PASS) return rc;
-                if (fv == MISSING_TERM) {
-                    *out_code = CODE_MISSING_SUM_FIELD;
-                    return EV_FAIL;
+            int hit_cache = 0;
+            if (ctx != NULL) {
+                for (uint32_t ci = 0; ci < ctx->sum_cache_count; ci++) {
+                    if (ctx->sum_cache[ci].node_idx == idx &&
+                        enif_is_identical(ctx->sum_cache[ci].val, val)) {
+                        if (!spend_work(rem, ctx->sum_cache[ci].eval_cost)) return EV_LIMIT;
+                        total = ctx->sum_cache[ci].total;
+                        hit_cache = 1;
+                        break;
+                    }
                 }
-                dec128_t item_d;
-                rc = decode_term_dec128(env, fv, rem, &item_d);
-                if (rc == EV_LIMIT || rc == EV_FALLBACK) return rc;
-                if (rc != EV_PASS) {
-                    *out_code = CODE_INVALID_SUM_VALUE;
-                    return EV_FAIL;
-                }
-                dec128_t next_total;
-                rc = add_dec128(&total, &item_d, rem, &next_total);
-                if (rc != EV_PASS) return rc;
-                total = next_total;
             }
-            if (!enif_is_empty_list(env, t)) return EV_FALLBACK;
+            if (!hit_cache) {
+                total.coef = 0;
+                total.scale = 0;
+                total.is_small_int = 1;
+                total.cost = 1;
+
+                ERL_NIF_TERM h, t = val;
+                while (enif_get_list_cell(env, t, &h, &t)) {
+                    ERL_NIF_TERM fv;
+                    int rc = fetch_path_c(env, h, &n->u.coll_sum.path, rem, &fv);
+                    if (rc != EV_PASS) return rc;
+                    if (fv == MISSING_TERM) {
+                        *out_code = CODE_MISSING_SUM_FIELD;
+                        return EV_FAIL;
+                    }
+                    dec128_t item_d;
+                    rc = decode_term_dec128(env, fv, rem, &item_d);
+                    if (rc == EV_LIMIT || rc == EV_FALLBACK) return rc;
+                    if (rc != EV_PASS) {
+                        *out_code = CODE_INVALID_SUM_VALUE;
+                        return EV_FAIL;
+                    }
+                    dec128_t next_total;
+                    rc = add_dec128(&total, &item_d, rem, &next_total);
+                    if (rc != EV_PASS) return rc;
+                    total = next_total;
+                }
+                if (!enif_is_empty_list(env, t)) return EV_FALLBACK;
+            }
 
             int ok = 1;
             if (n->u.coll_sum.has_exact) {
@@ -2814,7 +3364,7 @@ static int eval_node_c(
             return EV_FAIL;
         }
         case OP_COLL_UNIQUE_BY:
-            return eval_unique_by_c(env, n, val, rem, out_code);
+            return eval_unique_by_c(env, n, val, ctx ? ctx->top : NULL, ctx ? ctx->top_count : 0, rem, out_code);
         case OP_COMPARE_PATH: {
             ERL_NIF_TERM rel;
             int rc = fetch_path_c(env, root, &n->u.cmp_path.path, rem, &rel);
@@ -2834,7 +3384,7 @@ static int eval_node_c(
                 int pb = extract_rt_scalar(env, rel, &sb);
                 int same = 0;
                 if (pa && pb) {
-                    same = eq_rt_scalar(&sa, &sb);
+                    same = eq_rt_scalar(env, &sa, &sb);
                 } else if (!pa && !pb) {
                     return EV_FALLBACK;
                 } else {
@@ -2947,6 +3497,11 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
         memset(cache, 0, g->unique_path_count * sizeof(path_cache_entry_t));
     }
 
+    eval_ctx_t ctx;
+    ctx.top = top_entries;
+    ctx.top_count = top_count;
+    ctx.sum_cache_count = 0;
+
     for (uint32_t i = 0; i < g->binding_count; i++) {
         const r_binding_t *cb = &g->bindings[i];
         path_cache_entry_t *ce = &cache[cb->path_group_id];
@@ -2982,11 +3537,11 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
             }
         }
 
-        rc = preflight_with_meta_c(env, g, cb->test_idx, &cb->test_pf, ce->val, ce->text_cost, values, &rem);
+        rc = preflight_with_meta_c(env, g, cb->test_idx, &cb->test_pf, ce->val, ce->text_cost, values, &ctx, &rem);
         if (rc != EV_PASS) goto cleanup_err;
 
         if (cb->cond_idx >= 0) {
-            rc = preflight_with_meta_c(env, g, (uint32_t)cb->cond_idx, &cb->cond_pf, ce->val, ce->text_cost, values, &rem);
+            rc = preflight_with_meta_c(env, g, (uint32_t)cb->cond_idx, &cb->cond_pf, ce->val, ce->text_cost, values, &ctx, &rem);
             if (rc != EV_PASS) goto cleanup_err;
         }
     }
@@ -3024,10 +3579,20 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
                 continue;
             }
             ERL_NIF_TERM orig_v;
-            rc = fetch_path_c(env, cur_values, &loc->path, &rem, &orig_v);
-            if (rc != EV_PASS) {
-                if (nres != stack_nres) enif_free(nres);
-                goto cleanup_err;
+            if ((!values_mutated || !g->any_norm_overlaps_nested) &&
+                loc->path_group_id >= 0 && cache[loc->path_group_id].fetched) {
+                orig_v = cache[loc->path_group_id].val;
+                if (!spend_work(&rem, cache[loc->path_group_id].fetch_cost)) {
+                    rc = EV_LIMIT;
+                    if (nres != stack_nres) enif_free(nres);
+                    goto cleanup_err;
+                }
+            } else {
+                rc = fetch_path_c(env, cur_values, &loc->path, &rem, &orig_v);
+                if (rc != EV_PASS) {
+                    if (nres != stack_nres) enif_free(nres);
+                    goto cleanup_err;
+                }
             }
             if (orig_v == MISSING_TERM || enif_is_identical(orig_v, ATOM_NIL)) {
                 continue;
@@ -3051,6 +3616,9 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
                     }
                     cur_values = updated;
                     values_mutated = 1;
+                    if (loc->path_group_id >= 0) {
+                        cache[loc->path_group_id].val = norm_v;
+                    }
                 } else {
                     size_t msz = 0;
                     if (enif_is_map(env, cur_values)) {
@@ -3119,7 +3687,7 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
         }
 
         ERL_NIF_TERM val;
-        if (!values_mutated) {
+        if (!values_mutated || !g->any_norm_overlaps_nested) {
             path_cache_entry_t *ce = &cache[cb->path_group_id];
             val = ce->val;
             if (g->binding_count > 1 && !spend_work(&rem, ce->fetch_cost)) {
@@ -3137,7 +3705,7 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
                 goto cleanup_eval_err;
             }
             uint8_t ccode = 0;
-            int crc = eval_node_c(env, g, (uint32_t)cb->cond_idx, val, cur_values, &rem, &ccode);
+            int crc = eval_node_c(env, g, (uint32_t)cb->cond_idx, val, cur_values, &ctx, &rem, &ccode);
             if (crc == EV_LIMIT || crc == EV_FALLBACK) {
                 rc = crc;
                 goto cleanup_eval_err;
@@ -3163,7 +3731,7 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
             goto cleanup_eval_err;
         }
         uint8_t tcode = 0;
-        int trc = eval_node_c(env, g, cb->test_idx, val, cur_values, &rem, &tcode);
+        int trc = eval_node_c(env, g, cb->test_idx, val, cur_values, &ctx, &rem, &tcode);
         if (trc == EV_LIMIT || trc == EV_FALLBACK) {
             rc = trc;
             goto cleanup_eval_err;
@@ -3188,6 +3756,21 @@ static ERL_NIF_TERM eval_rules_group_impl(ErlNifEnv *env, int argc, const ERL_NI
     ERL_NIF_TERM ret;
     if (all_passed) {
         ret = enif_make_tuple3(env, R_ATOM_ALL_PASSED, cur_values, enif_make_int64(env, spent));
+    } else if (g->binding_count == 1 && !has_obl && has_outcomes && all_na) {
+        ret = enif_make_tuple3(env, R_ATOM_SINGLE_NA, cur_values, enif_make_int64(env, spent));
+    } else if (g->binding_count == 1 && !has_obl && !has_err && has_outcomes &&
+               (enif_is_tuple(env, statuses[0]))) {
+        const ERL_NIF_TERM *st_tup;
+        int st_ar = 0;
+        if (enif_get_tuple(env, statuses[0], &st_ar, &st_tup) && st_ar == 2 &&
+            enif_is_identical(st_tup[0], R_ATOM_F)) {
+            ERL_NIF_TERM disp = has_fail ? R_ATOM_FAILED : R_ATOM_PASSED;
+            ret = enif_make_tuple5(env, R_ATOM_SINGLE_FAIL, disp, cur_values, st_tup[1], enif_make_int64(env, spent));
+        } else {
+            ERL_NIF_TERM disp = has_fail ? R_ATOM_FAILED : R_ATOM_PASSED;
+            ERL_NIF_TERM st_list = enif_make_list_from_array(env, statuses, g->binding_count);
+            ret = enif_make_tuple5(env, R_ATOM_OUTCOMES, disp, cur_values, st_list, enif_make_int64(env, spent));
+        }
     } else {
         ERL_NIF_TERM disp;
         if (has_err) disp = R_ATOM_ERROR;

@@ -370,14 +370,8 @@ defmodule Selecto.SQL.Params do
         end
 
       list when is_list(list) ->
-        {inner_io, inner_params, inner_idx, seen} =
-          traverse(list, {[], [], idx, seen}, placeholder_fun)
-
-        traverse(
-          t,
-          {[Enum.reverse(inner_io) | acc_io], inner_params ++ acc_params, inner_idx, seen},
-          placeholder_fun
-        )
+        state = traverse(list, {acc_io, acc_params, idx, seen}, placeholder_fun)
+        traverse(t, state, placeholder_fun)
 
       bin when is_binary(bin) ->
         traverse(t, {[bin | acc_io], acc_params, idx, seen}, placeholder_fun)
@@ -422,6 +416,8 @@ defmodule Selecto.SQL.Params do
   defp mark_shared(other, _key, index), do: {other, index}
 
   @doc false
+  def params?([]), do: false
+  def params?([head | tail]) when is_binary(head), do: params?(tail)
   def params?([head | tail]), do: params?(head) or params?(tail)
   def params?({:param, _value}), do: true
   def params?({:shared_param, _key, _value}), do: true

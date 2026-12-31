@@ -337,7 +337,7 @@ defmodule Selecto.Builder.Sql.Helpers do
   def check_string(str) when is_atom(str), do: check_string(Atom.to_string(str))
 
   def check_string(string) when is_binary(string) do
-    if string |> String.match?(~r/[^a-zA-Z0-9_]/) do
+    unless word_chars?(string) do
       raise RuntimeError, message: "Invalid String #{string}"
     end
 
@@ -364,6 +364,13 @@ defmodule Selecto.Builder.Sql.Helpers do
     val = String.replace(val, ~r/'/, "''")
     ~s"'#{val}'"
   end
+
+  defp word_chars?(<<char, rest::binary>>)
+       when char in ?a..?z or char in ?A..?Z or char in ?0..?9 or char == ?_,
+       do: word_chars?(rest)
+
+  defp word_chars?(<<>>), do: true
+  defp word_chars?(_), do: false
 
   def double_wrap(nil), do: ""
   def double_wrap(str) when is_integer(str), do: double_wrap(to_string(str))
@@ -414,6 +421,36 @@ defmodule Selecto.Builder.Sql.Helpers do
 
   def quote_identifier(selecto, str) when is_atom(str) do
     quote_identifier(selecto, Atom.to_string(str))
+  end
+
+  def quote_identifier(
+        %{adapter: adapter, config: %{precomputed_adapter: adapter, adapter_bare_names?: true}},
+        str
+      )
+      when is_binary(str) do
+    cond do
+      Selecto.SqlName.bare?(str) ->
+        str
+
+      not identifier_chars?(str) ->
+        raise RuntimeError, message: "Invalid Table/Column/Alias Name #{str}"
+
+      true ->
+        adapter.quote_identifier(str)
+    end
+  end
+
+  def quote_identifier(
+        %{adapter: adapter, config: %{precomputed_adapter: adapter, adapter_bare_names?: false}} =
+          selecto,
+        str
+      )
+      when is_binary(str) do
+    if not identifier_chars?(str) do
+      raise RuntimeError, message: "Invalid Table/Column/Alias Name #{str}"
+    end
+
+    quote_when_needed(selecto, adapter, str)
   end
 
   def quote_identifier(selecto, str) when is_binary(str) do

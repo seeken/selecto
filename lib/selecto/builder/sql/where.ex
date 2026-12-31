@@ -1089,6 +1089,22 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp build_regular_in(selecto, field, list) do
     {conf, sel, joins, param} = prep_regular_field(selecto, field)
+
+    case {conf, ExactCompare.in_scope?()} do
+      {%{type: type, presentation_type: nil}, false}
+      when type in [:id, :integer] ->
+        if all_integers?(list) and AdapterSQL.array_any_comparison?(selecto) do
+          {joins, TypedOperator.any_array(sel, {:param, list}, false), param}
+        else
+          build_regular_in_general(selecto, conf, field, sel, joins, param, list, false)
+        end
+
+      {_, in_scope?} ->
+        build_regular_in_general(selecto, conf, field, sel, joins, param, list, in_scope?)
+    end
+  end
+
+  defp build_regular_in_general(selecto, conf, field, sel, joins, param, list, in_scope?) do
     typed_values = Enum.map(list, fn i -> to_field_value(selecto, conf, i) end)
 
     in_clause =
@@ -1096,7 +1112,7 @@ defmodule Selecto.Builder.Sql.Where do
         times = times(selecto, conf, sel, "IN", typed_values) ->
           times
 
-        ExactCompare.in_scope?() ->
+        in_scope? ->
           identity_list(selecto, conf, field, sel, typed_values, false) ||
             build_list_clause(selecto, sel, typed_values, false, exact?(selecto, conf, field))
 
@@ -1106,6 +1122,10 @@ defmodule Selecto.Builder.Sql.Where do
 
     {joins, in_clause, param}
   end
+
+  defp all_integers?([]), do: true
+  defp all_integers?([h | t]) when is_integer(h), do: all_integers?(t)
+  defp all_integers?(_), do: false
 
   defp build_regular_comparison(selecto, field, comp, value) do
     {conf, sel, joins, param} = prep_regular_field(selecto, field)
@@ -1138,16 +1158,42 @@ defmodule Selecto.Builder.Sql.Where do
 
     with true <- map_size(dynamic_columns) == 0,
          %{} = conf <- fast_config_column(selecto, field),
-         nil <- Map.get(conf, :select),
-         :selecto_root <- conf.requires_join do
-      sel = [build_selector_string(selecto, :selecto_root, conf.field)]
-      {conf, sel, [:selecto_root], []}
+         nil <- Map.get(conf, :select) do
+      req_join = conf.requires_join
+
+      case conf do
+        %{quoted_selector: quoted_selector}
+        when is_binary(quoted_selector) ->
+          if selecto.adapter == Map.get(selecto.config, :precomputed_adapter) do
+            {conf, [quoted_selector], List.wrap(req_join), []}
+          else
+            prep_regular_field_fallback(selecto, conf, req_join, field)
+          end
+
+        _ when req_join == :selecto_root ->
+          sel = [build_selector_string(selecto, :selecto_root, conf.field)]
+          {conf, sel, [:selecto_root], []}
+
+        _ ->
+          prep_regular_field_fallback(selecto, conf, req_join, field)
+      end
     else
       _ ->
         conf = field_conf(selecto, field)
         {sel, join, param} = prep_selector(selecto, field)
         {conf, sel, List.wrap(conf.requires_join) ++ List.wrap(join), param}
     end
+  end
+
+  defp prep_regular_field_fallback(selecto, conf, :selecto_root, _field) do
+    sel = [build_selector_string(selecto, :selecto_root, conf.field)]
+    {conf, sel, [:selecto_root], []}
+  end
+
+  defp prep_regular_field_fallback(selecto, _conf, _req_join, field) do
+    conf = field_conf(selecto, field)
+    {sel, join, param} = prep_selector(selecto, field)
+    {conf, sel, List.wrap(conf.requires_join) ++ List.wrap(join), param}
   end
 
   defp get_root_alias(selecto) do
@@ -1430,15 +1476,28 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp column_value(_selecto, %{type: type} = conf, value)
        when type in [:id, :integer] and is_integer(value) and
-              not is_map_key(conf, :presentation_type) and
-              not is_map_key(conf, "presentation_type") do
+              (not is_map_key(conf, :presentation_type) or
+                 :erlang.map_get(:presentation_type, conf) == nil) and
+              (not is_map_key(conf, "presentation_type") or
+                 :erlang.map_get("presentation_type", conf) == nil) do
+    value
+  end
+
+  defp column_value(_selecto, %{type: type} = conf, value)
+       when type in [:decimal, :float] and (is_integer(value) or is_float(value)) and
+              (not is_map_key(conf, :presentation_type) or
+                 :erlang.map_get(:presentation_type, conf) == nil) and
+              (not is_map_key(conf, "presentation_type") or
+                 :erlang.map_get("presentation_type", conf) == nil) do
     value
   end
 
   defp column_value(selecto, %{type: type} = conf, value)
        when type in [:string, :text] and is_binary(value) and
-              not is_map_key(conf, :presentation_type) and
-              not is_map_key(conf, "presentation_type") do
+              (not is_map_key(conf, :presentation_type) or
+                 :erlang.map_get(:presentation_type, conf) == nil) and
+              (not is_map_key(conf, "presentation_type") or
+                 :erlang.map_get("presentation_type", conf) == nil) do
     raw_literal!(selecto, conf, value)
 
     if String.valid?(value) and :binary.match(value, <<0>>) == :nomatch,
@@ -1448,8 +1507,10 @@ defmodule Selecto.Builder.Sql.Where do
 
   defp column_value(_selecto, %{type: :boolean} = conf, value)
        when is_boolean(value) and
-              not is_map_key(conf, :presentation_type) and
-              not is_map_key(conf, "presentation_type") do
+              (not is_map_key(conf, :presentation_type) or
+                 :erlang.map_get(:presentation_type, conf) == nil) and
+              (not is_map_key(conf, "presentation_type") or
+                 :erlang.map_get("presentation_type", conf) == nil) do
     value
   end
 
@@ -1557,15 +1618,17 @@ defmodule Selecto.Builder.Sql.Where do
 
   # A time beside an epoch column binds a number, which is checked then.
   defp raw_literal!(selecto, conf, value) when is_binary(value) and is_map(conf) do
-    time? = Instant.epoch?(conf) and Selecto.Temporal.time(value) != :error
+    if ExactCompare.in_scope?() and not computed?(conf) and Map.get(conf, :field) do
+      time? = Instant.epoch?(conf) and Selecto.Temporal.time(value) != :error
 
-    if ExactCompare.in_scope?() and not computed?(conf) and not time? and Map.get(conf, :field) do
-      ExactCompare.exact_literals!(
-        selecto,
-        ExactCompare.field_relation(selecto, conf),
-        to_string(Map.get(conf, :field)),
-        [value]
-      )
+      if not time? do
+        ExactCompare.exact_literals!(
+          selecto,
+          ExactCompare.field_relation(selecto, conf),
+          to_string(Map.get(conf, :field)),
+          [value]
+        )
+      end
     end
 
     :ok

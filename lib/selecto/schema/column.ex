@@ -257,9 +257,29 @@ defmodule Selecto.Schema.Column do
   def humanize(atom) when is_atom(atom),
     do: humanize(Atom.to_string(atom))
 
+  def humanize(<<first, rest::binary>> = bin) when first in ?a..?z do
+    case ascii_humanize_rest(rest, <<first - 32>>) do
+      {:ok, result} -> result
+      :fallback -> bin |> String.replace("_", " ") |> String.capitalize()
+    end
+  end
+
   def humanize(bin) when is_binary(bin) do
     bin |> String.replace("_", " ") |> String.capitalize()
   end
+
+  defp ascii_humanize_rest(<<>>, acc), do: {:ok, acc}
+
+  defp ascii_humanize_rest(<<?_, rest::binary>>, acc),
+    do: ascii_humanize_rest(rest, <<acc::binary, ?\s>>)
+
+  defp ascii_humanize_rest(<<c, rest::binary>>, acc) when c in ?A..?Z,
+    do: ascii_humanize_rest(rest, <<acc::binary, c + 32>>)
+
+  defp ascii_humanize_rest(<<c, rest::binary>>, acc) when c < 128,
+    do: ascii_humanize_rest(rest, <<acc::binary, c>>)
+
+  defp ascii_humanize_rest(_, _acc), do: :fallback
 
   defp get_join_info(domain, join) do
     joins = Map.get(domain, :joins, %{})

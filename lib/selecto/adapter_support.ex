@@ -1,14 +1,6 @@
 defmodule Selecto.AdapterSupport do
   @moduledoc false
 
-  @feature_aliases %{
-    text_search_boolean: [:text_search_boolean, :text_search_boolean_mode],
-    text_search_query_expansion: [
-      :text_search_query_expansion,
-      :text_search_query_expansion_mode
-    ]
-  }
-
   def default_adapter do
     Application.get_env(:selecto, :default_adapter)
   end
@@ -29,9 +21,10 @@ defmodule Selecto.AdapterSupport do
 
   def supports_feature?(adapter, feature) when is_atom(adapter) and is_atom(feature) do
     if callback_available?(adapter, :supports?, 1) do
-      feature
-      |> feature_aliases()
-      |> Enum.any?(&adapter.supports?/1)
+      case feature_aliases(feature) do
+        [single] -> adapter.supports?(single)
+        aliases -> Enum.any?(aliases, &adapter.supports?/1)
+      end
     else
       false
     end
@@ -84,18 +77,19 @@ defmodule Selecto.AdapterSupport do
     end
   end
 
-  def canonical_feature_name(feature) when is_atom(feature) do
-    Enum.find_value(@feature_aliases, feature, fn {canonical, aliases} ->
-      if feature in aliases, do: canonical, else: nil
-    end)
-  end
-
+  def canonical_feature_name(:text_search_boolean_mode), do: :text_search_boolean
+  def canonical_feature_name(:text_search_query_expansion_mode), do: :text_search_query_expansion
   def canonical_feature_name(feature), do: feature
 
-  defp feature_aliases(feature) when is_atom(feature) do
-    canonical = canonical_feature_name(feature)
-    Map.get(@feature_aliases, canonical, [canonical])
-  end
+  defp feature_aliases(feature)
+       when feature in [:text_search_boolean, :text_search_boolean_mode],
+       do: [:text_search_boolean, :text_search_boolean_mode]
+
+  defp feature_aliases(feature)
+       when feature in [:text_search_query_expansion, :text_search_query_expansion_mode],
+       do: [:text_search_query_expansion, :text_search_query_expansion_mode]
+
+  defp feature_aliases(feature) when is_atom(feature), do: [feature]
 
   defp normalize_standard_result(%{rows: rows, columns: columns}) do
     {:ok, %{rows: rows || [], columns: Enum.map(columns || [], &to_string/1)}}
@@ -107,7 +101,9 @@ defmodule Selecto.AdapterSupport do
 
   def callback_available?(adapter, function, arity)
       when is_atom(adapter) and is_atom(function) and is_integer(arity) do
-    Code.ensure_loaded?(adapter) and function_exported?(adapter, function, arity)
+    function_exported?(adapter, function, arity) or
+      (not :erlang.module_loaded(adapter) and Code.ensure_loaded?(adapter) and
+         function_exported?(adapter, function, arity))
   end
 
   def callback_available?(_adapter, _function, _arity), do: false
