@@ -220,7 +220,7 @@ defmodule Selecto.Builder.Sql.Helpers do
   # A relation a root or a join names: a CTE or VALUES list visible to the
   # query is written as its definition is (list_identifier/2), a raw CTE's
   # name as its text defines it (raw_identifier/2, or as the text quotes it);
-  # anything else as quote_identifier/2 writes it.
+  # anything else is a table, and quote_identifier/2 writes each part of its name.
   def relation_identifier(selecto, name) do
     name = if is_binary(name), do: name, else: to_string(name)
     adapter = Map.get(selecto, :adapter)
@@ -228,8 +228,16 @@ defmodule Selecto.Builder.Sql.Helpers do
     case list_kind(selecto, name) do
       :list -> list_identifier(adapter, name)
       :raw -> raw_identifier(adapter, name)
-      _other -> quote_identifier(selecto, name)
+      _other -> table_identifier(selecto, name)
     end
+  end
+
+  defp table_identifier(selecto, name) do
+    if not Selecto.SqlName.relation?(name) do
+      raise RuntimeError, message: "Invalid Table/Column/Alias Name #{name}"
+    end
+
+    Selecto.SqlName.parts(name, &quote_identifier(selecto, &1))
   end
 
   @doc false

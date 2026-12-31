@@ -301,6 +301,33 @@ defmodule SelectoUpdato.AdversarialWriteHardeningTest do
       assert guard.tenant_field == "tenant_id" and guard.tenant_value == 7
     end
 
+    test "a write names the schema of its table once" do
+      command = fn source ->
+        tasks_domain()
+        |> Map.update!(:source, &Map.merge(&1, source))
+        |> SelectoUpdato.new(tenant: %{tenant_id: 7})
+        |> SelectoUpdato.filter({:id, 1})
+        |> SelectoUpdato.update(%{title: "t"})
+        |> PortableCommand.compile()
+      end
+
+      for source <- [
+            %{source_table: "main.tasks"},
+            %{source_table: "tasks", source_schema: "main"}
+          ] do
+        assert {:ok, %Command{relation: "main.tasks"}, _} = command.(source)
+      end
+
+      for source <- [
+            %{source_table: "main.tasks", source_schema: "main"},
+            %{source_table: "main.tasks", source_schema: "other"},
+            %{source_table: "main..tasks"},
+            %{source_table: "a.b.c.tasks"}
+          ] do
+        assert {:error, %{type: :invalid_domain}} = command.(source)
+      end
+    end
+
     test "a reference takes the tenant of its table with and without a database schema" do
       reference = [:writes, :constraints, :foreign_keys, :project_id, :references, :relation]
 

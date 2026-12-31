@@ -6,10 +6,12 @@ defmodule SelectoTest.OrdinaryEngineCases do
   """
 
   # The tests of an adapter that writes load this file and give the `adapter`, which has to
-  # open a database in memory.
+  # open a database in memory. With `in_schema: "main"` the domain names each table with that
+  # schema, and everything else has to be the same.
   defmacro __using__(opts) do
     quote location: :keep do
       @adapter unquote(opts[:adapter])
+      @in_schema unquote(opts[:in_schema])
 
       @setup [
         "CREATE TABLE orders (id INTEGER PRIMARY KEY, tenant_id INT, site_id INT, name TEXT, status TEXT, note TEXT, amount INT, customer_id INT)",
@@ -754,9 +756,21 @@ defmodule SelectoTest.OrdinaryEngineCases do
             {path, value}, document -> put_in(document, path, value)
           end)
 
-        {:ok, domain} = document |> Jason.encode!() |> Selecto.Domain.load_json()
+        {:ok, domain} = document |> in_schema() |> Jason.encode!() |> Selecto.Domain.load_json()
         domain
       end
+
+      defp in_schema(%{} = part) do
+        Map.new(part, fn
+          {"source_table", table} when @in_schema != nil ->
+            {"source_table", "#{@in_schema}.#{table}"}
+
+          {key, value} ->
+            {key, in_schema(value)}
+        end)
+      end
+
+      defp in_schema(part), do: part
 
       defp engine(domain, connection, opts),
         do:

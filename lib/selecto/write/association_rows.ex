@@ -312,7 +312,7 @@ defmodule Selecto.Write.AssociationRows do
     ]
 
   defp relation(selecto, name),
-    do: name |> String.split(".") |> Enum.map_join(".", &SqlName.name(selecto.adapter, &1))
+    do: SqlName.relation(selecto.adapter, name)
 
   defp table(relation), do: relation |> String.split(".") |> List.last()
 end

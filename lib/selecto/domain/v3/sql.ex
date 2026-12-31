@@ -28,6 +28,10 @@ defmodule Selecto.Domain.V3.SQL do
     end
   end
 
+  @doc "Quotes the name of a table, each part of `schema.table` by itself."
+  @spec quote_table(module(), String.t()) :: String.t()
+  def quote_table(adapter, name), do: Selecto.SqlName.parts(name, &quote_ident(adapter, &1))
+
   @doc "Builds a qualified `\"alias\".\"column\"` SQL reference."
   @spec qualified(module(), String.t(), String.t()) :: String.t()
   def qualified(adapter, alias_name, col) do
@@ -55,7 +59,7 @@ defmodule Selecto.Domain.V3.SQL do
   @spec placeholder(module(), pos_integer()) :: String.t()
   def placeholder(adapter, index) do
     if function_exported?(adapter, :placeholder, 1) do
-      adapter.placeholder(index)
+      index |> adapter.placeholder() |> IO.iodata_to_binary()
     else
       "?"
     end
@@ -536,7 +540,7 @@ defmodule Selecto.Domain.V3.SQL do
     next_al = "__lx#{seq}"
 
     rel_sql =
-      quote_ident(adapter, Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl))
+      quote_table(adapter, Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl))
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 
@@ -696,7 +700,7 @@ defmodule Selecto.Domain.V3.SQL do
             next_al = "__ls#{s}"
 
             rel_sql =
-              quote_ident(
+              quote_table(
                 adapter,
                 Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl)
               )

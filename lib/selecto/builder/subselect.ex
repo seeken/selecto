@@ -7,7 +7,7 @@ defmodule Selecto.Builder.Subselect do
   or other aggregate formats.
   """
 
-  import Selecto.Builder.Sql.Helpers, only: [quote_identifier: 2]
+  import Selecto.Builder.Sql.Helpers, only: [quote_identifier: 2, relation_identifier: 2]
   # alias Selecto.SQL.Params
   alias Selecto.Builder.JsonOperations
   alias Selecto.AdapterSupport
@@ -1776,7 +1776,7 @@ defmodule Selecto.Builder.Subselect do
   end
 
   defp relation_table(selecto, relation),
-    do: TableFilters.table(selecto, relation, relation.source_table)
+    do: TableFilters.table(selecto, relation, relation_identifier(selecto, relation.source_table))
 
   defp get_target_schema_config(selecto, target_schema) do
     case Map.get(selecto.domain.schemas, target_schema) do

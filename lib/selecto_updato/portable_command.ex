@@ -2218,7 +2218,7 @@ defmodule SelectoUpdato.PortableCommand do
         {:error,
          Error.new(
            :invalid_domain,
-           "a write domain's source_table must be a bare name; declare its schema with source_schema",
+           "a write domain names the schema of its table once, in source_table or in source_schema",
            details: %{relation: to_string(relation)}
          )}
 

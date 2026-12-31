@@ -77,6 +77,59 @@ defmodule Selecto.DomainV3OrdinaryEngineTest do
     end
   end
 
+  @source ["source", "source_table"]
+  @customers ["schemas", "customers", "source_table"]
+
+  test "each part of the name of a table is a name of its own" do
+    for {name, written} <- [
+          {"orders", ~s("?orders"?)},
+          {"shop.orders", ~S("?shop"?\."?orders"?)},
+          {"main.shop.orders", ~S("?main"?\."?shop"?\."?orders"?)},
+          {"Shop.Order", ~S("Shop"\."Order")}
+        ] do
+      assert {name, sql([{@source, name}])} |> elem(1) =~ ~r/from #{written} selecto_root/i
+      assert {name, sql([{@customers, name}])} |> elem(1) =~ ~r/join #{written} customer/i
+    end
+  end
+
+  test "a name that the engine cannot write is reported as such, whatever is joined" do
+    associations =
+      for n <- 1..20, into: %{} do
+        {"customer_#{n}",
+         %{
+           "to" => "customers",
+           "on" => %{"customer_id" => "id"},
+           "join" => "left",
+           "cardinality" => "one"
+         }}
+      end
+
+    domain = domain([{@source, "shop.or+ders"}, {["source", "associations"], associations}])
+
+    for {run, reported} <- [
+          {&Selecto.execute/1, "Invalid Table/Column/Alias Name"},
+          {&Selecto.execute_stream/1, "Operation failed"},
+          {&Selecto.execute_with_metadata/1, "Operation failed"}
+        ] do
+      {:ok, connection} = SelectoDBSQLite.Adapter.connect(database: ":memory:")
+
+      query =
+        domain
+        |> Selecto.configure!(connection, adapter: SelectoDBSQLite.Adapter)
+        |> Selecto.with_tenant(7)
+        |> Selecto.select(["id"])
+
+      answer =
+        try do
+          inspect(run.(query))
+        rescue
+          error -> Exception.message(error)
+        end
+
+      assert answer =~ reported
+    end
+  end
+
   defp domain(change) do
     document =
       Enum.reduce(change, @document, fn {path, value}, acc -> put_in(acc, path, value) end)

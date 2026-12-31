@@ -2120,14 +2120,17 @@ defmodule Selecto.Builder.Sql.Select do
         refuse_withheld_reference!(selecto, field_name)
         ref_name(selecto, field_name)
 
-      [prefix, field_name] when prefix == "selecto_root" or prefix == source_table ->
-        ["__selecto_outer__.", ref_name(selecto, field_name)]
-
       segments ->
-        segments
-        |> relation_and_column(field_ref)
-        |> Enum.map(&ref_name(selecto, &1))
-        |> Enum.intersperse(".")
+        {relation, [field_name]} = Enum.split(segments, -1)
+
+        if Enum.join(relation, ".") in ["selecto_root", source_table] do
+          ["__selecto_outer__.", ref_name(selecto, field_name)]
+        else
+          segments
+          |> relation_and_column(field_ref)
+          |> Enum.map(&ref_name(selecto, &1))
+          |> Enum.intersperse(".")
+        end
     end
   end
 

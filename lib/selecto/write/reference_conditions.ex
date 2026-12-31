@@ -186,12 +186,10 @@ defmodule Selecto.Write.ReferenceConditions do
         "(#{stored} = #{written} OR (#{stored} IS NULL AND #{written} IS NULL))"
       end)
 
-    relation = command.relation |> to_string() |> String.split(".")
-
     %{
       text:
         "SELECT count(*) FROM (#{values}) AS #{@read}written WHERE NOT EXISTS (SELECT 1 FROM " <>
-          Enum.map_join(relation, ".", &SqlName.name(adapter, &1)) <>
+          SqlName.relation(adapter, to_string(command.relation)) <>
           " WHERE #{same} AND #{check})",
       params: params ++ added
     }
@@ -602,7 +600,7 @@ defmodule Selecto.Write.ReferenceConditions do
   end
 
   defp table_name(relation, %{selecto: selecto}),
-    do: relation |> String.split(".") |> Enum.map_join(".", &SqlName.name(selecto.adapter, &1))
+    do: SqlName.relation(selecto.adapter, relation)
 
   defp column(%{selecto: selecto}, alias_name, field),
     do:

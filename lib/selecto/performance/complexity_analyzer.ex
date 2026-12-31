@@ -432,18 +432,25 @@ defmodule Selecto.Performance.ComplexityAnalyzer do
 
     count_active_joins(selecto, resolved_joins)
   rescue
-    # Lightweight analyzer fixtures and partially constructed queries may not
-    # be SQL-compilable yet. Retain the conservative legacy count for them.
     RuntimeError ->
-      count_configured_joins(selecto.config.joins)
+      uncompiled_join_count(selecto)
 
     # A shape the adapter cannot render (an adapter error, or a LATERAL,
     # unnest or table-function join), as it was before it raised typed.
     refusal in Selecto.Builder.ScopeRefusal ->
       if match?(%Selecto.Error{}, refusal.error) or refusal.reason == :lateral_unsupported,
-        do: count_configured_joins(selecto.config.joins),
+        do: uncompiled_join_count(selecto),
         else: reraise(refusal, __STACKTRACE__)
   end
+
+  # A query that cannot be compiled never reaches the database, and running it
+  # says why. All joins that its domain declares would hide that reason behind
+  # "too complex". Only a query without an adapter, which nothing can run, has
+  # them counted.
+  defp uncompiled_join_count(%{adapter: nil} = selecto),
+    do: count_configured_joins(selecto.config.joins)
+
+  defp uncompiled_join_count(selecto), do: count_active_joins(selecto, [])
 
   defp count_active_joins(selecto, resolved_joins) do
     explicit_joins = Map.get(selecto.set, :active_joins, [])

@@ -76,7 +76,7 @@ defmodule Selecto.Builder.Association do
     case value(association, :through) do
       through when is_map(through) ->
         table = [
-          Selecto.SqlName.name(selecto.adapter, bridge_table!(through)),
+          Selecto.SqlName.relation(selecto.adapter, bridge_table!(through)),
           " ",
           bridge_alias(target_alias)
         ]
@@ -103,8 +103,9 @@ defmodule Selecto.Builder.Association do
   defp bridge_table!(through) do
     table = value(through, :table)
 
-    unless is_binary(table) and Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*\z/, table),
-      do: raise(ArgumentError, "association through table must be a declared relation name")
+    unless is_binary(table) and
+             Regex.match?(~r/\A[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}\z/, table),
+           do: raise(ArgumentError, "association through table must be a declared relation name")
 
     table
   end
@@ -244,7 +245,7 @@ defmodule Selecto.Builder.Association do
     else
       [
         "EXISTS (SELECT 1 FROM ",
-        Selecto.SqlName.name(selecto.adapter, table),
+        Selecto.SqlName.relation(selecto.adapter, table),
         " ",
         bridge_alias,
         " WHERE ",

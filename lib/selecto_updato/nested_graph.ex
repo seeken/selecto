@@ -2743,7 +2743,7 @@ defmodule SelectoUpdato.NestedGraph do
     else
       {:error,
        graph_error(
-         "a nested child domain must declare a bare source_table, its schema in source_schema",
+         "a nested child domain must name its table, and the schema of it once, in source_table or in source_schema",
          path,
          %{actual: relation}
        )}

@@ -760,7 +760,7 @@ defmodule Selecto.Domain.V3.Write do
     if map_size(scalar_updates) == 0 do
       {:ok, existing}
     else
-      tname = SQL.quote_ident(adapter, Map.get(src, "source_table"))
+      tname = SQL.quote_table(adapter, Map.get(src, "source_table"))
       pk_cols = Check.str_list(Map.get(src, "primary_key"))
 
       {set_parts, params} =
@@ -995,7 +995,7 @@ defmodule Selecto.Domain.V3.Write do
 
   defp row_meets_table_filters?(adapter, conn, d, caller, host_context, table_id, row, filters) do
     tbl = Map.get(d.tables, table_id, %{})
-    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
     pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
     alias_name = "__ref"
 
@@ -1329,7 +1329,7 @@ defmodule Selecto.Domain.V3.Write do
 
   defp update_sql_row_by_pk(adapter, conn, d, table_id, existing, updates) do
     tbl = Map.get(d.tables, table_id, %{})
-    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
     pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
 
     {set_parts, params} =
@@ -1468,7 +1468,7 @@ defmodule Selecto.Domain.V3.Write do
       true
     else
       src = Map.get(d.tables, "source", %{})
-      tname = SQL.quote_ident(adapter, Map.get(src, "source_table"))
+      tname = SQL.quote_table(adapter, Map.get(src, "source_table"))
       pk_cols = Check.str_list(Map.get(src, "primary_key"))
       alias_name = "__chk"
 
@@ -1519,7 +1519,7 @@ defmodule Selecto.Domain.V3.Write do
 
   defp find_scoped_row(adapter, conn, d, caller, table_id, key_map) do
     tbl = Map.get(d.tables, table_id, %{})
-    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
     cols = stored_column_names(d, table_id)
 
     {where_parts, params} =
@@ -1559,7 +1559,7 @@ defmodule Selecto.Domain.V3.Write do
 
   defp reload_row_by_pk(adapter, conn, d, table_id, row) do
     tbl = Map.get(d.tables, table_id, %{})
-    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
     pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
     cols = stored_column_names(d, table_id)
 
@@ -1584,7 +1584,7 @@ defmodule Selecto.Domain.V3.Write do
     to = text(Map.get(a, "to"))
     on = to_map(Map.get(a, "on"))
     tbl = Map.get(d.tables, to, %{})
-    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
     cols = stored_column_names(d, to)
 
     {where_parts, params} =
@@ -1638,7 +1638,7 @@ defmodule Selecto.Domain.V3.Write do
         true
       else
         tbl = Map.get(d.tables, to, %{})
-        tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+        tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
         pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
         alias_name = "__adm"
 
@@ -1672,7 +1672,7 @@ defmodule Selecto.Domain.V3.Write do
 
   defp insert_sql_row(adapter, conn, d, table_id, row) do
     tbl = Map.get(d.tables, table_id, %{})
-    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
     cols = stored_column_names(d, table_id)
 
     {phs, params} =
@@ -1692,7 +1692,7 @@ defmodule Selecto.Domain.V3.Write do
 
   defp delete_sql_row_by_pk(adapter, conn, d, table_id, row) do
     tbl = Map.get(d.tables, table_id, %{})
-    tname = SQL.quote_ident(adapter, Map.get(tbl, "source_table"))
+    tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
     pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
 
     {where_parts, params} =

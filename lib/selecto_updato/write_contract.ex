@@ -174,16 +174,17 @@ defmodule SelectoUpdato.WriteContract do
   end
 
   @doc """
-  Whether a relation's source can be written as the read would name it: a
-  dotted `source_table` is no table name to a read, so its schema belongs in
-  `source_schema`, where a contradiction cannot hide.
+  Whether a relation's source can be written as the read would name it. A
+  `source_table` with its schema, as in `app.orders`, says it all, so
+  `source_schema` beside it could only contradict it.
   """
   @spec relation_valid?(map()) :: boolean()
   def relation_valid?(source) when is_map(source) do
     relation =
       source[:source_table] || source["source_table"] || source[:table] || source["table"]
 
-    is_nil(relation) or not dotted?(relation)
+    is_nil(relation) or not dotted?(relation) or
+      (is_nil(declared_schema(source)) and Selecto.SqlName.relation?(to_string(relation)))
   end
 
   @doc """

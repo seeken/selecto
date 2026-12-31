@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fixed: a table may be named with its schema, as `"source_table": "shop.orders"`, or with its
+  database too. Each part is quoted by itself in reads, joins, join tables, lookups and writes, of
+  format 3 domains and of others. Before, a query failed with "Invalid Table/Column/Alias Name",
+  or `Selecto.Domain.V3.Query`, `Lookup` and `Write` asked for a table called `"shop.orders"`. A
+  write refuses such a name beside a `source_schema`, and a tenant prefix still refuses it.
+- Fixed: a query that cannot be made into SQL reports why. A domain with more than ten joins said
+  "Query too complex" instead.
+- Fixed: `Selecto.Domain.V3.Query` works on PostgreSQL. It raised at the first value.
 - Security, breaking: `Selecto.execute/1` and `SelectoUpdato.execute/3` keep the limits of a format
   3 domain, or refuse the query or the write with `unsupported_feature`. Before, they passed over
   these: the `where` of an association, a scope beside the tenant, `comparators` and

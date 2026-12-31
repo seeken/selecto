@@ -101,6 +101,29 @@ defmodule Selecto.SqlName do
   def name(adapter, name), do: name(adapter, to_string(name))
 
   @doc """
+  The name of a table as generated SQL writes it: `app.orders` is the table `orders` of the
+  schema `app`, so each part is a name of its own.
+  """
+  @spec relation(module(), String.t()) :: String.t()
+  def relation(adapter, name), do: parts(name, &name(adapter, &1))
+
+  @doc "The name of a table with `write` applied to each of its parts."
+  @spec parts(String.t(), (String.t() -> String.t())) :: String.t()
+  def parts(name, write) do
+    case :binary.split(name, ".", [:global]) do
+      [name] -> write.(name)
+      parts -> Enum.map_join(parts, ".", write)
+    end
+  end
+
+  @doc "Whether a name is that of a table, alone or after its schema and its database."
+  @spec relation?(String.t()) :: boolean()
+  def relation?(name) do
+    parts = :binary.split(name, ".", [:global])
+    length(parts) <= 3 and Enum.all?(parts, &(String.trim(&1) != ""))
+  end
+
+  @doc """
   `name` as generated SQL writes it for `adapter`, which opts in (see
   `bare_names?/1`): bare when the rule allows, otherwise quoted by the
   adapter's `quote_identifier/1`, a required callback.

@@ -12,7 +12,17 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
   @base_rows @cases_doc["rows"]
   @caller @cases_doc["caller"]
 
-  defp setup_case_db(v3_doc, extra_rows, database_trigger) do
+  # The same tables under a name with its schema, as `main.people`.
+  def in_main(%{} = part) do
+    Map.new(part, fn
+      {"source_table", table} -> {"source_table", "main." <> table}
+      {key, value} -> {key, in_main(value)}
+    end)
+  end
+
+  def in_main(part), do: part
+
+  defp setup_case_db(v3_doc, extra_rows, database_trigger, named \\ & &1) do
     {:ok, db} = Exqlite.Sqlite3.open(":memory:")
     :ok = Exqlite.Sqlite3.execute(db, "PRAGMA temp_store=MEMORY")
 
@@ -104,7 +114,7 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
         )
     end
 
-    {:ok, selecto} = Selecto.configure(v3_doc, db, adapter: SelectoDBSQLite.Adapter)
+    {:ok, selecto} = Selecto.configure(named.(v3_doc), db, adapter: SelectoDBSQLite.Adapter)
     {db, selecto}
   end
 
@@ -170,13 +180,14 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
   end
 
   describe "results.cases.json queries" do
-    for entry <- @cases_doc["queries"] do
+    for entry <- @cases_doc["queries"], names <- ["", " with names in a schema"] do
       @entry entry
-      test "query/#{entry["id"]}" do
+      @named if names == "", do: &Function.identity/1, else: &__MODULE__.in_main/1
+      test "query/#{entry["id"]}#{names}" do
         v3_doc = Decode.merge_patch(@base_domain, @entry["change"])
         assert Check.check(v3_doc) == []
 
-        {db, selecto} = setup_case_db(v3_doc, nil, nil)
+        {db, selecto} = setup_case_db(v3_doc, nil, nil, @named)
 
         try do
           result = Query.execute(selecto, @entry["query"], caller_opts(@entry))
@@ -214,13 +225,14 @@ defmodule Selecto.DomainV3ResultsConformanceTest do
   end
 
   describe "results.cases.json writes" do
-    for entry <- @cases_doc["writes"] do
+    for entry <- @cases_doc["writes"], names <- ["", " with names in a schema"] do
       @entry entry
-      test "write/#{entry["id"]}" do
+      @named if names == "", do: &Function.identity/1, else: &__MODULE__.in_main/1
+      test "write/#{entry["id"]}#{names}" do
         v3_doc = Decode.merge_patch(@base_domain, @entry["change"])
         assert Check.check(v3_doc) == []
 
-        {db, selecto} = setup_case_db(v3_doc, @entry["rows"], @entry["database"])
+        {db, selecto} = setup_case_db(v3_doc, @entry["rows"], @entry["database"], @named)
 
         try do
           result = Write.execute(selecto, @entry, caller_opts(@entry))

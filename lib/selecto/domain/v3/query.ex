@@ -572,7 +572,7 @@ defmodule Selecto.Domain.V3.Query do
        ) do
     src_inner_alias = "__qs"
     root_alias = "__q"
-    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+    src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
 
     {where_parts, params, seq} =
       build_source_where(adapter, d, v3, caller, context, ask, src_inner_alias, [], 0)
@@ -599,7 +599,7 @@ defmodule Selecto.Domain.V3.Query do
         j_alias = Map.fetch!(join_aliases, name)
         target_id = Check.leads_to(d, "source", name)
         target_tbl_name = Map.get(Map.get(d.tables, target_id, %{}), "source_table")
-        target_tbl = SQL.quote_ident(adapter, target_tbl_name)
+        target_tbl = SQL.quote_table(adapter, target_tbl_name)
         t_inner_alias = "__jt_#{s}"
         s = s + 1
 
@@ -834,7 +834,7 @@ defmodule Selecto.Domain.V3.Query do
 
   defp build_simple_flat_sql(adapter, d, v3, caller, context, ask, selects, orders, limit) do
     alias_name = "__q"
-    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+    src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
 
     {where_parts, params, seq} =
       build_source_where(adapter, d, v3, caller, context, ask, alias_name, [], 0)
@@ -883,11 +883,11 @@ defmodule Selecto.Domain.V3.Query do
     target_id = Check.reach(d, "source", target)
 
     target_tbl =
-      SQL.quote_ident(adapter, Map.get(Map.get(d.tables, target_id, %{}), "source_table"))
+      SQL.quote_table(adapter, Map.get(Map.get(d.tables, target_id, %{}), "source_table"))
 
     t_alias = "__qt"
     s_alias = "__qs"
-    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+    src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
     a = d.tables |> Map.get("source", %{}) |> Map.get("associations", %{}) |> Map.get(target, %{})
 
     {src_where, params, seq} =
@@ -971,7 +971,7 @@ defmodule Selecto.Domain.V3.Query do
 
   defp build_grouped_sql(adapter, d, v3, caller, context, ask, groups, selects, orders, limit) do
     alias_name = "__q"
-    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+    src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
 
     {where_parts, params, seq} =
       build_source_where(adapter, d, v3, caller, context, ask, alias_name, [], 0)
@@ -1063,7 +1063,7 @@ defmodule Selecto.Domain.V3.Query do
     # ORDER BY (__sub_0 ASC, __g_0 <dir_0>, __sub_1 ASC, __g_1 <dir_1>, ...) places
     # every subtotal immediately after its own rows (even when a real row has NULL!).
     alias_name = "__q"
-    src_tbl = SQL.quote_ident(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
+    src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
 
     {where_parts, params, seq} =
       build_source_where(adapter, d, v3, caller, context, ask, alias_name, [], 0)

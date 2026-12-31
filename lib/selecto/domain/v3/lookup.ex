@@ -1151,7 +1151,7 @@ defmodule Selecto.Domain.V3.Lookup do
 
   defp run_lookup_sql(adapter, connection, fp, d, caller, ask, plan, req_keys) do
     alias_name = "__lkp"
-    tbl_sql = SQL.quote_ident(adapter, Map.get(plan.tbl, "source_table"))
+    tbl_sql = SQL.quote_table(adapter, Map.get(plan.tbl, "source_table"))
     sel_cols = Enum.uniq([plan.key_col, plan.label_col | plan.show_cols])
 
     tgt_scopes = Check.scopes(d, plan.target_id)

@@ -41,6 +41,7 @@ defmodule Selecto.DomainV3LookupConformanceTest do
 
     %{
       selecto: selecto,
+      in_schema: in_main(selecto, @cases_doc["others"] || []),
       others: @cases_doc["others"] || [],
       callers: @cases_doc["callers"]
     }
@@ -121,6 +122,22 @@ defmodule Selecto.DomainV3LookupConformanceTest do
     end)
   end
 
+  # The same tables under a name with its schema, as `main.people`.
+  defp in_main(selecto, others) do
+    named = in_main(@cases_doc["domain"])
+    {:ok, selecto} = Selecto.configure(named, selecto.connection, adapter: selecto.adapter)
+    {selecto, Enum.map(others, &in_main/1)}
+  end
+
+  defp in_main(%{} = part) do
+    Map.new(part, fn
+      {"source_table", table} -> {"source_table", "main." <> table}
+      {key, value} -> {key, in_main(value)}
+    end)
+  end
+
+  defp in_main(part), do: part
+
   defp caller_opts(caller, others) do
     base = [
       tenant: Map.get(caller, "tenant"),
@@ -142,9 +159,16 @@ defmodule Selecto.DomainV3LookupConformanceTest do
   end
 
   describe "lookup.cases.json conformance" do
-    for entry <- @cases_doc["cases"] do
+    for entry <- @cases_doc["cases"], names <- ["", " with names in a schema"] do
       @entry entry
-      test "lookup/#{entry["id"]}", %{selecto: selecto, others: others, callers: callers} do
+      @in_schema names != ""
+      test "lookup/#{entry["id"]}#{names}", %{
+        selecto: selecto,
+        others: others,
+        callers: callers,
+        in_schema: in_schema
+      } do
+        {selecto, others} = if @in_schema, do: in_schema, else: {selecto, others}
         caller = Map.fetch!(callers, @entry["caller"])
         ask = @entry["request"]
         want_err = @entry["error"]
@@ -179,9 +203,11 @@ defmodule Selecto.DomainV3LookupConformanceTest do
           assert data["has_more"] == @entry["has_more"],
                  "case #{@entry["id"]}: has_more mismatch got #{inspect(data["has_more"])}, want #{inspect(@entry["has_more"])}"
 
+          # The answer is the same with other names, so its form is checked once.
           envelope = %{"ok" => true, "data" => data}
 
-          assert :ok == JSONSchema.validate("remote-lookup-success.v1.schema.json", envelope),
+          assert @in_schema or
+                   :ok == JSONSchema.validate("remote-lookup-success.v1.schema.json", envelope),
                  "case #{@entry["id"]}: response failed remote-lookup-success.v1.schema.json"
         end
       end
