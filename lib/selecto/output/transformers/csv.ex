@@ -139,8 +139,6 @@ defmodule Selecto.Output.Transformers.CSV do
     headers = resolve_header_names(columns, aliases)
     delimiter = opts[:delimiter]
     quote_char = opts[:quote_char]
-    <<delim_byte>> = delimiter
-    <<quote_byte>> = quote_char
     col_types = extract_column_types(columns)
 
     %{
@@ -150,9 +148,8 @@ defmodule Selecto.Output.Transformers.CSV do
       coerce?: Enum.any?(col_types, &(not is_nil(&1))),
       headers?: opts[:headers],
       delimiter: delimiter,
-      delim_byte: delim_byte,
       quote_char: quote_char,
-      quote_byte: quote_byte,
+      bytes: scannable_bytes(delimiter, quote_char, opts[:line_ending]),
       doubled_quote: quote_char <> quote_char,
       null_value: opts[:null_value],
       force_quotes: opts[:force_quotes],
@@ -161,6 +158,17 @@ defmodule Selecto.Output.Transformers.CSV do
       chunk_bytes: opts[:chunk_bytes]
     }
   end
+
+  # The delimiter and the quote as bytes, for the writers below that go through the
+  # text byte by byte. `nil` if they cannot be used: a character of several bytes, one
+  # that is part of a number, a word or JSON, or an own line ending, which has to be
+  # looked for in the text.
+  defp scannable_bytes(<<delimiter>>, <<quote_char>>, line_ending)
+       when delimiter in [?,, ?;, ?\t, ?|, ?\s] and quote_char in [?", ?'] and
+              line_ending in ["\n", "\r\n", "\r"],
+       do: {delimiter, quote_char}
+
+  defp scannable_bytes(_delimiter, _quote_char, _line_ending), do: nil
 
   defp extract_column_types(columns) do
     Enum.map(columns, fn
@@ -212,79 +220,28 @@ defmodule Selecto.Output.Transformers.CSV do
   end
 
   defp build_chunked_stream(rows, plan) do
-    Stream.resource(
-      fn -> {:header, rows} end,
-      fn
-        {:header, rest} ->
-          if plan.headers? do
-            header =
-              IO.iodata_to_binary([encode_row_iodata(plan.headers, plan), plan.line_ending])
+    header =
+      if plan.headers?,
+        do: [IO.iodata_to_binary([encode_row_iodata(plan.headers, plan), plan.line_ending])],
+        else: []
 
-            {[header], {:rows, rest}}
-          else
-            emit_next_chunk(rest, plan)
-          end
-
-        {:rows, []} ->
-          {:halt, :done}
-
-        {:rows, rest} ->
-          emit_next_chunk(rest, plan)
-      end,
-      fn _ -> :ok end
+    Stream.concat(
+      header,
+      Stream.chunk_while(rows, {[], 0}, &chunk_row(&1, &2, plan), &last_chunk/1)
     )
   end
 
-  defp emit_next_chunk([], _plan), do: {:halt, :done}
+  defp chunk_row(row, {acc, size}, plan) do
+    line_io = [encode_row_iodata(prepare_row_streaming(row, plan), plan), plan.line_ending]
+    size = size + IO.iodata_length(line_io)
 
-  defp emit_next_chunk(rows, plan) when is_list(rows) do
-    {chunk_io, rest} = collect_chunk_list(rows, plan, plan.chunk_bytes, 0, [])
-
-    case chunk_io do
-      [] -> {:halt, :done}
-      io -> {[IO.iodata_to_binary(io)], {:rows, rest}}
-    end
+    if size >= plan.chunk_bytes,
+      do: {:cont, IO.iodata_to_binary(:lists.reverse(acc, [line_io])), {[], 0}},
+      else: {:cont, {[line_io | acc], size}}
   end
 
-  defp emit_next_chunk(enum, plan) do
-    chunks =
-      enum
-      |> Stream.chunk_while(
-        {[], 0},
-        fn row, {acc, size} ->
-          cells = prepare_row_streaming(row, plan)
-          line_io = [encode_row_iodata(cells, plan), plan.line_ending]
-          next_size = size + IO.iodata_length(line_io)
-          next_acc = [line_io | acc]
-
-          if next_size >= plan.chunk_bytes do
-            {:cont, IO.iodata_to_binary(:lists.reverse(next_acc)), {[], 0}}
-          else
-            {:cont, {next_acc, next_size}}
-          end
-        end,
-        fn
-          {[], 0} -> {:cont, {[], 0}}
-          {acc, _size} -> {:cont, IO.iodata_to_binary(:lists.reverse(acc)), {[], 0}}
-        end
-      )
-      |> Enum.to_list()
-
-    {chunks, {:rows, []}}
-  end
-
-  defp collect_chunk_list([], _plan, _limit, _bytes, acc), do: {:lists.reverse(acc), []}
-
-  defp collect_chunk_list(rest, _plan, limit, bytes, acc) when bytes >= limit do
-    {:lists.reverse(acc), rest}
-  end
-
-  defp collect_chunk_list([row | rest], plan, limit, bytes, acc) do
-    cells = prepare_row_streaming(row, plan)
-    line_io = [encode_row_iodata(cells, plan), plan.line_ending]
-    next_bytes = bytes + IO.iodata_length(line_io)
-    collect_chunk_list(rest, plan, limit, next_bytes, [line_io | acc])
-  end
+  defp last_chunk({[], 0}), do: {:cont, nil}
+  defp last_chunk({acc, _size}), do: {:cont, IO.iodata_to_binary(:lists.reverse(acc)), nil}
 
   defp prepare_row_strict!(row, %{col_count: col_count, coerce?: false}) when is_list(row) do
     if length(row) == col_count do
@@ -343,56 +300,28 @@ defmodule Selecto.Output.Transformers.CSV do
   defp encode_row_iodata([cell], plan), do: encode_cell_iodata(cell, plan)
 
   defp encode_row_iodata([cell | rest], plan) do
-    [encode_cell_iodata(cell, plan), plan.delim_byte | encode_row_iodata(rest, plan)]
+    [encode_cell_iodata(cell, plan), plan.delimiter | encode_row_iodata(rest, plan)]
   end
 
   defp encode_cell_iodata(nil, plan), do: plan.null_value
 
-  defp encode_cell_iodata(value, %{force_quotes: false, formula_guard: false})
+  defp encode_cell_iodata(value, plan) when is_binary(value), do: encode_binary_cell(value, plan)
+
+  defp encode_cell_iodata(value, %{bytes: {_, _}, force_quotes: false} = plan)
        when is_integer(value) do
-    Integer.to_string(value)
+    if value < 0 and plan.formula_guard,
+      do: [?', Integer.to_string(value)],
+      else: Integer.to_string(value)
   end
 
-  defp encode_cell_iodata(value, %{force_quotes: false, formula_guard: true})
-       when is_integer(value) do
-    if value < 0, do: [?', Integer.to_string(value)], else: Integer.to_string(value)
-  end
-
-  defp encode_cell_iodata(true, %{force_quotes: false}), do: "true"
-  defp encode_cell_iodata(false, %{force_quotes: false}), do: "false"
-
-  defp encode_cell_iodata(value, plan) when is_binary(value) do
-    encode_binary_cell(value, plan)
-  end
-
-  # Direct single-pass JSON-to-CSV-quoted iodata for maps (non-structs) and lists:
-  # avoids intermediate Jason.encode! + String.replace("\"", "\"\"") double-pass.
-  defp encode_cell_iodata(value, %{quote_byte: ?"} = plan)
-       when is_map(value) and not is_struct(value) do
-    if map_size(value) == 0 do
-      if plan.force_quotes, do: "\"{}\"", else: "{}"
-    else
-      case encode_json_csv_value(value) do
-        {:ok, json_io} -> [?", json_io, ?"]
-        :fallback -> encode_binary_cell(inspect(value), plan)
-      end
-    end
-  end
-
-  defp encode_cell_iodata([], %{force_quotes: false}), do: "[]"
-  defp encode_cell_iodata([], %{quote_byte: ?"}), do: "\"[]\""
-
-  defp encode_cell_iodata([_ | _] = value, %{quote_byte: ?", delim_byte: ?,} = plan) do
-    case value do
-      [single] when is_integer(single) or is_boolean(single) or is_nil(single) ->
-        raw = [?[, encode_json_plain_scalar(single), ?]]
-        if plan.force_quotes, do: [?", raw, ?"], else: raw
-
-      _ ->
-        case encode_json_csv_value(value) do
-          {:ok, json_io} -> [?", json_io, ?"]
-          :fallback -> encode_binary_cell(inspect(value), plan)
-        end
+  # JSON is written with its quotes doubled at once where it is quoted in any case: an
+  # object that is not empty has quotes, and a list of several values has commas.
+  defp encode_cell_iodata(value, %{bytes: {_, ?"}} = plan)
+       when (is_map(value) and not is_struct(value) and map_size(value) > 0) or
+              (is_list(value) and tl(value) != []) do
+    case encode_json_csv_value(value) do
+      {:ok, json_io} -> [?", json_io, ?"]
+      :fallback -> encode_binary_cell(inspect(value), plan)
     end
   end
 
@@ -424,33 +353,27 @@ defmodule Selecto.Output.Transformers.CSV do
   defp encode_binary_cell("", _plan), do: ""
 
   defp encode_binary_cell(text, plan) do
-    prefix? = plan.formula_guard and needs_formula_prefix?(text)
+    prefix = if plan.formula_guard and needs_formula_prefix?(text), do: "'", else: ""
 
-    if plan.force_quotes do
-      escaped = escape_quote_bytes(text, plan.quote_byte, plan.doubled_quote, text, 0, 0)
-
-      if prefix?,
-        do: [plan.quote_byte, ?', escaped, plan.quote_byte],
-        else: [plan.quote_byte, escaped, plan.quote_byte]
-    else
-      case scan_csv_bytes(text, plan.delim_byte, plan.quote_byte) do
-        :plain ->
-          if prefix?, do: [?', text], else: text
-
-        :quote_only ->
-          if prefix?,
-            do: [plan.quote_byte, ?', text, plan.quote_byte],
-            else: [plan.quote_byte, text, plan.quote_byte]
-
-        :escape_and_quote ->
-          escaped = escape_quote_bytes(text, plan.quote_byte, plan.doubled_quote, text, 0, 0)
-
-          if prefix?,
-            do: [plan.quote_byte, ?', escaped, plan.quote_byte],
-            else: [plan.quote_byte, escaped, plan.quote_byte]
-      end
+    case if(plan.force_quotes, do: :escape_and_quote, else: scan_cell(text, plan)) do
+      :plain -> [prefix | text]
+      :quote_only -> [plan.quote_char, prefix, text, plan.quote_char]
+      :escape_and_quote -> [plan.quote_char, prefix, escape_quotes(text, plan), plan.quote_char]
     end
   end
+
+  defp scan_cell(text, %{bytes: {delimiter, quote_char}}),
+    do: scan_csv_bytes(text, delimiter, quote_char)
+
+  defp scan_cell(text, plan) do
+    special = [plan.delimiter, plan.quote_char, plan.line_ending, "\r", "\n", ","]
+    if String.contains?(text, special), do: :escape_and_quote, else: :plain
+  end
+
+  defp escape_quotes(text, %{bytes: {_, quote_char}} = plan),
+    do: escape_quote_bytes(text, quote_char, plan.doubled_quote, text, 0, 0)
+
+  defp escape_quotes(text, plan), do: String.replace(text, plan.quote_char, plan.doubled_quote)
 
   # Single-pass byte scanner matching delimiter, quote, CR, LF, comma
   defp scan_csv_bytes(<<b, _rest::binary>>, _delim, q) when b == q, do: :escape_and_quote
@@ -497,18 +420,13 @@ defmodule Selecto.Output.Transformers.CSV do
   end
 
   # Direct single-pass JSON-to-CSV-quoted iodata encoder (doubles `"` inline as `""`)
-  defp encode_json_plain_scalar(nil), do: "null"
-  defp encode_json_plain_scalar(true), do: "true"
-  defp encode_json_plain_scalar(false), do: "false"
-  defp encode_json_plain_scalar(v) when is_integer(v), do: Integer.to_string(v)
-
   defp encode_json_csv_value(nil), do: {:ok, "null"}
   defp encode_json_csv_value(true), do: {:ok, "true"}
   defp encode_json_csv_value(false), do: {:ok, "false"}
   defp encode_json_csv_value(v) when is_integer(v), do: {:ok, Integer.to_string(v)}
 
   defp encode_json_csv_value(v) when is_float(v),
-    do: {:ok, :erlang.float_to_binary(v, [:compact])}
+    do: {:ok, :erlang.float_to_binary(v, [:short])}
 
   defp encode_json_csv_value(v) when is_binary(v) do
     if String.valid?(v) do
@@ -548,7 +466,13 @@ defmodule Selecto.Output.Transformers.CSV do
     end
   end
 
-  defp encode_json_csv_value(_other), do: :fallback
+  # Dates, times, decimals, atoms and structs are written as Jason writes them.
+  defp encode_json_csv_value(other) do
+    case Jason.encode(other) do
+      {:ok, json} -> {:ok, String.replace(json, ~s|"|, ~s|""|)}
+      {:error, _reason} -> :fallback
+    end
+  end
 
   defp encode_json_csv_list([], acc), do: {:ok, :lists.reverse(acc)}
 
