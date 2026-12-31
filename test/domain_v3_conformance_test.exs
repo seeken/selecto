@@ -413,6 +413,22 @@ defmodule Selecto.DomainV3ConformanceTest do
       assert compiled_all.tenants == "all"
       refute Map.get(compiled_all, :tenant_required, false)
       assert {:ok, %Selecto{}} = Selecto.configure(compiled_all, :mock_connection)
+
+      # Column presentation metadata (value_tones) lowered by compiler
+      tones = [
+        %{"value" => "open", "tone" => "info"},
+        %{"value" => "closed", "tone" => "success"}
+      ]
+
+      with_tones =
+        Decode.merge_patch(@base, %{
+          "source" => %{"columns" => %{"status" => %{"value_tones" => tones}}}
+        })
+
+      assert Check.check(with_tones) == []
+      assert {:ok, compiled_tones} = Compile.compile(with_tones)
+      assert compiled_tones.source.columns["status"].value_tones == tones
+      assert {:ok, %Selecto{}} = Selecto.configure(compiled_tones, :mock_connection)
     end
   end
 end

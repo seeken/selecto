@@ -298,6 +298,9 @@ defmodule Selecto.Domain.V3.Values do
           acc = visit_choices(acc, Map.get(column, "choices"), kind, at <> "/choices", visit)
 
           acc =
+            visit_choices(acc, Map.get(column, "value_tones"), kind, at <> "/value_tones", visit)
+
+          acc =
             visit_all(
               acc,
               to_list(Map.get(column, "value_order")),

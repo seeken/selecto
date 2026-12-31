@@ -558,6 +558,7 @@ defmodule Selecto.Domain.V3.Compile do
       |> maybe_put(:unit, Map.get(col, "unit"))
       |> maybe_put(:format, Map.get(col, "format"))
       |> maybe_put(:text_case, Map.get(col, "text_case"))
+      |> maybe_put(:value_tones, Map.get(col, "value_tones"))
       |> maybe_put(:default_aggregate, Map.get(col, "default_aggregate"))
       |> maybe_put(:default_grouping, Map.get(col, "default_grouping"))
       |> maybe_put(:capability, Map.get(col, "capability"))

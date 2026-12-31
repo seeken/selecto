@@ -145,6 +145,41 @@
  },
  "accepted": [
   {
+   "id": "typed_value_tones",
+   "why": "Columns may give a tone for a typed value without listing choices.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "value_tones": [
+        {
+         "value": "sent",
+         "tone": "success"
+        }
+       ]
+      },
+      "customer_id": {
+       "value_tones": [
+        {
+         "value": 12,
+         "tone": "info"
+        }
+       ]
+      },
+      "priority": {
+       "type": "boolean",
+       "value_tones": [
+        {
+         "value": true,
+         "tone": "warning"
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
    "id": "base",
    "why": "The base domain itself.",
    "change": {}
@@ -595,6 +630,107 @@
       "host": {
        "command": "orders.ship",
        "counts_as": "update"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "command_refusals",
+   "why": "The reasons for which a command may refuse, each with its text. Each case has those of its own command.",
+   "change": {
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 4
+      },
+      "host": {
+       "command": "ship",
+       "refusals": {
+        "out_of_stock": "Nothing is left on this shelf."
+       }
+      }
+     },
+     "print": {
+      "targets": {
+       "max": 4
+      },
+      "inputs": {
+       "how": {
+        "type": "string",
+        "required": true
+       }
+      },
+      "cases": [
+       {
+        "id": "label",
+        "when": {
+         "how": "label"
+        },
+        "host": {
+         "command": "print.label",
+         "refusals": {
+          "no_paper": "The printer has no paper."
+         }
+        }
+       },
+       {
+        "id": "mail",
+        "when": {
+         "how": "mail"
+        },
+        "host": {
+         "command": "print.mail"
+        }
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "events_refusals",
+   "why": "The code that decides on events may refuse too.",
+   "change": {
+    "events": {
+     "shipped": {
+      "schema_version": 1,
+      "data": {
+       "carrier": {
+        "type": "string",
+        "required": true
+       }
+      }
+     },
+     "held": {
+      "schema_version": 2
+     }
+    },
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 1
+      },
+      "inputs": {
+       "carrier": {
+        "type": "string",
+        "required": true
+       }
+      },
+      "events": {
+       "aggregate": "order",
+       "stream_id": [
+        "target",
+        "id"
+       ],
+       "consistency": "expected_version",
+       "possible_events": [
+        "shipped",
+        "held"
+       ],
+       "refusals": {
+        "not_available": "This article is not sold any more."
+       }
       }
      }
     }
@@ -4535,6 +4671,51 @@
     "writes": {
      "insert": {
       "returning": "all"
+     }
+    }
+   }
+  },
+  {
+   "id": "computed_returned_and_shown",
+   "why": "A write returns a computed column like any other that the domain shows, and a person who confirms sees it.",
+   "change": {
+    "source": {
+     "columns": {
+      "pieces": {
+       "type": "bigint",
+       "computed": {
+        "kind": "association_aggregate",
+        "association": "lines",
+        "function": "sum",
+        "field": "quantity"
+       }
+      }
+     }
+    },
+    "writes": {
+     "update": {
+      "returning": [
+       "id",
+       "pieces"
+      ]
+     }
+    },
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed"
+      },
+      "returning": [
+       "id",
+       "pieces"
+      ],
+      "confirmation": {
+       "required": true,
+       "show": [
+        "status",
+        "pieces"
+       ]
+      }
      }
     }
    }
@@ -9323,9 +9504,211 @@
      }
     }
    }
+  },
+  {
+   "id": "keys_of_types_that_compare",
+   "why": "Two sizes of a whole number, and two kinds of text.",
+   "change": {
+    "source": {
+     "columns": {
+      "customer_id": {
+       "type": "integer"
+      },
+      "assigned_to": {
+       "type": "string",
+       "write": [
+        "insert"
+       ],
+       "refers_to": "staff"
+      }
+     }
+    },
+    "schemas": {
+     "staff": {
+      "source_table": "staff",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "citext"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "join_table_key_as_text",
+   "why": "Both are compared as texts.",
+   "change": {
+    "source": {
+     "associations": {
+      "tags": {
+       "to": "tags",
+       "through": {
+        "schema": "order_tags",
+        "from": {
+         "id": "order_id"
+        },
+        "to": {
+         "tag_id": "id"
+        },
+        "target_key_cast": "string"
+       },
+       "cardinality": "many",
+       "join": "left"
+      }
+     }
+    },
+    "schemas": {
+     "order_tags": {
+      "source_table": "order_tags",
+      "primary_key": [
+       "order_id",
+       "tag_id"
+      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "order_id": {
+        "type": "bigint"
+       },
+       "tag_id": {
+        "type": "uuid"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       }
+      }
+     },
+     "tags": {
+      "source_table": "tags",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "join_table_key_as_number",
+   "why": "The join table has the number as a text.",
+   "change": {
+    "source": {
+     "associations": {
+      "tags": {
+       "to": "tags",
+       "through": {
+        "schema": "order_tags",
+        "from": {
+         "id": "order_id"
+        },
+        "to": {
+         "tag_id": "id"
+        },
+        "target_key_cast": "integer"
+       },
+       "cardinality": "many",
+       "join": "left"
+      }
+     }
+    },
+    "schemas": {
+     "order_tags": {
+      "source_table": "order_tags",
+      "primary_key": [
+       "order_id",
+       "tag_id"
+      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "order_id": {
+        "type": "bigint"
+       },
+       "tag_id": {
+        "type": "string"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       }
+      }
+     },
+     "tags": {
+      "source_table": "tags",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
   }
  ],
  "refused": [
+  {
+   "id": "value_tone_wrong_type",
+   "why": "A text column requires a text value.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "value_tones": [
+        {
+         "value": 1,
+         "tone": "neutral"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_form",
+     "pointer": "/source/columns/status/value_tones/0/value"
+    }
+   ]
+  },
+  {
+   "id": "value_tone_unknown",
+   "why": "Only semantic tones are allowed.",
+   "change": {
+    "source": {
+     "columns": {
+      "status": {
+       "value_tones": [
+        {
+         "value": "lost",
+         "tone": "#ff0000"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/source/columns/status/value_tones/0/tone"
+    }
+   ]
+  },
   {
    "id": "version_2",
    "why": "Another version.",
@@ -13665,6 +14048,182 @@
     {
      "code": "invalid_action_groups",
      "pointer": "/actions/ship/groups"
+    }
+   ]
+  },
+  {
+   "id": "refusals_empty",
+   "why": "A list of reasons has one at least.",
+   "change": {
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 4
+      },
+      "host": {
+       "command": "ship",
+       "refusals": {}
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/actions/ship/host/refusals"
+    }
+   ]
+  },
+  {
+   "id": "refusal_without_text",
+   "why": "The caller could not read the reason.",
+   "change": {
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 4
+      },
+      "host": {
+       "command": "ship",
+       "refusals": {
+        "out_of_stock": ""
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/actions/ship/host/refusals/out_of_stock"
+    }
+   ]
+  },
+  {
+   "id": "refusal_name",
+   "why": "The name of a reason is one word.",
+   "change": {
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 4
+      },
+      "host": {
+       "command": "ship",
+       "refusals": {
+        "out of stock": "Nothing is left on this shelf."
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_domain",
+     "pointer": "/actions/ship/host/refusals/out of stock"
+    }
+   ]
+  },
+  {
+   "id": "refusals_of_an_action",
+   "why": "The reasons stand with the code that gives them.",
+   "change": {
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 4
+      },
+      "host": {
+       "command": "ship"
+      },
+      "refusals": {
+       "out_of_stock": "Nothing is left on this shelf."
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "unknown_domain_key",
+     "pointer": "/actions/ship/refusals"
+    }
+   ]
+  },
+  {
+   "id": "command_update_without_targets",
+   "why": "The command writes rows that are there, and the action has none.",
+   "change": {
+    "actions": {
+     "ship": {
+      "host": {
+       "command": "ship",
+       "counts_as": "update"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_action_targets",
+     "pointer": "/actions/ship"
+    }
+   ]
+  },
+  {
+   "id": "command_insert_with_targets",
+   "why": "The command says itself which rows it makes.",
+   "change": {
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 4
+      },
+      "host": {
+       "command": "ship",
+       "counts_as": "insert"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_action_targets",
+     "pointer": "/actions/ship/targets"
+    }
+   ]
+  },
+  {
+   "id": "event_of_several_rows",
+   "why": "One stream is that of one row.",
+   "change": {
+    "events": {
+     "shipped": {
+      "schema_version": 1
+     }
+    },
+    "actions": {
+     "ship": {
+      "targets": {
+       "max": 2
+      },
+      "events": {
+       "aggregate": "order",
+       "stream_id": [
+        "target",
+        "id"
+       ],
+       "consistency": "expected_version",
+       "possible_events": [
+        "shipped"
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "invalid_action_targets",
+     "pointer": "/actions/ship/targets"
     }
    ]
   },
@@ -27523,7 +28082,7 @@
    "findings": [
     {
      "code": "value_type_mismatch",
-     "pointer": "/source/columns/score/computed/2/0"
+     "pointer": "/source/columns/score/computed/args/0"
     }
    ]
   },
@@ -27710,6 +28269,313 @@
     {
      "code": "invalid_domain",
      "pointer": "/source/columns/row_revision"
+    }
+   ]
+  },
+  {
+   "id": "key_of_another_type",
+   "why": "A text is never equal to a number, so each query with this join would fail.",
+   "change": {
+    "source": {
+     "columns": {
+      "customer_id": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/associations/customer/on/customer_id"
+    }
+   ]
+  },
+  {
+   "id": "join_table_key_of_another_type",
+   "change": {
+    "source": {
+     "associations": {
+      "tags": {
+       "to": "tags",
+       "through": {
+        "schema": "order_tags",
+        "from": {
+         "id": "order_id"
+        },
+        "to": {
+         "tag_id": "id"
+        }
+       },
+       "cardinality": "many",
+       "join": "left"
+      }
+     }
+    },
+    "schemas": {
+     "order_tags": {
+      "source_table": "order_tags",
+      "primary_key": [
+       "order_id",
+       "tag_id"
+      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "order_id": {
+        "type": "bigint"
+       },
+       "tag_id": {
+        "type": "uuid"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       }
+      }
+     },
+     "tags": {
+      "source_table": "tags",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/associations/tags/through/to/tag_id"
+    }
+   ]
+  },
+  {
+   "id": "reference_of_another_type",
+   "why": "A value that is accepted here could never be the key of a row there.",
+   "change": {
+    "source": {
+     "columns": {
+      "assigned_to": {
+       "type": "string",
+       "write": [
+        "insert"
+       ],
+       "refers_to": "staff"
+      }
+     }
+    },
+    "schemas": {
+     "staff": {
+      "source_table": "staff",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/columns/assigned_to/refers_to"
+    }
+   ]
+  },
+  {
+   "id": "input_reference_of_another_type",
+   "change": {
+    "schemas": {
+     "staff": {
+      "source_table": "staff",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       }
+      }
+     }
+    },
+    "actions": {
+     "assign": {
+      "targets": {
+       "max": 1
+      },
+      "inputs": {
+       "to": {
+        "type": "string",
+        "refers_to": "staff"
+       }
+      },
+      "host": {
+       "command": "assign"
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/actions/assign/inputs/to/refers_to"
+    }
+   ]
+  },
+  {
+   "id": "stream_name_too_long",
+   "why": "A stream has a name of at most 500 bytes.",
+   "change": {
+    "events": {
+     "counted": {
+      "schema_version": 1
+     }
+    },
+    "actions": {
+     "count": {
+      "events": {
+       "aggregate": "order",
+       "stream_id": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+       "consistency": "expected_version",
+       "possible_events": [
+        "counted"
+       ]
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_form",
+     "pointer": "/actions/count/events/stream_id"
+    }
+   ]
+  },
+  {
+   "id": "join_table_key_never_a_number",
+   "why": "A uuid is no whole number.",
+   "change": {
+    "source": {
+     "associations": {
+      "tags": {
+       "to": "tags",
+       "through": {
+        "schema": "order_tags",
+        "from": {
+         "id": "order_id"
+        },
+        "to": {
+         "tag_id": "id"
+        },
+        "target_key_cast": "integer"
+       },
+       "cardinality": "many",
+       "join": "left"
+      }
+     }
+    },
+    "schemas": {
+     "order_tags": {
+      "source_table": "order_tags",
+      "primary_key": [
+       "order_id",
+       "tag_id"
+      ],
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "order_id": {
+        "type": "bigint"
+       },
+       "tag_id": {
+        "type": "uuid"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       }
+      }
+     },
+     "tags": {
+      "source_table": "tags",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/source/associations/tags/through/to/tag_id"
+    }
+   ]
+  },
+  {
+   "id": "list_field_of_another_type",
+   "why": "Without a type of its own the field has that of its column.",
+   "change": {
+    "schemas": {
+     "sizes": {
+      "source_table": "sizes",
+      "primary_key": "id",
+      "rows": "shared",
+      "columns": {
+       "id": {
+        "type": "uuid"
+       }
+      }
+     }
+    },
+    "source": {
+     "associations": {
+      "lines": {
+       "left_out": "keep"
+      }
+     }
+    },
+    "actions": {
+     "add": {
+      "inputs": {
+       "new": {
+        "type": "collection",
+        "item": {
+         "product_id": {},
+         "quantity": {
+          "refers_to": "sizes"
+         }
+        }
+       }
+      },
+      "update": {},
+      "collection_patches": {
+       "lines": {
+        "target": "lines",
+        "from_input": "new"
+       }
+      }
+     }
+    }
+   },
+   "findings": [
+    {
+     "code": "value_type_mismatch",
+     "pointer": "/actions/add/inputs/new/item/quantity/refers_to"
     }
    ]
   }

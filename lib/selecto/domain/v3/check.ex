@@ -468,7 +468,7 @@ defmodule Selecto.Domain.V3.Check do
               first = ov |> to_list() |> Enum.at(0)
 
               if is_list(first) do
-                call(a2, "source", first, "order", o_at, fn a3, f, fp ->
+                call(a2, "source", first, "order", o_at, o_at <> "/2", fn a3, f, fp ->
                   {a3, _} = shown(a3, f, fp, "select")
                   a3
                 end)
@@ -1678,7 +1678,12 @@ defmodule Selecto.Domain.V3.Check do
 
       acc =
         if Map.has_key?(col, "refers_to") do
-          check_reference(acc, id, name, Map.get(col, "refers_to"), at <> name <> "/refers_to")
+          ref_at = at <> name <> "/refers_to"
+          target = Map.get(col, "refers_to")
+
+          acc
+          |> check_reference(id, name, target, ref_at)
+          |> check_names(Types.kind_of(col), target, ref_at)
         else
           acc
         end
@@ -1723,6 +1728,17 @@ defmodule Selecto.Domain.V3.Check do
       |> Enum.reduce(d, fn {filter, i}, acc ->
         own_filter(acc, target, filter, "#{at}/where/#{i}", "invalid_reference_filter")
       end)
+    else
+      d
+    end
+  end
+
+  defp check_names(d, kind, value, at) do
+    {target, _} = referred(value)
+
+    if Map.get(d.tables, target) != nil and not Derived.derived?(d, target) and
+         length(row_key(d, target)) == 1 do
+      check_pair(d, kind, Types.kind_at(d, target, row_key_only(d, target)), at)
     else
       d
     end
@@ -1777,6 +1793,20 @@ defmodule Selecto.Domain.V3.Check do
       value = Map.get(input, "refers_to")
       {target, limited} = referred(value)
       d = check_reference(d, "source", "", value, at <> "/refers_to")
+
+      kind =
+        case Types.kind_of(input) do
+          "" ->
+            case columns do
+              [first | _] -> Types.kind_at(d, "source", first)
+              [] -> ""
+            end
+
+          k ->
+            k
+        end
+
+      d = check_names(d, kind, value, at <> "/refers_to")
 
       d =
         if Map.get(d.raw, "tenants") == "all" and map_size(scopes(d, target)) > 0 do
@@ -2292,9 +2322,15 @@ defmodule Selecto.Domain.V3.Check do
            form_of(d, id, computed) == nil do
         add(d, "invalid_function_call", at, "#{fn_name} does not take these arguments")
       else
-        call(d, id, ["udf", Map.get(computed, "function"), given], "select", at, fn acc, _, _ ->
-          acc
-        end)
+        call(
+          d,
+          id,
+          ["udf", Map.get(computed, "function"), given],
+          "select",
+          at,
+          at <> "/args",
+          fn acc, _, _ -> acc end
+        )
       end
     end
   end
@@ -2658,15 +2694,21 @@ defmodule Selecto.Domain.V3.Check do
 
         acc = key_check(acc, to, right, ptr)
 
-        if column_type(acc, id, left) == "unknown" or column_type(acc, to, right) == "unknown" do
-          add(
-            acc,
-            "unknown_type_compared",
-            ptr,
-            "nothing says how a column of type unknown compares"
-          )
-        else
-          acc
+        cond do
+          column_type(acc, id, left) == "unknown" or column_type(acc, to, right) == "unknown" ->
+            add(
+              acc,
+              "unknown_type_compared",
+              ptr,
+              "nothing says how a column of type unknown compares"
+            )
+
+          not owned_rows?(acc, to) ->
+            # The key of an owned row is held to more, below.
+            check_pair(acc, Types.kind_at(acc, id, left), Types.kind_at(acc, to, right), ptr)
+
+          true ->
+            acc
         end
       end)
 
@@ -2804,6 +2846,24 @@ defmodule Selecto.Domain.V3.Check do
     |> text()
   end
 
+  defp check_pair(d, here, there, at) do
+    if here == "unknown" or there == "unknown" or Types.stands_for?(here, there) or
+         Types.stands_for?(there, here) or (Types.is_moment?(here) and Types.is_moment?(there)) do
+      d
+    else
+      add(d, "value_type_mismatch", at, "a value of type #{here} is never one of type #{there}")
+    end
+  end
+
+  defp cast_to(cast, kind) do
+    if cast == "string" or
+         (cast == "integer" and (Types.is_text?(kind) or Types.key_kind(kind) == "integer")) do
+      text(cast)
+    else
+      kind
+    end
+  end
+
   defp check_through(d, id, to, through, at) do
     table = text(Map.get(through, "schema"))
 
@@ -2814,7 +2874,7 @@ defmodule Selecto.Domain.V3.Check do
       from_map = to_map(Map.get(through, "from"))
       rest_map = to_map(Map.get(through, "to"))
 
-      pair = fn acc, left_id, right_id, col, other, ptr ->
+      pair = fn acc, left_id, right_id, col, other, ptr, cast ->
         acc = key_check(acc, left_id, col, ptr)
         acc = key_check(acc, right_id, other, ptr)
 
@@ -2827,7 +2887,12 @@ defmodule Selecto.Domain.V3.Check do
             "nothing says how a column of type unknown compares"
           )
         else
-          acc
+          check_pair(
+            acc,
+            cast_to(cast, Types.kind_at(acc, left_id, col)),
+            cast_to(cast, Types.kind_at(acc, right_id, other)),
+            ptr
+          )
         end
       end
 
@@ -2835,14 +2900,22 @@ defmodule Selecto.Domain.V3.Check do
         from_map
         |> sorted_keys()
         |> Enum.reduce(d, fn left, acc ->
-          pair.(acc, id, table, left, text(Map.get(from_map, left)), at <> "/from/" <> left)
+          pair.(acc, id, table, left, text(Map.get(from_map, left)), at <> "/from/" <> left, nil)
         end)
 
       d =
         rest_map
         |> sorted_keys()
         |> Enum.reduce(d, fn left, acc ->
-          pair.(acc, table, to, left, text(Map.get(rest_map, left)), at <> "/to/" <> left)
+          pair.(
+            acc,
+            table,
+            to,
+            left,
+            text(Map.get(rest_map, left)),
+            at <> "/to/" <> left,
+            Map.get(through, "target_key_cast")
+          )
         end)
 
       d =
@@ -3529,7 +3602,7 @@ defmodule Selecto.Domain.V3.Check do
             end
 
             if is_list(entry) do
-              call(a, to, entry, "select", e_at, show_fn)
+              call(a, to, entry, "select", e_at, e_at <> "/2", show_fn)
             else
               show_fn.(a, text(entry), e_at)
             end
@@ -3560,7 +3633,7 @@ defmodule Selecto.Domain.V3.Check do
       ptr = "#{at}/#{i}"
 
       if is_list(entry) do
-        call(acc, "source", entry, place, ptr, fn a, field, f_at ->
+        call(acc, "source", entry, place, ptr, ptr <> "/2", fn a, field, f_at ->
           {a, _} = shown(a, field, f_at, "select")
           a
         end)
@@ -3581,7 +3654,7 @@ defmodule Selecto.Domain.V3.Check do
   end
 
   @doc false
-  def call(d, from, call_ast, place, at, show_fn) do
+  def call(d, from, call_ast, place, at, arguments, show_fn) do
     fn_name = text(Enum.at(call_ast, 1))
     function = to_map_or_nil(Map.get(to_map(Map.get(d.raw, "functions")), fn_name))
 
@@ -3628,7 +3701,7 @@ defmodule Selecto.Domain.V3.Check do
           |> Enum.with_index()
           |> Enum.reduce(d, fn {{source, kind}, i}, acc ->
             arg_val = Enum.at(given, i)
-            arg_at = "#{at}/2/#{i}"
+            arg_at = "#{arguments}/#{i}"
 
             cond do
               source == "selector" ->
@@ -3895,14 +3968,16 @@ defmodule Selecto.Domain.V3.Check do
   defp check_returned(d, "all", _at), do: d
 
   defp check_returned(d, fields, at) do
+    src_cols = to_map(Map.get(Map.get(d.tables, "source", %{}), "columns"))
+
     fields
     |> str_list()
     |> Enum.with_index()
     |> Enum.reduce(d, fn {field, i}, acc ->
       ptr = "#{at}/#{i}"
 
-      if not stored?(acc, "source", field) do
-        add(acc, "write_field_not_found", ptr, "the starting table has no stored column #{field}")
+      if Map.get(src_cols, field) == nil do
+        add(acc, "write_field_not_found", ptr, "the starting table has no column #{field}")
       else
         {acc, _} = shown(acc, field, ptr, "select")
         acc
@@ -4482,15 +4557,14 @@ defmodule Selecto.Domain.V3.Check do
         |> str_list()
         |> Enum.with_index()
         |> Enum.reduce(d, fn {field, i}, acc ->
-          col = to_map(Map.get(src_cols, field))
+          col = to_map_or_nil(Map.get(src_cols, field))
 
-          if not stored?(acc, "source", field) or unread?(col) or
-               Map.get(col, "selectable") == false do
+          if col == nil or unread?(col) or Map.get(col, "selectable") == false do
             add(
               acc,
               "invalid_action_confirmation",
               "#{at}/confirmation/show/#{i}",
-              "#{field} is no stored field that the domain shows"
+              "#{field} is no field of the starting table that the domain shows"
             )
           else
             acc
@@ -4665,6 +4739,42 @@ defmodule Selecto.Domain.V3.Check do
       end)
 
     d =
+      if c.word == "host" do
+        {host_val, _} = cmd_part(c, "host")
+
+        case Map.get(to_map(host_val), "counts_as") do
+          counts when counts in ["insert", "upsert"] ->
+            if Map.get(c.action, "targets") != nil do
+              add(
+                d,
+                "invalid_action_targets",
+                c.at <> "/targets",
+                "the command makes rows and says which, so the action has no targets"
+              )
+            else
+              d
+            end
+
+          counts when counts in ["update", "delete"] ->
+            if Map.get(c.action, "targets") == nil do
+              add(
+                d,
+                "invalid_action_targets",
+                c.at,
+                "the command writes rows that are there, so the action has targets"
+              )
+            else
+              d
+            end
+
+          _ ->
+            d
+        end
+      else
+        d
+      end
+
+    d =
       if c.word == "events" do
         {events, ev_at} = cmd_part(c, "events")
         events_map = to_map(events)
@@ -4687,20 +4797,44 @@ defmodule Selecto.Domain.V3.Check do
             end
           end)
 
+        stream_name = text(Map.get(events_map, "stream_id"))
+
+        d =
+          if byte_size(stream_name) > 500 do
+            add(
+              d,
+              "value_form",
+              ev_at <> "/stream_id",
+              "a stream has a name of at most 500 bytes, and this one has #{byte_size(stream_name)}"
+            )
+          else
+            d
+          end
+
         case Map.get(events_map, "stream_id") do
           ["input", input_name] ->
             check_inputs(d, %{text(input_name) => nil}, c.inputs, ev_at <> "/stream_id")
 
           ["target" | _] ->
-            if Map.get(c.action, "targets") == nil do
-              add(
-                d,
-                "invalid_action_targets",
-                c.at,
-                "the stream is that of a row, so the action has targets"
-              )
-            else
-              d
+            cond do
+              Map.get(c.action, "targets") == nil ->
+                add(
+                  d,
+                  "invalid_action_targets",
+                  c.at,
+                  "the stream is that of a row, so the action has targets"
+                )
+
+              Values.less?(1, Map.get(to_map(Map.get(c.action, "targets")), "max")) ->
+                add(
+                  d,
+                  "invalid_action_targets",
+                  c.at <> "/targets",
+                  "the stream is that of one row, so max of targets is 1"
+                )
+
+              true ->
+                d
             end
 
           _ ->
@@ -4898,18 +5032,30 @@ defmodule Selecto.Domain.V3.Check do
 
   defp check_entries(d, id, item, changes?, at) do
     assocs = to_map(Map.get(Map.get(d.tables, id, %{}), "associations"))
+    cols = to_map(Map.get(Map.get(d.tables, id, %{}), "columns"))
 
     item
     |> sorted_keys()
     |> Enum.reduce(d, fn name, acc ->
+      field = to_map(Map.get(item, name))
+      f_at = at <> "/" <> Decode.escape_pointer(name)
+
       case to_map_or_nil(Map.get(assocs, name)) do
         nil ->
-          acc
+          if Map.get(field, "type") == nil and Map.get(field, "refers_to") != nil do
+            col = to_map_or_nil(Map.get(cols, name))
+
+            check_names(
+              acc,
+              Types.kind_of(col),
+              Map.get(field, "refers_to"),
+              f_at <> "/refers_to"
+            )
+          else
+            acc
+          end
 
         below ->
-          field = to_map(Map.get(item, name))
-          f_at = at <> "/" <> Decode.escape_pointer(name)
-
           cond do
             Map.get(below, "write") == nil ->
               add(

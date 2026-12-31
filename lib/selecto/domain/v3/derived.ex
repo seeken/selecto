@@ -500,7 +500,7 @@ defmodule Selecto.Domain.V3.Derived do
         cond do
           is_list(by) ->
             acc =
-              Check.call(acc, from_id, by, "order", ptr, fn a, field, fptr ->
+              Check.call(acc, from_id, by, "order", ptr, ptr <> "/2", fn a, field, fptr ->
                 {a, _} = shows.(a, field, fptr, "select")
                 a
               end)

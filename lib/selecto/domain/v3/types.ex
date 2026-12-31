@@ -25,6 +25,10 @@ defmodule Selecto.Domain.V3.Types do
   @spec is_day?(String.t()) :: boolean()
   def is_day?(kind), do: kind == "date" or String.ends_with?(kind, "_datetime")
 
+  @doc "Reports a day or a time on one, as the database keeps it and compares it with others."
+  @spec is_moment?(String.t()) :: boolean()
+  def is_moment?(kind), do: is_day?(kind) and kind != "epoch_datetime"
+
   @spec is_array?(String.t()) :: boolean()
   def is_array?(kind), do: String.starts_with?(kind, "array")
 

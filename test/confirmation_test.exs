@@ -82,7 +82,7 @@ defmodule SelectoUpdato.ConfirmationTest do
           {%{"show" => ["nothing"]}, :invalid_action_confirmation},
           {%{"show" => ["cost"]}, :invalid_action_confirmation},
           {%{"show" => ["secret"]}, :invalid_action_confirmation},
-          {%{"show" => ["double"]}, :invalid_action_confirmation},
+          {%{"show" => ["double"]}, :ok},
           {%{"show" => ["customer.name"]}, :error},
           {"yes", :error},
           {true, :error}
