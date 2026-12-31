@@ -972,6 +972,8 @@
   - `Selecto.Reproducibility.with_seed/4` and `run/3` open a transaction, issue the parallel guard and `SELECT setseed(CAST(seed AS DOUBLE PRECISION) / 2147483647)` (a float seed in `[-1.0, 1.0]` is bound as given), then run the callback. `setseed_statement/2`, `parallel_guard_statements/2` and `statements/2` return the SQL.
   - `Selecto.Reproducibility.Provenance` builds and validates `statistical_provenance.v1` envelopes (`to_map/1` is the closed protocol object; `from_values/2` counts NULL and non-finite inputs); `Selecto.Reproducibility.provenance/2` fills `dialect`, `sampling` and `parallel_determinism` from the query.
 - `mise run pg:ram:start | pg:ram:status | pg:ram:stop | pg:ram:cleanup` manage an ephemeral RAM-disk PostgreSQL; `mise run test:db [files]` runs the `:requires_db` suites against it.
+- Fixed: a CSV export without headers keeps a row whose only cell is empty, as an empty line. It
+  was left out where it was the only row.
 
 ## V 0.6.0 - 2026-12-14
 
