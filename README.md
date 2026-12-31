@@ -260,9 +260,18 @@ Reads, writes, `Selecto.action/2`, and `Selecto.transaction/3` callbacks all inh
 
 ## Testing, fuzzing, and state-space checks
 
-```sh
-mise exec -- mix test
-```
+Use `mise run test:fast` for everyday changes. It runs the same offline query
+validation, SQL parameter, tenant and write authorization tests as branch and
+pull request CI. `mise run test` still runs the wider suite without live services.
+
+The 48-hour run on beep uses `mise run test:full`. This enables every ExUnit
+database suite and runs both bounded checks, even if ExUnit fails. Supply
+disposable PostgreSQL, MySQL and MariaDB instances with `SELECTO_POSTGRES_HOST`
+and `SELECTO_POSTGRES_PORT`, and the corresponding `SELECTO_MYSQL_*` and
+`SELECTO_MARIADB_*` settings. Set each server's `_USER`, `_PASSWORD` and
+`_DATABASE` as needed. SQLite runs in memory by default. Check out
+`../selecto-protocol` or set `SELECTO_PROTOCOL_PATH` so the fixture comparisons
+run. Manual CI retains `mix precommit` and the performance checks.
 
 Selecto leans on several complementary layers of automated testing:
 

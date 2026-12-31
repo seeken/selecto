@@ -63,10 +63,26 @@ jobs:
       - name: Install dependencies
         run: mix deps.get --locked 2>&1 | tee ci-reports/dependencies.log
 
+      - name: Run fast tests and static checks
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          MIX_ENV: test
+        run: |
+          mix compile --warnings-as-errors
+          mix format --check-formatted
+          scripts/check_postgresql_boundary.sh
+          scripts/check_updato_portable_boundary.sh
+          mix credo
+          mix credo.atom_audit
+          sh scripts/test-fast.sh 2>&1 | tee ci-reports/test-fast.log
+          mix xref graph --format cycles --label compile-connected --fail-above 0
+
       - name: Run precommit checks
+        if: github.event_name == 'workflow_dispatch'
         run: mix precommit 2>&1 | tee ci-reports/precommit.log
 
       - name: Run performance tests
+        if: github.event_name == 'workflow_dispatch'
         run: mix test test/performance_test.exs --include performance:true 2>&1 | tee ci-reports/performance.log
 
       - name: Generate docs

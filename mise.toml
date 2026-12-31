@@ -24,6 +24,30 @@ run = "scripts/ram-postgres cleanup"
 description = "Run the unit test suite (database suites excluded)"
 run = "mix test"
 
+[tasks."test:fast"]
+description = "Smoke-test query validation, SQL parameters, tenant scope and write authorization offline"
+run = "sh scripts/test-fast.sh"
+
+[tasks."test:full"]
+description = "Run all ExUnit tests with live databases and both bounded verification tasks"
+run = '''
+set -eu
+: "${SELECTO_POSTGRES_HOST:?Set the test PostgreSQL host}" "${SELECTO_POSTGRES_PORT:?Set the test PostgreSQL port}"
+: "${SELECTO_MYSQL_HOST:?Set the test MySQL host}" "${SELECTO_MYSQL_PORT:?Set the test MySQL port}"
+: "${SELECTO_MARIADB_HOST:?Set the test MariaDB host}" "${SELECTO_MARIADB_PORT:?Set the test MariaDB port}"
+export SELECTO_PROTOCOL_PATH="${SELECTO_PROTOCOL_PATH:-../selecto-protocol}"
+export SELECTO_DATA_RULE_FIXTURES="${SELECTO_DATA_RULE_FIXTURES:-$SELECTO_PROTOCOL_PATH/spec/fixtures/rules}"
+for dir in "$SELECTO_PROTOCOL_PATH/conformance/write-safety" "$SELECTO_PROTOCOL_PATH/spec/fixtures/rules" "$SELECTO_DATA_RULE_FIXTURES"; do
+  [ -d "$dir" ] || { echo "Missing protocol fixtures at $dir" >&2; exit 1; }
+done
+export MIX_ENV=test
+status=0
+SELECTO_RUN_DB_TESTS=1 mix test || status=1
+mix selecto.verify || status=1
+mix selecto_updato.verify || status=1
+exit "$status"
+'''
+
 [tasks."test:db"]
 description = "Run mix test against the running RAM PostgreSQL with :requires_db suites enabled (args go to mix test)"
 run = "scripts/ram-postgres test"
