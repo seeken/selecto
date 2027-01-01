@@ -1,0 +1,33 @@
+{
+ "format": "selecto.domain.v3.tenant-isolation",
+ "format_version": 1,
+ "note": "Run each caller on fresh rows for each operation. Update note to 1 or delete by id, once for each existing id. Insert the new row without supplying either scope column. A missing scope must refuse before mutation, even for an id in the supplied scope. With both scopes only a matching row may change, and the host supplies both columns on insert. Compare every stored column after each attempt.",
+ "domain": {
+  "schema_version": 3,
+  "name": "ScopedItems",
+  "source": {
+   "source_table": "items",
+   "primary_key": "id",
+   "rows": {"tenant": "org_id", "site": "site_no"},
+   "columns": {
+    "id": {"type": "integer", "write": ["insert"]},
+    "org_id": {"type": "integer"},
+    "site_no": {"type": "integer"},
+    "note": {"type": "integer", "write": ["insert", "update"]}
+   }
+  },
+  "writes": {"insert": {}, "update": {}, "delete": {}}
+ },
+ "rows": [
+  {"id": 1, "org_id": 7, "site_no": 10, "note": 0},
+  {"id": 2, "org_id": 8, "site_no": 10, "note": 0},
+  {"id": 3, "org_id": 7, "site_no": 20, "note": 0}
+ ],
+ "insert": {"id": 4, "note": 1},
+ "callers": {
+  "neither": {},
+  "site_only": {"site": 10},
+  "tenant_only": {"tenant": 7},
+  "both": {"tenant": 7, "site": 10}
+ }
+}
