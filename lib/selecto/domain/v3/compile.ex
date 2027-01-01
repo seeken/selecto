@@ -32,7 +32,7 @@ defmodule Selecto.Domain.V3.Compile do
     "epoch_datetime" => :utc_datetime,
     "binary" => :binary,
     "uuid" => :uuid,
-    "json" => :jsonb,
+    "json" => :json,
     "array" => :array,
     "unknown" => :string
   }

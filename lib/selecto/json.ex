@@ -160,6 +160,10 @@ defmodule Selecto.Json do
   def cast_for_type(:naive_datetime), do: :datetime
   def cast_for_type(_type), do: nil
 
+  @doc false
+  def column?(%{type: type}), do: type in @json_types
+  def column?(_other), do: false
+
   @doc "Returns whether a domain column is declared as portable JSON."
   def json_column?(domain, column) do
     columns = Map.get(domain, :columns, %{})

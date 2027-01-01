@@ -3,6 +3,15 @@ defmodule Selecto.DialectSupport do
 
   alias Selecto.{AdapterSupport, Error}
 
+  def text_search_function?(adapter, name) do
+    with {:ok, module} <- dialect(adapter),
+         true <- AdapterSupport.callback_available?(module, :text_search_function?, 1) do
+      module.text_search_function?(name) == true
+    else
+      _other -> false
+    end
+  end
+
   def render_text_search_predicate(adapter, fragment, selecto) do
     render(adapter, :render_text_search_predicate, fragment, selecto, :text_search)
   end

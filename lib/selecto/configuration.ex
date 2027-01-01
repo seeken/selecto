@@ -673,7 +673,7 @@ defmodule Selecto.Configuration do
 
     {updated_columns, has_json?} =
       Enum.reduce(columns, {%{}, false}, fn {col_key, col}, {acc, json?} ->
-        is_json? = is_map(col) and Map.get(col, :type) in [:json, :jsonb]
+        is_json? = Selecto.Json.column?(col)
         next_json? = json? or is_json?
 
         updated_col =

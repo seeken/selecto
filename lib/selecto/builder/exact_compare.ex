@@ -983,7 +983,7 @@ defmodule Selecto.Builder.ExactCompare do
   # Text that a set operation compares by its bytes: under a collation of the bytes, which
   # keeps the type. SQL Server ignores trailing spaces under every collation.
   def exact_text(sql, mode, _query) when mode in [:postgresql, :postgresql_guarded],
-    do: ["(", sql, ")::text COLLATE \"C\""]
+    do: postgres(:exact_text, [sql])
 
   def exact_text(sql, :sqlite, _query), do: ["(", sql, " COLLATE BINARY)"]
   def exact_text(sql, :duckdb, _query), do: ["decode(encode(CAST(", sql, " AS VARCHAR)))"]
@@ -1080,15 +1080,7 @@ defmodule Selecto.Builder.ExactCompare do
   @doc false
   # That `left` and `right`, which compare as equal, have the same bytes, in SQL of
   # PostgreSQL or DuckDB. The adapters' writes use it too.
-  def same_bytes(left, right, :postgresql) do
-    [
-      "CASE WHEN pg_catalog.textne(",
-      bytes(left, :postgresql),
-      ", (",
-      right,
-      ")::pg_catalog.text) THEN NULL ELSE 1 END IS NOT NULL"
-    ]
-  end
+  def same_bytes(left, right, :postgresql), do: postgres(:same_bytes, [left, right])
 
   def same_bytes(left, right, :postgresql_guarded),
     do: ["(", same_number(left), " OR ", same_bytes(left, right, :postgresql), ")"]
@@ -1108,12 +1100,25 @@ defmodule Selecto.Builder.ExactCompare do
   end
 
   # Equal values of these types may have different texts, such as 1 and 1.0.
-  defp same_number(expression) do
-    [
-      "pg_catalog.pg_typeof(",
-      expression,
-      ") = ANY ('{smallint,integer,bigint,numeric,real,double precision,interval}'::pg_catalog.regtype[])"
-    ]
+  defp same_number(expression), do: postgres(:same_number, [expression])
+
+  # These modes are selected only by a PostgreSQL adapter. Exact tenant
+  # comparisons cannot fall back to ordinary, possibly case-insensitive SQL.
+  defp postgres(operation, arguments) do
+    renderer = Selecto.Dialect.PostgreSQL.ExactCompare
+
+    if Code.ensure_loaded?(renderer) and
+         function_exported?(renderer, operation, length(arguments)) do
+      apply(renderer, operation, arguments)
+    else
+      ScopeRefusal.unsupported!(
+        Selecto.Error.validation_error(
+          "Exact tenant comparisons require an updated PostgreSQL adapter",
+          %{code: :unsupported_feature, unsupported_feature: :exact_tenant_compare}
+        ),
+        :unsupported_feature
+      )
+    end
   end
 
   @doc false
@@ -1479,7 +1484,7 @@ defmodule Selecto.Builder.ExactCompare do
     do: mssql_bytes(expression)
 
   def bytes(expression, mode) when mode in [:postgresql, :postgresql_guarded],
-    do: ["(", expression, ")::pg_catalog.text COLLATE pg_catalog.\"C\""]
+    do: postgres(:bytes, [expression])
 
   def bytes(expression, :duckdb), do: ["encode(CAST(", expression, " AS VARCHAR))"]
 

@@ -49,12 +49,12 @@ defmodule Selecto.SQL.TypedParam do
 
     [
       ["LEAST(", sql(%{day | day?: false}, placeholder), ", CAST(", before],
-      " AS TIMESTAMPTZ) + INTERVAL '1 microsecond')"
+      " AS TIMESTAMP WITH TIME ZONE) + INTERVAL '1 microsecond')"
     ]
   end
 
   def sql(%__MODULE__{cast: :session_instant}, placeholder),
-    do: ["CAST(CAST(", placeholder, " AS TIMESTAMP) AS TIMESTAMPTZ)"]
+    do: ["CAST(CAST(", placeholder, " AS TIMESTAMP) AS TIMESTAMP WITH TIME ZONE)"]
 
   def sql(%__MODULE__{cast: cast, value: value} = typed, placeholder)
       when cast in [:session_seconds, :session_milliseconds] do

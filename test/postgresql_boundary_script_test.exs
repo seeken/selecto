@@ -146,4 +146,96 @@ defmodule Selecto.PostgreSQLBoundaryScriptTest do
       assert output =~ "# changed"
     end
   end
+
+  test "exact comparison SQL belongs to the adapter, even next to an input alias", %{
+    directory: directory
+  } do
+    File.mkdir_p!(Path.join(directory, "lib/selecto/domain/v3"))
+
+    File.mkdir_p!(Path.join(directory, "lib/selecto/domain/check"))
+    path = Path.join(directory, "lib/selecto/domain/check/owner_key.ex")
+
+    alias_line =
+      ~S|  @integers ~w(id integer int int2 int4 int8 bigint smallint tinyint mediumint serial bigserial smallserial)|
+
+    File.write!(path, alias_line <> "\n")
+    for fallback? <- [false, true], do: assert({_, 0} = scan(directory, fallback?))
+    File.write!(path, alias_line <> " # changed\n")
+
+    File.write!(
+      Path.join(directory, "lib/selecto/domain/v3/compile.ex"),
+      ~S|    "json" => :jsonb,| <> "\n"
+    )
+
+    File.write!(Path.join(directory, "lib/selecto/other.ex"), alias_line <> "\n")
+
+    File.write!(
+      Path.join(directory, "lib/selecto/builder/exact_compare.ex"),
+      ~S|"CASE WHEN pg_catalog.textne("| <> "\n"
+    )
+
+    File.write!(
+      Path.join(directory, "lib/selecto/sql/typed_param.ex"),
+      ~S|    do: ["CAST(CAST(", placeholder, " AS TIMESTAMP) AS TIMESTAMPTZ)"]| <> "\n"
+    )
+
+    for fallback? <- [false, true] do
+      assert {output, 1} = scan(directory, fallback?)
+      assert output =~ "# changed"
+      assert output =~ ":jsonb"
+      assert output =~ "lib/selecto/other.ex"
+      assert output =~ "pg_catalog.textne"
+      assert output =~ "TIMESTAMPTZ"
+    end
+  end
+
+  test "session casts use portable syntax for both normal and day bounds" do
+    alias Selecto.SQL.TypedParam
+
+    for day? <- [false, true] do
+      param = %TypedParam{cast: :session_instant, day?: day?, value: ~N[2026-01-01 00:00:00]}
+      sql = IO.iodata_to_binary(TypedParam.sql(param, "?"))
+      assert sql =~ "AS TIMESTAMP WITH TIME ZONE)"
+      refute sql =~ "TIMESTAMPTZ"
+      assert sql =~ "1 microsecond" == day?
+    end
+  end
+
+  test "full-text function vocabulary is scoped to the selected dialect" do
+    alias Selecto.Policy.Functions
+
+    query = %Selecto{
+      config: %{},
+      domain: %{},
+      policy: %Selecto.Policy{mode: :strict},
+      adapter: SelectoDBPostgreSQL.Adapter
+    }
+
+    assert :ok = Functions.ensure_allowed!(query, "to_tsquery")
+    assert_raise Selecto.PolicyViolation, fn -> Functions.ensure_allowed!(query, "pg_sleep") end
+
+    assert_raise Selecto.PolicyViolation, fn ->
+      Functions.ensure_allowed!(%{query | adapter: nil}, "to_tsquery")
+    end
+  end
+
+  test "a core-only installation refuses an exact PostgreSQL comparison" do
+    script = """
+    false = Code.ensure_loaded?(Selecto.Dialect.PostgreSQL.ExactCompare)
+    try do
+      Selecto.Builder.ExactCompare.same_bytes("a", "b", :postgresql)
+      raise "comparison unexpectedly compiled"
+    rescue
+      error in Selecto.Builder.ScopeRefusal -> :unsupported_feature = error.reason
+    end
+    """
+
+    assert {_, 0} =
+             System.cmd(
+               System.find_executable("elixir"),
+               ["-pa", Mix.Project.compile_path(), "-e", script],
+               env: [{"ERL_FLAGS", "+S 2:2"}],
+               stderr_to_stdout: true
+             )
+  end
 end

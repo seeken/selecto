@@ -91,9 +91,19 @@ not call the optional callback. Previously published adapters without it do not
 support the newly delegated computed fragments. This change does not enroll any
 additional runtime, adapter or portable certification profile.
 
-The boundary audit's only input compatibility exceptions are three exact lines
-recognizing historical JSON and zone-aware timestamp aliases. Those exceptions
-do not allow native rendering or exempt an entire source file. Runtime identifier
+Upgrade the PostgreSQL adapter before upgrading core when using exact tenant
+comparisons. The companion supplies the PostgreSQL exact comparison renderer.
+An older adapter without this renderer receives an unsupported-feature error
+when the query needs exact tenant comparison. Core never substitutes ordinary
+equality for a byte-exact comparison.
+
+Strict policies recognize PostgreSQL full-text function names only when
+the selected PostgreSQL dialect declares them with `text_search_function?/1`.
+Other dialects can still register functions explicitly in the domain.
+
+The boundary audit enumerates historical input type aliases by exact
+path and source line. These entries do not authorize native
+query fragments or exempt an entire file. Runtime identifier
 interning has a separately documented one-line atom-audit exception: its validated
 creation site is serialized with process-specific global-lock requesters and
 charged against a fixed VM-lifetime budget.

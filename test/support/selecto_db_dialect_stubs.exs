@@ -11,6 +11,13 @@ defmodule Selecto.TestDialect.PostgreSQL do
   alias Selecto.Dialect.View.{Definition, Index, Refresh}
   alias Selecto.Dialect.Window.FrameBoundary
 
+  @text_search ~w(
+    to_tsvector to_tsquery plainto_tsquery phraseto_tsquery websearch_to_tsquery ts_rank
+  )
+
+  @doc false
+  def text_search_function?(name), do: name in @text_search
+
   def render_computed_value(%Selecto.Dialect.ComputedValue{operation: :cast} = fragment, _selecto) do
     target =
       Map.fetch!(
@@ -773,5 +780,38 @@ defmodule Selecto.TestDialect.Collection do
       [expression, " ", direction |> Atom.to_string() |> String.upcase()]
     end)
     |> Enum.intersperse(", ")
+  end
+end
+
+# Stand-in for the separately installed dialect, like the stubs above.
+unless Code.ensure_loaded?(Selecto.Dialect.PostgreSQL.ExactCompare) do
+  defmodule Selecto.Dialect.PostgreSQL.ExactCompare do
+    @moduledoc false
+    # Only called for PostgreSQL exact comparison modes. Keep the built-in
+    # operators independent of search_path, column collation and citext.
+    def exact_text(sql),
+      do: bytes(sql)
+
+    def bytes(expression),
+      do: ["(", expression, ")::pg_catalog.text COLLATE pg_catalog.\"C\""]
+
+    def same_bytes(left, right) do
+      [
+        "CASE WHEN pg_catalog.textne(",
+        bytes(left),
+        ", ",
+        bytes(right),
+        ") THEN NULL ELSE 1 END IS NOT NULL"
+      ]
+    end
+
+    # Equal numeric values can have different text representations.
+    def same_number(expression) do
+      [
+        "pg_catalog.pg_typeof(",
+        expression,
+        ") OPERATOR(pg_catalog.=) ANY ('{smallint,integer,bigint,numeric,real,double precision,interval}'::pg_catalog.regtype[])"
+      ]
+    end
   end
 end

@@ -30,6 +30,12 @@ filter_input_aliases() {
         lib/selecto/builder/exact_compare.ex:'                     utc_datetime_usec timestamp timestamptz epoch_datetime json jsonb map' | \
         lib/selecto/builder/exact_compare.ex:'                     utc_datetime_usec timestamp timestamptz epoch_datetime)' | \
         lib/selecto/builder/exact_compare.ex:'                     binary bytes blob bytea varbinary)') continue ;;
+        # Only the type names accepted in a domain owner-key declaration.
+        # None of these lines emits a SQL fragment.
+        lib/selecto/domain/check/owner_key.ex:'  @integers ~w(id integer int int2 int4 int8 bigint smallint tinyint mediumint serial bigserial smallserial)' | \
+        lib/selecto/domain/check/owner_key.ex:'  @plain ("decimal,numeric,number,float,float4,float8,double,double precision,real,money,boolean,bool,bit," <>' | \
+        lib/selecto/domain/check/owner_key.ex:'            "date,time,timetz,time_usec,datetime,timestamp,timestamptz,timestamp with time zone,timestamp without time zone," <>' | \
+        lib/selecto/domain/check/owner_key.ex:'            "utc_datetime_usec,epoch_datetime,json,jsonb,map,object,array,binary,varbinary,bytes,bytea,blob,tinyblob," <>') continue ;;
         # A physical-schema manifest reads this historical alias for json.
         lib/selecto/physical_schema/type.ex:'    "jsonb" => "json"') continue ;;
         # The declarative-schema DDL renderer's portable-to-native type names.
@@ -76,8 +82,6 @@ filter_input_aliases() {
         lib/selecto/builder/sql/helpers.ex:'    false fetch for foreign freeze from full grant group having ilike in initially inner') continue ;;
         # Documentation of how an adapter reads its batches.
         lib/selecto.ex:'  batches over whole (PostgreSQL: one `Postgrex.stream/4` portal fetch per') continue ;;
-        # The instant of a local time, for each database whose session has a zone.
-        lib/selecto/sql/typed_param.ex:'    do: ["CAST(CAST(", placeholder, " AS TIMESTAMP) AS TIMESTAMPTZ)"]') continue ;;
         # The catalog check for continuous integration knows the storage names of each
         # database. Its documented reader takes the caller's connection and driver.
         lib/selecto/domain/catalog_drift.ex:'  `integer`/`int4` column is drift. A type the table does not know, and any' | \
