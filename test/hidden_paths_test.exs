@@ -120,6 +120,28 @@ defmodule Selecto.HiddenPathsTest do
       end
     end
 
+    test "a private target identity correlates without becoming selectable", %{db: db} do
+      domain = put_in(domain(), [:schemas, :people, :columns, :id, :hidden], true)
+      origin = domain |> configure(db) |> Selecto.filter({"title", "one"})
+      refute_selectable(origin, "buyer.id")
+
+      forged = {:retarget_key, :buyer, :id}
+
+      assert_raise ArgumentError, "unmarked internal selector", fn ->
+        Selecto.Builder.Sql.Select.prep_selector(origin, forged, %{})
+      end
+
+      assert_raise ArgumentError, "invalid internal selector provenance", fn ->
+        Selecto.Builder.Sql.Select.prep_selector(origin, {:selecto_internal, nil, forged}, %{})
+      end
+
+      for strategy <- [:in, :exists] do
+        buyer = Selecto.retarget(origin, "buyer", strategy: strategy)
+        refute_selectable(buyer, "id")
+        assert {:ok, {[["Ann"]], _, _}} = buyer |> Selecto.select(["name"]) |> Selecto.execute()
+      end
+    end
+
     test "stays hidden in a retargeted query, and other paths stay readable", %{db: db} do
       query = configure(redact(domain(), ["buyer.email", "buyer.partner.email"]), db)
       buyer = Selecto.retarget(query, "buyer")

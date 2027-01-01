@@ -393,6 +393,7 @@ defmodule Selecto.Policy do
        when is_tuple(term) and tuple_size(term) > 0 and
               elem(term, 0) in [
                 :revision_storage,
+                :retarget_key,
                 :association_aggregate,
                 :association_count,
                 :group_spelling

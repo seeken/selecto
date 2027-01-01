@@ -986,6 +986,7 @@ defmodule Selecto.Builder.Sql.Select do
       when is_tuple(selector) and tuple_size(selector) > 0 and
              elem(selector, 0) in [
                :revision_storage,
+               :retarget_key,
                :association_aggregate,
                :association_count,
                :group_spelling
@@ -1276,6 +1277,10 @@ defmodule Selecto.Builder.Sql.Select do
       result ->
         result
     end
+  end
+
+  defp prep_internal_selector(selecto, {:retarget_key, join, field}, aliases) do
+    {[build_selector_string(selecto, Map.get(aliases, join, join), field)], join, []}
   end
 
   defp prep_internal_selector(selecto, {:revision_storage, field}, _aliases) do

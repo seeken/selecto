@@ -378,10 +378,17 @@ defmodule Selecto.Retarget do
   end
 
   defp key_context_filter(selecto, config) do
-    case config do
-      %{scope_keys: [_ | _]} = config ->
-        scoped_context_filter(selecto, config)
+    hidden = Selecto.Domain.Redaction.root_fields(selecto.domain)
 
+    if config.scope_keys != [] or to_string(config.primary_key) in hidden do
+      scoped_context_filter(selecto, config)
+    else
+      visible_key_context_filter(selecto, config)
+    end
+  end
+
+  defp visible_key_context_filter(selecto, config) do
+    case config do
       %{strategy: :in, primary_key: primary_key} ->
         {to_string(primary_key), {:subquery, :in, context(selecto)}}
 
@@ -419,7 +426,24 @@ defmodule Selecto.Retarget do
 
     {{sql, _aliases, params}, marked?, _nodes} =
       Provenance.capture(fn ->
-        Selecto.gen_sql(context(selecto), unique_projection_aliases: true)
+        context = context(selecto)
+        hidden = Selecto.Domain.Redaction.root_fields(selecto.domain)
+        # A private key can correlate a declared target without becoming a
+        # caller selection. Only the generated subquery gets this projection.
+        selected =
+          Enum.zip_with(keys, context.set.selected, fn key, path ->
+            if to_string(key) in hidden do
+              join =
+                target_alias(context, config.path) ||
+                  fail!(:invalid_query, "missing retarget join")
+
+              Provenance.internal_selector({:retarget_key, join, key})
+            else
+              path
+            end
+          end)
+
+        Selecto.gen_sql(put_in(context.set.selected, selected), unique_projection_aliases: true)
       end)
 
     columns =
