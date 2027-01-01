@@ -66,13 +66,13 @@ defmodule Selecto.Write.Capabilities do
 
   # `true` says no more than it did before the adapters named the kinds of their checks:
   # it holds for none that was added since.
-  @unnamed_kinds ReferenceConditions.kinds() -- [insert: :stored, upsert: :stored]
+  defp unnamed_kinds, do: ReferenceConditions.kinds() -- [insert: :stored, upsert: :stored]
 
   defp unchecked(capabilities, write) do
     known =
       case Map.get(capabilities, :reference_conditions) do
         kinds when is_list(kinds) -> kinds
-        true -> @unnamed_kinds
+        true -> unnamed_kinds()
         _none -> ReferenceConditions.kinds()
       end
 

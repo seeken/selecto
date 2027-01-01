@@ -1,5 +1,5 @@
 defmodule Selecto.Domain.V3.Decode.Number do
-  @moduledoc false
+  @moduledoc "The original numeric token of a Domain v3 JSON document, before conversion."
   @enforce_keys [:raw]
   defstruct [:raw]
 
@@ -672,7 +672,7 @@ defmodule Selecto.Domain.V3.Decode do
   defp skip_ws(rest), do: rest
 
   defp scan_value(<<"{", rest::binary>>, ptr) do
-    scan_object(skip_ws(rest), ptr, MapSet.new())
+    scan_object(skip_ws(rest), ptr, MapSet.new([], & &1))
   end
 
   defp scan_value(<<"[", rest::binary>>, ptr) do

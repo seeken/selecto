@@ -11,7 +11,7 @@ defmodule Selecto.Domain.Compose do
 
   Only Domain v3 (`schema_version: 3`) is supported.
   """
-  @spec compose(term(), term(), (term() -> term())) ::
+  @spec compose(term(), term(), (term() -> term()) | nil) ::
           {:ok, map(), Diagnostics.t()} | {:error, Diagnostics.t()}
   def compose(domain, overlays, _normalize_fun \\ nil) do
     cond do

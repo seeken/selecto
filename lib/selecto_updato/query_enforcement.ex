@@ -159,7 +159,7 @@ defmodule SelectoUpdato.QueryEnforcement do
   end
 
   defp required_predicate(%Operation{domain: domain, limits: limits}, contract) do
-    case Limits.required(domain, limits) do
+    case Limits.Source.required(domain, limits) do
       [] ->
         {:ok, nil}
 

@@ -759,7 +759,9 @@ defmodule Selecto.Domain.V3.Overlay do
     if computed == nil do
       found
     else
-      {found, _seen} = visit_miss_needed(d, "column " <> to <> "." <> name, found, MapSet.new())
+      {found, _seen} =
+        visit_miss_needed(d, "column " <> to <> "." <> name, found, MapSet.new([], & &1))
+
       found
     end
   end

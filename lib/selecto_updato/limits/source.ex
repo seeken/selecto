@@ -11,6 +11,39 @@ defmodule SelectoUpdato.Limits.Source do
 
   @typep domain_limits :: {String.t() | nil, [Selecto.Types.filter()], [String.t()]}
 
+  @doc "What a domain requires, as the limits of the writes below it."
+  @spec of_domain(map() | nil) :: [%Limit{}]
+  def of_domain(domain) do
+    for condition <- List.wrap(own_required_filters(domain)),
+        do: %Limit{condition: condition, origin: :domain, places: [:children]}
+  end
+
+  @doc """
+  What every row of a write has to meet: what its domain requires and, for a row of
+  a nested write, what the writes above it carry down.
+  """
+  @spec required(map() | nil, Limits.t()) :: term()
+  def required(domain, %Limits{carried: carried}) do
+    case {required_row_filters(domain), carried} do
+      {filters, []} -> filters || []
+      {filters, carried} -> Enum.uniq(List.wrap(filters) ++ Enum.map(carried, & &1.condition))
+    end
+  end
+
+  # The filters of the domain's own table hold too. They are no limits of its children:
+  # a relation states its own.
+  defp required_row_filters(domain) do
+    case TableFilters.of(is_map(domain) && Core.map_value(domain, :source)) do
+      [] -> own_required_filters(domain)
+      filters -> Enum.uniq(filters ++ List.wrap(own_required_filters(domain)))
+    end
+  end
+
+  defp own_required_filters(domain) when is_map(domain),
+    do: Core.map_value(domain, :required_filters)
+
+  defp own_required_filters(_none), do: nil
+
   @doc """
   The limits of a query that guards a write, for the rows it reaches by
   `conditions`. With `host_scope: true` the query is the host's own, and what it adds

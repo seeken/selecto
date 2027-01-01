@@ -121,7 +121,7 @@ defmodule Selecto.Domain.Redaction do
     MapSet.union(listed_root_fields(domain), MapSet.new(own))
   end
 
-  def root_fields(_domain), do: MapSet.new()
+  def root_fields(_domain), do: MapSet.new([], & &1)
 
   @doc "The names that the domain's own list gives without a path, as text."
   @spec listed_root_fields(map()) :: MapSet.t(String.t())

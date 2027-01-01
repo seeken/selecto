@@ -351,11 +351,12 @@ defmodule Selecto.Tenant.NestedRows do
 
   # Under a table that all tenants share, the queries beside each other are paired by it.
   defp hold_siblings!(nested, around) do
-    Enum.reduce(nested, [], fn one, beside ->
-      own = rows(one, around)
-      for side <- own, other <- beside, do: hold_pair!(other, side, [], one.call)
-      own ++ beside
-    end)
+    _checked =
+      Enum.reduce(nested, [], fn one, beside ->
+        own = rows(one, around)
+        for side <- own, other <- beside, do: hold_pair!(other, side, [], one.call)
+        own ++ beside
+      end)
 
     :ok
   end

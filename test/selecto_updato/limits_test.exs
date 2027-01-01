@@ -117,8 +117,8 @@ defmodule SelectoUpdato.LimitsTest do
     assert Enum.sort(limits.kept_fields) == ["site_id", "status"]
     assert Enum.all?(limits.carried, &(&1.places == [:match, :store, :reference]))
     # It asks for them as for its own, and once.
-    assert Limits.required(domain([@name, @site]), limits) == [@name, @site, @open]
-    assert Limits.required(domain([@name]), %Limits{}) == [@name]
+    assert Limits.Source.required(domain([@name, @site]), limits) == [@name, @site, @open]
+    assert Limits.Source.required(domain([@name]), %Limits{}) == [@name]
     # They are none that the write itself was given.
     assert Limits.at(limits, :match) == []
   end

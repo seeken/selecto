@@ -149,7 +149,7 @@ defmodule Selecto.Domain.V3.Compile do
       domain_fingerprint: Decode.fingerprint(v3),
       source: runtime_relation(root, tables, "source"),
       schemas: schemas,
-      joins: runtime_joins(root, tables, MapSet.new()),
+      joins: runtime_joins(root, tables, MapSet.new([], & &1)),
       v3_document: v3,
       v3_meta: %{
         tables: tables,
@@ -255,7 +255,7 @@ defmodule Selecto.Domain.V3.Compile do
         Map.put(
           domain,
           :writes,
-          compile_writes(Map.get(v3, "writes"), root, tables, all_tenants?, MapSet.new())
+          compile_writes(Map.get(v3, "writes"), root, tables, all_tenants?, MapSet.new([], & &1))
         )
       else
         domain

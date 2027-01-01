@@ -1197,7 +1197,7 @@ defmodule SelectoUpdato.NestedGraph do
     SelectoUpdato.Tenant.ensure_required_tenant(
       domain,
       [context, SelectoUpdato.Tenant.execution_context_tenant(context)],
-      Limits.required(nil, limits) ++
+      Limits.Source.required(nil, limits) ++
         graph_limits(opts).tenant_filters ++
         SelectoUpdato.Tenant.requested_required_filters(%Operation{}, opts),
       SelectoUpdato.WriteContract.relation_name(contract.source)
@@ -1240,7 +1240,7 @@ defmodule SelectoUpdato.NestedGraph do
   end
 
   defp limit_by_engine(true, domain, contract, limits, opts, path) do
-    own = List.wrap(Limits.required(domain, limits))
+    own = List.wrap(Limits.Source.required(domain, limits))
     {entries, kept} = Limits.Source.for_child(graph_limits(opts), contract.source, own)
     columns = entries |> Enum.map(& &1.condition) |> PortableCommand.filter_columns()
 

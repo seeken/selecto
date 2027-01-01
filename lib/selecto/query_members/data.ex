@@ -405,6 +405,7 @@ defmodule Selecto.QueryMembers.Data do
   defp fields_of(relation), do: Enum.map(relation[:fields] || [], &to_string/1)
 
   # An execute call returns the refusal as an error.
+  @spec refuse_member!(map(), term(), term()) :: no_return()
   defp refuse_member!(member, column, own) do
     Selecto.Builder.ScopeRefusal.missing_tenant!(
       "query member #{member.set.query_member} is not held to the #{column} of the row that it is joined to: " <>

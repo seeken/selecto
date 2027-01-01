@@ -964,7 +964,7 @@ defmodule Selecto.Domain.V3.Derived do
   @doc "Reports whether dependency node `start` transitively depends on itself."
   @spec leans_on_itself?(map(), String.t(), [String.t()]) :: boolean()
   def leans_on_itself?(d, start, without \\ []) do
-    {found?, _seen} = visit_leans(d, start, start, without, MapSet.new())
+    {found?, _seen} = visit_leans(d, start, start, without, MapSet.new([], & &1))
     found?
   end
 
@@ -1057,7 +1057,8 @@ defmodule Selecto.Domain.V3.Derived do
     count_n = length(all)
 
     Enum.reduce(0..(count_n - 1)//1, d, fn start, acc ->
-      {cycle?, _seen} = visit_limit_cycle(start, start, counts, limits, count_n, MapSet.new())
+      {cycle?, _seen} =
+        visit_limit_cycle(start, start, counts, limits, count_n, MapSet.new([], & &1))
 
       if cycle? do
         Check.add(

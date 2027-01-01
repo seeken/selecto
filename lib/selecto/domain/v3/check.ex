@@ -1475,7 +1475,7 @@ defmodule Selecto.Domain.V3.Check do
   end
 
   defp computed_here?(d, id, column) do
-    {here?, _seen} = only_here(d, id, column, MapSet.new())
+    {here?, _seen} = only_here(d, id, column, MapSet.new([], & &1))
     here?
   end
 
@@ -3351,7 +3351,7 @@ defmodule Selecto.Domain.V3.Check do
   end
 
   defp elsewhere?(d, alias_name, target) do
-    do_elsewhere?(d, alias_name, target, "source", MapSet.new())
+    do_elsewhere?(d, alias_name, target, "source", MapSet.new([], & &1))
   end
 
   defp do_elsewhere?(_d, _alias, [], _table, _taken), do: false
@@ -3387,7 +3387,7 @@ defmodule Selecto.Domain.V3.Check do
   end
 
   defp finds_assoc?(d, alias_name, start_table, taken) do
-    do_finds_assoc?(d, alias_name, [start_table], MapSet.new(), taken)
+    do_finds_assoc?(d, alias_name, [start_table], MapSet.new([], & &1), taken)
   end
 
   defp do_finds_assoc?(_d, _alias, [], _seen, _taken), do: false
@@ -5595,7 +5595,7 @@ defmodule Selecto.Domain.V3.Check do
   end
 
   defp circular?(graph, start) do
-    {found?, _seen} = visit_cycle(graph, start, start, MapSet.new())
+    {found?, _seen} = visit_cycle(graph, start, start, MapSet.new([], & &1))
     found?
   end
 

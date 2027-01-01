@@ -356,7 +356,7 @@ defmodule Selecto.Output.Transformers.CSV do
     prefix = if plan.formula_guard and needs_formula_prefix?(text), do: "'", else: ""
 
     case if(plan.force_quotes, do: :escape_and_quote, else: scan_cell(text, plan)) do
-      :plain -> [prefix | text]
+      :plain -> [prefix, text]
       :quote_only -> [plan.quote_char, prefix, text, plan.quote_char]
       :escape_and_quote -> [plan.quote_char, prefix, escape_quotes(text, plan), plan.quote_char]
     end

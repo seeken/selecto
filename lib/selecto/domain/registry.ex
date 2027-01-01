@@ -87,7 +87,7 @@ defmodule Selecto.Domain.Registry do
   end
 
   defp runtime_form(domain, metadata, %Ref{} = ref) do
-    if is_map(domain) and Map.has_key?(domain, "schema_version") do
+    if Map.has_key?(domain, "schema_version") do
       case Selecto.Domain.validate(domain) do
         {:ok, _normalized, _diagnostics} ->
           {:ok, V3.Compile.compile!(domain), Map.drop(metadata, [:fingerprint, "fingerprint"])}

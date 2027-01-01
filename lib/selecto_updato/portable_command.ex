@@ -470,7 +470,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp put_caller_predicates(command, guard, operation, contract, ctx, opts) do
     trusted = Limits.at(operation.limits, :store)
     engine = Limits.at(operation.limits, :match)
-    required = List.wrap(Limits.required(operation.domain, operation.limits))
+    required = List.wrap(Limits.Source.required(operation.domain, operation.limits))
     guards = Limits.guards(operation)
     {captured, read} = {Limits.held(guards), Limits.from(guards, [:caller])}
     bound = Enum.filter(operation.filters, &(&1 in trusted))
@@ -612,7 +612,7 @@ defmodule SelectoUpdato.PortableCommand do
   # guard the write, which an updated row must still meet.
   defp required_predicates(%Command{operation: :update} = command, operation, contract, opts) do
     captured = operation |> Limits.guards() |> Limits.at(:store)
-    required = List.wrap(Limits.required(operation.domain, operation.limits))
+    required = List.wrap(Limits.Source.required(operation.domain, operation.limits))
 
     with {:ok, kept} <- kept_predicates(operation, contract, required ++ captured),
          do: {:ok, Enum.filter(kept, &checked_after?(&1, command, operation, contract, opts))}
@@ -680,7 +680,7 @@ defmodule SelectoUpdato.PortableCommand do
         Enum.filter(operation.limits.entries, &(:match in &1.places))
 
     limits =
-      (Limits.of_domain(operation.domain) ++ host)
+      (Limits.Source.of_domain(operation.domain) ++ host)
       |> limit_conjuncts()
       |> Enum.uniq()
       |> Enum.filter(&reads_tenant_field?(&1.condition, columns))
@@ -735,7 +735,7 @@ defmodule SelectoUpdato.PortableCommand do
     origins = Limits.host_origins()
 
     limits =
-      Limits.of_domain(operation.domain) ++
+      Limits.Source.of_domain(operation.domain) ++
         Limits.entries(Limits.guards(operation), origins, :children) ++
         Limits.entries(operation.limits, origins, :children)
 
@@ -1438,7 +1438,7 @@ defmodule SelectoUpdato.PortableCommand do
     {captured, read} = {Limits.held(guards), Limits.from(guards, [:caller])}
 
     host =
-      List.wrap(Limits.required(operation.domain, operation.limits)) ++
+      List.wrap(Limits.Source.required(operation.domain, operation.limits)) ++
         Limits.at(operation.limits, :store) ++
         Limits.at(operation.limits, :match) ++ captured
 
@@ -2889,7 +2889,7 @@ defmodule SelectoUpdato.PortableCommand do
   # query. Such a predicate decides tenant identity even on a domain without
   # tenant_field. The caller's own write filters are not host scope.
   defp host_fields(%Operation{} = operation) do
-    (List.wrap(Limits.required(operation.domain, operation.limits)) ++
+    (List.wrap(Limits.Source.required(operation.domain, operation.limits)) ++
        Limits.at(operation.limits, :store) ++
        Limits.at(Limits.guards(operation), :match))
     |> Enum.flat_map(&ExactCompare.comparison_fields/1)
@@ -2914,7 +2914,7 @@ defmodule SelectoUpdato.PortableCommand do
       Limits.host(Limits.guards(operation)) ++
         Limits.host(operation.limits) ++ Limits.at(operation.limits, :store)
 
-    limits = List.wrap(Limits.required(operation.domain, operation.limits)) ++ host
+    limits = List.wrap(Limits.Source.required(operation.domain, operation.limits)) ++ host
     above = operation.limits.above
     bound = context[:tenant_id]
 
@@ -3054,7 +3054,7 @@ defmodule SelectoUpdato.PortableCommand do
       Limits.host(Limits.guards(operation)) ++
         Limits.host(operation.limits) ++ Limits.at(operation.limits, :store)
 
-    limits = List.wrap(Limits.required(operation.domain, operation.limits)) ++ host
+    limits = List.wrap(Limits.Source.required(operation.domain, operation.limits)) ++ host
 
     {sets, others} =
       [{tenant_columns(contract), Enum.flat_map(limits, &conjuncts/1)} | operation.limits.above]
@@ -5513,7 +5513,7 @@ defmodule SelectoUpdato.PortableCommand do
   # query enforced as the host's trusted scope. Caller filters on the write
   # and ordinary query evidence never pin a site.
   defp trusted_site_values(%Operation{} = operation, field) do
-    (List.wrap(Limits.required(operation.domain, operation.limits)) ++
+    (List.wrap(Limits.Source.required(operation.domain, operation.limits)) ++
        Limits.trusted(Limits.guards(operation)) ++
        Limits.at(operation.limits, :store))
     |> site_values(field)

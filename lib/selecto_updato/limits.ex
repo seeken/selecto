@@ -29,11 +29,8 @@ defmodule SelectoUpdato.Limits do
   #   * `:children` - on the rows of a nested write below it
   #
   # A condition with two origins is there twice, as each has its own places. What
-  # the written domain itself requires is in that domain, and not here; `required/2`
+  # the written domain itself requires is in that domain, and not here; `Limits.Source.required/2`
   # reads both.
-
-  alias Selecto.Domain.Contract.Shared.Core
-  alias Selecto.Domain.TableFilters
 
   defmodule Limit do
     @moduledoc false
@@ -126,37 +123,6 @@ defmodule SelectoUpdato.Limits do
   @doc "The host's limits, for the rows below and those referred to."
   @spec host(t()) :: [Selecto.Types.filter()]
   def host(limits), do: from(limits, @host_origins, :children)
-
-  @doc "What a domain requires, as the limits of the writes below it."
-  @spec of_domain(map() | nil) :: [%Limit{}]
-  def of_domain(domain) do
-    for condition <- List.wrap(domain_filters(domain)),
-        do: %Limit{condition: condition, origin: :domain, places: [:children]}
-  end
-
-  @doc """
-  What every row of a write has to meet: what its domain requires and, for a row of
-  a nested write, what the writes above it carry down.
-  """
-  @spec required(map() | nil, t()) :: term()
-  def required(domain, %__MODULE__{carried: carried}) do
-    case {row_filters(domain), carried} do
-      {filters, []} -> filters || []
-      {filters, carried} -> Enum.uniq(List.wrap(filters) ++ Enum.map(carried, & &1.condition))
-    end
-  end
-
-  # The filters of the domain's own table hold too. They are no limits of its children:
-  # a relation states its own.
-  defp row_filters(domain) do
-    case TableFilters.of(is_map(domain) && Core.map_value(domain, :source)) do
-      [] -> domain_filters(domain)
-      filters -> Enum.uniq(filters ++ List.wrap(domain_filters(domain)))
-    end
-  end
-
-  defp domain_filters(domain) when is_map(domain), do: Core.map_value(domain, :required_filters)
-  defp domain_filters(_none), do: nil
 
   @doc """
   Holds the rows of a nested write to limits from above. Each takes its own places

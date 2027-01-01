@@ -43,7 +43,7 @@ defmodule Selecto.DB.WriteAdapter do
   refused before it is dispatched. An adapter that holds the rows that a command writes to
   the checks in its `metadata.reference_conditions`, inside the write's transaction, reports
   the kinds that it makes: `reference_conditions: [insert: :stored, update: :stored, ...]`
-  (`Selecto.Write.ReferenceConditions.kinds/0`). A write that needs another kind is refused.
+  (see Selecto.Write.ReferenceConditions.kinds/0). A write that needs another kind is refused.
   `true` does not cover the check of a new row's declared foreign key.
 
   `stored_tenants: true` says that the update part of an upsert changes only a row that has

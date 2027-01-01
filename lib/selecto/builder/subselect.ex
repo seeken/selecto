@@ -212,6 +212,7 @@ defmodule Selecto.Builder.Subselect do
   end
 
   # The query is right; only this database cannot run it. An API answers 501.
+  @spec unsupported_collection!(String.t()) :: no_return()
   defp unsupported_collection!(message) do
     message
     |> Selecto.Error.validation_error(%{unsupported_feature: :collection_limit})

@@ -23,6 +23,7 @@ defmodule Selecto.Builder.ScopeRefusal do
 
   @doc false
   # A relation of a tenant that the tenant of the query cannot be held to.
+  @spec missing_tenant!(String.t()) :: no_return()
   @spec missing_tenant!(String.t(), map()) :: no_return()
   def missing_tenant!(message, details \\ %{}) do
     message

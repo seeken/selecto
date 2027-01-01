@@ -1078,7 +1078,6 @@ defmodule Selecto.Tenant do
   end
 
   defp public_read(%Selecto{} = selecto), do: mark_host_scope(%{selecto | public_read: true})
-  defp public_read(source), do: mark_host_scope(source)
 
   # The root is shared and no tenant is known, so the read may reach shared
   # relations only. Which ones it reaches is known when it is compiled
