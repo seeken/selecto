@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Security: `Selecto.Domain.V3.Query`, `Lookup` and `Write` compare the tenant and the further scopes
+  by their bytes, as `Selecto.execute/1` does. Before, a column that ignores case, such as `citext`
+  on PostgreSQL or `NOCASE` on SQLite and DuckDB, took the tenants `a` and `A` for one: each read and
+  changed the rows of the other. In a domain over all tenants a join of the kinds `inner`, `right`
+  and `full` paired the rows of both.
 - Security: `Selecto.Domain.V3.Write` keeps the tenant and the further scopes in every statement about
   a stored row: update, delete, the rows below, and what it reads again afterwards. Before, only the
   lookup had them. Where ids start again for each tenant and the domain named `id` alone as its

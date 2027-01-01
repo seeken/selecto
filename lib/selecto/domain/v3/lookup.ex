@@ -1154,17 +1154,9 @@ defmodule Selecto.Domain.V3.Lookup do
     tbl_sql = SQL.quote_table(adapter, Map.get(plan.tbl, "source_table"))
     sel_cols = Enum.uniq([plan.key_col, plan.label_col | plan.show_cols])
 
-    tgt_scopes = Check.scopes(d, plan.target_id)
-
     {where_parts, params} =
-      Enum.reduce(plan.both_callers, {[], []}, fn one_caller, {w_acc, p_acc} ->
-        tgt_scopes
-        |> sorted_keys()
-        |> Enum.reduce({w_acc, p_acc}, fn sc, {w2, p2} ->
-          scol = text(Map.get(tgt_scopes, sc))
-          {ph, p3} = SQL.bind(adapter, SQL.scope_val(one_caller, sc), p2)
-          {w2 ++ [SQL.qualified(adapter, alias_name, scol) <> " = " <> ph], p3}
-        end)
+      Enum.flat_map_reduce(plan.both_callers, [], fn one_caller, params ->
+        SQL.limits(adapter, d, one_caller, plan.target_id, alias_name, params)
       end)
 
     {where_parts, params, _seq} =

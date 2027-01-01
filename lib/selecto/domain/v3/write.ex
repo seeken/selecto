@@ -1517,13 +1517,8 @@ defmodule Selecto.Domain.V3.Write do
         end
       end)
 
-    {where_parts, params} =
-      Check.scopes(d, table_id)
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.reduce({where_parts, params}, fn {sc, scol}, {acc, p} ->
-        {ph, p2} = SQL.bind(adapter, SQL.scope_val(caller, sc), p)
-        {acc ++ ["#{SQL.quote_ident(adapter, to_string(scol))} = #{ph}"], p2}
-      end)
+    {limits, params} = SQL.limits(adapter, d, caller, table_id, nil, params)
+    where_parts = where_parts ++ limits
 
     sel_sql = Enum.map_join(cols, ", ", &SQL.quote_ident(adapter, &1))
 
@@ -1542,29 +1537,24 @@ defmodule Selecto.Domain.V3.Write do
   # the further scopes of the caller. Every statement about a stored row takes
   # them, so a key that repeats for each tenant reaches the caller's row only.
   defp row_conditions(adapter, d, caller, table_id, row, params, alias_name \\ nil) do
-    key =
+    {key, params} =
       d.tables
       |> Map.get(table_id, %{})
       |> Map.get("primary_key")
       |> Check.str_list()
-      |> Enum.map(&{&1, Map.get(row, &1)})
+      |> Enum.map_reduce(params, fn column, params ->
+        {placeholder, params} = SQL.bind(adapter, Map.get(row, column), params)
 
-    limits =
-      d
-      |> Check.scopes(table_id)
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.map(fn {scope, column} -> {to_string(column), SQL.scope_val(caller, scope)} end)
+        name =
+          if alias_name,
+            do: SQL.qualified(adapter, alias_name, column),
+            else: SQL.quote_ident(adapter, column)
 
-    Enum.reduce(key ++ limits, {[], params}, fn {column, value}, {conditions, params} ->
-      {placeholder, params} = SQL.bind(adapter, value, params)
+        {"#{name} = #{placeholder}", params}
+      end)
 
-      name =
-        if alias_name,
-          do: SQL.qualified(adapter, alias_name, column),
-          else: SQL.quote_ident(adapter, column)
-
-      {conditions ++ ["#{name} = #{placeholder}"], params}
-    end)
+    {limits, params} = SQL.limits(adapter, d, caller, table_id, alias_name, params)
+    {key ++ limits, params}
   end
 
   defp reload_row(adapter, conn, d, caller, table_id, row) do

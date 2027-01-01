@@ -5,6 +5,7 @@ defmodule Selecto.Domain.V3.SQL do
   `Selecto.DB.Adapter`.
   """
 
+  alias Selecto.Builder.ExactCompare
   alias Selecto.Domain.V3.Check
 
   @cmp_ops %{
@@ -120,6 +121,71 @@ defmodule Selecto.Domain.V3.SQL do
         Map.get(caller, name)
     end
   end
+
+  @doc """
+  The conditions that keep the rows of `table_id` to the caller's tenant and further scopes,
+  as `{conditions, params}`.
+
+  A value is compared by its bytes too, as in the ordinary engine: the collation of a column
+  may find the tenants `a` and `A` equal. Without an alias the columns stand alone.
+  """
+  @spec limits(module(), map(), map(), String.t(), String.t() | nil, [term()]) ::
+          {[String.t()], [term()]}
+  def limits(adapter, d, caller, table_id, alias_name, params) do
+    d
+    |> Check.scopes(table_id)
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.map_reduce(params, fn {scope, column}, params ->
+      column = to_string(column)
+
+      name =
+        if alias_name,
+          do: qualified(adapter, alias_name, column),
+          else: quote_ident(adapter, column)
+
+      mode =
+        ExactCompare.field_mode(%{adapter: adapter}, Map.get(d.tables, table_id), column)
+
+      {sql, params} =
+        name
+        |> ExactCompare.eq({:param, scope_val(caller, scope)}, mode)
+        |> bind_all(adapter, params)
+
+      {IO.iodata_to_binary(sql), params}
+    end)
+  end
+
+  @doc """
+  That two columns of a join are equal. A pair that holds the tenant, or a further scope,
+  compares by its bytes too: a report over all tenants has no other limit on the joined rows.
+  """
+  @spec pair(
+          module(),
+          map(),
+          {String.t(), String.t(), String.t()},
+          {String.t(), String.t(), String.t()}
+        ) :: String.t()
+  def pair(adapter, d, {from_id, from_alias, here}, {to_id, to_alias, there}) do
+    mode =
+      there in Map.values(Check.scopes(d, to_id)) and
+        ExactCompare.pair?(
+          %{adapter: adapter},
+          {Map.get(d.tables, from_id), here},
+          {Map.get(d.tables, to_id), there}
+        )
+
+    adapter
+    |> qualified(from_alias, here)
+    |> ExactCompare.eq(qualified(adapter, to_alias, there), mode)
+    |> IO.iodata_to_binary()
+  end
+
+  defp bind_all({:param, value}, adapter, params), do: bind(adapter, value, params)
+
+  defp bind_all(parts, adapter, params) when is_list(parts),
+    do: Enum.map_reduce(parts, params, &bind_all(&1, adapter, &2))
+
+  defp bind_all(text, _adapter, params), do: {text, params}
 
   @doc "Executes a parameterized query on `adapter` and `connection`."
   @spec query(module(), term(), String.t(), [term()]) :: {:ok, map()} | {:error, term()}
@@ -553,13 +619,7 @@ defmodule Selecto.Domain.V3.SQL do
           " = " <> qualified(adapter, next_al, to_string(there))
       end)
 
-    {scope_conds, params} =
-      Check.scopes(d, next_tbl)
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.reduce({[], params}, fn {sc, scol}, {acc, p} ->
-        {ph, p2} = bind(adapter, scope_val(caller, sc), p)
-        {acc ++ [qualified(adapter, next_al, to_string(scol)) <> " = " <> ph], p2}
-      end)
+    {scope_conds, params} = limits(adapter, d, caller, next_tbl, next_al, params)
 
     {where_conds, params, seq} =
       a
@@ -714,13 +774,7 @@ defmodule Selecto.Domain.V3.SQL do
                   " = " <> qualified(adapter, next_al, to_string(there))
               end)
 
-            {scope_conds, p} =
-              Check.scopes(d, next_tbl)
-              |> Enum.sort_by(&elem(&1, 0))
-              |> Enum.reduce({[], p}, fn {sc, scol}, {acc, p_acc} ->
-                {ph, p2} = bind(adapter, scope_val(caller, sc), p_acc)
-                {acc ++ [qualified(adapter, next_al, to_string(scol)) <> " = " <> ph], p2}
-              end)
+            {scope_conds, p} = limits(adapter, d, caller, next_tbl, next_al, p)
 
             {where_conds, p, s} =
               a
