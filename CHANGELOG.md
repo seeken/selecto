@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Changed: `Selecto.Domain.V3.Query`, `Lookup` and `Write` answer `unsupported_feature` for a request
+  that reaches a derived table (`query`, `values` or `entries`), before any SQL. They do not build
+  such tables. Before, the SQL had no table name, and the database refused it (`query_failed`). A
+  filter operator that they do not know gets the same answer now, and raises no longer.
 - Added: `Selecto.Domain.V3.Compare.compare/2` says what changes for those who use a domain of format
   3 when one release takes the place of another: what it adds or takes away, a closer or a wider
   limit, and what may mean something else. The rules are those of `selecto-protocol`.

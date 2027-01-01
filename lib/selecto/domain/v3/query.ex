@@ -79,7 +79,7 @@ defmodule Selecto.Domain.V3.Query do
     with :ok <- check_readable(d, "source", ask),
          :ok <- check_caller_fields(d, v3, caller, ask),
          {:ok, ask} <- prepare_and_validate_ask(d, v3, caller, ask) do
-      run_query_sql(adapter, connection, d, v3, caller, context, ask)
+      SQL.refusing(fn -> run_query_sql(adapter, connection, d, v3, caller, context, ask) end)
     end
   end
 
@@ -595,8 +595,7 @@ defmodule Selecto.Domain.V3.Query do
         join_kind = Map.get(a, "join", "left")
         j_alias = Map.fetch!(join_aliases, name)
         target_id = Check.leads_to(d, "source", name)
-        target_tbl_name = Map.get(Map.get(d.tables, target_id, %{}), "source_table")
-        target_tbl = SQL.quote_table(adapter, target_tbl_name)
+        target_tbl = SQL.table(adapter, d, target_id)
         t_inner_alias = "__jt_#{s}"
         s = s + 1
 
@@ -851,8 +850,7 @@ defmodule Selecto.Domain.V3.Query do
     # Deduplicate target rows reached by matching source rows via EXISTS on source
     target_id = Check.reach(d, "source", target)
 
-    target_tbl =
-      SQL.quote_table(adapter, Map.get(Map.get(d.tables, target_id, %{}), "source_table"))
+    target_tbl = SQL.table(adapter, d, target_id)
 
     t_alias = "__qt"
     s_alias = "__qs"

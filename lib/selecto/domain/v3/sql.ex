@@ -7,6 +7,7 @@ defmodule Selecto.Domain.V3.SQL do
 
   alias Selecto.Builder.ExactCompare
   alias Selecto.Domain.V3.Check
+  alias Selecto.Domain.V3.Derived
 
   @cmp_ops %{
     "eq" => "=",
@@ -32,6 +33,37 @@ defmodule Selecto.Domain.V3.SQL do
   @doc "Quotes the name of a table, each part of `schema.table` by itself."
   @spec quote_table(module(), String.t()) :: String.t()
   def quote_table(adapter, name), do: Selecto.SqlName.parts(name, &quote_ident(adapter, &1))
+
+  @doc """
+  Quotes the table that the entry `id` of the domain reads.
+
+  A derived table (`query`, `values` or `entries`) has none: the domain says how its rows are
+  made, and nothing here makes them. It raises a `Selecto.Error` with `:unsupported_feature`,
+  which `refusing/1` returns. A table with the name of the entry is another one.
+  """
+  @spec table(module(), map(), String.t()) :: String.t()
+  def table(adapter, d, id) do
+    if Derived.derived?(d, id) do
+      raise Selecto.Error.new(
+              :configuration_error,
+              "#{id} is a derived table, which this function does not build",
+              code: :unsupported_feature
+            )
+    end
+
+    quote_table(adapter, d.tables |> Map.fetch!(id) |> Map.fetch!("source_table"))
+  end
+
+  @doc "Runs `fun`, and returns the `:unsupported_feature` that it raises, with `more` beside it."
+  @spec refusing(map(), (-> result)) :: result | {:error, map()} when result: term()
+  def refusing(more \\ %{}, fun) do
+    fun.()
+  rescue
+    error in Selecto.Error ->
+      if error.code == :unsupported_feature,
+        do: {:error, Map.merge(more, %{code: "unsupported_feature", message: error.message})},
+        else: reraise(error, __STACKTRACE__)
+  end
 
   @doc "Builds a qualified `\"alias\".\"column\"` SQL reference."
   @spec qualified(module(), String.t(), String.t()) :: String.t()
@@ -640,7 +672,7 @@ defmodule Selecto.Domain.V3.SQL do
     next_al = "__lx#{seq}"
 
     rel_sql =
-      quote_table(adapter, Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl))
+      table(adapter, d, next_tbl)
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 
@@ -786,10 +818,7 @@ defmodule Selecto.Domain.V3.SQL do
             next_al = "__ls#{s}"
 
             rel_sql =
-              quote_table(
-                adapter,
-                Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl)
-              )
+              table(adapter, d, next_tbl)
 
             on_conds = on(adapter, d, a, {ct, ca}, {next_tbl, next_al})
             {scope_conds, p} = limits(adapter, d, caller, next_tbl, next_al, p)

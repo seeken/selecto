@@ -60,8 +60,10 @@ defmodule Selecto.Domain.V3.Write do
 
     with :ok <- check_caller_scopes(d, caller),
          :ok <- check_returning(d, v3, operation, returning) do
-      in_transaction(adapter, connection, fn ->
-        do_execute(adapter, connection, d, v3, caller, host_context, spec, operation, returning)
+      SQL.refusing(fn ->
+        in_transaction(adapter, connection, fn ->
+          do_execute(adapter, connection, d, v3, caller, host_context, spec, operation, returning)
+        end)
       end)
     end
   end

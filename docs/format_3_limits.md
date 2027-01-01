@@ -56,5 +56,8 @@ works.
 The `where` of an association limits what is read by it, not which row a reference may name. To
 limit that as well, write `refers_to` with a `where`.
 
-`Selecto.Domain.V3.Query` and `Selecto.Domain.V3.Write` take the whole format. Use them for a domain
+`Selecto.Domain.V3.Query` and `Selecto.Domain.V3.Write` take the rest of the format. Use them for a domain
 that needs what the engine refuses.
+
+They build no derived tables (`query`, `values` or `entries`), nor does `Selecto.Domain.V3.Lookup`.
+What reaches one is refused with `unsupported_feature`.

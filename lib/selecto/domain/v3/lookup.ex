@@ -50,7 +50,9 @@ defmodule Selecto.Domain.V3.Lookup do
          {:ok, target_id, by_paths, limits} <- resolve_target(d, v3, ask, caller, place),
          {:ok, plan} <- resolve_lookup_plan(d, v3, target_id, by_paths, limits, ask, caller, opts),
          {:ok, req_keys} <- validate_keys(ask, plan.key_type) do
-      run_lookup_sql(adapter, connection, fp, d, caller, ask, plan, req_keys)
+      SQL.refusing(%{status: 501, details: %{}}, fn ->
+        run_lookup_sql(adapter, connection, fp, d, caller, ask, plan, req_keys)
+      end)
     end
   end
 
