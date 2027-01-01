@@ -2,8 +2,7 @@
 
 A format 3 document (`"schema_version": 3`) states limits: which rows, columns and values a caller
 may read and write. `Selecto.execute/1` and `SelectoUpdato.execute/3` keep each of them, or refuse
-the query or the write. One exception is known: `collection_patches` of an action, see
-[Writes](#writes).
+the query or the write. They never go on without one.
 
 A refusal has the code `unsupported_feature`, unless the tables below name another. It comes when a
 query or a write meets the limit. The domain loads, and what does not touch that table or association
@@ -47,7 +46,7 @@ works.
 | An action with `update`, `insert` or `delete` | Carries it out for the one row that the caller names, with its `if`, `capability`, `inputs` and `confirmation`, and within the limits of this page |
 | `cases` of an action | Refuses the action, in a preview too |
 | `targets` of an action | Refuses the action, in a preview too, and for one row as well |
-| `collection_patches` of an action | **Not kept yet: the action is carried out and the list is not written.** Do not use it with the engine |
+| `collection_patches` of an action | Refuses the action, in a preview too |
 | An action that sets a column without `write` | Refuses it, with `invalid_action_operation_intent` |
 | An action with `["now"]` or `["null"]` | Refuses it, with `invalid_value` |
 | An input of an action that is not sent and has no `default` | Refuses the action, with `missing_action_input_reference`, if the action sets a column from it |

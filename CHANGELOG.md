@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Security, breaking: an action of a format 3 domain with `cases` or `targets` is refused with
-  `unsupported_feature`. Before, it was carried out without them: the columns of the case were left
-  out, it wrote where no case matches, and an action for two rows or more ran for one.
+- Security, breaking: an action of a format 3 domain with `cases`, `targets` or
+  `collection_patches` is refused with `unsupported_feature`. Before, it was carried out without
+  them: the columns of the case were left out, it wrote where no case matches, an action for two
+  rows or more ran for one, and the list of rows below was not written.
 - Fixed: a table may be named with its schema, as `"source_table": "shop.orders"`, or with its
   database too. Each part is quoted by itself in reads, joins, join tables, lookups and writes, of
   format 3 domains and of others. Before, a query failed with "Invalid Table/Column/Alias Name",

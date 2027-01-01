@@ -1192,7 +1192,7 @@ defmodule Selecto.Domain.V3.Compile do
   # What the ordinary engine cannot keep of an action. It would do the rest of the action
   # without it, so such an action gets no execution and the planner refuses it.
   defp unsupported_action_word(action),
-    do: Enum.find(["cases", "targets"], &Map.has_key?(action, &1))
+    do: Enum.find(["cases", "targets", "collection_patches"], &Map.has_key?(action, &1))
 
   defp compile_action_execution(_action, unsupported) when unsupported != nil, do: {nil, nil}
 

@@ -57,21 +57,52 @@ defmodule Selecto.DomainV3OrdinaryEngineTest do
     assert domain.schemas["customers"][:required_filters] == nil
   end
 
-  test "an action with cases or targets has no execution, and its plan is refused" do
+  test "an action with a word that the engine cannot keep has no execution or plan" do
     close = %{"label" => "Close", "update" => %{"amount" => 1}}
     kind = %{"kind" => %{"type" => "string", "required" => true}}
+    list = %{"type" => "collection", "required" => true, "item" => %{"sku" => %{}}}
     cases = [%{"when" => %{"kind" => "a"}, "update" => %{"customer_id" => 1}}]
 
     actions = %{
       "plain" => close,
       "cases" => Map.merge(close, %{"inputs" => kind, "cases" => cases}),
-      "targets" => Map.put(close, "targets", %{"min" => 2, "max" => 50})
+      "targets" => Map.put(close, "targets", %{"min" => 2, "max" => 50}),
+      "collection_patches" =>
+        Map.merge(close, %{
+          "inputs" => %{"lines" => list},
+          "collection_patches" => %{"lines" => %{"target" => "lines", "from_input" => "lines"}}
+        })
     }
 
-    domain = domain([{["actions"], actions}])
+    domain =
+      domain([
+        {["actions"], actions},
+        {["source", "associations", "lines"],
+         %{
+           "to" => "lines",
+           "on" => %{"id" => "order_id"},
+           "join" => "left",
+           "cardinality" => "many",
+           "owned" => true,
+           "write" => ["insert", "update", "delete"],
+           "left_out" => "delete"
+         }},
+        {["schemas", "lines"],
+         %{
+           "source_table" => "lines",
+           "primary_key" => "id",
+           "rows" => "owned",
+           "columns" => %{
+             "id" => @integer,
+             "order_id" => @integer,
+             "sku" => %{"type" => "string", "write" => ["insert", "update"]}
+           }
+         }}
+      ])
+
     assert domain.actions["plain"]["execution"]["operation"] == "update"
 
-    for word <- ["cases", "targets"] do
+    for word <- ["cases", "targets", "collection_patches"] do
       assert domain.actions[word]["execution"] == nil
 
       # Whatever the caller sends, the answer names the word.

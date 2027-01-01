@@ -695,6 +695,47 @@ defmodule SelectoTest.OrdinaryEngineCases do
             assert {error.code, error.details.unsupported} == {:unsupported_feature, word}
           end
         end
+
+        test "refuses an action with collection_patches, and writes nothing", %{
+          connection: connection
+        } do
+          below =
+            lines(%{"left_out" => "delete"}, %{}) ++
+              [{["schemas", "lines", "columns", "id"], Map.put(@integer, "write", ["insert"])}]
+
+          list = %{
+            "type" => "collection",
+            "required" => true,
+            "item" => %{"id" => %{}, "sku" => %{"required" => true}}
+          }
+
+          action = %{
+            "inputs" => %{"lines" => list},
+            "collection_patches" => %{
+              "lines" => %{"target" => "lines", "from_input" => "lines"}
+            }
+          }
+
+          rows = fn ->
+            {stored(connection, "SELECT id, status FROM orders ORDER BY id"),
+             stored(connection, "SELECT id, order_id, sku FROM lines ORDER BY id")}
+          end
+
+          before = rows.()
+
+          for {id, write, line} <- [
+                {1, %{"update" => %{"status" => "closed"}}, %{"id" => 1, "sku" => "new"}},
+                {nil, %{"insert" => %{"id" => 9, "name" => "x"}}, %{"sku" => "new"}}
+              ],
+              phase <- [:execute, :preview] do
+            action = Map.merge(action, write)
+
+            assert {write, phase, act(connection, action, id, %{"lines" => [line]}, phase, below)} ==
+                     {write, phase, {:error, :unsupported_feature}}
+
+            assert rows.() == before
+          end
+        end
       end
 
       describe "rows below" do
@@ -858,22 +899,25 @@ defmodule SelectoTest.OrdinaryEngineCases do
       defp update(operation, id, row),
         do: operation |> SelectoUpdato.filter({"id", id}) |> SelectoUpdato.update(row)
 
-      defp acting(action) do
+      defp acting(action, more \\ []) do
         action = Map.merge(%{"label" => "Act", "capability" => "act"}, action)
 
-        domain([
-          {["capabilities"], %{"act" => %{"operations" => ["action"]}}},
-          {["actions"], %{"act" => action}}
-        ])
+        domain(
+          more ++
+            [
+              {["capabilities"], %{"act" => %{"operations" => ["action"]}}},
+              {["actions"], %{"act" => action}}
+            ]
+        )
       end
 
-      defp act(connection, action, id, inputs, phase \\ :execute) do
+      defp act(connection, action, id, inputs, phase \\ :execute, more \\ []) do
         operation =
           action
-          |> acting()
+          |> acting(more)
           |> engine(connection, [])
           |> SelectoUpdato.action("act")
-          |> SelectoUpdato.target(%{"id" => id})
+          |> SelectoUpdato.target(id && %{"id" => id})
           |> SelectoUpdato.inputs(inputs)
 
         allowed = [capability_resolver: fn _request, _context -> :enabled end]
