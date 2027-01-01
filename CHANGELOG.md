@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added: `Selecto.Domain.V3.Compare.compare/2` says what changes for those who use a domain of format
+  3 when one release takes the place of another: what it adds or takes away, a closer or a wider
+  limit, and what may mean something else. The rules are those of `selecto-protocol`.
 - Security: `Selecto.Domain.V3.Query`, `Lookup` and `Write` compare the tenant and the further scopes
   by their bytes, as `Selecto.execute/1` does. Before, a column that ignores case, such as `citext`
   on PostgreSQL or `NOCASE` on SQLite and DuckDB, took the tenants `a` and `A` for one: each read and

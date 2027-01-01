@@ -1,0 +1,1833 @@
+{
+ "format": "selecto.domain-v3-changes-cases",
+ "format_version": 1,
+ "note": "Each case compares two domains. The older is base with from applied as a JSON merge patch (RFC 7386), the newer is the older with to applied in the same way. changes lists everything that a comparison says, in its order.",
+ "base": {
+  "schema_version": 3,
+  "name": "orders",
+  "source": {
+   "source_table": "orders",
+   "primary_key": "id",
+   "rows": {
+    "tenant": "tenant_id"
+   },
+   "columns": {
+    "id": {
+     "type": "bigint"
+    },
+    "tenant_id": {
+     "type": "bigint"
+    },
+    "customer_id": {
+     "type": "bigint",
+     "write": [
+      "insert",
+      "update"
+     ],
+     "required": true
+    },
+    "status": {
+     "type": "string",
+     "write": [
+      "insert",
+      "update"
+     ]
+    },
+    "margin": {
+     "type": "decimal",
+     "hidden": true
+    }
+   },
+   "associations": {
+    "customer": {
+     "to": "customers",
+     "on": {
+      "customer_id": "id"
+     },
+     "cardinality": "one",
+     "join": "left"
+    },
+    "lines": {
+     "to": "lines",
+     "on": {
+      "id": "order_id"
+     },
+     "cardinality": "many",
+     "join": "left",
+     "owned": true,
+     "write": [
+      "insert",
+      "update"
+     ],
+     "max_items": 100
+    }
+   }
+  },
+  "schemas": {
+   "customers": {
+    "source_table": "customers",
+    "primary_key": "id",
+    "rows": {
+     "tenant": "tenant_id"
+    },
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "tenant_id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "lines": {
+    "source_table": "order_lines",
+    "primary_key": "id",
+    "rows": "owned",
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "order_id": {
+      "type": "bigint"
+     },
+     "product_id": {
+      "type": "bigint",
+      "write": [
+       "insert"
+      ],
+      "required": true
+     },
+     "quantity": {
+      "type": "integer",
+      "write": [
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "associations": {
+     "product": {
+      "to": "products",
+      "on": {
+       "product_id": "id"
+      },
+      "cardinality": "one",
+      "join": "left"
+     }
+    }
+   },
+   "products": {
+    "source_table": "products",
+    "primary_key": "id",
+    "rows": "shared",
+    "columns": {
+     "id": {
+      "type": "bigint"
+     },
+     "name": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "default_selected": [
+   "id",
+   "status",
+   "customer.name"
+  ],
+  "writes": {
+   "insert": {},
+   "update": {}
+  }
+ },
+ "cases": [
+  {
+   "id": "equal",
+   "to": {},
+   "changes": []
+  },
+  {
+   "id": "words",
+   "to": {
+    "label": "Orders",
+    "source": {
+     "label": "Order",
+     "columns": {
+      "status": {
+       "label": "State",
+       "description": "Where it is"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/label"
+    },
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/source/columns/status/description"
+    },
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/source/columns/status/label"
+    },
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/source/label"
+    }
+   ]
+  },
+  {
+   "id": "annotations",
+   "to": {
+    "annotations": {
+     "notes": {
+      "by": "somebody"
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/annotations"
+    }
+   ]
+  },
+  {
+   "id": "required-filter-goes",
+   "from": {
+    "required_filters": [
+     [
+      "eq",
+      "status",
+      "open"
+     ]
+    ]
+   },
+   "to": {
+    "required_filters": null
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/required_filters/0"
+    }
+   ]
+  },
+  {
+   "id": "required-filter-comes",
+   "to": {
+    "required_filters": [
+     [
+      "eq",
+      "status",
+      "open"
+     ]
+    ]
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/required_filters/0"
+    }
+   ]
+  },
+  {
+   "id": "required-filter-changes",
+   "from": {
+    "required_filters": [
+     [
+      "eq",
+      "status",
+      "open"
+     ]
+    ]
+   },
+   "to": {
+    "required_filters": [
+     [
+      "in",
+      "status",
+      [
+       "open",
+       "held"
+      ]
+     ]
+    ]
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/required_filters/0"
+    },
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/required_filters/0"
+    }
+   ]
+  },
+  {
+   "id": "required-filter-among-others",
+   "from": {
+    "required_filters": [
+     [
+      "eq",
+      "status",
+      "open"
+     ],
+     [
+      "not_null",
+      "customer_id"
+     ]
+    ]
+   },
+   "to": {
+    "required_filters": [
+     [
+      "not_null",
+      "customer_id"
+     ]
+    ]
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/required_filters/0"
+    }
+   ]
+  },
+  {
+   "id": "required-filters-in-another-order",
+   "from": {
+    "required_filters": [
+     [
+      "eq",
+      "status",
+      "open"
+     ],
+     [
+      "not_null",
+      "customer_id"
+     ]
+    ]
+   },
+   "to": {
+    "required_filters": [
+     [
+      "not_null",
+      "customer_id"
+     ],
+     [
+      "eq",
+      "status",
+      "open"
+     ]
+    ]
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "changed",
+     "pointer": "/required_filters"
+    }
+   ]
+  },
+  {
+   "id": "rows-become-shared",
+   "to": {
+    "schemas": {
+     "customers": {
+      "rows": "shared"
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "changed",
+     "pointer": "/schemas/customers/rows"
+    }
+   ]
+  },
+  {
+   "id": "rows-become-a-tenants",
+   "from": {
+    "schemas": {
+     "customers": {
+      "rows": "shared"
+     }
+    }
+   },
+   "to": {
+    "schemas": {
+     "customers": {
+      "rows": {
+       "tenant": "tenant_id"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "changed",
+     "pointer": "/schemas/customers/rows"
+    }
+   ]
+  },
+  {
+   "id": "further-scope-comes",
+   "from": {
+    "source": {
+     "columns": {
+      "site_id": {
+       "type": "bigint"
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "rows": {
+      "site": "site_id"
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/source/rows/site"
+    }
+   ]
+  },
+  {
+   "id": "further-scope-goes",
+   "from": {
+    "source": {
+     "rows": {
+      "site": "site_id"
+     },
+     "columns": {
+      "site_id": {
+       "type": "bigint"
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "rows": {
+      "site": null
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/source/rows/site"
+    }
+   ]
+  },
+  {
+   "id": "another-tenant-column",
+   "from": {
+    "source": {
+     "columns": {
+      "firm_id": {
+       "type": "bigint"
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "rows": {
+      "tenant": "firm_id"
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/source/rows/tenant"
+    }
+   ]
+  },
+  {
+   "id": "report-over-all-tenants",
+   "from": {
+    "writes": null,
+    "source": {
+     "columns": {
+      "customer_id": {
+       "write": null
+      },
+      "status": {
+       "write": null
+      }
+     },
+     "associations": {
+      "lines": {
+       "write": null,
+       "max_items": null
+      }
+     }
+    },
+    "schemas": {
+     "lines": {
+      "columns": {
+       "product_id": {
+        "write": null
+       },
+       "quantity": {
+        "write": null
+       }
+      }
+     }
+    }
+   },
+   "to": {
+    "tenants": "all"
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "added",
+     "pointer": "/tenants"
+    }
+   ]
+  },
+  {
+   "id": "association-filter-comes",
+   "to": {
+    "source": {
+     "associations": {
+      "lines": {
+       "where": [
+        [
+         "gt",
+         "quantity",
+         0
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "added",
+     "pointer": "/source/associations/lines/where/0"
+    }
+   ]
+  },
+  {
+   "id": "association-filter-goes",
+   "from": {
+    "source": {
+     "associations": {
+      "lines": {
+       "where": [
+        [
+         "gt",
+         "quantity",
+         0
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "associations": {
+      "lines": {
+       "where": null
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/source/associations/lines/where/0"
+    }
+   ]
+  },
+  {
+   "id": "association-joins-otherwise",
+   "to": {
+    "source": {
+     "associations": {
+      "customer": {
+       "join": "inner"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/source/associations/customer/join"
+    }
+   ]
+  },
+  {
+   "id": "association-by-another-key",
+   "from": {
+    "source": {
+     "columns": {
+      "payer_id": {
+       "type": "bigint"
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "associations": {
+      "customer": {
+       "on": {
+        "customer_id": null,
+        "payer_id": "id"
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/source/associations/customer/on"
+    }
+   ]
+  },
+  {
+   "id": "association-to-another-table",
+   "from": {
+    "schemas": {
+     "people": {
+      "source_table": "people",
+      "primary_key": "id",
+      "rows": {
+       "tenant": "tenant_id"
+      },
+      "columns": {
+       "id": {
+        "type": "bigint"
+       },
+       "tenant_id": {
+        "type": "bigint"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "associations": {
+      "customer": {
+       "to": "people"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/source/associations/customer/to"
+    }
+   ]
+  },
+  {
+   "id": "column-comes",
+   "to": {
+    "source": {
+     "columns": {
+      "note": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/source/columns/note"
+    }
+   ]
+  },
+  {
+   "id": "column-goes",
+   "to": {
+    "default_selected": [
+     "id",
+     "customer.name"
+    ],
+    "source": {
+     "columns": {
+      "status": null
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "removed",
+     "pointer": "/default_selected/1"
+    },
+    {
+     "kind": "takes_away",
+     "change": "removed",
+     "pointer": "/source/columns/status"
+    }
+   ]
+  },
+  {
+   "id": "hidden-column-comes",
+   "to": {
+    "source": {
+     "columns": {
+      "cost": {
+       "type": "decimal",
+       "hidden": true
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/source/columns/cost"
+    }
+   ]
+  },
+  {
+   "id": "hidden-column-goes",
+   "to": {
+    "source": {
+     "columns": {
+      "margin": null
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "removed",
+     "pointer": "/source/columns/margin"
+    }
+   ]
+  },
+  {
+   "id": "column-is-hidden",
+   "to": {
+    "schemas": {
+     "products": {
+      "columns": {
+       "name": {
+        "hidden": true
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/schemas/products/columns/name/hidden"
+    }
+   ]
+  },
+  {
+   "id": "column-is-shown",
+   "to": {
+    "source": {
+     "columns": {
+      "margin": {
+       "hidden": null
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/source/columns/margin/hidden"
+    }
+   ]
+  },
+  {
+   "id": "path-is-hidden",
+   "to": {
+    "hidden_paths": [
+     "customer.name"
+    ],
+    "default_selected": [
+     "id",
+     "status"
+    ]
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "removed",
+     "pointer": "/default_selected/2"
+    },
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/hidden_paths/0"
+    }
+   ]
+  },
+  {
+   "id": "path-is-shown",
+   "from": {
+    "hidden_paths": [
+     "lines.product.name"
+    ]
+   },
+   "to": {
+    "hidden_paths": null
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/hidden_paths/0"
+    }
+   ]
+  },
+  {
+   "id": "column-of-another-type",
+   "to": {
+    "source": {
+     "columns": {
+      "status": {
+       "type": "citext"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "changed",
+     "pointer": "/source/columns/status/type"
+    }
+   ]
+  },
+  {
+   "id": "value-is-withheld",
+   "to": {
+    "schemas": {
+     "products": {
+      "columns": {
+       "name": {
+        "selectable": false
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/schemas/products/columns/name/selectable"
+    }
+   ]
+  },
+  {
+   "id": "default-is-written-out",
+   "to": {
+    "schemas": {
+     "products": {
+      "columns": {
+       "name": {
+        "selectable": true
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/schemas/products/columns/name/selectable"
+    }
+   ]
+  },
+  {
+   "id": "column-needs-a-capability",
+   "from": {
+    "capabilities": {
+     "orders.status": {
+      "operations": [
+       "select"
+      ]
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "columns": {
+      "status": {
+       "capability": "orders.status"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/source/columns/status/capability"
+    }
+   ]
+  },
+  {
+   "id": "column-needs-another-capability",
+   "from": {
+    "capabilities": {
+     "orders.a": {
+      "operations": [
+       "select"
+      ]
+     },
+     "orders.b": {
+      "operations": [
+       "select"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "status": {
+       "capability": "orders.a"
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "columns": {
+      "status": {
+       "capability": "orders.b"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "changed",
+     "pointer": "/source/columns/status/capability"
+    },
+    {
+     "kind": "wider_limit",
+     "change": "changed",
+     "pointer": "/source/columns/status/capability"
+    }
+   ]
+  },
+  {
+   "id": "comparators-are-listed",
+   "to": {
+    "source": {
+     "columns": {
+      "status": {
+       "comparators": [
+        "eq"
+       ]
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/source/columns/status/comparators"
+    }
+   ]
+  },
+  {
+   "id": "comparator-comes",
+   "from": {
+    "source": {
+     "columns": {
+      "status": {
+       "comparators": [
+        "eq"
+       ]
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "columns": {
+      "status": {
+       "comparators": [
+        "eq",
+        "ne"
+       ]
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/source/columns/status/comparators/1"
+    }
+   ]
+  },
+  {
+   "id": "computed-otherwise",
+   "from": {
+    "source": {
+     "columns": {
+      "double": {
+       "type": "bigint",
+       "computed": {
+        "kind": "expression",
+        "expression": [
+         "multiply",
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          2
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "columns": {
+      "double": {
+       "computed": {
+        "expression": [
+         "multiply",
+         [
+          "field",
+          "id"
+         ],
+         [
+          "literal",
+          3
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/source/columns/double/computed"
+    }
+   ]
+  },
+  {
+   "id": "association-comes",
+   "to": {
+    "source": {
+     "associations": {
+      "payer": {
+       "to": "customers",
+       "on": {
+        "customer_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/source/associations/payer"
+    }
+   ]
+  },
+  {
+   "id": "association-goes",
+   "to": {
+    "schemas": {
+     "lines": {
+      "associations": {
+       "product": null
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "removed",
+     "pointer": "/schemas/lines/associations/product"
+    }
+   ]
+  },
+  {
+   "id": "table-in-the-association",
+   "from": {
+    "source": {
+     "columns": {
+      "vendor_id": {
+       "type": "bigint"
+      }
+     },
+     "associations": {
+      "vendor": {
+       "to": {
+        "source_table": "vendors",
+        "primary_key": "id",
+        "rows": {
+         "tenant": "tenant_id"
+        },
+        "columns": {
+         "id": {
+          "type": "bigint"
+         },
+         "tenant_id": {
+          "type": "bigint"
+         }
+        }
+       },
+       "on": {
+        "vendor_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left"
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "associations": {
+      "vendor": {
+       "to": {
+        "columns": {
+         "name": {
+          "type": "string"
+         }
+        },
+        "rows": "shared"
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/source/associations/vendor/to/columns/name"
+    },
+    {
+     "kind": "wider_limit",
+     "change": "changed",
+     "pointer": "/source/associations/vendor/to/rows"
+    }
+   ]
+  },
+  {
+   "id": "write-is-opened",
+   "to": {
+    "writes": {
+     "delete": {}
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/writes/delete"
+    }
+   ]
+  },
+  {
+   "id": "write-is-closed",
+   "to": {
+    "writes": {
+     "update": null
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "removed",
+     "pointer": "/writes/update"
+    }
+   ]
+  },
+  {
+   "id": "column-can-be-written",
+   "to": {
+    "schemas": {
+     "lines": {
+      "columns": {
+       "quantity": {
+        "write": [
+         "insert",
+         "fill"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/schemas/lines/columns/quantity/write/1"
+    },
+    {
+     "kind": "takes_away",
+     "change": "removed",
+     "pointer": "/schemas/lines/columns/quantity/write/1"
+    }
+   ]
+  },
+  {
+   "id": "column-becomes-required",
+   "to": {
+    "source": {
+     "columns": {
+      "status": {
+       "required": true
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/source/columns/status/required"
+    }
+   ]
+  },
+  {
+   "id": "required-column-comes",
+   "to": {
+    "source": {
+     "columns": {
+      "kind": {
+       "type": "string",
+       "write": [
+        "insert"
+       ],
+       "required": true
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/source/columns/kind"
+    },
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/source/columns/kind"
+    }
+   ]
+  },
+  {
+   "id": "required-column-with-a-default-comes",
+   "to": {
+    "source": {
+     "columns": {
+      "kind": {
+       "type": "string",
+       "write": [
+        "insert"
+       ],
+       "required": true,
+       "default": "web"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/source/columns/kind"
+    }
+   ]
+  },
+  {
+   "id": "more-rows-below",
+   "to": {
+    "source": {
+     "associations": {
+      "lines": {
+       "max_items": 200
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "changed",
+     "pointer": "/source/associations/lines/max_items"
+    }
+   ]
+  },
+  {
+   "id": "fewer-rows-below",
+   "to": {
+    "source": {
+     "associations": {
+      "lines": {
+       "max_items": 50,
+       "min_items": 1
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "changed",
+     "pointer": "/source/associations/lines/max_items"
+    },
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/source/associations/lines/min_items"
+    }
+   ]
+  },
+  {
+   "id": "rule-comes",
+   "to": {
+    "source": {
+     "columns": {
+      "status": {
+       "rules": [
+        {
+         "one_of": [
+          "open",
+          "closed"
+         ]
+        }
+       ]
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/source/columns/status/rules"
+    }
+   ]
+  },
+  {
+   "id": "update-may-leave",
+   "from": {
+    "required_filters": [
+     [
+      "eq",
+      "status",
+      "open"
+     ]
+    ]
+   },
+   "to": {
+    "writes": {
+     "update": {
+      "may_leave": [
+       "status"
+      ]
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "added",
+     "pointer": "/writes/update/may_leave/0"
+    }
+   ]
+  },
+  {
+   "id": "action-comes",
+   "to": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed",
+       "customer_id": [
+        "input",
+        "customer_id"
+       ]
+      },
+      "inputs": {
+       "customer_id": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ]
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/actions/close"
+    }
+   ]
+  },
+  {
+   "id": "action-goes",
+   "from": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed",
+       "customer_id": [
+        "input",
+        "customer_id"
+       ]
+      },
+      "inputs": {
+       "customer_id": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ]
+     }
+    }
+   },
+   "to": {
+    "actions": null
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "removed",
+     "pointer": "/actions/close"
+    }
+   ]
+  },
+  {
+   "id": "action-asks-less",
+   "from": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed",
+       "customer_id": [
+        "input",
+        "customer_id"
+       ]
+      },
+      "inputs": {
+       "customer_id": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ]
+     }
+    }
+   },
+   "to": {
+    "actions": {
+     "close": {
+      "if": null
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/actions/close/if/0"
+    }
+   ]
+  },
+  {
+   "id": "action-sets-something-else",
+   "from": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed",
+       "customer_id": [
+        "input",
+        "customer_id"
+       ]
+      },
+      "inputs": {
+       "customer_id": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ]
+     }
+    }
+   },
+   "to": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "done"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/actions/close/update"
+    }
+   ]
+  },
+  {
+   "id": "action-needs-an-input",
+   "from": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed",
+       "customer_id": [
+        "input",
+        "customer_id"
+       ]
+      },
+      "inputs": {
+       "customer_id": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ]
+     }
+    }
+   },
+   "to": {
+    "actions": {
+     "close": {
+      "inputs": {
+       "customer_id": {
+        "required": true
+       }
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/actions/close/inputs/customer_id/required"
+    }
+   ]
+  },
+  {
+   "id": "action-needs-a-person",
+   "from": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed",
+       "customer_id": [
+        "input",
+        "customer_id"
+       ]
+      },
+      "inputs": {
+       "customer_id": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ]
+     }
+    }
+   },
+   "to": {
+    "actions": {
+     "close": {
+      "confirmation": {
+       "required": true,
+       "message": "Close it?"
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/actions/close/confirmation/message"
+    },
+    {
+     "kind": "takes_away",
+     "change": "added",
+     "pointer": "/actions/close/confirmation/required"
+    }
+   ]
+  },
+  {
+   "id": "action-for-more-rows",
+   "from": {
+    "actions": {
+     "close": {
+      "update": {
+       "status": "closed",
+       "customer_id": [
+        "input",
+        "customer_id"
+       ]
+      },
+      "inputs": {
+       "customer_id": {}
+      },
+      "if": [
+       [
+        "eq",
+        "status",
+        "open"
+       ]
+      ],
+      "targets": {
+       "max": 10
+      }
+     }
+    }
+   },
+   "to": {
+    "actions": {
+     "close": {
+      "targets": {
+       "max": 50
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "changed",
+     "pointer": "/actions/close/targets/max"
+    }
+   ]
+  },
+  {
+   "id": "bigger-pages",
+   "from": {
+    "pagination": {
+     "max_limit": 100
+    }
+   },
+   "to": {
+    "pagination": {
+     "max_limit": 500
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "changed",
+     "pointer": "/pagination/max_limit"
+    }
+   ]
+  },
+  {
+   "id": "pages-get-a-limit",
+   "to": {
+    "pagination": {
+     "max_limit": 100
+    }
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/pagination/max_limit"
+    }
+   ]
+  },
+  {
+   "id": "segment-means-something-else",
+   "from": {
+    "query_library": {
+     "segments": {
+      "open": {
+       "filters": [
+        [
+         "eq",
+         "status",
+         "open"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "to": {
+    "query_library": {
+     "segments": {
+      "open": {
+       "filters": [
+        [
+         "ne",
+         "status",
+         "closed"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/query_library/segments/open/filters"
+    }
+   ]
+  },
+  {
+   "id": "function-comes",
+   "to": {
+    "functions": {
+     "score": {
+      "kind": "scalar",
+      "sql_name": "score",
+      "reads": "none",
+      "returns": "integer",
+      "allowed_in": [
+       "select"
+      ],
+      "args": [
+       {
+        "name": "id",
+        "type": "bigint",
+        "source": "selector"
+       }
+      ]
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "adds",
+     "change": "added",
+     "pointer": "/functions/score"
+    }
+   ]
+  },
+  {
+   "id": "another-table",
+   "to": {
+    "source": {
+     "source_table": "sales"
+    }
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "changed",
+     "pointer": "/source/source_table"
+    }
+   ]
+  },
+  {
+   "id": "extension",
+   "to": {
+    "database_extensions": [
+     "postgis"
+    ]
+   },
+   "changes": [
+    {
+     "kind": "other_meaning",
+     "change": "added",
+     "pointer": "/database_extensions"
+    }
+   ]
+  }
+ ]
+}
