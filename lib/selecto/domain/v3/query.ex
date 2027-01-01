@@ -84,30 +84,27 @@ defmodule Selecto.Domain.V3.Query do
   end
 
   defp prepare_and_validate_ask(d, v3, caller, ask) do
-    all_tenants? = Map.get(v3, "tenants") == "all"
-    src_scopes = Check.scopes(d, "source")
+    cond do
+      SQL.all_tenants?(d) and Map.get(caller, "tenant") != nil ->
+        {:error,
+         %{code: "operation_forbidden", message: "a report over all tenants takes no tenant"}}
 
-    missing_scope? =
-      not all_tenants? and
-        Enum.any?(src_scopes, fn {sc, _col} ->
-          SQL.scope_val(caller, sc) in [nil, ""]
-        end)
+      SQL.scope_missing?(d, caller, "source") ->
+        {:error, %{code: "no_tenant", message: "tenant or scope is required"}}
 
-    if missing_scope? do
-      {:error, %{code: "no_tenant", message: "tenant or scope is required"}}
-    else
-      caps = Check.str_list(Map.get(caller, "capabilities"))
+      true ->
+        caps = Check.str_list(Map.get(caller, "capabilities"))
 
-      lacks? = fn field ->
-        col = Check.resolve(d, "source", field)
-        cap = if is_map(col), do: Map.get(col, "capability"), else: nil
-        cap != nil and cap not in caps
-      end
+        lacks? = fn field ->
+          col = Check.resolve(d, "source", field)
+          cap = if is_map(col), do: Map.get(col, "capability"), else: nil
+          cap != nil and cap not in caps
+        end
 
-      with {:ok, ask} <- resolve_ask_select(d, v3, ask, lacks?),
-           :ok <- check_ask_groups_and_orders(d, v3, ask, lacks?) do
-        {:ok, ask}
-      end
+        with {:ok, ask} <- resolve_ask_select(d, v3, ask, lacks?),
+             :ok <- check_ask_groups_and_orders(d, v3, ask, lacks?) do
+          {:ok, ask}
+        end
     end
   end
 
@@ -607,7 +604,6 @@ defmodule Selecto.Domain.V3.Query do
           build_joined_target_where(
             adapter,
             d,
-            v3,
             caller,
             context,
             a,
@@ -626,17 +622,7 @@ defmodule Selecto.Domain.V3.Query do
               ") AS #{SQL.quote_ident(adapter, j_alias)}"
           end
 
-        on_conds =
-          a
-          |> Map.get("on")
-          |> to_map()
-          |> Map.keys()
-          |> Enum.sort()
-          |> Enum.map(fn src_col ->
-            tgt_col = text(Map.get(to_map(Map.get(a, "on")), src_col))
-
-            SQL.pair(adapter, d, {"source", root_alias, src_col}, {target_id, j_alias, tgt_col})
-          end)
+        on_conds = SQL.on(adapter, d, a, {"source", root_alias}, {target_id, j_alias})
 
         on_sql = if on_conds == [], do: "1=1", else: Enum.join(on_conds, " AND ")
 
@@ -703,7 +689,6 @@ defmodule Selecto.Domain.V3.Query do
   defp build_joined_target_where(
          adapter,
          d,
-         v3,
          caller,
          context,
          assoc,
@@ -712,14 +697,7 @@ defmodule Selecto.Domain.V3.Query do
          params,
          seq
        ) do
-    all_tenants? = Map.get(v3, "tenants") == "all"
-
-    {scope_conds, params} =
-      if all_tenants? do
-        {[], params}
-      else
-        SQL.limits(adapter, d, caller, target_id, t_alias, params)
-      end
+    {scope_conds, params} = SQL.limits(adapter, d, caller, target_id, t_alias, params)
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 
@@ -884,15 +862,7 @@ defmodule Selecto.Domain.V3.Query do
     {src_where, params, seq} =
       build_source_where(adapter, d, v3, caller, context, ask, s_alias, [], 0)
 
-    on_conds =
-      a
-      |> Map.get("on", %{})
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.map(fn {here, there} ->
-        SQL.qualified(adapter, s_alias, here) <>
-          " = " <> SQL.qualified(adapter, t_alias, to_string(there))
-      end)
-
+    on_conds = SQL.on(adapter, d, a, {"source", s_alias}, {target_id, t_alias})
     {tgt_scope_conds, params} = SQL.limits(adapter, d, caller, target_id, t_alias, params)
 
     exists_sql =
@@ -1167,14 +1137,7 @@ defmodule Selecto.Domain.V3.Query do
   end
 
   defp build_source_where(adapter, d, v3, caller, context, ask, alias_name, params, seq) do
-    all_tenants? = Map.get(v3, "tenants") == "all"
-
-    {scope_conds, params} =
-      if all_tenants? do
-        {[], params}
-      else
-        SQL.limits(adapter, d, caller, "source", alias_name, params)
-      end
+    {scope_conds, params} = SQL.limits(adapter, d, caller, "source", alias_name, params)
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 

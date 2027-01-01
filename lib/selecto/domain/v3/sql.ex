@@ -128,12 +128,13 @@ defmodule Selecto.Domain.V3.SQL do
 
   A value is compared by its bytes too, as in the ordinary engine: the collation of a column
   may find the tenants `a` and `A` equal. Without an alias the columns stand alone.
+  A report over all tenants has the further scopes only.
   """
   @spec limits(module(), map(), map(), String.t(), String.t() | nil, [term()]) ::
           {[String.t()], [term()]}
   def limits(adapter, d, caller, table_id, alias_name, params) do
     d
-    |> Check.scopes(table_id)
+    |> asked_scopes(table_id)
     |> Enum.sort_by(&elem(&1, 0))
     |> Enum.map_reduce(params, fn {scope, column}, params ->
       column = to_string(column)
@@ -156,28 +157,61 @@ defmodule Selecto.Domain.V3.SQL do
   end
 
   @doc """
-  That two columns of a join are equal. A pair that holds the tenant, or a further scope,
-  compares by its bytes too: a report over all tenants has no other limit on the joined rows.
+  The conditions that join the rows of an association to the row that they belong to.
+
+  In a domain over all tenants they include the tenant of both, compared by its bytes,
+  whether or not `on` names it. No other limit keeps the joined rows to one tenant there.
   """
-  @spec pair(
-          module(),
-          map(),
-          {String.t(), String.t(), String.t()},
-          {String.t(), String.t(), String.t()}
-        ) :: String.t()
-  def pair(adapter, d, {from_id, from_alias, here}, {to_id, to_alias, there}) do
-    mode =
-      there in Map.values(Check.scopes(d, to_id)) and
+  @spec on(module(), map(), map(), {String.t(), String.t()}, {String.t(), String.t()}) ::
+          [String.t()]
+  def on(adapter, d, association, {from_id, from_alias}, {to_id, to_alias}) do
+    from_tenant = all_tenants?(d) && Map.get(Check.scopes(d, from_id), "tenant")
+    to_tenant = all_tenants?(d) && Map.get(Check.scopes(d, to_id), "tenant")
+
+    pairs =
+      association
+      |> Map.get("on", %{})
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.map(fn {here, there} ->
+        qualified(adapter, from_alias, here) <>
+          " = " <> qualified(adapter, to_alias, to_string(there))
+      end)
+
+    if from_tenant && to_tenant do
+      mode =
         ExactCompare.pair?(
           %{adapter: adapter},
-          {Map.get(d.tables, from_id), here},
-          {Map.get(d.tables, to_id), there}
+          {Map.get(d.tables, from_id), from_tenant},
+          {Map.get(d.tables, to_id), to_tenant}
         )
 
-    adapter
-    |> qualified(from_alias, here)
-    |> ExactCompare.eq(qualified(adapter, to_alias, there), mode)
-    |> IO.iodata_to_binary()
+      tenant =
+        adapter
+        |> qualified(from_alias, from_tenant)
+        |> ExactCompare.eq(qualified(adapter, to_alias, to_tenant), mode)
+        |> IO.iodata_to_binary()
+
+      pairs ++ [tenant]
+    else
+      pairs
+    end
+  end
+
+  @doc "Whether the domain is a report over all tenants."
+  @spec all_tenants?(map()) :: boolean()
+  def all_tenants?(d), do: Map.get(d.raw, "tenants") == "all"
+
+  @doc """
+  Whether the caller lacks the tenant, or a further scope, that the rows of `table_id` have.
+  A report over all tenants asks for no tenant.
+  """
+  @spec scope_missing?(map(), map(), String.t()) :: boolean()
+  def scope_missing?(d, caller, table_id),
+    do: Enum.any?(asked_scopes(d, table_id), &(scope_val(caller, elem(&1, 0)) in [nil, ""]))
+
+  defp asked_scopes(d, table_id) do
+    scopes = Check.scopes(d, table_id)
+    if all_tenants?(d), do: Map.delete(scopes, "tenant"), else: scopes
   end
 
   defp bind_all({:param, value}, adapter, params), do: bind(adapter, value, params)
@@ -610,15 +644,7 @@ defmodule Selecto.Domain.V3.SQL do
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 
-    on_conds =
-      a
-      |> Map.get("on", %{})
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.map(fn {here, there} ->
-        qualified(adapter, cur_alias, here) <>
-          " = " <> qualified(adapter, next_al, to_string(there))
-      end)
-
+    on_conds = on(adapter, d, a, {cur_tbl, cur_alias}, {next_tbl, next_al})
     {scope_conds, params} = limits(adapter, d, caller, next_tbl, next_al, params)
 
     {where_conds, params, seq} =
@@ -765,15 +791,7 @@ defmodule Selecto.Domain.V3.SQL do
                 Map.get(Map.get(d.tables, next_tbl, %{}), "source_table", next_tbl)
               )
 
-            on_conds =
-              a
-              |> Map.get("on", %{})
-              |> Enum.sort_by(&elem(&1, 0))
-              |> Enum.map(fn {here, there} ->
-                qualified(adapter, ca, here) <>
-                  " = " <> qualified(adapter, next_al, to_string(there))
-              end)
-
+            on_conds = on(adapter, d, a, {ct, ca}, {next_tbl, next_al})
             {scope_conds, p} = limits(adapter, d, caller, next_tbl, next_al, p)
 
             {where_conds, p, s} =

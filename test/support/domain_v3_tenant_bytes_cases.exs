@@ -106,25 +106,31 @@ defmodule SelectoTest.DomainV3TenantBytesCases do
   # A report over all tenants: order 4 names a customer of the second tenant, order 5 one
   # of the third, and order 6 has no tenant.
   defp check_all_tenants(db, declared) do
-    domain =
-      "tenant"
-      |> domain(declared)
-      |> Map.delete("writes")
-      |> Map.put("tenants", "all")
-      |> put_in(["source", "associations"], %{
-        "buyer" => %{
-          "to" => "customers",
-          "on" => %{"customer_id" => "id", "place" => "place"},
-          "cardinality" => "one",
-          "join" => "inner"
-        }
-      })
-      |> Map.delete("retarget")
+    for join <- ~w(left inner right full), on <- [~w(customer_id), ~w(customer_id place)] do
+      domain =
+        "tenant"
+        |> domain(declared)
+        |> Map.delete("writes")
+        |> Map.put("tenants", "all")
+        |> put_in(["source", "associations"], %{
+          "buyer" => %{
+            "to" => "customers",
+            "on" => Map.take(%{"customer_id" => "id", "place" => "place"}, on),
+            "cardinality" => "one",
+            "join" => join
+          }
+        })
+        |> Map.delete("retarget")
 
-    engine = Selecto.configure!(domain, db.connection, adapter: db.adapter)
+      engine = Selecto.configure!(domain, db.connection, adapter: db.adapter)
+      none = if join in ["left", "full"], do: [[4, nil], [5, nil], [6, nil]], else: []
 
-    assert read(engine, [], %{"select" => ["id", "buyer.name"]}) ==
-             [[1, "first"], [2, "second"], [3, "third"]]
+      assert read(engine, [], %{"select" => ["id", "buyer.name"]}) ==
+               [[1, "first"], [2, "second"], [3, "third"]] ++ none
+
+      assert read(engine, [], %{"filters" => [["eq", "buyer.name", "second"]]}) == [[2]]
+      assert read(engine, [], exists("buyer", ["eq", "name", "third"])) == [[3]]
+    end
   end
 
   def check_numbers(db) do

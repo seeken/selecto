@@ -5,6 +5,16 @@
 - Added: `Selecto.Domain.V3.Compare.compare/2` says what changes for those who use a domain of format
   3 when one release takes the place of another: what it adds or takes away, a closer or a wider
   limit, and what may mean something else. The rules are those of `selecto-protocol`.
+- Fixed, security: `Selecto.Domain.V3.Query` in a domain over all tenants (`"tenants": "all"`).
+  - A joined row is of the same tenant as the row that it belongs to, also where `on` does not name
+    the tenant. Before, an `inner`, `right` or `full` join by an id alone paired the rows of
+    different tenants.
+  - The fields of a `left` join have their values, and filters on joined fields, `exists` and
+    retargets find their rows. Before, all of these were empty.
+  - A caller with a tenant is refused with `operation_forbidden`. Before, it was shown the rows of
+    every tenant. `Lookup` refuses it too, and `Write` refuses every write of such a domain.
+  - A further scope, such as a site, has to be given and limits every table. Before, it was
+    passed over.
 - Security: `Selecto.Domain.V3.Query`, `Lookup` and `Write` compare the tenant and the further scopes
   by their bytes, as `Selecto.execute/1` does. Before, a column that ignores case, such as `citext`
   on PostgreSQL or `NOCASE` on SQLite and DuckDB, took the tenants `a` and `A` for one: each read and

@@ -45,7 +45,7 @@ defmodule Selecto.Domain.V3.Lookup do
 
     with :ok <- validate_request(ask),
          :ok <- validate_fingerprint(ask, fp),
-         :ok <- check_root_tenant(v3, d, caller),
+         :ok <- check_root_tenant(d, caller),
          {:ok, place} <- resolve_place(d, v3, ask, caller),
          {:ok, target_id, by_paths, limits} <- resolve_target(d, v3, ask, caller, place),
          {:ok, plan} <- resolve_lookup_plan(d, v3, target_id, by_paths, limits, ask, caller, opts),
@@ -137,14 +137,19 @@ defmodule Selecto.Domain.V3.Lookup do
 
   defp validate_fingerprint(_ask, _fp), do: :ok
 
-  defp check_root_tenant(v3, d, caller) do
-    all_tenants? = Map.get(v3, "tenants") == "all"
+  defp check_root_tenant(d, caller) do
+    all_tenants? = SQL.all_tenants?(d)
     has_tenant? = Map.has_key?(Check.scopes(d, "source"), "tenant")
 
-    if not all_tenants? and has_tenant? and Map.get(caller, "tenant") in [nil, ""] do
-      refuse(403, "missing_tenant_scope", "tenant scope is required")
-    else
-      :ok
+    cond do
+      all_tenants? and Map.get(caller, "tenant") != nil ->
+        refuse(403, "operation_forbidden", "a report over all tenants takes no tenant")
+
+      not all_tenants? and has_tenant? and Map.get(caller, "tenant") in [nil, ""] ->
+        refuse(403, "missing_tenant_scope", "tenant scope is required")
+
+      true ->
+        :ok
     end
   end
 

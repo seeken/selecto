@@ -58,7 +58,7 @@ defmodule Selecto.Domain.V3.Write do
     returning = Map.get(spec, "returning")
     operation = detect_operation(spec)
 
-    with :ok <- check_caller_scopes(d, v3, caller),
+    with :ok <- check_caller_scopes(d, caller),
          :ok <- check_returning(d, v3, operation, returning) do
       in_transaction(adapter, connection, fn ->
         do_execute(adapter, connection, d, v3, caller, host_context, spec, operation, returning)
@@ -75,20 +75,16 @@ defmodule Selecto.Domain.V3.Write do
     end
   end
 
-  defp check_caller_scopes(d, v3, caller) do
-    all_tenants? = Map.get(v3, "tenants") == "all"
-    src_scopes = Check.scopes(d, "source")
+  defp check_caller_scopes(d, caller) do
+    cond do
+      SQL.all_tenants?(d) ->
+        refuse("operation_forbidden", :all_tenants, "a domain over all tenants is only read")
 
-    missing? =
-      not all_tenants? and
-        Enum.any?(src_scopes, fn {sc, _col} ->
-          SQL.scope_val(caller, sc) in [nil, ""]
-        end)
+      SQL.scope_missing?(d, caller, "source") ->
+        refuse("no_tenant", :missing_tenant_scope, "tenant or scope is required")
 
-    if missing? do
-      refuse("no_tenant", :missing_tenant_scope, "tenant or scope is required")
-    else
-      :ok
+      true ->
+        :ok
     end
   end
 
