@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Security: `Selecto.Domain.V3.Write` keeps the tenant and the further scopes in every statement about
+  a stored row: update, delete, the rows below, and what it reads again afterwards. Before, only the
+  lookup had them. Where ids start again for each tenant and the domain named `id` alone as its
+  `primary_key`, a write changed or removed the row of every tenant with that id, and could return
+  another tenant's. Such a domain should still name the tenant column in its `primary_key`.
 - Security, breaking: an action of a format 3 domain with `cases`, `targets` or
   `collection_patches` is refused with `unsupported_feature`. Before, it was carried out without
   them: the columns of the case were left out, it wrote where no case matches, an action for two

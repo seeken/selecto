@@ -177,7 +177,7 @@ defmodule Selecto.Domain.V3.Write do
                  row_after_scalar,
                  values
                ),
-             {:ok, final_row} <- reload_row_by_pk(adapter, conn, d, "source", row_after_scalar),
+             {:ok, final_row} <- reload_row(adapter, conn, d, caller, "source", row_after_scalar),
              :ok <-
                check_post_write_filters(
                  adapter,
@@ -221,7 +221,7 @@ defmodule Selecto.Domain.V3.Write do
                  inserted_row,
                  values
                ),
-             {:ok, final_row} <- reload_row_by_pk(adapter, conn, d, "source", inserted_row),
+             {:ok, final_row} <- reload_row(adapter, conn, d, caller, "source", inserted_row),
              :ok <-
                check_post_write_filters(
                  adapter,
@@ -746,7 +746,7 @@ defmodule Selecto.Domain.V3.Write do
     insert_sql_row(adapter, conn, d, "source", row)
   end
 
-  defp apply_source_update(adapter, conn, d, v3, _caller, host_context, existing, values) do
+  defp apply_source_update(adapter, conn, d, v3, caller, host_context, existing, values) do
     src = Map.get(d.tables, "source", %{})
     assocs = to_map(Map.get(src, "associations"))
 
@@ -761,7 +761,6 @@ defmodule Selecto.Domain.V3.Write do
       {:ok, existing}
     else
       tname = SQL.quote_table(adapter, Map.get(src, "source_table"))
-      pk_cols = Check.str_list(Map.get(src, "primary_key"))
 
       {set_parts, params} =
         scalar_updates
@@ -771,11 +770,7 @@ defmodule Selecto.Domain.V3.Write do
           {acc ++ ["#{SQL.quote_ident(adapter, col)} = #{ph}"], p2}
         end)
 
-      {where_parts, params} =
-        Enum.reduce(pk_cols, {[], params}, fn pk, {acc, p} ->
-          {ph, p2} = SQL.bind(adapter, Map.get(existing, pk), p)
-          {acc ++ ["#{SQL.quote_ident(adapter, pk)} = #{ph}"], p2}
-        end)
+      {where_parts, params} = row_conditions(adapter, d, caller, "source", existing, params)
 
       sql =
         "UPDATE #{tname} SET " <>
@@ -783,7 +778,7 @@ defmodule Selecto.Domain.V3.Write do
 
       case SQL.query(adapter, conn, sql, params) do
         {:ok, _} ->
-          reload_row_by_pk(adapter, conn, d, "source", Map.merge(existing, scalar_updates))
+          reload_row(adapter, conn, d, caller, "source", Map.merge(existing, scalar_updates))
 
         {:error, _reason} ->
           refuse("write_failed", :execution_failed, "update failed")
@@ -996,14 +991,9 @@ defmodule Selecto.Domain.V3.Write do
   defp row_meets_table_filters?(adapter, conn, d, caller, host_context, table_id, row, filters) do
     tbl = Map.get(d.tables, table_id, %{})
     tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
-    pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
     alias_name = "__ref"
 
-    {pk_conds, params} =
-      Enum.reduce(pk_cols, {[], []}, fn pk, {acc, p} ->
-        {ph, p2} = SQL.bind(adapter, Map.get(row, pk), p)
-        {acc ++ [SQL.qualified(adapter, alias_name, pk) <> " = " <> ph], p2}
-      end)
+    {pk_conds, params} = row_conditions(adapter, d, caller, table_id, row, [], alias_name)
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: host_context]
 
@@ -1184,7 +1174,7 @@ defmodule Selecto.Domain.V3.Write do
           {:halt, refuse("no_row_below", :child_missing, "child row not found")}
 
         found ->
-          case delete_sql_row_by_pk(adapter, conn, d, to, found) do
+          case delete_sql_row(adapter, conn, d, caller, to, found) do
             :ok -> {:cont, :ok}
             err -> {:halt, err}
           end
@@ -1281,7 +1271,8 @@ defmodule Selecto.Domain.V3.Write do
             else
               updates = Map.take(entry, non_id_keys)
 
-              with {:ok, updated} <- update_sql_row_by_pk(adapter, conn, d, to, existing, updates),
+              with {:ok, updated} <-
+                     update_sql_row(adapter, conn, d, caller, to, existing, updates),
                    :ok <-
                      check_references(
                        adapter,
@@ -1318,7 +1309,7 @@ defmodule Selecto.Domain.V3.Write do
             {:halt, refuse("left_out", :omission_refused, "omitted child rows are not allowed")}
 
           true ->
-            case delete_sql_row_by_pk(adapter, conn, d, to, one) do
+            case delete_sql_row(adapter, conn, d, caller, to, one) do
               :ok -> {:cont, :ok}
               err -> {:halt, err}
             end
@@ -1327,10 +1318,9 @@ defmodule Selecto.Domain.V3.Write do
     end
   end
 
-  defp update_sql_row_by_pk(adapter, conn, d, table_id, existing, updates) do
+  defp update_sql_row(adapter, conn, d, caller, table_id, existing, updates) do
     tbl = Map.get(d.tables, table_id, %{})
     tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
-    pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
 
     {set_parts, params} =
       updates
@@ -1340,11 +1330,7 @@ defmodule Selecto.Domain.V3.Write do
         {acc ++ ["#{SQL.quote_ident(adapter, col)} = #{ph}"], p2}
       end)
 
-    {where_parts, params} =
-      Enum.reduce(pk_cols, {[], params}, fn pk, {acc, p} ->
-        {ph, p2} = SQL.bind(adapter, Map.get(existing, pk), p)
-        {acc ++ ["#{SQL.quote_ident(adapter, pk)} = #{ph}"], p2}
-      end)
+    {where_parts, params} = row_conditions(adapter, d, caller, table_id, existing, params)
 
     sql =
       "UPDATE #{tname} SET " <>
@@ -1406,7 +1392,7 @@ defmodule Selecto.Domain.V3.Write do
         end)
 
       with :ok <- phase2 do
-        delete_sql_row_by_pk(adapter, conn, d, table_id, row)
+        delete_sql_row(adapter, conn, d, caller, table_id, row)
       end
     end
   end
@@ -1469,14 +1455,9 @@ defmodule Selecto.Domain.V3.Write do
     else
       src = Map.get(d.tables, "source", %{})
       tname = SQL.quote_table(adapter, Map.get(src, "source_table"))
-      pk_cols = Check.str_list(Map.get(src, "primary_key"))
       alias_name = "__chk"
 
-      {pk_conds, params} =
-        Enum.reduce(pk_cols, {[], []}, fn pk, {acc, p} ->
-          {ph, p2} = SQL.bind(adapter, Map.get(row, pk), p)
-          {acc ++ [SQL.qualified(adapter, alias_name, pk) <> " = " <> ph], p2}
-        end)
+      {pk_conds, params} = row_conditions(adapter, d, caller, "source", row, [], alias_name)
 
       empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: host_context]
 
@@ -1557,17 +1538,41 @@ defmodule Selecto.Domain.V3.Write do
     end
   end
 
-  defp reload_row_by_pk(adapter, conn, d, table_id, row) do
+  # The conditions that name one stored row: its primary key, and the tenant and
+  # the further scopes of the caller. Every statement about a stored row takes
+  # them, so a key that repeats for each tenant reaches the caller's row only.
+  defp row_conditions(adapter, d, caller, table_id, row, params, alias_name \\ nil) do
+    key =
+      d.tables
+      |> Map.get(table_id, %{})
+      |> Map.get("primary_key")
+      |> Check.str_list()
+      |> Enum.map(&{&1, Map.get(row, &1)})
+
+    limits =
+      d
+      |> Check.scopes(table_id)
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.map(fn {scope, column} -> {to_string(column), SQL.scope_val(caller, scope)} end)
+
+    Enum.reduce(key ++ limits, {[], params}, fn {column, value}, {conditions, params} ->
+      {placeholder, params} = SQL.bind(adapter, value, params)
+
+      name =
+        if alias_name,
+          do: SQL.qualified(adapter, alias_name, column),
+          else: SQL.quote_ident(adapter, column)
+
+      {conditions ++ ["#{name} = #{placeholder}"], params}
+    end)
+  end
+
+  defp reload_row(adapter, conn, d, caller, table_id, row) do
     tbl = Map.get(d.tables, table_id, %{})
     tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
-    pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
     cols = stored_column_names(d, table_id)
 
-    {where_parts, params} =
-      Enum.reduce(pk_cols, {[], []}, fn pk, {acc, p} ->
-        {ph, p2} = SQL.bind(adapter, Map.get(row, pk), p)
-        {acc ++ ["#{SQL.quote_ident(adapter, pk)} = #{ph}"], p2}
-      end)
+    {where_parts, params} = row_conditions(adapter, d, caller, table_id, row, [])
 
     sel_sql = Enum.map_join(cols, ", ", &SQL.quote_ident(adapter, &1))
 
@@ -1639,14 +1644,9 @@ defmodule Selecto.Domain.V3.Write do
       else
         tbl = Map.get(d.tables, to, %{})
         tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
-        pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
         alias_name = "__adm"
 
-        {pk_conds, params} =
-          Enum.reduce(pk_cols, {[], []}, fn pk, {acc, p} ->
-            {ph, p2} = SQL.bind(adapter, Map.get(child_row, pk), p)
-            {acc ++ [SQL.qualified(adapter, alias_name, pk) <> " = " <> ph], p2}
-          end)
+        {pk_conds, params} = row_conditions(adapter, d, caller, to, child_row, [], alias_name)
 
         empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: host_context]
 
@@ -1690,16 +1690,11 @@ defmodule Selecto.Domain.V3.Write do
     end
   end
 
-  defp delete_sql_row_by_pk(adapter, conn, d, table_id, row) do
+  defp delete_sql_row(adapter, conn, d, caller, table_id, row) do
     tbl = Map.get(d.tables, table_id, %{})
     tname = SQL.quote_table(adapter, Map.get(tbl, "source_table"))
-    pk_cols = Check.str_list(Map.get(tbl, "primary_key"))
 
-    {where_parts, params} =
-      Enum.reduce(pk_cols, {[], []}, fn pk, {acc, p} ->
-        {ph, p2} = SQL.bind(adapter, Map.get(row, pk), p)
-        {acc ++ ["#{SQL.quote_ident(adapter, pk)} = #{ph}"], p2}
-      end)
+    {where_parts, params} = row_conditions(adapter, d, caller, table_id, row, [])
 
     sql = "DELETE FROM #{tname} WHERE " <> Enum.join(where_parts, " AND ")
 
