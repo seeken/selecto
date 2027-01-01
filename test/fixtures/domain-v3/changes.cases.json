@@ -1828,6 +1828,194 @@
      "pointer": "/database_extensions"
     }
    ]
+  },
+  {
+   "id": "empty-part-comes",
+   "to": {
+    "pagination": {}
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/pagination"
+    }
+   ]
+  },
+  {
+   "id": "empty-part-goes",
+   "from": {
+    "pagination": {}
+   },
+   "to": {
+    "pagination": null
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "removed",
+     "pointer": "/pagination"
+    }
+   ]
+  },
+  {
+   "id": "empty-list-comes",
+   "to": {
+    "required_filters": []
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "added",
+     "pointer": "/required_filters"
+    }
+   ]
+  },
+  {
+   "id": "empty-list-goes",
+   "from": {
+    "required_filters": []
+   },
+   "to": {
+    "required_filters": null
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "removed",
+     "pointer": "/required_filters"
+    }
+   ]
+  },
+  {
+   "id": "required-filter-written-twice",
+   "from": {
+    "required_filters": [
+     [
+      "ne",
+      "status",
+      "void"
+     ]
+    ]
+   },
+   "to": {
+    "required_filters": [
+     [
+      "ne",
+      "status",
+      "void"
+     ],
+     [
+      "ne",
+      "status",
+      "void"
+     ]
+    ]
+   },
+   "changes": [
+    {
+     "kind": "same_answers",
+     "change": "changed",
+     "pointer": "/required_filters"
+    }
+   ]
+  },
+  {
+   "id": "unique-columns-come",
+   "to": {
+    "source": {
+     "associations": {
+      "lines": {
+       "unique_by": [
+        [
+         "product_id"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/source/associations/lines/unique_by/0"
+    }
+   ]
+  },
+  {
+   "id": "unique-columns-go",
+   "from": {
+    "source": {
+     "associations": {
+      "lines": {
+       "unique_by": [
+        [
+         "product_id"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "associations": {
+      "lines": {
+       "unique_by": null
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/source/associations/lines/unique_by/0"
+    }
+   ]
+  },
+  {
+   "id": "unique-with-another-column",
+   "from": {
+    "source": {
+     "associations": {
+      "lines": {
+       "unique_by": [
+        [
+         "product_id"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "to": {
+    "source": {
+     "associations": {
+      "lines": {
+       "unique_by": [
+        [
+         "product_id",
+         "quantity"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "changes": [
+    {
+     "kind": "closer_limit",
+     "change": "added",
+     "pointer": "/source/associations/lines/unique_by/0"
+    },
+    {
+     "kind": "wider_limit",
+     "change": "removed",
+     "pointer": "/source/associations/lines/unique_by/0"
+    }
+   ]
   }
  ]
 }

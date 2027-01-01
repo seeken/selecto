@@ -106,13 +106,13 @@ defmodule Selecto.Domain.V3.Compare do
         say(step["then"], change, nil, at)
 
       is_map_key(rule, "object") and object?(older) and object?(newer) ->
-        object(rule["object"], older || %{}, newer || %{}, at)
+        or_same(object(rule["object"], older || %{}, newer || %{}, at), change, at)
 
       is_map_key(rule, "each") and object?(older) and object?(newer) ->
-        each(older || %{}, newer || %{}, at, fn _key -> rule["each"] end)
+        or_same(each(older || %{}, newer || %{}, at, fn _key -> rule["each"] end), change, at)
 
       is_map_key(rule, "items") and list?(older) and list?(newer) ->
-        items(rule["items"], older || [], newer || [], at)
+        or_same(items(rule["items"], older || [], newer || [], at), change, at)
 
       is_map_key(rule, "grows") and Decode.json_number?(older) and Decode.json_number?(newer) ->
         say(rule[direction(older, newer)], :changed, nil, at)
@@ -136,19 +136,36 @@ defmodule Selecto.Domain.V3.Compare do
   defp object?(value), do: value == nil or (is_map(value) and not is_struct(value))
   defp list?(value), do: value == nil or is_list(value)
 
-  defp items(rule, older, newer, at) do
-    case gone(older, newer, rule["removed"], :removed, at) ++
-           gone(newer, older, rule["added"], :added, at) do
-      # Only the order is another one.
-      [] -> say("same_answers", :changed, nil, at)
+  # What is not there is empty, so an empty part that comes or goes changes no answer, and
+  # neither does another order.
+  defp or_same(found, change, at) do
+    case List.flatten(found) do
+      [] -> say("same_answers", change, nil, at)
       found -> found
     end
   end
 
+  defp items(rule, older, newer, at) do
+    gone(older, newer, rule["removed"], :removed, at) ++
+      gone(newer, older, rule["added"], :added, at)
+  end
+
+  # Each entry counts once: a second filter that is the same limits nothing more.
   defp gone(list, other, outcome, change, at) do
-    for {item, index} <- Enum.with_index(list),
-        not Enum.any?(other, &Decode.json_equal?(item, &1)) do
+    known = MapSet.new(other, &canonical/1)
+
+    for {item, index} <- Enum.with_index(list), canonical(item) not in known do
       say(outcome, change, item, "#{at}/#{index}")
+    end
+  end
+
+  # Two values have the same form if `Decode.json_equal?/2` finds them equal, and only then.
+  defp canonical(value) do
+    cond do
+      Decode.json_number?(value) -> {:number, Decode.exact_rat(value) || Decode.number_raw(value)}
+      is_map(value) -> Map.new(value, fn {key, item} -> {key, canonical(item)} end)
+      is_list(value) -> Enum.map(value, &canonical/1)
+      true -> value
     end
   end
 
