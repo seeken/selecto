@@ -621,26 +621,79 @@ defmodule SelectoTest.OrdinaryEngineCases do
                    [[1, "N1", 1], [8, "std", 8], [9, "std", 9]]
         end
 
-        test "does no action, because the engine cannot keep all that one says", %{
+        test "does an action for the row that it names, within the limits of the action", %{
           connection: connection
         } do
-          domain =
-            domain([
-              {["capabilities"], %{"close" => %{"operations" => ["action"]}}},
-              {["actions"],
-               %{
-                 "close" => %{
-                   "label" => "Close",
-                   "capability" => "close",
-                   "if" => [["eq", "status", "open"]],
-                   "update" => %{"status" => "closed"}
-                 }
-               }}
-            ])
+          close = %{
+            "if" => [["eq", "status", "open"]],
+            "inputs" => %{"amount" => %{"required" => true}},
+            "update" => %{"status" => "closed", "amount" => ["input", "amount"]}
+          }
 
-          intent = %{action: "close", target: %{"id" => 1}}
-          engine = engine(domain, connection, [])
-          assert {:error, _reason} = SelectoUpdato.plan_domain_action(engine, intent)
+          before = stored(connection, "SELECT id, status, amount FROM orders ORDER BY id")
+
+          # Order 2 is closed already, order 3 is another tenant's, and an input is missing.
+          for {id, inputs} <- [{2, %{"amount" => 5}}, {3, %{"amount" => 5}}, {1, %{}}] do
+            assert {id, {:error, _code}} = {id, act(connection, close, id, inputs)}
+
+            assert stored(connection, "SELECT id, status, amount FROM orders ORDER BY id") ==
+                     before
+          end
+
+          assert act(connection, close, 1, %{"amount" => 5}) == :ok
+
+          assert stored(connection, "SELECT id, status, amount FROM orders ORDER BY id") ==
+                   [[1, "closed", 5], [2, "closed", 20], [3, "open", 30]]
+        end
+
+        test "refuses an action with cases or targets, and writes nothing", %{
+          connection: connection
+        } do
+          kind = %{"kind" => %{"type" => "string", "required" => true}}
+          closed = %{"status" => "closed"}
+
+          fast = %{
+            "id" => "fast",
+            "when" => %{"kind" => "fast"},
+            "update" => %{"amount" => 1}
+          }
+
+          slow = %{
+            "id" => "slow",
+            "when" => %{"kind" => "slow"},
+            "update" => %{"amount" => 2}
+          }
+
+          before = stored(connection, "SELECT id, status, amount FROM orders ORDER BY id")
+
+          for {word, action, inputs} <- [
+                # The case sets a column beside those of the action.
+                {"cases", %{"inputs" => kind, "update" => closed, "cases" => [fast, slow]},
+                 %{"kind" => "fast"}},
+                # No case matches.
+                {"cases", %{"inputs" => kind, "update" => closed, "cases" => [fast, slow]},
+                 %{"kind" => "other"}},
+                # Only the cases say what the action does.
+                {"cases", %{"inputs" => kind, "cases" => [fast, slow]}, %{"kind" => "fast"}},
+                # One row is too few.
+                {"targets", %{"targets" => %{"min" => 2, "max" => 50}, "update" => closed}, %{}},
+                {"targets", %{"targets" => %{"max" => 50}, "update" => closed}, %{}},
+                {"targets", %{"targets" => %{"max" => 1}, "update" => closed}, %{}},
+                {"targets", %{"targets" => %{"max" => 50}, "delete" => true}, %{}}
+              ],
+              phase <- [:execute, :preview] do
+            assert {word, action, phase, act(connection, action, 1, inputs, phase)} ==
+                     {word, action, phase, {:error, :unsupported_feature}}
+
+            assert stored(connection, "SELECT id, status, amount FROM orders ORDER BY id") ==
+                     before
+
+            # A host that plans by itself gets the same answer, with the word that is refused.
+            intent = %{action: "act", target: %{"id" => 1}, inputs: inputs}
+            engine = action |> acting() |> engine(connection, [])
+            assert {:error, error} = SelectoUpdato.plan_domain_action(engine, intent)
+            assert {error.code, error.details.unsupported} == {:unsupported_feature, word}
+          end
         end
       end
 
@@ -804,6 +857,32 @@ defmodule SelectoTest.OrdinaryEngineCases do
 
       defp update(operation, id, row),
         do: operation |> SelectoUpdato.filter({"id", id}) |> SelectoUpdato.update(row)
+
+      defp acting(action) do
+        action = Map.merge(%{"label" => "Act", "capability" => "act"}, action)
+
+        domain([
+          {["capabilities"], %{"act" => %{"operations" => ["action"]}}},
+          {["actions"], %{"act" => action}}
+        ])
+      end
+
+      defp act(connection, action, id, inputs, phase \\ :execute) do
+        operation =
+          action
+          |> acting()
+          |> engine(connection, [])
+          |> SelectoUpdato.action("act")
+          |> SelectoUpdato.target(%{"id" => id})
+          |> SelectoUpdato.inputs(inputs)
+
+        allowed = [capability_resolver: fn _request, _context -> :enabled end]
+
+        case apply(SelectoUpdato, phase, [operation, allowed]) do
+          {:ok, _result} -> :ok
+          {:error, error} -> {:error, error.code}
+        end
+      end
 
       defp stored(connection, sql) do
         {:ok, result} = @adapter.execute(connection, sql, [], [])

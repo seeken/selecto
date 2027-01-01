@@ -57,6 +57,33 @@ defmodule Selecto.DomainV3OrdinaryEngineTest do
     assert domain.schemas["customers"][:required_filters] == nil
   end
 
+  test "an action with cases or targets has no execution, and its plan is refused" do
+    close = %{"label" => "Close", "update" => %{"amount" => 1}}
+    kind = %{"kind" => %{"type" => "string", "required" => true}}
+    cases = [%{"when" => %{"kind" => "a"}, "update" => %{"customer_id" => 1}}]
+
+    actions = %{
+      "plain" => close,
+      "cases" => Map.merge(close, %{"inputs" => kind, "cases" => cases}),
+      "targets" => Map.put(close, "targets", %{"min" => 2, "max" => 50})
+    }
+
+    domain = domain([{["actions"], actions}])
+    assert domain.actions["plain"]["execution"]["operation"] == "update"
+
+    for word <- ["cases", "targets"] do
+      assert domain.actions[word]["execution"] == nil
+
+      # Whatever the caller sends, the answer names the word.
+      for intent <- [%{target: %{"id" => 1}, inputs: %{"kind" => "a"}}, %{}] do
+        assert {:error, error} =
+                 SelectoUpdato.plan_domain_action(domain, Map.put(intent, :action, word))
+
+        assert {error.code, error.details} == {:unsupported_feature, %{unsupported: word}}
+      end
+    end
+  end
+
   test "a comparison with this stands in the join" do
     for {op, sign} <- [{"lte", ">="}, {"gt", "<"}, {"eq", "="}] do
       assert sql([{@where, [[op, "level", ["this", "amount"]]]}]) =~

@@ -2,7 +2,8 @@
 
 A format 3 document (`"schema_version": 3`) states limits: which rows, columns and values a caller
 may read and write. `Selecto.execute/1` and `SelectoUpdato.execute/3` keep each of them, or refuse
-the query or the write. They never go on without one.
+the query or the write. One exception is known: `collection_patches` of an action, see
+[Writes](#writes).
 
 A refusal has the code `unsupported_feature`, unless the tables below name another. It comes when a
 query or a write meets the limit. The domain loads, and what does not touch that table or association
@@ -43,7 +44,15 @@ works.
 | A full list with an entry that has a key | Takes it for a change of a stored row. A new row comes without its key, or as an explicit `create` |
 | Rows below a table without a column that a caller may set | Refuses to write them, with `write_policy_missing` |
 | Any association to rows below | Refuses a delete of the row above |
-| `actions` | Refuses them, with `missing_action_execution` |
+| An action with `update`, `insert` or `delete` | Carries it out for the one row that the caller names, with its `if`, `capability`, `inputs` and `confirmation`, and within the limits of this page |
+| `cases` of an action | Refuses the action, in a preview too |
+| `targets` of an action | Refuses the action, in a preview too, and for one row as well |
+| `collection_patches` of an action | **Not kept yet: the action is carried out and the list is not written.** Do not use it with the engine |
+| An action that sets a column without `write` | Refuses it, with `invalid_action_operation_intent` |
+| An action with `["now"]` or `["null"]` | Refuses it, with `invalid_value` |
+| An input of an action that is not sent and has no `default` | Refuses the action, with `missing_action_input_reference`, if the action sets a column from it |
+| `may_leave` of an action | Refuses a change after which the row no longer meets the required filters |
+| `host` or `events` of an action | Refuses the action, with `missing_action_execution` |
 
 The `where` of an association limits what is read by it, not which row a reference may name. To
 limit that as well, write `refers_to` with a `where`.

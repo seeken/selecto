@@ -61,6 +61,7 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp plan_scoped(input, intent, opts) do
     with {:ok, contract, diagnostics, compiled_rules} <- contract_and_rules(input),
+         :ok <- supported_action(contract, intent),
          {:ok, action} <- validate_and_fetch_action(contract, intent, opts),
          {:ok, runtime} <- action_runtime(contract, action, intent, compiled_rules) do
       plan_runtime(input, contract, action, runtime, intent, diagnostics, opts)
@@ -351,6 +352,22 @@ defmodule SelectoUpdato.ActionPlanner do
            "The action intent is not valid for this domain.",
            validation
          )}
+    end
+  end
+
+  # The compiler of format 3 names what it cannot keep of an action.
+  defp supported_action(contract, intent) do
+    with {:ok, action} <- action_spec(contract, map_get(intent, :action)),
+         word when is_binary(word) <- action |> map_get(:raw, %{}) |> map_get(:unsupported) do
+      {:error,
+       error(
+         :unsupported_feature,
+         [:actions, id(map_get(action, :id)), word],
+         "unsupported: #{word} of the action #{id(map_get(action, :id))}",
+         details: %{unsupported: word}
+       )}
+    else
+      _supported_or_unknown -> :ok
     end
   end
 
