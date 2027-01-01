@@ -35,21 +35,31 @@ defmodule Selecto.Domain.V3.SQL do
   def quote_table(adapter, name), do: Selecto.SqlName.parts(name, &quote_ident(adapter, &1))
 
   @doc """
-  Quotes the table that the entry `id` of the domain reads.
+  Quotes the table that the entry `id` of the domain reads, for a step by `association`.
 
   A derived table (`query`, `values` or `entries`) has none: the domain says how its rows are
   made, and nothing here makes them. It raises a `Selecto.Error` with `:unsupported_feature`,
-  which `refusing/1` returns. A table with the name of the entry is another one.
+  which `refusing/2` returns. A table with the name of the entry is another one.
+
+  An association with a join table (`through`) is refused as well. Nothing here reads the join
+  table, and without it the rows are linked or not.
   """
-  @spec table(module(), map(), String.t()) :: String.t()
-  def table(adapter, d, id) do
-    if Derived.derived?(d, id) do
-      raise Selecto.Error.new(
-              :configuration_error,
-              "#{id} is a derived table, which this function does not build",
-              code: :unsupported_feature
-            )
-    end
+  @spec table(module(), map(), String.t(), map()) :: String.t()
+  def table(adapter, d, id, association) do
+    reason =
+      cond do
+        Derived.derived?(d, id) ->
+          "#{id} is a derived table, which this function does not build"
+
+        Map.get(association, "through") != nil ->
+          "the association to #{id} goes through a join table, which this function does not read"
+
+        true ->
+          nil
+      end
+
+    if reason,
+      do: raise(Selecto.Error.new(:configuration_error, reason, code: :unsupported_feature))
 
     quote_table(adapter, d.tables |> Map.fetch!(id) |> Map.fetch!("source_table"))
   end
@@ -672,7 +682,7 @@ defmodule Selecto.Domain.V3.SQL do
     next_al = "__lx#{seq}"
 
     rel_sql =
-      table(adapter, d, next_tbl)
+      table(adapter, d, next_tbl, a)
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 
@@ -818,7 +828,7 @@ defmodule Selecto.Domain.V3.SQL do
             next_al = "__ls#{s}"
 
             rel_sql =
-              table(adapter, d, next_tbl)
+              table(adapter, d, next_tbl, a)
 
             on_conds = on(adapter, d, a, {ct, ca}, {next_tbl, next_al})
             {scope_conds, p} = limits(adapter, d, caller, next_tbl, next_al, p)

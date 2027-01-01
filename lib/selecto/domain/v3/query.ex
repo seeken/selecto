@@ -595,7 +595,7 @@ defmodule Selecto.Domain.V3.Query do
         join_kind = Map.get(a, "join", "left")
         j_alias = Map.fetch!(join_aliases, name)
         target_id = Check.leads_to(d, "source", name)
-        target_tbl = SQL.table(adapter, d, target_id)
+        target_tbl = SQL.table(adapter, d, target_id, a)
         t_inner_alias = "__jt_#{s}"
         s = s + 1
 
@@ -850,12 +850,11 @@ defmodule Selecto.Domain.V3.Query do
     # Deduplicate target rows reached by matching source rows via EXISTS on source
     target_id = Check.reach(d, "source", target)
 
-    target_tbl = SQL.table(adapter, d, target_id)
-
     t_alias = "__qt"
     s_alias = "__qs"
     src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
     a = d.tables |> Map.get("source", %{}) |> Map.get("associations", %{}) |> Map.get(target, %{})
+    target_tbl = SQL.table(adapter, d, target_id, a)
 
     {src_where, params, seq} =
       build_source_where(adapter, d, v3, caller, context, ask, s_alias, [], 0)

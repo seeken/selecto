@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed, security: `Selecto.Domain.V3.Query`, `Lookup` and `Write` refuse an association with a join
+  table (`through`) with `unsupported_feature`. They do not read the join table. Before, they passed
+  over it: a query showed rows of the same tenant that were not linked, and `exists` held for every
+  row, in `required_filters` too. A write could then change a row that the domain leaves out. Use
+  `Selecto.execute/1` for such queries.
 - Changed: `Selecto.Domain.V3.Query`, `Lookup` and `Write` answer `unsupported_feature` for a request
   that reaches a derived table (`query`, `values` or `entries`), before any SQL. They do not build
   such tables. Before, the SQL had no table name, and the database refused it (`query_failed`). A
