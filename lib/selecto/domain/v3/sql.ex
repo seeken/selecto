@@ -81,13 +81,19 @@ defmodule Selecto.Domain.V3.SQL do
     quote_ident(adapter, alias_name) <> "." <> quote_ident(adapter, col)
   end
 
-  @doc "Appends a parameter value (converting booleans for SQLite) and returns `{placeholder, params}`."
+  @doc """
+  Appends a parameter value (converting booleans for SQLite) and returns `{mark, params}`.
+
+  The mark is the adapter's placeholder if that has a number. Otherwise it stands for the
+  value until `query/4` knows its place in the statement.
+  """
   @spec bind(module(), term(), [term()]) :: {String.t(), [term()]}
   def bind(adapter, value, params) do
     encoded = encode_param(adapter, value)
     next_params = params ++ [encoded]
-    ph = placeholder(adapter, length(next_params))
-    {ph, next_params}
+    index = length(next_params)
+    mark = if numbered?(adapter), do: placeholder(adapter, index), else: "\0#{index}\0"
+    {mark, next_params}
   end
 
   @doc "Encodes a scalar Elixir value for binding on `adapter`."
@@ -263,11 +269,38 @@ defmodule Selecto.Domain.V3.SQL do
 
   defp bind_all(text, _adapter, params), do: {text, params}
 
-  @doc "Executes a parameterized query on `adapter` and `connection`."
+  @doc """
+  Executes a statement with the values that `bind/3` collected for it.
+
+  The parts of a statement are not built in the order in which they stand in it, and a
+  part may stand in it twice. A database whose placeholders have no number takes the values
+  in the order of the text, so they are put into that order here.
+  """
   @spec query(module(), term(), String.t(), [term()]) :: {:ok, map()} | {:error, term()}
   def query(adapter, connection, sql, params) do
+    {sql, params} = if numbered?(adapter), do: {sql, params}, else: in_order(adapter, sql, params)
     adapter.execute(connection, sql, params, [])
   end
+
+  defp in_order(adapter, sql, params) do
+    values = List.to_tuple(params)
+
+    {parts, ordered} =
+      ~r/\0(\d+)\0/
+      |> Regex.split(sql, include_captures: true)
+      |> Enum.map_reduce([], fn
+        <<0, rest::binary>>, ordered ->
+          {index, <<0>>} = Integer.parse(rest)
+          {placeholder(adapter, length(ordered) + 1), [elem(values, index - 1) | ordered]}
+
+        text, ordered ->
+          {text, ordered}
+      end)
+
+    {IO.iodata_to_binary(parts), Enum.reverse(ordered)}
+  end
+
+  defp numbered?(adapter), do: placeholder(adapter, 1) != placeholder(adapter, 2)
 
   @doc """
   Compiles a Domain v3 filter AST node into `{sql, params, seq}` over `table_id`

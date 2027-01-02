@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed, security: `Selecto.Domain.V3.Query` binds each value at its own place on a database
+  whose placeholders have no number (SQLite, MySQL, MariaDB). Before, a request with filters and a joined field, or a retarget with filters, could take the value of a filter for the
+  tenant: a caller could read rows of another tenant, or missed its own. PostgreSQL, DuckDB and SQL
+  Server were not affected. `Selecto.execute/1` was not either.
 - Fixed, security, breaking: `Selecto.Domain.V3.Write` keeps the limits that the domain sets for a
   write, and checks the whole request before any SQL. `SelectoUpdato.execute/3` kept them already.
   - A name that the domain does not declare is refused with `not_writable`. Before, it reached the
