@@ -25,8 +25,11 @@
   `left` association it keeps out the row there, whose fields are empty then.
 - Fixed, breaking: `Query` refuses with `unsupported_feature` a second `right` join, a `right` or
   `full` one behind another association, and one over several rows that the query does not show.
-- Fixed: a computed field is empty where a `left` or `full` join has no row.
-- Fixed: a format 3 filter with an empty list on a field of an association failed on PostgreSQL.
+- Fixed, security: in a format 3 `Lookup` an `exists` of the caller finds no row that the required
+  filters leave out, also in the domain that a `lookup` names.
+- Fixed: a computed field is empty where a join has no row, also in a row that another join adds.
+- Fixed: a format 3 filter with an empty list on a field of an association, or on a computed field
+  with a fixed value, failed on PostgreSQL. So did computed fields made of fixed numbers only.
 - Fixed: an aggregate with the name of a group does not take its place in `required_order_by`.
 - Fixed, security, breaking: `Selecto.Domain.V3.Query` checks the whole request before any SQL.
   - A caller names the columns that the domain declares and opens. Before, any column of the table

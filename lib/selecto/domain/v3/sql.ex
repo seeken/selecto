@@ -11,6 +11,18 @@ defmodule Selecto.Domain.V3.SQL do
 
   @no_way %{column: "", path: "", where: []}
 
+  # The PostgreSQL types of fixed values that say their type.
+  @constant_types %{
+    "integer" => "integer",
+    "bigint" => "bigint",
+    "decimal" => "numeric",
+    "float" => "double precision",
+    "boolean" => "boolean",
+    "string" => "text",
+    "date" => "date",
+    "uuid" => "uuid"
+  }
+
   @cmp_ops %{
     "eq" => "=",
     "ne" => "<>",
@@ -583,7 +595,21 @@ defmodule Selecto.Domain.V3.SQL do
   @spec required([term()], [term()], String.t()) :: map()
   def required(filters, asked, root_alias) do
     asked = asked |> Enum.map(&in_lists/1) |> Check.apart()
-    %{filters: filters, asked: asked, root: root_alias, rows: %{}, at: []}
+    used = filter_ways(filters ++ asked)
+    %{filters: filters, asked: asked, root: root_alias, rows: %{}, at: [], used: used}
+  end
+
+  @doc """
+  The same for a lookup, whose statement has the row `{table, alias}` at the end of `steps` and
+  none of the source. So `filters` are only those that speak of nothing but the rows there.
+  """
+  @spec required([term()], [term()], [String.t()], {String.t(), String.t()}) :: map()
+  def required(filters, asked, [], {_table_id, alias_name}),
+    do: required(filters, asked, alias_name)
+
+  def required(filters, asked, steps, {table_id, alias_name}) do
+    kept = required(filters, asked, alias_name)
+    %{kept | at: steps, rows: %{steps => {table_id, alias_name, nil}}}
   end
 
   defp for_filter(%{required: %{at: [], asked: asked}} = way, filter),
@@ -860,7 +886,7 @@ defmodule Selecto.Domain.V3.SQL do
         )
 
       true ->
-        {lhs, params, seq} =
+        {lhs, bound, seq} =
           compile_field_ref(
             adapter,
             d,
@@ -874,6 +900,9 @@ defmodule Selecto.Domain.V3.SQL do
             params,
             seq
           )
+
+        # Nothing is compared with an empty list, so the values of the field have no place.
+        params = if empty_list?(node, context), do: params, else: bound
 
         compile_predicate_op(
           adapter,
@@ -896,8 +925,14 @@ defmodule Selecto.Domain.V3.SQL do
   def compile_filter(_adapter, _d, _caller, node, _table_id, _alias_name, _opts, _params, _seq),
     do: refuse!(:unsupported_feature, "#{inspect(node)} is no filter")
 
+  defp empty_list?([op, _field, ["context", name]], context) when op in ["in", "not_in"],
+    do: handed!(context, name) == []
+
+  defp empty_list?([op, _field, []], _context), do: op in ["in", "not_in"]
+  defp empty_list?(_node, _context), do: false
+
   defp compile_predicate_op(
-         _adapter,
+         adapter,
          _d,
          _caller,
          "is_null",
@@ -911,11 +946,11 @@ defmodule Selecto.Domain.V3.SQL do
          params,
          seq
        ) do
-    {"(#{lhs} IS NULL)", params, seq}
+    {"(#{with_type(adapter, lhs)} IS NULL)", params, seq}
   end
 
   defp compile_predicate_op(
-         _adapter,
+         adapter,
          _d,
          _caller,
          "not_null",
@@ -929,7 +964,7 @@ defmodule Selecto.Domain.V3.SQL do
          params,
          seq
        ) do
-    {"(#{lhs} IS NOT NULL)", params, seq}
+    {"(#{with_type(adapter, lhs)} IS NOT NULL)", params, seq}
   end
 
   defp compile_predicate_op(
@@ -958,9 +993,7 @@ defmodule Selecto.Domain.V3.SQL do
       do: refuse!(:unsupported_feature, "#{op} takes a list of values")
 
     if vals == [] do
-      # The field stands in it, because its own values are bound already.
-      {if(op == "in", do: "(#{lhs} IS NULL AND 1=0)", else: "(#{lhs} IS NULL OR 1=1)"), params,
-       seq}
+      {if(op == "in", do: "(1=0)", else: "(1=1)"), params, seq}
     else
       {phs, params} =
         Enum.reduce(vals, {[], params}, fn v, {acc, p} ->
@@ -1140,6 +1173,11 @@ defmodule Selecto.Domain.V3.SQL do
     if epath == "", do: refuse!(:unsupported_feature, "exists names no association")
 
     if rel == "" do
+      empty_opts =
+        if way[:required],
+          do: Keyword.put(empty_opts, :way, Map.put(@no_way, :required, way.required)),
+          else: empty_opts
+
       {conds, params, seq} =
         if inner != nil do
           {held, p2, s2} =
@@ -1464,15 +1502,15 @@ defmodule Selecto.Domain.V3.SQL do
          adapter,
          _d,
          _caller,
-         ["literal", val | _],
+         ["literal", val | kind],
          _tid,
          _al,
          _ctx,
          params,
          seq
        ) do
-    {ph, params} = bind(adapter, val, params)
-    {ph, params, seq}
+    {mark, params} = bind(adapter, val, params)
+    {typed(adapter, mark, val, List.first(kind)), params, seq}
   end
 
   defp compile_value_expr(
@@ -1646,6 +1684,37 @@ defmodule Selecto.Domain.V3.SQL do
 
   defp compile_value_expr(_adapter, _d, _caller, other, _tid, _al, _ctx, _params, _seq),
     do: refuse!(:unsupported_feature, "this function does not compute #{inspect(other)}")
+
+  @doc """
+  `sql` for a place that takes a value of every type. PostgreSQL has to know the type of a
+  parameter there, and one that says none, see `typed/4`, is text.
+  """
+  @spec with_type(module(), String.t()) :: String.t()
+  def with_type(adapter, sql) do
+    if postgres?(adapter) and sql =~ ~r/\A\$\d+\z/, do: "CAST(#{sql} AS text)", else: sql
+  end
+
+  # PostgreSQL takes the type of a parameter from what stands around it, and for text if that says
+  # nothing. So a number or a boolean says its type, which is that of a constant in a statement.
+  # A value that the domain gives a type has that one, and `"0.5"` is the text of a number then.
+  defp typed(adapter, mark, value, kind) do
+    declared = @constant_types[kind]
+
+    cond do
+      not postgres?(adapter) or value == nil -> mark
+      declared && is_binary(value) -> "CAST(CAST(#{mark} AS text) AS #{declared})"
+      declared -> "CAST(#{mark} AS #{declared})"
+      type = constant_type(value) -> "CAST(#{mark} AS #{type})"
+      true -> mark
+    end
+  end
+
+  defp constant_type(value) when is_boolean(value), do: "boolean"
+
+  defp constant_type(value) when is_integer(value),
+    do: if(value in -2_147_483_648..2_147_483_647, do: "integer", else: "bigint")
+
+  defp constant_type(_value), do: nil
 
   defp compile_way_guards(adapter, d, caller, table_id, alias_name, way, context, params, seq) do
     {where, used} = {Map.get(way, :where), Map.get(way, :used, [])}

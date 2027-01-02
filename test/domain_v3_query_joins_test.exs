@@ -10,6 +10,20 @@ defmodule Selecto.DomainV3QueryJoinsTest do
 
   alias Selecto.Domain.V3.{Check, Lookup, Query, Write}
 
+  defmodule Numbered do
+    @moduledoc "Gives the test the statement that PostgreSQL would get."
+    def name, do: :postgresql
+    def connect(pid), do: {:ok, pid}
+    def placeholder(index), do: "$#{index}"
+    def quote_identifier(name), do: ~s("#{name}")
+    def supports?(feature), do: feature == :exact_tenant_compare
+
+    def execute(pid, sql, params, _opts) do
+      send(pid, {:statement, sql, params})
+      {:ok, %{rows: []}}
+    end
+  end
+
   @integer %{"type" => "integer"}
   @string %{"type" => "string"}
   @boolean %{"type" => "boolean"}
@@ -135,8 +149,11 @@ defmodule Selecto.DomainV3QueryJoinsTest do
                [2, nil, nil, 3]
 
       engine = engine(joined(["customer", "calls"], "inner"))
-      either = ["or", [["eq", "customer.calls.topic", "delay"], ["eq", "id", 2]]]
-      assert rows(engine, %{"select" => ["id"], "filters" => [either]}) == [[1], [2], [3]]
+      either = &["or", [["eq", "customer.calls.topic", "delay"], &1]]
+      ids = &rows(&1, %{"select" => ["id"], "filters" => [either.(&2)]})
+      assert ids.(engine, ["eq", "id", 2]) == [[1], [2], [3]]
+      assert ids.(engine, ["eq", "customer.name", "bob"]) == [[1], [3]]
+      assert ids.(engine(), ["eq", "customer.name", "bob"]) == [[1], [2], [3]]
 
       # Bob has no call of his tenant.
       assert rows(engine, %{
@@ -218,6 +235,92 @@ defmodule Selecto.DomainV3QueryJoinsTest do
 
       assert offered.(engine(region)) == ["bob", "dee"]
       assert offered.(engine(Map.put(change, "required_filters", empty))) == ["dee"]
+    end
+  end
+
+  describe "an exists of the caller in a lookup" do
+    @ask %{
+      "format" => "selecto.lookup",
+      "format_version" => 1,
+      "for" => %{"column" => "customer_id"}
+    }
+
+    # Ann has the calls 1 (price) and 2 (delay), dee has 3 (price).
+    setup do
+      %{
+        change: %{
+          "source" => %{"columns" => %{"customer_id" => Map.put(@integer, "write", ["update"])}},
+          "schemas" => %{"customers" => %{"label_field" => "name", "lookup" => %{}}},
+          "writes" => %{"update" => %{}}
+        }
+      }
+    end
+
+    test "finds only rows below that the domain has", %{change: change} do
+      offered = fn required, filter ->
+        engine = engine(Map.put(change, "required_filters", required))
+        assert {:ok, %{"rows" => rows}} = Lookup.execute(engine, @ask, @me ++ [filters: [filter]])
+        Enum.map(rows, & &1["label"])
+      end
+
+      price = ["eq", "customer.calls.topic", "price"]
+      topic = &["eq", &1, &2]
+
+      for within <- [
+            &["exists", "customer.calls", topic.("topic", &1)],
+            &["exists", "customer", ["exists", "calls", topic.("topic", &1)]],
+            &["exists", "customer", topic.("calls.topic", &1)]
+          ] do
+        assert offered.([], within.("delay")) == ["ann"]
+        assert offered.([price], within.("delay")) == []
+        assert offered.([price], within.("price")) == ["ann", "dee"]
+        assert offered.([price], ["not", within.("delay")]) == ["ann", "bob", "dee"]
+      end
+
+      # What needs the order too waits for the write.
+      mixed = ["or", [price, ["eq", "note", "x"]]]
+      assert offered.([mixed], ["exists", "customer.calls", topic.("topic", "delay")]) == ["ann"]
+    end
+
+    test "finds only those that the other domain has, if that is the one searched", %{
+      change: change
+    } do
+      source =
+        Map.merge(domain()["schemas"]["customers"], %{"label_field" => "name", "lookup" => %{}})
+
+      offered = fn required, filters ->
+        other = %{
+          "schema_version" => 3,
+          "name" => "people",
+          "default_selected" => ["id"],
+          "source" => source,
+          "schemas" => Map.take(domain()["schemas"], ["calls", "regions"]),
+          "required_filters" => required
+        }
+
+        assert Check.check(other) == []
+
+        engine =
+          engine(
+            merge(change, %{"schemas" => %{"customers" => %{"lookup" => %{"domain" => "people"}}}})
+          )
+
+        there = %{"people" => %{"tenant" => 7, "filters" => filters}}
+        opts = @me ++ [domains: %{"people" => other}, others: there]
+        assert {:ok, %{"rows" => rows}} = Lookup.execute(engine, @ask, opts)
+        Enum.map(rows, & &1["label"])
+      end
+
+      price = ["eq", "calls.topic", "price"]
+      delay = ["exists", "calls", ["eq", "topic", "delay"]]
+      assert offered.([], [delay]) == ["ann"]
+      assert offered.([price], [delay]) == []
+      assert offered.([price], []) == ["ann", "dee"]
+      assert offered.([price], [["not", delay]]) == ["ann", "dee"]
+      assert offered.([price], [["exists", "calls", ["eq", "id", 3]]]) == ["dee"]
+
+      # The `exists` of that domain only chooses customers.
+      assert offered.([price, delay], []) == ["ann"]
     end
   end
 
@@ -331,6 +434,212 @@ defmodule Selecto.DomainV3QueryJoinsTest do
                [4, "large", nil]
              ]
     end
+  end
+
+  test "a computed field is empty in each row that another join adds" do
+    ask = %{"select" => ["id", "lines.id", "customer.rank", "lines.size"]}
+
+    for {one, several} <- [
+          {"inner", "right"},
+          {"inner", "full"},
+          {"right", "full"},
+          {"full", "right"}
+        ] do
+      engine = engine(merge(joined(["customer"], one), joined(["lines"], several)))
+      found = rows(engine, ask)
+      assert {one, [nil, 5, nil, "low"] in found} == {one, true}
+      assert {one, [nil, nil, "other", nil] in found} == {one, one != "inner"}
+      assert [1, 2, "first", "high"] in found
+
+      # The same in a filter, a group and a count.
+      lines =
+        &(engine
+          |> rows(Map.put(ask, "filters", [&1]))
+          |> Enum.map(fn row -> Enum.at(row, 1) end))
+
+      assert 5 in lines.(["is_null", "customer.rank"])
+      refute 5 in lines.(["eq", "customer.rank", "other"])
+      refute 5 in lines.(["not", ["eq", "customer.rank", "first"]])
+    end
+
+    engine =
+      engine(
+        merge(joined(["customer"], "right"), %{
+          "required_filters" => [["is_null", "customer.rank"]]
+        })
+      )
+
+    assert rows(engine, %{"select" => ["id", "customer.name"]}) == []
+  end
+
+  test "a table may have a column with the name of the mark" do
+    for name <- ["__here", "__HERE"], declared? <- [true, false] do
+      more =
+        for table <- ~w(orders customers lines),
+            do: ~s|ALTER TABLE #{table} ADD COLUMN "#{name}" TEXT|
+
+      column = if declared?, do: %{"columns" => %{name => @string}}, else: %{}
+      change = %{"source" => column, "schemas" => %{"customers" => column, "lines" => column}}
+      engine = &engine(merge(change, &1), @rows ++ more)
+
+      answer =
+        Query.execute(
+          engine.(joined(["customer"], "full")),
+          %{"select" => ["id", "customer.rank"]},
+          @me
+        )
+
+      # PostgreSQL does not take a name that two columns have. It gives no wrong row.
+      if declared? or not match?({:error, _}, answer) do
+        assert {:ok,
+                %{rows: [[nil, "other"], [1, "first"], [2, "other"], [3, "first"], [4, nil]]}} =
+                 answer
+
+        assert rows(engine.(%{}), %{"select" => ["id", "customer.rank", "lines.id"]}) ==
+                 [
+                   [1, "first", 1],
+                   [1, "first", 2],
+                   [2, "other", 3],
+                   [2, "other", 4],
+                   [3, "first", nil],
+                   [4, nil, nil]
+                 ]
+
+        assert rows(engine.(joined(["lines"], "full")), %{
+                 "select" => ["id", "lines.id"],
+                 "filters" => [["eq", "lines.qty", 5]]
+               }) == [[nil, 5], [1, 1], [1, 2]]
+      end
+
+      if declared?,
+        do:
+          assert(
+            rows(engine.(joined(["customer"], "full")), %{"select" => [name, "customer.name"]})
+            |> length() == 5
+          )
+    end
+  end
+
+  test "a fixed number, boolean or text is a value in every database" do
+    computed = fn type, value ->
+      column = %{"type" => type, "computed" => %{"kind" => "expression", "expression" => value}}
+      engine(%{"source" => %{"columns" => %{"c" => column}}})
+    end
+
+    first = fn type, value ->
+      type |> computed.(value) |> rows(%{"select" => ["c"], "filters" => [["eq", "id", 1]]})
+    end
+
+    one = &["case", [["eq", "id", 1], ["literal", &1]], ["else", ["literal", &2]]]
+
+    assert first.("integer", ["literal", 2]) == [[2]]
+    assert first.("bigint", ["literal", 5_000_000_000]) == [[5_000_000_000]]
+    assert first.("integer", one.(10, 20)) == [[10]]
+    assert first.("integer", ["add", ["literal", 1], ["literal", 2]]) == [[3]]
+    assert first.("integer", ["add", ["field", "id"], ["literal", 2]]) == [[3]]
+    assert first.("string", ["literal", "abc"]) == [["abc"]]
+    assert first.("string", ["literal", "abc", "string"]) == [["abc"]]
+    assert [[big]] = first.("bigint", ["literal", "9007199254740993", "bigint"])
+    assert to_string(big) == "9007199254740993"
+
+    assert [[half]] =
+             first.("decimal", ["multiply", ["field", "id"], ["literal", "0.5", "decimal"]])
+
+    assert half |> to_string() |> Float.parse() == {0.5, ""}
+    assert [[yes]] = first.("boolean", one.(true, false))
+    assert yes in [true, 1]
+
+    for {type, value, one} <- [
+          {"integer", one.(10, 20), 10},
+          {"integer", ["literal", 10], 10},
+          {"string", ["literal", "abc"], "abc"},
+          {"string", ["literal", "abc", "string"], "abc"}
+        ] do
+      engine = computed.(type, value)
+      ids = &(engine |> rows(%{"select" => ["id"], "filters" => [&1]}) |> List.flatten())
+      assert ids.(["in", "c", []]) == []
+      assert ids.(["not_in", "c", []]) == [1, 2, 3, 4]
+      assert 1 in ids.(["eq", "c", one])
+      assert 1 in ids.(["in", "c", [one]])
+      assert ids.(["is_null", "c"]) == []
+      assert ids.(["and", [["in", "c", []], ["eq", "note", "x"]]]) == []
+      assert ids.(["or", [["in", "c", []], ["eq", "note", "x"]]]) == [1, 3]
+      assert [[4]] = rows(engine, %{"select" => [calls("count", "c")]})
+      assert [[^one, _] | _] = rows(engine, %{"select" => ["c", @count], "group_by" => ["c"]})
+
+      assert length(
+               rows(engine, %{"select" => ["c", @count], "group_by" => ["c"], "rollup" => true})
+             ) in [2, 3]
+    end
+  end
+
+  # These tests run on SQLite, which takes a parameter of any type.
+  describe "a statement for PostgreSQL" do
+    test "says the type of a fixed value, and has a place for each parameter" do
+      statement = fn type, value, change, ask ->
+        computed = %{"kind" => "expression", "expression" => value}
+        column = %{"columns" => %{"c" => %{"type" => type, "computed" => computed}}}
+        doc = domain() |> merge(%{"source" => column}) |> merge(change)
+        engine = Selecto.configure!(doc, self(), adapter: Numbered)
+        opts = @me ++ [context: %{"none" => []}]
+        assert {:ok, _} = Query.execute(engine, Map.merge(%{"select" => ["id"]}, ask), opts)
+        assert_received {:statement, sql, params}
+        places = ~r/\$(\d+)/ |> Regex.scan(sql) |> Enum.map(&List.last/1) |> Enum.uniq()
+        assert length(places) == length(params)
+        sql
+      end
+
+      shown = &statement.(&1, &2, %{}, %{"select" => ["c"]})
+
+      for {type, value, cast} <- [
+            {"integer", 2, "integer"},
+            {"bigint", -3_000_000_000, "bigint"},
+            {"boolean", true, "boolean"}
+          ],
+          do: assert(shown.(type, ["literal", value]) =~ ~r/CAST\(\$\d AS #{cast}\)/)
+
+      assert shown.("decimal", ["literal", 2, "decimal"]) =~ ~r/CAST\(\$\d AS numeric\)/
+
+      assert shown.("decimal", ["literal", "0.5", "decimal"]) =~
+               ~r/CAST\(CAST\(\$\d AS text\) AS numeric\)/
+
+      assert shown.("string", ["literal", "a"]) =~ ~r/SELECT \$\d FROM/
+
+      text = &statement.("string", ["literal", "a"], &1, &2)
+      assert text.(%{}, %{"filters" => [["is_null", "c"]]}) =~ ~r/CAST\(\$\d AS text\) IS NULL/
+
+      assert text.(%{}, %{"filters" => [["not_null", "c"]]}) =~
+               ~r/CAST\(\$\d AS text\) IS NOT NULL/
+
+      assert text.(%{}, %{"select" => [calls("count", "c")]}) =~ ~r/COUNT\(CAST\(\$\d AS text\)\)/
+      assert text.(%{}, %{"filters" => [["in", "c", []], ["eq", "note", "x"]]}) =~ "1=0"
+      assert text.(%{"required_filters" => [["not_in", "c", ["context", "none"]]]}, %{}) =~ "1=1"
+    end
+
+    test "has a name for its mark that no column has" do
+      for {column, mark} <- [{"note", "__here"}, {"__here", "__here_"}, {"__HERE", "__here_"}] do
+        doc =
+          merge(domain(), %{"schemas" => %{"customers" => %{"columns" => %{column => @string}}}})
+
+        engine = Selecto.configure!(doc, self(), adapter: Numbered)
+        ask = %{"select" => ["customer.rank", "lines.id"]}
+        assert {:ok, _} = Query.execute(engine, ask, @me)
+        assert_received {:statement, sql, _params}
+        assert sql =~ ~s|(SELECT 1 AS "#{mark}", |
+        assert sql =~ ~s|"__j_customer"."#{mark}" IS NOT NULL|
+      end
+    end
+  end
+
+  test "an empty list that the host gives is one too" do
+    given = fn op, names ->
+      engine = engine(%{"required_filters" => [[op, "customer.name", ["context", "names"]]]})
+      Query.execute(engine, %{"select" => ["id"]}, tenant: 7, context: %{"names" => names})
+    end
+
+    assert {:ok, %{rows: []}} = given.("in", [])
+    assert {:ok, %{rows: [[1], [2], [3], [4]]}} = given.("not_in", [])
+    assert {:ok, %{rows: [[2]]}} = given.("in", ["bob"])
   end
 
   test "a computed field is empty where a left join has no row, in every form of query" do
@@ -573,10 +882,10 @@ defmodule Selecto.DomainV3QueryJoinsTest do
     }
   end
 
-  defp engine(change \\ %{}) do
+  defp engine(change \\ %{}, statements \\ @rows) do
     domain = merge(domain(), change)
     assert Check.check(domain) == []
-    Selecto.configure!(domain, db(@rows), adapter: SelectoDBSQLite.Adapter)
+    Selecto.configure!(domain, db(statements), adapter: SelectoDBSQLite.Adapter)
   end
 
   # A nil takes the key away.

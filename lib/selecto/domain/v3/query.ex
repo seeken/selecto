@@ -569,11 +569,24 @@ defmodule Selecto.Domain.V3.Query do
 
   defp adds_rows?(association), do: association["join"] in ["right", "full"]
 
+  # A name for the mark of a row that is there, which no column of these tables has.
+  defp free_name(d, tables) do
+    taken =
+      for id <- tables,
+          {column, _} <- to_map(d.tables[id]["columns"]),
+          into: MapSet.new(),
+          do: String.downcase(column)
+
+    "__here" |> Stream.iterate(&(&1 <> "_")) |> Enum.find(&(&1 not in taken))
+  end
+
   defp build_joins(q, source, joined, way) do
     %{d: d, adapter: adapter} = q
     name = &SQL.quote_ident(adapter, &1)
-    present = &(SQL.qualified(adapter, &1, "__here") <> " IS NOT NULL")
-    mark = ", 1 AS " <> name.("__here")
+    here = free_name(d, ["source" | Enum.map(Map.keys(joined), &Check.leads_to(d, "source", &1))])
+    present = &(SQL.qualified(adapter, &1, here) <> " IS NOT NULL")
+    # It stands first, so that no column of the table that the domain does not know hides it.
+    mark = "1 AS #{name.(here)}, "
     adds? = Enum.any?(joined, fn {_name, association} -> adds_rows?(association) end)
 
     # A filter of the caller holds for the rows that the joins give. So a row that they add has no
@@ -582,7 +595,8 @@ defmodule Selecto.Domain.V3.Query do
       source_holds(q, q.required, if(adds?, do: [], else: q.filters), "__qs", way, [], 0)
 
     from =
-      " FROM (SELECT *#{if adds?, do: mark} FROM #{source} AS #{name.("__qs")}#{where(conds)})" <>
+      " FROM (SELECT #{if adds?, do: mark}#{name.("__qs")}.* FROM #{source}" <>
+        " AS #{name.("__qs")}#{where(conds)})" <>
         " AS #{name.("__q")}"
 
     rank = %{"inner" => 0, "left" => 1, "right" => 2, "full" => 3}
@@ -603,7 +617,11 @@ defmodule Selecto.Domain.V3.Query do
         to = Check.leads_to(d, "source", step)
         {al, inner} = {"__j_" <> step, "__jt_#{s}"}
         below = SQL.below(way.used, [step])
-        empty? = association["join"] in ["left", "full"]
+
+        # A join that adds rows has none of this association for them.
+        empty? =
+          association["join"] in ["left", "full"] or
+            Enum.any?(joined, fn {other, a} -> other != step and adds_rows?(a) end)
 
         target = SQL.table(adapter, d, to, association)
 
@@ -611,7 +629,7 @@ defmodule Selecto.Domain.V3.Query do
           SQL.counted(adapter, d, q.caller, association, {to, inner}, below, [], q.context, p, s)
 
         table =
-          "(SELECT *#{if empty?, do: mark} FROM #{target}" <>
+          "(SELECT #{if empty?, do: mark}#{name.(inner)}.* FROM #{target}" <>
             " AS #{name.(inner)}#{where(conds)}) AS #{name.(al)}"
 
         on = SQL.on(adapter, d, association, {"source", "__q"}, {to, al})
@@ -639,10 +657,10 @@ defmodule Selecto.Domain.V3.Query do
         alone = Map.put(way, :rows, root)
         {met, params, seq} = source_filters(q, q.required, q.filters, "__q", alone, params, seq)
         {added, params, seq} = hold(q, q.filters, "__q", way, params, seq)
-        here = present.("__q")
+        there = present.("__q")
 
         {[
-           "((#{Enum.join([here | met], " AND ")}) OR (#{Enum.join(["NOT (#{here})" | added], " AND ")}))"
+           "((#{Enum.join([there | met], " AND ")}) OR (#{Enum.join(["NOT (#{there})" | added], " AND ")}))"
          ], params, seq}
       else
         {[], params, seq}
@@ -951,7 +969,7 @@ defmodule Selecto.Domain.V3.Query do
       {name, field} when name in ["count", "sum", "min", "max", "avg"] ->
         {sql, params, seq} = compile_field(q, field, row, params, seq)
         type = if name == "count", do: "integer", else: field_type(q.d, table_id, field)
-        {"#{String.upcase(name)}(#{sql})", type, params, seq}
+        {"#{String.upcase(name)}(#{SQL.with_type(q.adapter, sql)})", type, params, seq}
     end
   end
 

@@ -710,11 +710,10 @@ defmodule Selecto.Domain.V3.Lookup do
           %{"source" => p.columns}
       end
 
+    required = Check.apart(Map.get(v3, "required_filters"))
+
     limits =
-      v3
-      |> Map.get("required_filters")
-      |> Check.apart()
-      |> Enum.reduce(limits, fn f, acc ->
+      Enum.reduce(required, limits, fn f, acc ->
         case alone(d, f, all_ways) do
           {:ok, way} ->
             if Check.lifted?(d, f, leaves, sets) do
@@ -734,7 +733,8 @@ defmodule Selecto.Domain.V3.Lookup do
     |> Enum.reduce_while({:ok, limits}, fn f, {:ok, acc} ->
       case alone(d, f, all_ways) do
         {:ok, way} ->
-          {:cont, {:ok, acc ++ [%{filter: f, way: way}]}}
+          kept = %{filters: behind(way, required), asked: [f], steps: steps(way)}
+          {:cont, {:ok, acc ++ [%{filter: f, way: way, kept: kept}]}}
 
         :none ->
           flds = filter_fields(f)
@@ -747,6 +747,17 @@ defmodule Selecto.Domain.V3.Lookup do
 
           if touches?, do: {:halt, forbidden()}, else: {:cont, {:ok, acc}}
       end
+    end)
+  end
+
+  defp steps(way), do: String.split(way.path, ".", trim: true)
+
+  # The filters that speak only of rows behind the association of this way.
+  defp behind(%{path: ""}, _filters), do: []
+
+  defp behind(way, filters) do
+    Enum.filter(filters, fn f ->
+      Enum.all?(filter_fields(f), &String.starts_with?(&1, way.path))
     end)
   end
 
@@ -1017,12 +1028,14 @@ defmodule Selecto.Domain.V3.Lookup do
       if other_lookup == nil or not may?(there_caller, Map.get(other_lookup, "capability")) do
         forbidden()
       else
+        required = Check.apart(Map.get(other.raw, "required_filters"))
+        asked = Check.apart(Map.get(there_caller, "filters"))
+
         extra_limits =
-          (Check.apart(Map.get(other.raw, "required_filters")) ++
-             Check.apart(Map.get(there_caller, "filters")))
-          |> Enum.map(fn f ->
+          Enum.map(required ++ asked, fn f ->
             %{
               filter: f,
+              kept: %{filters: required, asked: asked, steps: []},
               way: %{column: "", path: "", where: []},
               check_d: other,
               caller: there_caller,
@@ -1171,15 +1184,28 @@ defmodule Selecto.Domain.V3.Lookup do
       plan.limits
       |> Enum.chunk_by(&Map.delete(&1, :filter))
       |> Enum.reduce({where_parts, params, 0}, fn [lim | _] = list, {w_acc, p_acc, seq} ->
+        row = {Map.get(lim, :from_table, plan.target_id), alias_name}
+        way = Map.get(lim, :way, %{column: "", path: "", where: []})
+
+        # An `exists` of the caller finds only rows that the domain has.
+        way =
+          case lim do
+            %{kept: kept} ->
+              Map.put(way, :required, SQL.required(kept.filters, kept.asked, kept.steps, row))
+
+            _ ->
+              way
+          end
+
         {conds, p2, s2} =
           SQL.all_hold(
             adapter,
             Map.get(lim, :check_d, d),
             Map.get(lim, :caller, caller),
             Enum.map(list, & &1.filter),
-            Map.get(lim, :from_table, plan.target_id),
+            elem(row, 0),
             alias_name,
-            [way: Map.get(lim, :way, %{column: "", path: "", where: []}), key_col: plan.key_col],
+            [way: way, key_col: plan.key_col],
             p_acc,
             seq
           )
