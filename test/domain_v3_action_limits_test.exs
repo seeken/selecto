@@ -162,6 +162,9 @@ defmodule Selecto.DomainV3ActionLimitsTest do
     sent = %{inputs: %{"state" => "x"}}
     assert {:ok, _plan} = plan(action, sent)
 
+    # It is for who runs the plan.
+    assert {:ok, _plan} = plan(action, Map.put(sent, :dry_run, true))
+
     for {more, code} <- [
           {%{inputs: %{"state" => "x", "amount" => 1}}, :invalid_action_intent},
           {%{inputs: [%{"state" => "x"}]}, :invalid_action_intent},

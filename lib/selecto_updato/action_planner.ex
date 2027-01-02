@@ -514,10 +514,12 @@ defmodule SelectoUpdato.ActionPlanner do
 
   defp authored_rule_contract(rules), do: rules
 
-  # Nothing that is asked for is passed over.
+  # Nothing that is asked for is passed over. `dry_run` is for who runs the plan: the controllers
+  # that selecto_api generates hand on the whole body, and read it themselves.
   defp known_members(action, intent, primary_key) do
     members =
-      ~w(action target filters inputs row_revision retry_key) ++ declared_input_ids(action)
+      ~w(action target filters inputs row_revision retry_key dry_run) ++
+        declared_input_ids(action)
 
     target = map_get(intent, :target)
     inputs = map_get(intent, :inputs)
