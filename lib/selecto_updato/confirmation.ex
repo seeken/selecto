@@ -182,6 +182,14 @@ defmodule SelectoUpdato.Confirmation do
      plan.filters, plan.expected_cardinality}
   end
 
+  # A yes of one site is none of another. A table with the tenant alone has no more than that.
+  defp scoped(guard, %{scope: %{site_pin: %{field: field, values: values}}}),
+    do:
+      {guard.identity, to_string(field),
+       values |> List.wrap() |> Enum.map(&text/1) |> Enum.sort()}
+
+  defp scoped(guard, _contract), do: guard.identity
+
   defp table(domain), do: domain |> M.map_value(:source) |> WriteContract.relation_name()
 
   defp text(nil), do: nil
@@ -214,8 +222,14 @@ defmodule SelectoUpdato.Confirmation do
   def check(%Operation{confirmation: nil}, _contract, predicate, _context, _opts),
     do: {:ok, predicate}
 
-  def check(%Operation{confirmation: guard, type: :insert} = operation, _, predicate, _, _),
-    do: answer(guard, operation, predicate, [], token(guard.identity, []))
+  def check(
+        %Operation{confirmation: guard, type: :insert} = operation,
+        contract,
+        predicate,
+        _,
+        _
+      ),
+      do: answer(guard, operation, predicate, [], token(scoped(guard, contract), []))
 
   def check(%Operation{confirmation: guard} = operation, contract, predicate, context, opts) do
     key = to_string(M.map_value(contract.source, :primary_key))
@@ -225,7 +239,7 @@ defmodule SelectoUpdato.Confirmation do
          :ok <- readable(provider),
          {:ok, rows} <-
            read(operation, contract, targets, predicate, key, provider, context, opts) do
-      found = token(guard.identity, Enum.map(rows, &stored(&1, [key | guard.fields])))
+      found = token(scoped(guard, contract), Enum.map(rows, &stored(&1, [key | guard.fields])))
       answer(guard, operation, predicate, rows, found)
     end
   end

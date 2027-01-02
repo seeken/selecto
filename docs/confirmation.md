@@ -62,14 +62,47 @@ which only says whether the caller may use the action.
 ## What the token stands for
 
 It is a digest of the table, of the planned action with its inputs, changes and
-conditions (the rows it names among them), of the tenant, and of the shown fields as the database stores them. It has no
-value in it, and does not depend on the limits of the engine that made the preview. When
+conditions (the rows it names among them), of the tenant, and of the shown fields as the database stores them. Where a
+domain has a second scope beside the tenant, such as a site, it stands for that too. It has no
+value in it, and does not depend on the other limits of the engine that made the preview. When
 the action runs, each row is locked and compared in the transaction of the change. A row
 that another session is changing is waited for.
 
-The token has no time limit, and works again while the rows stay the same. An insert has no
-row, so there it works each time. A host that needs "once, and for a short time" keeps its
-own record of the tokens that it gave out.
+## One yes, one action
+
+**A yes must not serve twice, and Selecto does not keep count.** The token has no time limit, and
+works again while the rows stay the same. An insert has no row, so there it works each time. The
+host keeps the record of each yes that was used, and removes old ones when it likes.
+
+Store the token under a unique key, in the transaction of the action. Here `given` is an engine
+for a table of the host with the primary key `token`, and `engine` is the one of the orders:
+
+```elixir
+Selecto.transaction(engine, fn tx ->
+  with {:ok, given} <- Selecto.join_transaction(given, tx),
+       {:ok, _used} <-
+         given.domain
+         |> SelectoUpdato.new()
+         |> SelectoUpdato.insert(%{token: token, confirmed_by: user.id})
+         |> SelectoUpdato.execute(given),
+       {:ok, done} <-
+         tx
+         |> Selecto.action(:pay)
+         |> SelectoUpdato.target(17)
+         |> SelectoUpdato.execute(
+           capability_resolver: resolver,
+           confirmed: %{by: user.id, token: token}
+         ) do
+    done
+  else
+    {:error, reason} -> Selecto.rollback(tx, reason)
+  end
+end)
+```
+
+A second use breaks the unique key and changes nothing. If the action fails, the record goes with
+it, and the yes can still be used. A host that wants a yes to end after a while also stores when it
+showed the preview.
 
 ## Refusals
 

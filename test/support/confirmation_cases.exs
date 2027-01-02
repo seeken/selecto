@@ -16,18 +16,26 @@ defmodule SelectoTest.ConfirmationCases do
     sql(
       db,
       "CREATE TABLE confirm_orders (id INTEGER PRIMARY KEY, tenant_id INTEGER, " <>
-        "total INTEGER, state VARCHAR(20), note VARCHAR(50), cost INTEGER, paid_at #{db.time})"
+        "total INTEGER, state VARCHAR(20), note VARCHAR(50), cost INTEGER, paid_at #{db.time}, " <>
+        "site_id INTEGER)"
+    )
+
+    sql(
+      db,
+      "CREATE TABLE IF NOT EXISTS confirm_given " <>
+        "(token VARCHAR(60) PRIMARY KEY, tenant_id INTEGER, confirmed_by VARCHAR(50))"
     )
   end
 
   def reset(db) do
     sql(db, "DELETE FROM confirm_orders")
+    sql(db, "DELETE FROM confirm_given")
 
     for row <- @orders,
         do:
           sql(
             db,
-            "INSERT INTO confirm_orders VALUES (#{row.id}, #{row.tenant_id}, #{row.total}, '#{row.state}', NULL, 5, NULL)"
+            "INSERT INTO confirm_orders VALUES (#{row.id}, #{row.tenant_id}, #{row.total}, '#{row.state}', NULL, 5, NULL, 1)"
           )
   end
 
@@ -120,6 +128,48 @@ defmodule SelectoTest.ConfirmationCases do
     })
   end
 
+  # The host's record of every yes that was used: a table with a unique key on the token.
+  def given do
+    %{
+      name: "given",
+      source: %{
+        source_table: "confirm_given",
+        primary_key: :token,
+        tenant_field: :tenant_id,
+        fields: [:token, :tenant_id, :confirmed_by],
+        columns: %{
+          token: %{type: :string},
+          tenant_id: %{type: :integer},
+          confirmed_by: %{type: :string}
+        },
+        associations: %{}
+      },
+      schemas: %{},
+      joins: %{},
+      writes: %{
+        operations: %{insert: %{enabled: true}},
+        fields: %{token: %{insertable: true}, confirmed_by: %{insertable: true}}
+      }
+    }
+  end
+
+  # The example of docs/confirmation.md.
+  def execute_once(engine, given, build, %{by: by, token: token} = confirmed) do
+    Selecto.transaction(engine, fn tx ->
+      with {:ok, given} <- Selecto.join_transaction(given, tx),
+           {:ok, _used} <-
+             given.domain
+             |> SelectoUpdato.new()
+             |> SelectoUpdato.insert(%{token: token, confirmed_by: by})
+             |> SelectoUpdato.execute(given),
+           {:ok, done} <- execute(build.(tx), confirmed: confirmed) do
+        done
+      else
+        {:error, reason} -> Selecto.rollback(tx, reason)
+      end
+    end)
+  end
+
   def positive_total do
     %{
       schema: "selecto.data_rules.v1",
@@ -205,6 +255,54 @@ defmodule SelectoTest.ConfirmationCases do
         end
 
         assert states(db) == ~w(open open open open)
+      end
+
+      test "a confirmation is for one site too, where the domain has sites", %{db: db} do
+        sites =
+          domain(%{required: true, show: ["total"]}, fn domain ->
+            domain
+            |> put_in([:source, :columns, :site_id], %{type: :integer})
+            |> update_in([:source, :fields], &(&1 ++ [:site_id]))
+            |> put_in([:writes, :scope], %{tenant: %{field: :site_id, required: true}})
+          end)
+
+        order = fn site ->
+          engine = db |> engine(sites) |> Selecto.Tenant.host_filter({"site_id", site})
+          action(engine, "order", nil, %{"id" => 9, "total" => 5})
+        end
+
+        token = review(order.(1)).token
+        assert review(order.(1)).token == token
+        assert code(execute(order.(2), yes(token))) == :action_confirmation_outdated
+        assert length(states(db)) == 4
+        assert code(execute(order.(1), yes(token))) == :ok
+        assert sql(db, "SELECT site_id FROM confirm_orders WHERE id = 9") == [[1]]
+      end
+
+      test "a host that records each yes takes it once, and keeps it if the action fails", %{
+        db: db
+      } do
+        engine = engine(db)
+        given = engine(db, given())
+        order = &action(&1, "order", nil, %{"id" => 9, "total" => 5})
+        confirmed = %{by: "dana", token: review(order.(engine)).token}
+        used = fn -> sql(db, "SELECT token, tenant_id, confirmed_by FROM confirm_given") end
+
+        # Another order has the key, so this one fails, and the yes is not used.
+        sql(db, "INSERT INTO confirm_orders (id, tenant_id, state) VALUES (9, 42, 'other')")
+        assert {:error, _taken} = execute_once(engine, given, order, confirmed)
+        assert used.() == []
+        sql(db, "DELETE FROM confirm_orders WHERE id = 9")
+
+        assert {:ok, _done} = execute_once(engine, given, order, confirmed)
+        assert used.() == [[confirmed.token, 42, "dana"]]
+        assert length(states(db)) == 5
+
+        # The order is gone again, so the action alone would do it a second time.
+        sql(db, "DELETE FROM confirm_orders WHERE id = 9")
+        assert {:error, _used} = execute_once(engine, given, order, confirmed)
+        assert length(states(db)) == 4
+        assert used.() == [[confirmed.token, 42, "dana"]]
       end
 
       test "a row that changed is shown again", %{db: db} do
