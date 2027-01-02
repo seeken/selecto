@@ -830,6 +830,12 @@ defmodule Selecto.Domain.V3.SQL do
       unbound(d, node, table_id, way) != [] ->
         some_row(adapter, d, caller, [node], table_id, alias_name, opts, params, seq)
 
+      # Two comparisons, so an empty end leaves the answer to the other one.
+      op == "between" and length(node) == 4 ->
+        [_op, field, low, high] = node
+        both = ["and", [["gte", field, low], ["lte", field, high]]]
+        compile_filter(adapter, d, caller, both, table_id, alias_name, opts, params, seq)
+
       op in ["and", "or"] ->
         items =
           case node do
@@ -925,9 +931,7 @@ defmodule Selecto.Domain.V3.SQL do
   def compile_filter(_adapter, _d, _caller, node, _table_id, _alias_name, _opts, _params, _seq),
     do: refuse!(:unsupported_feature, "#{inspect(node)} is no filter")
 
-  defp empty_list?([op, _field, ["context", name]], context) when op in ["in", "not_in"],
-    do: handed!(context, name) == []
-
+  defp empty_list?(["in", _field, ["context", name]], context), do: handed!(context, name) == []
   defp empty_list?([op, _field, []], _context), do: op in ["in", "not_in"]
   defp empty_list?(_node, _context), do: false
 
@@ -993,7 +997,13 @@ defmodule Selecto.Domain.V3.SQL do
       do: refuse!(:unsupported_feature, "#{op} takes a list of values")
 
     if vals == [] do
-      {if(op == "in", do: "(1=0)", else: "(1=1)"), params, seq}
+      case node do
+        ["not_in", _field, ["context", _name]] ->
+          {"(#{with_type(adapter, lhs)} IS NOT NULL)", params, seq}
+
+        [op | _] ->
+          {if(op == "in", do: "(1=0)", else: "(1=1)"), params, seq}
+      end
     else
       {phs, params} =
         Enum.reduce(vals, {[], params}, fn v, {acc, p} ->

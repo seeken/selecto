@@ -988,6 +988,279 @@
    ]
   },
   {
+   "id": "join_full_where",
+   "why": "Only Ada has a profile. The where leaves her team Blue out before the join, so she comes without a team and Blue does not come. The team Red meets it, and nobody who comes is in it.",
+   "change": {
+    "source": {
+     "associations": {
+      "team": {
+       "join": "full",
+       "where": [
+        [
+         "eq",
+         "name",
+         "Red"
+        ]
+       ]
+      },
+      "profile": {
+       "join": "inner"
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "id",
+     "team.name",
+     "profile.bio"
+    ]
+   },
+   "rows": [
+    [
+     1,
+     null,
+     "first"
+    ],
+    [
+     null,
+     "Red",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "join_full_where_this",
+   "why": "Which team is meant says the person, and nobody meets one. A team that no person meets has nothing to compare, so none comes alone.",
+   "change": {
+    "source": {
+     "associations": {
+      "team": {
+       "join": "full",
+       "where": [
+        [
+         "gt",
+         "id",
+         [
+          "this",
+          "id"
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "id",
+     "team.name"
+    ]
+   },
+   "rows": [
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     6,
+     null
+    ],
+    [
+     1,
+     null
+    ],
+    [
+     4,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "join_right_where_this",
+   "why": "With right nobody comes who meets no team, and here too no team comes alone.",
+   "change": {
+    "source": {
+     "associations": {
+      "team": {
+       "join": "right",
+       "where": [
+        [
+         "gt",
+         "id",
+         [
+          "this",
+          "id"
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "query": {
+    "select": [
+     "id",
+     "team.name"
+    ]
+   },
+   "rows": []
+  },
+  {
+   "id": "not_between_empty_end",
+   "why": "Dee has no rank, so this range has no second end. Her team, 2, lies below the first one, 4, and that is enough.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "between",
+       "team_id",
+       [
+        "field",
+        "id"
+       ],
+       [
+        "field",
+        "rank"
+       ]
+      ]
+     ]
+    ]
+   },
+   "query": {
+    "select": [
+     "name"
+    ]
+   },
+   "rows": [
+    [
+     "Cy"
+    ],
+    [
+     "Flo"
+    ],
+    [
+     "Dee"
+    ]
+   ]
+  },
+  {
+   "id": "not_between_empty_end_open",
+   "why": "Here her id, 4, lies above the first end, 2. Without the second nobody can say that it is outside.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "between",
+       "id",
+       [
+        "field",
+        "team_id"
+       ],
+       [
+        "field",
+        "rank"
+       ]
+      ]
+     ]
+    ]
+   },
+   "query": {
+    "select": [
+     "name"
+    ]
+   },
+   "rows": [
+    [
+     "Flo"
+    ]
+   ]
+  },
+  {
+   "id": "not_between_empty_start",
+   "why": "Dee has no rank, so this range has no first end. Her id, 4, lies above the second one, 2.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "between",
+       "id",
+       [
+        "field",
+        "rank"
+       ],
+       [
+        "field",
+        "team_id"
+       ]
+      ]
+     ]
+    ]
+   },
+   "query": {
+    "select": [
+     "name"
+    ]
+   },
+   "rows": [
+    [
+     "Ben"
+    ],
+    [
+     "Cy"
+    ],
+    [
+     "Flo"
+    ],
+    [
+     "Dee"
+    ]
+   ]
+  },
+  {
+   "id": "between_empty_end",
+   "why": "And nobody can say that it is inside.",
+   "change": {
+    "required_filters": [
+     [
+      "between",
+      "id",
+      [
+       "field",
+       "team_id"
+      ],
+      [
+       "field",
+       "rank"
+      ]
+     ]
+    ]
+   },
+   "query": {
+    "select": [
+     "name"
+    ]
+   },
+   "rows": [
+    [
+     "Ben"
+    ],
+    [
+     "Cy"
+    ],
+    [
+     "Ada"
+    ]
+   ]
+  },
+  {
    "id": "write_only_selected",
    "why": "Nobody gets the pin back.",
    "query": {
@@ -2513,6 +2786,185 @@
     "id": 6
    },
    "refused": "rows_below"
+  },
+  {
+   "id": "below_withheld_named",
+   "why": "The where of the association withholds the note 16, so a write that names it finds no such row.",
+   "update": {
+    "id": 6
+   },
+   "values": {
+    "notes": {
+     "delete": [
+      {
+       "id": 16
+      }
+     ]
+    }
+   },
+   "refused": "no_row_below"
+  },
+  {
+   "id": "below_beyond_where",
+   "why": "The where limits what a write leaves below too. This note would not be one that the association admits.",
+   "change": {
+    "schemas": {
+     "notes": {
+      "columns": {
+       "void": {
+        "write": [
+         "insert"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 6
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 20,
+       "void": true
+      }
+     ]
+    }
+   },
+   "refused": "not_admitted_below"
+  },
+  {
+   "id": "below_where_this",
+   "why": "The where compares with the row above: 10 is more than Ben's rank, 9.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "gt",
+         "id",
+         [
+          "this",
+          "rank"
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 10
+      }
+     ]
+    }
+   },
+   "after": {
+    "notes": [
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16
+    ]
+   }
+  },
+  {
+   "id": "below_where_this_not",
+   "why": "And 8 is not.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "gt",
+         "id",
+         [
+          "this",
+          "rank"
+         ]
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 8
+      }
+     ]
+    }
+   },
+   "refused": "not_admitted_below"
+  },
+  {
+   "id": "below_within_where",
+   "why": "This one is.",
+   "change": {
+    "schemas": {
+     "notes": {
+      "columns": {
+       "void": {
+        "write": [
+         "insert"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 6
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 20,
+       "void": false
+      }
+     ]
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     20
+    ]
+   }
   },
   {
    "id": "full_list_passes_over",
@@ -4542,6 +4994,516 @@
    }
   },
   {
+   "id": "reference_beyond_where",
+   "why": "The where says which teams a query shows. A write may name the team Red all the same, because it is there.",
+   "change": {
+    "source": {
+     "columns": {
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "team": {
+       "where": [
+        [
+         "eq",
+         "name",
+         "Blue"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 2
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "returning": [
+    "team_id"
+   ],
+   "answer": {
+    "team_id": 2
+   }
+  },
+  {
+   "id": "reference_beyond_where_nobody",
+   "why": "There is no team 9, whatever the where says.",
+   "change": {
+    "source": {
+     "columns": {
+      "team_id": {
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "team": {
+       "where": [
+        [
+         "eq",
+         "name",
+         "Blue"
+        ]
+       ]
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "team_id": 9
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_names_table",
+   "why": "about_kind says in which table the row has to be, and there is a team 2.",
+   "change": {
+    "source": {
+     "columns": {
+      "about_kind": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "about_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "about_team": {
+       "to": "teams",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      },
+      "about_profile": {
+       "to": "profiles",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "teams": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "team"
+         ]
+        }
+       }
+      }
+     },
+     "profiles": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "profile"
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about_kind": "team",
+    "about_id": 2
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "returning": [
+    "about_kind",
+    "about_id"
+   ],
+   "answer": {
+    "about_kind": "team",
+    "about_id": 2
+   }
+  },
+  {
+   "id": "reference_not_in_named_table",
+   "why": "There is a team 2, and no profile 2.",
+   "change": {
+    "source": {
+     "columns": {
+      "about_kind": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "about_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "about_team": {
+       "to": "teams",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      },
+      "about_profile": {
+       "to": "profiles",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "teams": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "team"
+         ]
+        }
+       }
+      }
+     },
+     "profiles": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "profile"
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about_kind": "profile",
+    "about_id": 2
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_names_no_table",
+   "why": "No table has the kind planet, so there is no such row.",
+   "change": {
+    "source": {
+     "columns": {
+      "about_kind": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "about_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "about_team": {
+       "to": "teams",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      },
+      "about_profile": {
+       "to": "profiles",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "teams": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "team"
+         ]
+        }
+       }
+      }
+     },
+     "profiles": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "profile"
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about_kind": "planet",
+    "about_id": 2
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_kind_changed",
+   "why": "There is a team 2 and no profile 2. about_kind is part of the reference, so a change of it alone is checked too.",
+   "change": {
+    "source": {
+     "columns": {
+      "about_kind": {
+       "type": "string",
+       "write": [
+        "insert",
+        "update"
+       ]
+      },
+      "about_id": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ]
+      }
+     },
+     "associations": {
+      "about_team": {
+       "to": "teams",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      },
+      "about_profile": {
+       "to": "profiles",
+       "on": {
+        "about_id": "id"
+       },
+       "cardinality": "one",
+       "join": "left",
+       "where": [
+        [
+         "eq",
+         "kind",
+         [
+          "this",
+          "about_kind"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "teams": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "team"
+         ]
+        }
+       }
+      }
+     },
+     "profiles": {
+      "columns": {
+       "kind": {
+        "type": "string",
+        "computed": {
+         "kind": "expression",
+         "expression": [
+          "literal",
+          "profile"
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "people": [
+     {
+      "id": 7,
+      "tenant_id": 1,
+      "name": "Gus",
+      "about_kind": "team",
+      "about_id": 2
+     }
+    ]
+   },
+   "update": {
+    "id": 7
+   },
+   "values": {
+    "about_kind": "profile"
+   },
+   "refused": "no_reference"
+  },
+  {
    "id": "full_list_new_key",
    "why": "An insert may set the id of a note, so 19 is a new one.",
    "update": {
@@ -4655,6 +5617,165 @@
     "name"
    ],
    "refused": "not_returned"
+  },
+  {
+   "id": "write_without_capability",
+   "why": "A write names the column too, and this caller lacks its capability. Nothing is written.",
+   "change": {
+    "capabilities": {
+     "names": {
+      "operations": [
+       "select",
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "name": {
+       "capability": "names"
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Di"
+   },
+   "refused": "no_capability"
+  },
+  {
+   "id": "write_without_capability_new",
+   "why": "A new row is no different.",
+   "change": {
+    "capabilities": {
+     "names": {
+      "operations": [
+       "select",
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "name": {
+       "capability": "names"
+      }
+     }
+    }
+   },
+   "insert": {
+    "id": 7,
+    "name": "Di"
+   },
+   "refused": "no_capability"
+  },
+  {
+   "id": "write_without_capability_upsert",
+   "why": "Nor is an upsert, whether the row is there or not.",
+   "change": {
+    "capabilities": {
+     "names": {
+      "operations": [
+       "select",
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "name": {
+       "capability": "names"
+      }
+     }
+    }
+   },
+   "upsert": {
+    "id": 1,
+    "name": "Di"
+   },
+   "refused": "no_capability"
+  },
+  {
+   "id": "write_without_capability_below",
+   "why": "Nor is a row below.",
+   "change": {
+    "capabilities": {
+     "notes": {
+      "operations": [
+       "select",
+       "insert"
+      ]
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "void": {
+        "write": [
+         "insert"
+        ],
+        "capability": "notes"
+       }
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 17,
+       "void": false
+      }
+     ]
+    }
+   },
+   "refused": "no_capability"
+  },
+  {
+   "id": "write_beside_capability",
+   "why": "The write does not name the column, so nothing is asked of it.",
+   "change": {
+    "capabilities": {
+     "names": {
+      "operations": [
+       "select",
+       "insert",
+       "update"
+      ]
+     }
+    },
+    "source": {
+     "columns": {
+      "name": {
+       "capability": "names"
+      }
+     }
+    }
+   },
+   "insert": {
+    "id": 7
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   }
   },
   {
    "id": "normalized",
@@ -5036,6 +6157,2634 @@
     "name": "Di"
    },
    "refused": "no_step"
+  },
+  {
+   "id": "row_not_there",
+   "why": "No person has the key 99. A row that the required filters leave out has the same answer.",
+   "update": {
+    "id": 99
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "row_not_there_delete",
+   "why": "Nor in a delete.",
+   "delete": {
+    "id": 99
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "row_of_other_tenant",
+   "why": "Eve is of another tenant. The same answer: it does not tell that there is such a row.",
+   "update": {
+    "id": 5
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "row_of_other_tenant_delete",
+   "why": "Nor in a delete.",
+   "delete": {
+    "id": 5
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_starts_with_outside",
+   "why": "Ben does not begin with A, so for this domain the row is not there.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_starts_with_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_ends_with_outside",
+   "why": "Ben does not end with a.",
+   "change": {
+    "required_filters": [
+     [
+      "ends_with",
+      "name",
+      "a"
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_ends_with_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "ends_with",
+      "name",
+      "a"
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_contains_ci_outside",
+   "why": "No da in Ben, in any case.",
+   "change": {
+    "required_filters": [
+     [
+      "text_contains_ci",
+      "name",
+      "DA"
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_contains_ci_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "text_contains_ci",
+      "name",
+      "DA"
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_between_outside",
+   "why": "9 is not between 2 and 5.",
+   "change": {
+    "required_filters": [
+     [
+      "between",
+      "rank",
+      2,
+      5
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_between_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "between",
+      "rank",
+      2,
+      5
+     ]
+    ]
+   },
+   "update": {
+    "id": 6
+   },
+   "values": {
+    "name": "Flo"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_or_outside",
+   "why": "Neither of the two holds for Ben.",
+   "change": {
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "name",
+        "Cy"
+       ]
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_or_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "name",
+        "Cy"
+       ]
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_not_outside",
+   "why": "Dee has no rank. Nobody can say that it is another one than 1.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "eq",
+       "rank",
+       1
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 4
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_not_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "eq",
+       "rank",
+       1
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Ben"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_not_in_outside",
+   "why": "Nor here.",
+   "change": {
+    "required_filters": [
+     [
+      "not_in",
+      "rank",
+      [
+       1
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 4
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_not_in_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "not_in",
+      "rank",
+      [
+       1
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Ben"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_not_or_outside",
+   "why": "Nor under an or: what nobody can say stays so under not.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "or",
+       [
+        [
+         "eq",
+         "rank",
+         1
+        ],
+        [
+         "eq",
+         "name",
+         "Zed"
+        ]
+       ]
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 4
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_not_or_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "or",
+       [
+        [
+         "eq",
+         "rank",
+         1
+        ],
+        [
+         "eq",
+         "name",
+         "Zed"
+        ]
+       ]
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Ben"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_exists_outside",
+   "why": "Ben has no profile.",
+   "change": {
+    "required_filters": [
+     [
+      "exists",
+      "profile"
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_exists_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "exists",
+      "profile"
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_exists_none_outside",
+   "why": "Ada has one.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "exists",
+       "profile"
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_exists_none_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "exists",
+       "profile"
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Ben"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_joined_outside",
+   "why": "Ben is in the red team.",
+   "change": {
+    "required_filters": [
+     [
+      "eq",
+      "team.name",
+      "Blue"
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_joined_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "eq",
+      "team.name",
+      "Blue"
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_joined_empty_outside",
+   "why": "Ada has a profile with a text.",
+   "change": {
+    "required_filters": [
+     [
+      "is_null",
+      "profile.bio"
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_joined_empty_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "is_null",
+      "profile.bio"
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Ben"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "filter_host_list_outside",
+   "why": "The host gives the list, and team 2 is not in it.",
+   "change": {
+    "required_filters": [
+     [
+      "in",
+      "team_id",
+      [
+       "context",
+       "teams"
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row",
+   "context": {
+    "teams": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "filter_host_list_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "in",
+      "team_id",
+      [
+       "context",
+       "teams"
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "context": {
+    "teams": [
+     1
+    ]
+   }
+  },
+  {
+   "id": "filter_host_list_not_outside",
+   "why": "The host gives the list, and team 2 is in it. It is never a list of the two texts context and teams.",
+   "change": {
+    "required_filters": [
+     [
+      "not_in",
+      "team_id",
+      [
+       "context",
+       "teams"
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row",
+   "context": {
+    "teams": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "filter_host_list_not_inside",
+   "why": "This one meets it.",
+   "change": {
+    "required_filters": [
+     [
+      "not_in",
+      "team_id",
+      [
+       "context",
+       "teams"
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Ada"
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "context": {
+    "teams": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "filter_exists_of_other_tenant",
+   "why": "The profile 2 is of another tenant, so Ben has none.",
+   "change": {
+    "required_filters": [
+     [
+      "exists",
+      "profile"
+     ]
+    ]
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 2,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "update": {
+    "id": 2
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_starts_with_delete",
+   "why": "Nor can a row that is not there be deleted.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ],
+    "source": {
+     "associations": {
+      "notes": null
+     }
+    }
+   },
+   "delete": {
+    "id": 2
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_or_delete",
+   "why": "Nor can a row that is not there be deleted.",
+   "change": {
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "name",
+        "Cy"
+       ]
+      ]
+     ]
+    ],
+    "source": {
+     "associations": {
+      "notes": null
+     }
+    }
+   },
+   "delete": {
+    "id": 2
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_not_delete",
+   "why": "Nor can a row that is not there be deleted.",
+   "change": {
+    "required_filters": [
+     [
+      "not",
+      [
+       "eq",
+       "rank",
+       1
+      ]
+     ]
+    ],
+    "source": {
+     "associations": {
+      "notes": null
+     }
+    }
+   },
+   "delete": {
+    "id": 4
+   },
+   "refused": "no_row"
+  },
+  {
+   "id": "filter_host_list_not_delete",
+   "why": "Nor can a row that is not there be deleted.",
+   "change": {
+    "required_filters": [
+     [
+      "not_in",
+      "team_id",
+      [
+       "context",
+       "teams"
+      ]
+     ]
+    ],
+    "source": {
+     "associations": {
+      "notes": null
+     }
+    }
+   },
+   "delete": {
+    "id": 2
+   },
+   "refused": "no_row",
+   "context": {
+    "teams": [
+     2
+    ]
+   }
+  },
+  {
+   "id": "filter_starts_with_left",
+   "why": "The row may not leave the domain either.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Zoe"
+   },
+   "refused": "left_filter"
+  },
+  {
+   "id": "filter_starts_with_insert_outside",
+   "why": "A new row has to be in the domain too.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ]
+   },
+   "refused": "left_filter",
+   "insert": {
+    "id": 9,
+    "name": "Zoe"
+   }
+  },
+  {
+   "id": "filter_starts_with_insert_inside",
+   "why": "This one is.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ]
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ]
+   },
+   "insert": {
+    "id": 9,
+    "name": "Abe"
+   }
+  },
+  {
+   "id": "filter_starts_with_upsert_outside",
+   "why": "A new row has to be in the domain too.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ]
+   },
+   "refused": "left_filter",
+   "upsert": {
+    "id": 9,
+    "name": "Zoe"
+   }
+  },
+  {
+   "id": "filter_starts_with_upsert_inside",
+   "why": "This one is.",
+   "change": {
+    "required_filters": [
+     [
+      "starts_with",
+      "name",
+      "A"
+     ]
+    ]
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ]
+   },
+   "upsert": {
+    "id": 9,
+    "name": "Abe"
+   }
+  },
+  {
+   "id": "filter_or_insert_outside",
+   "why": "A new row has to be in the domain too.",
+   "change": {
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "name",
+        "Cy"
+       ]
+      ]
+     ]
+    ]
+   },
+   "refused": "left_filter",
+   "insert": {
+    "id": 9,
+    "name": "Zoe"
+   }
+  },
+  {
+   "id": "filter_or_insert_inside",
+   "why": "This one is.",
+   "change": {
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "name",
+        "Cy"
+       ]
+      ]
+     ]
+    ]
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ]
+   },
+   "insert": {
+    "id": 9,
+    "name": "Cy"
+   }
+  },
+  {
+   "id": "filter_or_upsert_outside",
+   "why": "A new row has to be in the domain too.",
+   "change": {
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "name",
+        "Cy"
+       ]
+      ]
+     ]
+    ]
+   },
+   "refused": "left_filter",
+   "upsert": {
+    "id": 9,
+    "name": "Zoe"
+   }
+  },
+  {
+   "id": "filter_or_upsert_inside",
+   "why": "This one is.",
+   "change": {
+    "required_filters": [
+     [
+      "or",
+      [
+       [
+        "eq",
+        "name",
+        "Ada"
+       ],
+       [
+        "eq",
+        "name",
+        "Cy"
+       ]
+      ]
+     ]
+    ]
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9
+    ]
+   },
+   "upsert": {
+    "id": 9,
+    "name": "Cy"
+   }
+  },
+  {
+   "id": "filter_exists_insert_outside",
+   "why": "A new row has to be in the domain too.",
+   "change": {
+    "required_filters": [
+     [
+      "exists",
+      "profile"
+     ]
+    ]
+   },
+   "refused": "left_filter",
+   "insert": {
+    "id": 9,
+    "name": "Zoe"
+   }
+  },
+  {
+   "id": "filter_exists_upsert_outside",
+   "why": "A new row has to be in the domain too.",
+   "change": {
+    "required_filters": [
+     [
+      "exists",
+      "profile"
+     ]
+    ]
+   },
+   "refused": "left_filter",
+   "upsert": {
+    "id": 9,
+    "name": "Zoe"
+   }
+  },
+  {
+   "id": "filter_host_list_missing",
+   "why": "The host does not give the list. So nobody knows which rows are meant.",
+   "change": {
+    "required_filters": [
+     [
+      "in",
+      "team_id",
+      [
+       "context",
+       "teams"
+      ]
+     ]
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "name": "Al"
+   },
+   "refused": "missing_context"
+  },
+  {
+   "id": "where_starts_with_named",
+   "why": "The where of the association withholds the note 22.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "starts_with",
+         "word",
+         "a"
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "delete": [
+      {
+       "id": 22
+      }
+     ]
+    }
+   },
+   "refused": "no_row_below"
+  },
+  {
+   "id": "where_starts_with_full_list",
+   "why": "A full list deletes what it leaves out, and passes over the notes that are withheld.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "starts_with",
+         "word",
+         "a"
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "all": []
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     22,
+     23
+    ]
+   }
+  },
+  {
+   "id": "where_starts_with_new",
+   "why": "A new note has to meet it too.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "starts_with",
+         "word",
+         "a"
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 24,
+       "word": "zzz"
+      }
+     ]
+    }
+   },
+   "refused": "not_admitted_below"
+  },
+  {
+   "id": "where_starts_with_delete_above",
+   "why": "Withheld notes keep the person.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "starts_with",
+         "word",
+         "a"
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "delete": {
+    "id": 1
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "where_or_named",
+   "why": "The where of the association withholds the note 22.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "or",
+         [
+          [
+           "eq",
+           "word",
+           "abc"
+          ],
+          [
+           "eq",
+           "word",
+           "abd"
+          ]
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "delete": [
+      {
+       "id": 22
+      }
+     ]
+    }
+   },
+   "refused": "no_row_below"
+  },
+  {
+   "id": "where_or_full_list",
+   "why": "A full list deletes what it leaves out, and passes over the notes that are withheld.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "or",
+         [
+          [
+           "eq",
+           "word",
+           "abc"
+          ],
+          [
+           "eq",
+           "word",
+           "abd"
+          ]
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "all": []
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     22,
+     23
+    ]
+   }
+  },
+  {
+   "id": "where_or_new",
+   "why": "A new note has to meet it too.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "or",
+         [
+          [
+           "eq",
+           "word",
+           "abc"
+          ],
+          [
+           "eq",
+           "word",
+           "abd"
+          ]
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 24,
+       "word": "zzz"
+      }
+     ]
+    }
+   },
+   "refused": "not_admitted_below"
+  },
+  {
+   "id": "where_or_delete_above",
+   "why": "Withheld notes keep the person.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "or",
+         [
+          [
+           "eq",
+           "word",
+           "abc"
+          ],
+          [
+           "eq",
+           "word",
+           "abd"
+          ]
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "delete": {
+    "id": 1
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "where_not_named",
+   "why": "The where of the association withholds the note 23.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "not",
+         [
+          "eq",
+          "word",
+          "xyz"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "delete": [
+      {
+       "id": 23
+      }
+     ]
+    }
+   },
+   "refused": "no_row_below"
+  },
+  {
+   "id": "where_not_full_list",
+   "why": "A full list deletes what it leaves out, and passes over the notes that are withheld.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "not",
+         [
+          "eq",
+          "word",
+          "xyz"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "all": []
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     22,
+     23
+    ]
+   }
+  },
+  {
+   "id": "where_not_new",
+   "why": "A new note has to meet it too.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "not",
+         [
+          "eq",
+          "word",
+          "xyz"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 24,
+       "word": "xyz"
+      }
+     ]
+    }
+   },
+   "refused": "not_admitted_below"
+  },
+  {
+   "id": "where_not_delete_above",
+   "why": "Withheld notes keep the person.",
+   "change": {
+    "source": {
+     "associations": {
+      "notes": {
+       "where": [
+        [
+         "eq",
+         "void",
+         false
+        ],
+        [
+         "not",
+         [
+          "eq",
+          "word",
+          "xyz"
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    "schemas": {
+     "notes": {
+      "columns": {
+       "word": {
+        "type": "string",
+        "write": [
+         "insert",
+         "update"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "notes": [
+     {
+      "id": 21,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "abc"
+     },
+     {
+      "id": 22,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": "xyz"
+     },
+     {
+      "id": 23,
+      "person_id": 1,
+      "tenant_id": 1,
+      "site_id": 3,
+      "void": false,
+      "word": null
+     }
+    ]
+   },
+   "delete": {
+    "id": 1
+   },
+   "refused": "rows_below"
+  },
+  {
+   "id": "reference_of_other_tenant",
+   "why": "The profile 9 is of another tenant.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": "profiles"
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about": 9
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_of_own_tenant",
+   "why": "The profile 8 is the caller's.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": "profiles"
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about": 8
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "reference_of_other_tenant_where",
+   "why": "And with a where that it would meet.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": {
+        "schema": "profiles",
+        "where": [
+         [
+          "not_null",
+          "bio"
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about": 9
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_of_own_tenant_where",
+   "why": "The profile 8 is the caller's.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": {
+        "schema": "profiles",
+        "where": [
+         [
+          "not_null",
+          "bio"
+         ]
+        ]
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about": 8
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "reference_of_other_tenant_insert",
+   "why": "In a new row too.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": "profiles"
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "insert": {
+    "id": 9,
+    "name": "Gil",
+    "about": 9
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_of_other_tenant_upsert",
+   "why": "And in an upsert.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": "profiles"
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "upsert": {
+    "id": 1,
+    "name": "Ada",
+    "about": 9
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_of_other_site",
+   "why": "The note 15 is of this tenant and of another site.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": "notes"
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about": 15
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_of_own_site",
+   "why": "The note 11 is of this site.",
+   "change": {
+    "source": {
+     "columns": {
+      "about": {
+       "type": "bigint",
+       "write": [
+        "insert",
+        "update"
+       ],
+       "refers_to": "notes"
+      }
+     }
+    }
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "about": 11
+   },
+   "after": {
+    "people": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "id": "reference_of_other_tenant_below",
+   "why": "A row below may not name it either.",
+   "change": {
+    "schemas": {
+     "notes": {
+      "columns": {
+       "about": {
+        "type": "bigint",
+        "write": [
+         "insert",
+         "update"
+        ],
+        "refers_to": "profiles"
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 24,
+       "about": 9
+      }
+     ]
+    }
+   },
+   "refused": "no_reference"
+  },
+  {
+   "id": "reference_of_own_tenant_below",
+   "why": "But one of the caller's.",
+   "change": {
+    "schemas": {
+     "notes": {
+      "columns": {
+       "about": {
+        "type": "bigint",
+        "write": [
+         "insert",
+         "update"
+        ],
+        "refers_to": "profiles"
+       }
+      }
+     }
+    }
+   },
+   "rows": {
+    "profiles": [
+     {
+      "id": 9,
+      "tenant_id": 2,
+      "bio": "hers"
+     }
+    ]
+   },
+   "update": {
+    "id": 1
+   },
+   "values": {
+    "notes": {
+     "insert": [
+      {
+       "id": 24,
+       "about": 8
+      }
+     ]
+    }
+   },
+   "after": {
+    "notes": [
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     24
+    ]
+   }
   }
  ]
 }

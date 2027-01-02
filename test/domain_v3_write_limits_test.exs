@@ -9,6 +9,7 @@ defmodule Selecto.DomainV3WriteLimitsTest do
   alias SelectoDBSQLite.Adapter
 
   @rows %{"tenant" => "org_id", "site" => "site_no"}
+  @plain %{"type" => "integer"}
   @writable %{"type" => "integer", "write" => ["insert", "update"]}
   @places [{7, 10}, {7, 20}, {8, 10}]
 
@@ -90,6 +91,109 @@ defmodule Selecto.DomainV3WriteLimitsTest do
     request = %{"update" => %{"id" => 1}, "values" => %{"note" => 4}}
     assert {:error, %{code: "left_filter"}} = write(db, domain, {7, 20}, request)
     assert orders(db) == before
+  end
+
+  test "a write with a member that it does not know is refused", %{db: db} do
+    before = orders(db)
+
+    for {member, value} <- [
+          {"row_revision", "sr1_x"},
+          {"retry_key", "k"},
+          {"expected_count", 2},
+          {"filters", [["eq", "note", 9]]},
+          {"operation", "delete"}
+        ],
+        request <- [
+          %{"update" => %{"id" => 1}, "values" => %{"note" => 5}},
+          %{"upsert" => %{"id" => 1, "note" => 5}},
+          %{"delete" => %{"id" => 1}}
+        ] do
+      assert {:error, %{code: "invalid_write"}} =
+               write(db, domain(), {7, 10}, Map.put(request, member, value))
+
+      assert orders(db) == before
+    end
+
+    request = %{"delete" => %{"id" => 1}, "values" => %{"note" => 5}}
+    assert {:error, %{code: "invalid_write"}} = write(db, domain(), {7, 10}, request)
+    assert orders(db) == before
+  end
+
+  test "without the name of its table a reference is to no row", %{db: db} do
+    kind = fn word ->
+      %{
+        "type" => "string",
+        "computed" => %{"kind" => "expression", "expression" => ["literal", word]}
+      }
+    end
+
+    to =
+      &%{
+        "to" => &1,
+        "on" => %{"about" => "id"},
+        "cardinality" => "one",
+        "join" => "left",
+        "where" => [["eq", "kind", ["this", "kind"]]]
+      }
+
+    table = fn name, word ->
+      %{
+        "source_table" => name,
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "org_id"},
+        "columns" => %{"id" => @plain, "org_id" => @plain, "kind" => kind.(word)}
+      }
+    end
+
+    domain = %{
+      "schema_version" => 3,
+      "name" => "notes",
+      "source" => %{
+        "source_table" => "notes",
+        "primary_key" => "id",
+        "rows" => %{"tenant" => "org_id"},
+        "columns" => %{
+          "id" => @plain,
+          "org_id" => @plain,
+          "about" => @writable,
+          "kind" => %{"type" => "string", "write" => ["insert", "update"]}
+        },
+        "associations" => %{"buyer" => to.("buyers"), "vendor" => to.("vendors")}
+      },
+      "schemas" => %{"buyers" => table.("buyers", "b"), "vendors" => table.("vendors", "v")},
+      "writes" => %{"insert" => %{}, "update" => %{}}
+    }
+
+    for statement <- [
+          "CREATE TABLE notes(id INTEGER PRIMARY KEY, org_id INTEGER, about INTEGER, kind TEXT)",
+          "CREATE TABLE buyers(id INTEGER PRIMARY KEY, org_id INTEGER)",
+          "CREATE TABLE vendors(id INTEGER PRIMARY KEY, org_id INTEGER)",
+          "INSERT INTO buyers VALUES (1,7),(2,8)",
+          "INSERT INTO vendors VALUES (2,7),(1,8)",
+          "INSERT INTO notes VALUES (1,7,1,'b')"
+        ],
+        do: :ok = Exqlite.Sqlite3.execute(db, statement)
+
+    change = &write(db, domain, {7, nil}, %{"update" => %{"id" => 1}, "values" => &1})
+    notes = fn -> run(db, "SELECT about, kind FROM notes", []) end
+
+    # Vendor 1 and buyer 2 are another tenant's, and no table has the name x.
+    for values <- [
+          %{"kind" => "v"},
+          %{"kind" => nil},
+          %{"kind" => "x"},
+          %{"about" => 2},
+          %{"about" => 2, "kind" => "b"}
+        ] do
+      assert {values, {:error, "no_reference"}} ==
+               {values, with({:error, error} <- change.(values), do: {:error, error.code})}
+
+      assert notes.() == [[1, "b"]]
+    end
+
+    assert {:ok, _} = change.(%{"about" => 2, "kind" => "v"})
+    assert notes.() == [[2, "v"]]
+    assert {:ok, _} = change.(%{"about" => nil, "kind" => nil})
   end
 
   test "a row of another tenant does not meet the association's conditions for this one",

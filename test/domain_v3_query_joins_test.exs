@@ -613,7 +613,9 @@ defmodule Selecto.DomainV3QueryJoinsTest do
 
       assert text.(%{}, %{"select" => [calls("count", "c")]}) =~ ~r/COUNT\(CAST\(\$\d AS text\)\)/
       assert text.(%{}, %{"filters" => [["in", "c", []], ["eq", "note", "x"]]}) =~ "1=0"
-      assert text.(%{"required_filters" => [["not_in", "c", ["context", "none"]]]}, %{}) =~ "1=1"
+
+      assert text.(%{"required_filters" => [["not_in", "c", ["context", "none"]]]}, %{}) =~
+               ~r/CAST\(\$\d AS text\) IS NOT NULL/
     end
 
     test "has a name for its mark that no column has" do
@@ -638,7 +640,9 @@ defmodule Selecto.DomainV3QueryJoinsTest do
     end
 
     assert {:ok, %{rows: []}} = given.("in", [])
-    assert {:ok, %{rows: [[1], [2], [3], [4]]}} = given.("not_in", [])
+
+    # Each order whose customer has a name. Order 4 has no customer.
+    assert {:ok, %{rows: [[1], [2], [3]]}} = given.("not_in", [])
     assert {:ok, %{rows: [[2]]}} = given.("in", ["bob"])
   end
 

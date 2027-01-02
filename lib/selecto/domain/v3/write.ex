@@ -403,7 +403,80 @@ defmodule Selecto.Domain.V3.Write do
   end
 
   defp check_table_guards(adapter, conn, d, caller, host_context, table_id, row, values) do
-    Enum.reduce_while(Check.guards(d, table_id), :ok, fn g, :ok ->
+    {guards, by_kind} = split_by_kind(d, Check.guards(d, table_id))
+    run = %{adapter: adapter, conn: conn, d: d, caller: caller, host: host_context}
+
+    with :ok <- check_guards(guards, run, table_id, row, values) do
+      Enum.reduce_while(by_kind, :ok, fn group, :ok ->
+        case check_kind(run, group, row, values) do
+          :ok -> {:cont, :ok}
+          error -> {:halt, error}
+        end
+      end)
+    end
+  end
+
+  # Where a column takes its row from one of several tables, and columns named by `this` say
+  # from which, those columns are part of the reference.
+  defp split_by_kind(d, guards) do
+    groups =
+      guards
+      |> Enum.filter(&(kinds(&1.association) != [] and named_by(d, &1) != []))
+      |> Enum.group_by(&named_by(d, &1))
+      |> Enum.filter(&match?({_on, [_, _ | _]}, &1))
+
+    {guards -- Enum.flat_map(groups, &elem(&1, 1)), groups}
+  end
+
+  # The columns that name the other row by its key, without the scopes.
+  defp named_by(d, %{association: a}),
+    do: d |> Check.key_part(to_map(a["on"]), text(a["to"])) |> to_map() |> sorted_keys()
+
+  defp kinds(association) do
+    if is_map(association["on"]) and not is_map(association["through"]),
+      do: for(["eq", _, ["this", _]] = filter <- to_list(association["where"]), do: filter),
+      else: []
+  end
+
+  defp check_kind(run, {on, group}, row, values) do
+    named = for %{association: a} <- group, ["eq", _, ["this", column]] <- kinds(a), do: column
+    given? = Enum.any?(on, &(values[&1] != nil)) or Enum.any?(named, &is_map_key(values, &1))
+
+    if given? and Enum.all?(on, &(row[&1] != nil)) and
+         not Enum.any?(group, &kind_there?(run, &1.association, row)),
+       do: refuse("no_reference", "referenced row not found"),
+       else: :ok
+  end
+
+  defp kind_there?(run, %{"on" => on, "to" => to} = association, row) do
+    key = Map.new(on, fn {here, there} -> {text(there), row[here]} end)
+
+    filters =
+      for ["eq", field, ["this", column]] <- kinds(association), do: ["eq", field, row[column]]
+
+    Enum.all?(filters, fn [_eq, _field, value] -> value != nil end) and
+      case find_scoped_row(run.adapter, run.conn, run.d, run.caller, to, key) do
+        nil ->
+          false
+
+        found ->
+          row_meets_table_filters?(
+            run.adapter,
+            run.conn,
+            run.d,
+            run.caller,
+            run.host,
+            to,
+            found,
+            filters
+          )
+      end
+  end
+
+  defp check_guards(guards, run, table_id, row, values) do
+    %{adapter: adapter, conn: conn, d: d, caller: caller, host: host_context} = run
+
+    Enum.reduce_while(guards, :ok, fn g, :ok ->
       on = to_map(Map.get(g.association, "on"))
       to = text(Map.get(g.association, "to"))
       through_schema = text(Map.get(to_map(Map.get(g.association, "through")), "schema"))
@@ -1157,6 +1230,30 @@ defmodule Selecto.Domain.V3.Write do
     |> Enum.filter(&row_admitted_by_assoc?(run, "source", parent_row, a, &1))
   end
 
+  # `this` is the row above, which the write has at hand. Without the column nothing is bound, and
+  # the comparison is refused.
+  defp with_this([op, [first | _] = filters], row) when op in ["and", "or"] and is_list(first),
+    do: [op, Enum.map(filters, &with_this(&1, row))]
+
+  defp with_this([op | filters], row) when op in ["and", "or"],
+    do: [op | Enum.map(filters, &with_this(&1, row))]
+
+  defp with_this(["not", filter], row), do: ["not", with_this(filter, row)]
+
+  defp with_this(["exists" | _] = filter, _row), do: filter
+
+  defp with_this([op, field | operands], row) do
+    operands =
+      Enum.map(operands, fn
+        ["this", column] = this -> Map.get(row, column, this)
+        operand -> operand
+      end)
+
+    [op, field | operands]
+  end
+
+  defp with_this(filter, _row), do: filter
+
   # fetch_held_children/6 finds what the database takes for a row below, under its collation. A
   # row that names the tenant `A` is none of a row of the tenant `a`.
   defp row_admitted_by_assoc?(run, from, parent_row, a, child_row) do
@@ -1178,7 +1275,7 @@ defmodule Selecto.Domain.V3.Write do
     if not scopes_ok? do
       false
     else
-      where_list = to_list(Map.get(a, "where"))
+      where_list = a |> Map.get("where") |> to_list() |> Enum.map(&with_this(&1, parent_row))
 
       if where_list == [] do
         true

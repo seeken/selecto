@@ -7,6 +7,7 @@ defmodule Selecto.Domain.V3.WriteRequest do
   alias Selecto.Domain.V3.Check
 
   @operations ~w(insert update upsert delete)
+  @members @operations ++ ~w(values returning context)
   @below ~w(insert update delete all)
   @not_writable {"not_writable", "column is not writable"}
   @not_writable_below {"not_writable_below", "child column is not writable on update"}
@@ -16,11 +17,25 @@ defmodule Selecto.Domain.V3.WriteRequest do
 
   @doc "The one operation that the request names."
   def operation(spec) do
+    case Map.keys(spec) -- @members do
+      [] -> one_operation(spec)
+      [name | _] -> refuse({"invalid_write", "a write has no member #{inspect(name)}"})
+    end
+  end
+
+  defp one_operation(spec) do
     case Enum.filter(@operations, &Map.has_key?(spec, &1)) do
       [one] ->
-        if object?(spec[one]) and (one != "update" or object?(Map.get(spec, "values", %{}))),
-          do: {:ok, one},
-          else: refuse({"invalid_write", "a write takes an object of columns"})
+        cond do
+          one != "update" and Map.has_key?(spec, "values") ->
+            refuse({"invalid_write", "only an update takes values beside its key"})
+
+          object?(spec[one]) and object?(Map.get(spec, "values", %{})) ->
+            {:ok, one}
+
+          true ->
+            refuse({"invalid_write", "a write takes an object of columns"})
+        end
 
       _none_or_several ->
         refuse({"invalid_write", "a write names one of insert, update, upsert and delete"})

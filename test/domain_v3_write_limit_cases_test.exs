@@ -29,8 +29,10 @@ defmodule Selecto.DomainV3WriteLimitCasesTest do
       before = dump(db, tables)
       caller = Map.merge(@shared["caller"], @entry["caller"] || %{})
 
+      write = Map.take(@entry, ~w(insert update values upsert delete returning context))
+
       answer =
-        Write.execute(engine, @entry,
+        Write.execute(engine, write,
           tenant: caller["tenant"],
           scopes: Map.drop(caller, ["tenant", "capabilities"]),
           capabilities: caller["capabilities"] || []
