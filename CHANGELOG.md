@@ -15,8 +15,19 @@
     the same row, and each row of the source counts once. `not` around such a field is refused.
   - A query that shows such a field has a row for each, with the required filters applied to them.
     Groups and aggregates of such a field are refused with `unsupported_feature`.
-- Fixed, security: a `right` or `full` join in `Selecto.Domain.V3.Query` shows no joined row without
-  a source that the required filters, or those of the request, leave out.
+- Fixed, security: the required filters hold for every row that a format 3 query means.
+  - A `retarget` shows no row, and goes by none, that they leave out of an association with several
+    rows. An `exists` of the caller finds none either.
+  - A `right` or `full` join in `Selecto.Domain.V3.Query` adds no row that they, or the filters of
+    the request, leave out. Groups and aggregates count the rows that such a join adds.
+- Fixed, security, breaking: an association with `join` `inner` keeps out the rows without one in
+  groups, in aggregates, and where only a filter names it, in `Lookup` and `Write` too. Behind a
+  `left` association it keeps out the row there, whose fields are empty then.
+- Fixed, breaking: `Query` refuses with `unsupported_feature` a second `right` join, a `right` or
+  `full` one behind another association, and one over several rows that the query does not show.
+- Fixed: a computed field is empty where a `left` or `full` join has no row.
+- Fixed: a format 3 filter with an empty list on a field of an association failed on PostgreSQL.
+- Fixed: an aggregate with the name of a group does not take its place in `required_order_by`.
 - Fixed, security, breaking: `Selecto.Domain.V3.Query` checks the whole request before any SQL.
   - A caller names the columns that the domain declares and opens. Before, any column of the table
     could be selected, filtered, sorted and grouped by, also one that the domain does not declare.

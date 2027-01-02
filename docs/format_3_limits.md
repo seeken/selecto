@@ -62,4 +62,5 @@ that needs what the engine refuses.
 They build no derived tables (`query`, `values` or `entries`), nor does `Selecto.Domain.V3.Lookup`.
 Nor do they read a join table (`through`). `Query` builds no groups and no aggregates of a field
 that has several values for one row, such as `lines.qty` of an order, and no groups with a
-`retarget`. What needs one of these is refused with `unsupported_feature`.
+`retarget`. It joins by `right` or `full` only from the table that the query starts at, by `right` once,
+and over several rows only if the query shows them. What needs one of these is refused with `unsupported_feature`.

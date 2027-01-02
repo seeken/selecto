@@ -23,7 +23,7 @@ defmodule Selecto.Domain.V3.QueryRequest do
          :ok <- check_named(v3, ask),
          :ok <- check_retarget(d, v3, ask),
          :ok <- each(list(ask["select"]), &check_select/1),
-         :ok <- check_groups(ask),
+         :ok <- check_groups(v3, ask),
          :ok <- each(list(ask["order_by"]), &check_order/1),
          :ok <- each(list(ask["filters"]), &check_filter/1),
          do: check_fields(d, v3, caller, ask)
@@ -165,12 +165,12 @@ defmodule Selecto.Domain.V3.QueryRequest do
     end
   end
 
-  defp check_groups(ask) do
-    groups = list(ask["group_by"])
+  defp check_groups(v3, ask) do
+    groups = groups(v3, ask)
     aggregates = Enum.filter(list(ask["select"]), &object?/1)
 
     cond do
-      not Enum.all?(groups, &is_binary/1) ->
+      not Enum.all?(list(ask["group_by"]), &is_binary/1) ->
         invalid("group_by takes fields")
 
       groups == [] and ask["rollup"] == true ->
@@ -267,7 +267,7 @@ defmodule Selecto.Domain.V3.QueryRequest do
         Enum.map(groups, &{:group, &1}) ++ sorted ++ Enum.map(named_order(v3, ask), &{:named, &1})
 
     # The name of an aggregate is no field, unless it is also one.
-    aliases = for %{"alias" => name} <- list(ask["select"]), groups != [], do: name
+    aliases = for %{"alias" => name} <- list(ask["select"]), groups(v3, ask) != [], do: name
     named? = fn {use, field} -> use == :sort and field in aliases and not declared?(d, field) end
 
     with :ok <- each(list(ask["filters"]), &check_filtered(d, caller, "source", "", &1)),
