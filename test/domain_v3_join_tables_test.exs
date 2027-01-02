@@ -38,8 +38,9 @@ defmodule Selecto.DomainV3JoinTablesTest do
             %{"select" => ["id"], "filters" => [["not", ["exists", "tags"]]]},
             %{"select" => ["id"], "filters" => [["exists", "friend.tags"]]},
             %{
-              "select" => ["name", %{"aggregate" => "count", "field" => "tags.id"}],
-              "group_by" => ["name"]
+              "select" => ["name", %{"aggregate" => "count"}],
+              "group_by" => ["name"],
+              "filters" => [["eq", "tags.word", "two"]]
             },
             %{"select" => ["tags.word"], "retarget" => "tags"}
           ] do

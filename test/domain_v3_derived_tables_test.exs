@@ -42,7 +42,8 @@ defmodule Selecto.DomainV3DerivedTablesTest do
             %{"select" => ["id"], "filters" => [["exists", "latest", ["gt", "total", 0]]]},
             %{"select" => ["id"], "filters" => [["not", ["exists", "latest"]]]},
             %{
-              "select" => ["name", %{"aggregate" => "sum", "field" => "latest.total"}],
+              "select" => ["name", %{"aggregate" => "count"}],
+              "filters" => [["gt", "latest.total", 0]],
               "group_by" => ["name"]
             },
             %{"select" => ["latest.id"], "retarget" => "latest"},

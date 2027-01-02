@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Fixed, breaking: `Selecto.Domain.V3.Query` adds what the domain says for every query.
+  - `pagination`: a request without `limit` has the `default_limit`, or else the `max_limit`. A
+    `limit` above `max_limit` is `invalid_query`. Before, neither had an effect.
+  - `required_selected`: these fields stand after those that the query shows by itself, without the
+    ones that the caller lacks the `capability` for. Groups and aggregates need a group for each
+    (`no_group`). `required_group_by`: these groups stand before those of the query. With a
+    `retarget` both count only for fields at its target.
+- Fixed, breaking: `Query`, `Lookup` and `Write` of `Selecto.Domain.V3` treat a field along an
+  association with `cardinality` `many` as the format says. Before, they looked at one of its rows.
+  - A filter asks whether there is such a row, in `required_filters` too. Filters of one list mean
+    the same row, and each row of the source counts once. `not` around such a field is refused.
+  - A query that shows such a field has a row for each, with the required filters applied to them.
+    Groups and aggregates of such a field are refused with `unsupported_feature`.
+- Fixed, security: a `right` or `full` join in `Selecto.Domain.V3.Query` shows no joined row without
+  a source that the required filters, or those of the request, leave out.
 - Fixed, security, breaking: `Selecto.Domain.V3.Query` checks the whole request before any SQL.
   - A caller names the columns that the domain declares and opens. Before, any column of the table
     could be selected, filtered, sorted and grouped by, also one that the domain does not declare.

@@ -329,11 +329,171 @@ defmodule Selecto.Domain.V3.SQL do
   defp numbered?(adapter), do: placeholder(adapter, 1) != placeholder(adapter, 2)
 
   @doc """
+  The conditions under which all of `filters` hold for the row `alias_name` of `table_id`, as
+  `{conditions, params, seq}`. An `and` at the top says the same as its parts.
+
+  A field along an association with `cardinality` `many` asks whether there is such a row.
+  Filters of one list that name the same association mean the same row of it.
+  """
+  @spec all_hold(
+          module(),
+          map(),
+          map(),
+          term(),
+          String.t(),
+          String.t(),
+          keyword(),
+          [term()],
+          non_neg_integer()
+        ) :: {[String.t()], [term()], non_neg_integer()}
+  def all_hold(adapter, d, caller, filters, table_id, alias_name, opts, params, seq) do
+    way = Keyword.get(opts, :way, %{})
+
+    {along, plain} =
+      if(is_list(filters), do: filters, else: [])
+      |> Enum.map(&in_lists/1)
+      |> Check.apart()
+      |> Enum.split_with(&(unbound(d, &1, table_id, way) != []))
+
+    {conds, params, seq} =
+      Enum.reduce(plain, {[], params, seq}, fn filter, {acc, p, s} ->
+        {sql, p, s} = compile_filter(adapter, d, caller, filter, table_id, alias_name, opts, p, s)
+        {acc ++ [truth_sql(sql)], p, s}
+      end)
+
+    if along == [] do
+      {conds, params, seq}
+    else
+      {sql, params, seq} =
+        some_row(adapter, d, caller, along, table_id, alias_name, opts, params, seq)
+
+      {conds ++ [sql], params, seq}
+    end
+  end
+
+  # Whether the associations of `filters` have rows, one of each, for which all of them hold. An
+  # association with `join` `left` may have none: then its fields are empty, as in a join.
+  defp some_row(adapter, d, caller, filters, table_id, alias_name, opts, params, seq) do
+    way = Keyword.get(opts, :way, %{column: "", path: "", where: []})
+    further = [context: Keyword.get(opts, :context, %{})]
+    bound = Map.get(way, :rows, %{})
+    asked = Enum.map(filters, &{&1, unbound(d, &1, table_id, way)})
+    steps = asked |> Enum.flat_map(&elem(&1, 1)) |> Enum.uniq() |> Enum.sort_by(&{length(&1), &1})
+    at = fn rows, steps -> Map.get(rows, steps, {table_id, alias_name}) end
+
+    # Without such a row a comparison has an empty value, and never holds.
+    compared = for {[op | _], ways} <- asked, op not in ["and", "or", "is_null"], do: ways
+    joined = Enum.filter(steps, &(join_kind(d, table_id, &1) in ["inner", "right"]))
+    sure = (Enum.concat(compared) ++ joined) |> Enum.flat_map(&beginnings/1) |> MapSet.new()
+
+    {rows, from, joins, conds, params, seq} =
+      Enum.reduce(steps, {bound, [], [], [], params, seq}, fn one,
+                                                              {rows, from, joins, acc, p, s} ->
+        {parent, parent_alias} = at.(rows, Enum.drop(one, -1))
+        association = association(d, parent, List.last(one))
+        to = Check.leads_to(d, parent, List.last(one))
+        to_alias = "__lr#{s + 1}"
+        source = "#{table(adapter, d, to, association)} AS #{quote_ident(adapter, to_alias)}"
+        on = on(adapter, d, association, {parent, parent_alias}, {to, to_alias})
+        {limits, p} = limits(adapter, d, caller, to, to_alias, p)
+        where = Map.get(association, "where")
+        {where, p, s} = all_hold(adapter, d, caller, where, to, to_alias, further, p, s + 1)
+        rows = Map.put(rows, one, {to, to_alias})
+        own = on ++ limits ++ where
+
+        if one in sure,
+          do: {rows, from ++ [source], joins, acc ++ own, p, s},
+          else: {rows, from, joins ++ [" LEFT JOIN #{source} ON " <> all_sql(own)], acc, p, s}
+      end)
+
+    from =
+      if from == [],
+        do: "(SELECT 1 AS #{quote_ident(adapter, "one")}) AS #{quote_ident(adapter, "__l0")}",
+        else: Enum.join(from, " CROSS JOIN ")
+
+    opts = Keyword.put(opts, :way, Map.put(way, :rows, rows))
+
+    {held, params, seq} =
+      all_hold(adapter, d, caller, filters, table_id, alias_name, opts, params, seq)
+
+    {"EXISTS (SELECT 1 FROM #{from}#{joins} WHERE #{all_sql(conds ++ held)})", params, seq}
+  end
+
+  defp all_sql([]), do: "1=1"
+  defp all_sql(conds), do: Enum.join(conds, " AND ")
+
+  # The associations, each with the steps to it, of which a filter means one row, and which have
+  # no row yet. Inside an `exists` the paths begin anew.
+  defp unbound(d, filter, table_id, way),
+    do: ways_to_rows(d, filter, table_id, way) -- Map.keys(Map.get(way, :rows, %{}))
+
+  defp ways_to_rows(d, filter, table_id, way) do
+    filter
+    |> in_lists()
+    |> Check.walk_filter(
+      [],
+      fn fields, field -> [field | fields] end,
+      fn fields, kind, name -> if kind == "field", do: [name | fields], else: fields end,
+      fn fields, _path, _inner -> fields end
+    )
+    |> Enum.filter(&(is_binary(&1) and &1 != Map.get(way, :column)))
+    |> Enum.flat_map(&(d |> many_way(table_id, from_here(&1, way)) |> beginnings()))
+    |> Enum.uniq()
+  end
+
+  # `["and", F, F]` is taken for `["and", [F, F]]`.
+  defp in_lists([op, [first | _] = filters])
+       when op in ["and", "or"] and is_list(first),
+       do: [op, Enum.map(filters, &in_lists/1)]
+
+  defp in_lists([op, [_ | _] | _] = filter) when op in ["and", "or"],
+    do: [op, filter |> tl() |> Enum.map(&in_lists/1)]
+
+  defp in_lists(filter), do: filter
+
+  defp from_here(field, way) do
+    path = Map.get(way, :path) || ""
+    if path == "", do: field, else: String.replace_prefix(field, path, "")
+  end
+
+  # The steps of `field` as far as the last association that may have several rows.
+  defp many_way(d, table_id, field) do
+    {_table, _steps, many} =
+      field
+      |> Check.way_to()
+      |> String.split(".", trim: true)
+      |> Enum.reduce({table_id, [], []}, fn step, {table, steps, many} ->
+        steps = steps ++ [step]
+        several? = association(d, table, step)["cardinality"] == "many"
+        {Check.leads_to(d, table, step), steps, if(several?, do: steps, else: many)}
+      end)
+
+    many
+  end
+
+  defp beginnings(steps), do: for(count <- 1..length(steps)//1, do: Enum.take(steps, count))
+
+  defp join_kind(d, table_id, steps) do
+    holder = Check.reach(d, table_id, steps |> Enum.drop(-1) |> Enum.join("."))
+    association(d, holder, List.last(steps))["join"]
+  end
+
+  defp association(d, table_id, step) do
+    d.tables
+    |> Map.get(table_id, %{})
+    |> Map.get("associations")
+    |> Kernel.||(%{})
+    |> Map.get(step) ||
+      %{}
+  end
+
+  @doc """
   Compiles a Domain v3 filter AST node into `{sql, params, seq}` over `table_id`
   aliased as `alias_name`.
 
   Options:
-  - `:way` - optional lookup way map `%{column: ..., path: ..., where: [...]}`
+  - `:way` - optional lookup way map `%{column: ..., path: ..., where: [...]}`. Its `:rows` give
+    the associations that the statement has a row of already: `%{["lines"] => {table, alias}}`
   - `:key_col` - primary key column name when `way.column` maps to `alias.key_col`
   - `:context` - optional map for `["context", name]` operands
   """
@@ -356,6 +516,12 @@ defmodule Selecto.Domain.V3.SQL do
     op = Enum.at(node, 0)
 
     cond do
+      op == "not" and ways_to_rows(d, node, table_id, way) != [] ->
+        refuse!(:unsupported_feature, "a filter over several rows has no clear opposite")
+
+      unbound(d, node, table_id, way) != [] ->
+        some_row(adapter, d, caller, [node], table_id, alias_name, opts, params, seq)
+
       op in ["and", "or"] ->
         items =
           case node do
@@ -763,15 +929,10 @@ defmodule Selecto.Domain.V3.SQL do
     on_conds = on(adapter, d, a, {cur_tbl, cur_alias}, {next_tbl, next_al})
     {scope_conds, params} = limits(adapter, d, caller, next_tbl, next_al, params)
 
-    {where_conds, params, seq} =
-      a
-      |> Map.get("where", [])
-      |> Enum.reduce({[], params, seq}, fn wf, {acc, p, s} ->
-        {wsql, p2, s2} =
-          compile_filter(adapter, d, caller, wf, next_tbl, next_al, empty_opts, p, s)
+    where = Map.get(a, "where")
 
-        {acc ++ [truth_sql(wsql)], p2, s2}
-      end)
+    {where_conds, params, seq} =
+      all_hold(adapter, d, caller, where, next_tbl, next_al, empty_opts, params, seq)
 
     {tail_conds, params, seq} =
       cond do
@@ -793,10 +954,7 @@ defmodule Selecto.Domain.V3.SQL do
           {[sub_sql], p2, s2}
 
         inner != nil ->
-          {isql, p2, s2} =
-            compile_filter(adapter, d, caller, inner, next_tbl, next_al, empty_opts, params, seq)
-
-          {[truth_sql(isql)], p2, s2}
+          all_hold(adapter, d, caller, [inner], next_tbl, next_al, empty_opts, params, seq)
 
         true ->
           {[], params, seq}
@@ -836,13 +994,10 @@ defmodule Selecto.Domain.V3.SQL do
     next_alias = if rest == [], do: to_alias, else: "__lw#{seq + 1}"
     opts = [context: ctx]
 
+    where = Map.get(association, "where")
+
     {where, params, seq} =
-      association
-      |> Map.get("where", [])
-      |> Enum.reduce({[], params, seq + 1}, fn filter, {acc, p, s} ->
-        {sql, p, s} = compile_filter(adapter, d, caller, filter, next_id, next_alias, opts, p, s)
-        {acc ++ [truth_sql(sql)], p, s}
-      end)
+      all_hold(adapter, d, caller, where, next_id, next_alias, opts, params, seq + 1)
 
     conds = on(adapter, d, association, from, {next_id, next_alias}) ++ where
 
@@ -909,6 +1064,11 @@ defmodule Selecto.Domain.V3.SQL do
           {[], params, seq}
         end
 
+      {rel, table_id, alias_name} = in_row(way, rel, table_id, alias_name)
+
+      if many_way(d, table_id, rel) != [],
+        do: refuse!(:unsupported_feature, "#{fld} may have several values, and here stands one")
+
       if not String.contains?(rel, ".") do
         cmeta = d.tables |> Map.get(table_id, %{}) |> Map.get("columns", %{}) |> Map.get(rel)
 
@@ -958,25 +1118,10 @@ defmodule Selecto.Domain.V3.SQL do
             on_conds = on(adapter, d, a, {ct, ca}, {next_tbl, next_al})
             {scope_conds, p} = limits(adapter, d, caller, next_tbl, next_al, p)
 
-            {where_conds, p, s} =
-              a
-              |> Map.get("where", [])
-              |> Enum.reduce({[], p, s}, fn wf, {acc, p_acc, s_acc} ->
-                {wsql, p2, s2} =
-                  compile_filter(
-                    adapter,
-                    d,
-                    caller,
-                    wf,
-                    next_tbl,
-                    next_al,
-                    empty_opts,
-                    p_acc,
-                    s_acc
-                  )
+            where = Map.get(a, "where")
 
-                {acc ++ [truth_sql(wsql)], p2, s2}
-              end)
+            {where_conds, p, s} =
+              all_hold(adapter, d, caller, where, next_tbl, next_al, empty_opts, p, s)
 
             conds = on_conds ++ scope_conds ++ where_conds
 
@@ -1253,16 +1398,23 @@ defmodule Selecto.Domain.V3.SQL do
     do: refuse!(:unsupported_feature, "this function does not compute #{inspect(other)}")
 
   defp compile_way_guards(adapter, d, caller, table_id, alias_name, way, context, params, seq) do
-    empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+    opts = [context: context]
+    all_hold(adapter, d, caller, Map.get(way, :where), table_id, alias_name, opts, params, seq)
+  end
 
-    way
-    |> Map.get(:where, [])
-    |> Enum.reduce({[], params, seq}, fn wf, {acc, p, s} ->
-      {sql, p2, s2} =
-        compile_filter(adapter, d, caller, wf, table_id, alias_name, empty_opts, p, s)
+  # The row that the statement has for an association on the way of a field, and the rest of it.
+  defp in_row(way, field, table_id, alias_name) do
+    rows = Map.get(way, :rows, %{})
+    steps = field |> Check.way_to() |> String.split(".", trim: true)
 
-      {acc ++ [truth_sql(sql)], p2, s2}
-    end)
+    case steps |> beginnings() |> Enum.reverse() |> Enum.find(&is_map_key(rows, &1)) do
+      nil ->
+        {field, table_id, alias_name}
+
+      found ->
+        {to, to_alias} = Map.fetch!(rows, found)
+        {String.replace_prefix(field, Enum.join(found, ".") <> ".", ""), to, to_alias}
+    end
   end
 
   defp postgres?(adapter) do

@@ -1166,26 +1166,25 @@ defmodule Selecto.Domain.V3.Lookup do
         SQL.limits(adapter, d, one_caller, plan.target_id, alias_name, params)
       end)
 
+    # Limits of one list stand beside each other. Together they mean one row of an association.
     {where_parts, params, _seq} =
-      Enum.reduce(plan.limits, {where_parts, params, 0}, fn lim, {w_acc, p_acc, seq} ->
-        lim_d = Map.get(lim, :check_d, d)
-        lim_caller = Map.get(lim, :caller, caller)
-        lim_tbl = Map.get(lim, :from_table, plan.target_id)
-
-        {sql_cond, p2, s2} =
-          SQL.compile_filter(
+      plan.limits
+      |> Enum.chunk_by(&Map.delete(&1, :filter))
+      |> Enum.reduce({where_parts, params, 0}, fn [lim | _] = list, {w_acc, p_acc, seq} ->
+        {conds, p2, s2} =
+          SQL.all_hold(
             adapter,
-            lim_d,
-            lim_caller,
-            lim.filter,
-            lim_tbl,
+            Map.get(lim, :check_d, d),
+            Map.get(lim, :caller, caller),
+            Enum.map(list, & &1.filter),
+            Map.get(lim, :from_table, plan.target_id),
             alias_name,
             [way: Map.get(lim, :way, %{column: "", path: "", where: []}), key_col: plan.key_col],
             p_acc,
             seq
           )
 
-        {w_acc ++ ["(#{sql_cond})"], p2, s2}
+        {w_acc ++ conds, p2, s2}
       end)
 
     {where_parts, params} =

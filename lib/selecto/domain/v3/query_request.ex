@@ -19,6 +19,7 @@ defmodule Selecto.Domain.V3.QueryRequest do
   @doc "Refuses a request that says something else than what the domain opens to this caller."
   def check(d, v3, caller, ask) do
     with :ok <- check_keys(ask),
+         :ok <- check_limit(v3, ask),
          :ok <- check_named(v3, ask),
          :ok <- check_retarget(d, v3, ask),
          :ok <- each(list(ask["select"]), &check_select/1),
@@ -29,10 +30,27 @@ defmodule Selecto.Domain.V3.QueryRequest do
   end
 
   @doc """
-  Refuses what the query shows, once `select` has the fields of its projection or the default
-  ones, if they do not fit its groups or its retarget.
+  What `key` of the domain, such as `required_selected`, adds to this query. With a retarget it is
+  what lies at the target or behind it.
   """
-  def check_shown(ask) do
+  def required(v3, key, ask) do
+    target = ask["retarget"]
+
+    if target in [nil, ""],
+      do: list(v3[key]),
+      else:
+        Enum.filter(list(v3[key]), &(is_binary(&1) and String.starts_with?(&1, target <> ".")))
+  end
+
+  @doc "The groups of the query: those of the domain, and then those of the caller."
+  def groups(v3, ask),
+    do: Enum.uniq(required(v3, "required_group_by", ask) ++ list(ask["group_by"]))
+
+  @doc """
+  Refuses what the query shows, once `select` and `group_by` have what the domain gives them, if
+  these do not fit each other or the retarget.
+  """
+  def check_shown(v3, ask) do
     groups = list(ask["group_by"])
     {fields, others} = Enum.split_with(list(ask["select"]), &is_binary/1)
     aggregated = for %{"field" => field} when field not in [nil, ""] <- others, do: field
@@ -41,7 +59,8 @@ defmodule Selecto.Domain.V3.QueryRequest do
       fields == [] and others == [] ->
         refuse({"no_field", "query names no fields"})
 
-      not Enum.all?(others, &object?/1) ->
+      not Enum.all?(others, &object?/1) or not Enum.all?(groups, &is_binary/1) or
+          Enum.any?(list(v3["required_order_by"]), &is_list(List.first(list(&1)))) ->
         unsupported("this function does not show the call of a function")
 
       groups != [] and fields -- groups != [] ->
@@ -49,6 +68,9 @@ defmodule Selecto.Domain.V3.QueryRequest do
 
       groups == [] and fields != [] and others != [] ->
         refuse({"no_group", "a query that shows a field beside an aggregate needs a group"})
+
+      groups != [] and ask["retarget"] not in [nil, ""] ->
+        unsupported("this function builds no groups with a retarget")
 
       true ->
         each(fields ++ aggregated, &at_target(ask["retarget"], &1))
@@ -77,6 +99,14 @@ defmodule Selecto.Domain.V3.QueryRequest do
       true ->
         :ok
     end
+  end
+
+  defp check_limit(v3, ask) do
+    most = object(v3, "pagination")["max_limit"]
+
+    if is_integer(most) and is_integer(ask["limit"]) and ask["limit"] > most,
+      do: invalid("limit is at most #{most}"),
+      else: :ok
   end
 
   defp check_named(v3, ask) do
@@ -115,9 +145,6 @@ defmodule Selecto.Domain.V3.QueryRequest do
       not Map.has_key?(v3 |> object("retarget") |> object("targets"), target) or
         Check.reach(d, "source", target) == "" or Check.closed?(d, "source", target) ->
         refuse({"retarget_not_allowed", "the domain does not list this target"})
-
-      list(ask["group_by"]) != [] ->
-        unsupported("this function builds no groups with a retarget")
 
       true ->
         :ok
@@ -248,7 +275,7 @@ defmodule Selecto.Domain.V3.QueryRequest do
            asked
            |> Enum.reject(named?)
            |> each(fn {use, field} -> check_field(d, caller, "source", "", use, field) end),
-         :ok <- check_grouped_order(groups, aliases, sorted),
+         :ok <- check_grouped_order(groups(v3, ask), aliases, sorted),
          do: each(Keyword.values(sorted) ++ named_order(v3, ask), &at_target(ask["retarget"], &1))
   end
 
@@ -277,8 +304,15 @@ defmodule Selecto.Domain.V3.QueryRequest do
        when op in ["and", "or"] and is_list(first),
        do: each(filters, &check_filtered(d, caller, table_id, way, &1))
 
-  defp check_filtered(d, caller, table_id, way, [op | filters]) when op in ["and", "or", "not"],
+  defp check_filtered(d, caller, table_id, way, [op | filters]) when op in ["and", "or"],
     do: each(filters, &check_filtered(d, caller, table_id, way, &1))
+
+  # An order has several lines. So nobody can say whether no line is meant or some other line.
+  defp check_filtered(d, caller, table_id, way, ["not", filter]) do
+    if several?(d, table_id, filter),
+      do: invalid("not takes no field with several values: write not around an exists, or ne"),
+      else: check_filtered(d, caller, table_id, way, filter)
+  end
 
   # Inside an `exists` the names start at the table that it leads to.
   defp check_filtered(d, caller, table_id, way, ["exists", path | inner]) do
@@ -297,6 +331,20 @@ defmodule Selecto.Domain.V3.QueryRequest do
 
   defp check_filtered(d, caller, table_id, way, [op, field | _value]),
     do: check_field(d, caller, table_id, way, {:filter, op}, field)
+
+  defp several?(d, table_id, [op, [first | _] = filters])
+       when op in ["and", "or"] and is_list(first),
+       do: Enum.any?(filters, &several?(d, table_id, &1))
+
+  defp several?(d, table_id, [op | filters]) when op in ["and", "or", "not"],
+    do: Enum.any?(filters, &several?(d, table_id, &1))
+
+  defp several?(_d, _table_id, ["exists" | _rest]), do: false
+
+  defp several?(d, table_id, [_op, field, ["field", other]]),
+    do: Enum.any?([field, other], &Check.many?(d, table_id, &1))
+
+  defp several?(d, table_id, [_op, field | _value]), do: Check.many?(d, table_id, field)
 
   defp check_field(d, caller, table_id, way, use, field) do
     column = Check.resolve(d, table_id, field)
@@ -339,7 +387,8 @@ defmodule Selecto.Domain.V3.QueryRequest do
   defp among?("neq", words), do: among?("ne", words)
   defp among?(word, words), do: word in Check.str_list(words)
 
-  defp named_order(v3, ask) do
+  @doc "The fields of the orderings that the request names, by itself or by its view."
+  def named_order(v3, ask) do
     library = object(v3, "query_library")
     view = library |> object("views") |> object(ask["view"])
 

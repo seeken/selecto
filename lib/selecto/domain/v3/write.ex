@@ -589,12 +589,7 @@ defmodule Selecto.Domain.V3.Write do
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: host_context]
 
     {filter_conds, params, _seq} =
-      Enum.reduce(filters, {[], params, 0}, fn f, {acc, p, s} ->
-        {fsql, p2, s2} =
-          SQL.compile_filter(adapter, d, caller, f, table_id, alias_name, empty_opts, p, s)
-
-        {acc ++ [SQL.truth_sql(fsql)], p2, s2}
-      end)
+      SQL.all_hold(adapter, d, caller, filters, table_id, alias_name, empty_opts, params, 0)
 
     sql =
       "SELECT 1 FROM #{tname} AS #{SQL.quote_ident(adapter, alias_name)} WHERE " <>
@@ -1016,12 +1011,7 @@ defmodule Selecto.Domain.V3.Write do
       empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: host_context]
 
       {filter_conds, params, _seq} =
-        Enum.reduce(filters, {[], params, 0}, fn f, {acc, p, s} ->
-          {fsql, p2, s2} =
-            SQL.compile_filter(adapter, d, caller, f, "source", alias_name, empty_opts, p, s)
-
-          {acc ++ [SQL.truth_sql(fsql)], p2, s2}
-        end)
+        SQL.all_hold(adapter, d, caller, filters, "source", alias_name, empty_opts, params, 0)
 
       sql =
         "SELECT 1 FROM #{tname} AS #{SQL.quote_ident(adapter, alias_name)} WHERE " <>
@@ -1202,12 +1192,7 @@ defmodule Selecto.Domain.V3.Write do
         empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: host_context]
 
         {w_conds, params, _seq} =
-          Enum.reduce(where_list, {[], params, 0}, fn wf, {acc, p, s} ->
-            {wsql, p2, s2} =
-              SQL.compile_filter(adapter, d, caller, wf, to, alias_name, empty_opts, p, s)
-
-            {acc ++ [SQL.truth_sql(wsql)], p2, s2}
-          end)
+          SQL.all_hold(adapter, d, caller, where_list, to, alias_name, empty_opts, params, 0)
 
         sql =
           "SELECT 1 FROM #{tname} AS #{SQL.quote_ident(adapter, alias_name)} WHERE " <>

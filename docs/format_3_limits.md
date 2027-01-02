@@ -60,5 +60,6 @@ limit that as well, write `refers_to` with a `where`.
 that needs what the engine refuses.
 
 They build no derived tables (`query`, `values` or `entries`), nor does `Selecto.Domain.V3.Lookup`.
-Nor do they read a join table (`through`). What reaches either is refused with
-`unsupported_feature`.
+Nor do they read a join table (`through`). `Query` builds no groups and no aggregates of a field
+that has several values for one row, such as `lines.qty` of an order, and no groups with a
+`retarget`. What needs one of these is refused with `unsupported_feature`.

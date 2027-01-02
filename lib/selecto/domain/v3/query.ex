@@ -10,6 +10,14 @@ defmodule Selecto.Domain.V3.Query do
   - only columns that the domain declares and opens, by their full path
   - `query_library` orderings & views, `group_by`, `rollup` (SQL `UNION ALL`
     rollup levels with exact subtotal ordering), and `retarget`
+  - `required_selected` and `required_group_by` in every query, and `pagination`
+
+  A query that shows a field along an association with `cardinality` `many` has a row for each of
+  its rows. A filter on such a field asks whether there is one. Groups and aggregates of such a
+  field are refused with `unsupported_feature`.
+
+  Each row has the values of `select`, or of its projection or the default fields, and then those
+  of `required_selected` that are not among them, in the order of the domain.
   - Explorer `features.required_order_by` filtering
   """
 
@@ -81,7 +89,7 @@ defmodule Selecto.Domain.V3.Query do
     with :ok <- check_readable(d, "source", ask),
          :ok <- QueryRequest.check(d, v3, caller, ask),
          {:ok, ask} <- prepare_and_validate_ask(d, v3, caller, ask),
-         :ok <- QueryRequest.check_shown(ask) do
+         :ok <- QueryRequest.check_shown(v3, ask) do
       SQL.refusing(fn -> run_query_sql(adapter, connection, d, v3, caller, context, ask) end)
     end
   end
@@ -105,6 +113,7 @@ defmodule Selecto.Domain.V3.Query do
         end
 
         with {:ok, ask} <- resolve_ask_select(d, v3, ask, lacks?),
+             ask = add_required(v3, ask, lacks?),
              :ok <- check_ask_groups_and_orders(d, v3, ask, lacks?) do
           {:ok, ask}
         end
@@ -181,6 +190,20 @@ defmodule Selecto.Domain.V3.Query do
     end
   end
 
+  # What the domain adds to every query: its groups come before those of the caller, and its fields
+  # after what the query shows by itself. The caller did not ask for a field that they may not see.
+  defp add_required(v3, ask, lacks?) do
+    shown = to_list(Map.get(ask, "select"))
+    groups = QueryRequest.groups(v3, ask)
+
+    required =
+      v3
+      |> QueryRequest.required("required_selected", ask)
+      |> Enum.reject(&(&1 in shown or lacks?.(extract_select_field(&1))))
+
+    Map.merge(ask, %{"select" => shown ++ required, "group_by" => groups})
+  end
+
   # A target names the fields of its own default from there.
   defp default_selected(v3, ""), do: Map.get(v3, "default_selected")
 
@@ -202,17 +225,9 @@ defmodule Selecto.Domain.V3.Query do
     target = text(Map.get(ask, "retarget"))
     selects = to_list(Map.get(ask, "select"))
 
-    active_req_groups =
-      v3
-      |> Map.get("required_group_by")
-      |> Check.str_list()
-      |> Enum.filter(fn f -> target == "" or String.starts_with?(f, target <> ".") end)
-
-    active_req_selected =
-      v3
-      |> Map.get("required_selected")
-      |> Check.str_list()
-      |> Enum.filter(fn f -> target == "" or String.starts_with?(f, target <> ".") end)
+    active_req_groups = QueryRequest.required(v3, "required_group_by", ask)
+    active_req_selected = QueryRequest.required(v3, "required_selected", ask)
+    grouped? = groups != [] or Enum.any?(selects, &is_map/1)
 
     active_req_order_fields =
       v3
@@ -225,7 +240,7 @@ defmodule Selecto.Domain.V3.Query do
 
     order_fields =
       (ask |> Map.get("order_by") |> to_list() |> Enum.map(&text(Map.get(to_map(&1), "field")))) ++
-        active_req_order_fields
+        active_req_order_fields ++ QueryRequest.named_order(v3, ask)
 
     cond do
       Enum.any?(groups, fn field ->
@@ -233,17 +248,17 @@ defmodule Selecto.Domain.V3.Query do
       end) ->
         {:error, %{code: "group_not_selectable", message: "cannot group by non-selectable field"}}
 
-      Enum.any?(groups, lacks?) ->
-        {:error, %{code: "not_allowed", message: "caller lacks required capability"}}
-
       Enum.any?(active_req_groups, lacks?) ->
         {:error,
          %{code: "required_group_withheld", message: "caller lacks capability for required group"}}
 
-      groups != [] and Enum.any?(active_req_selected, fn f -> f not in groups end) ->
+      Enum.any?(groups, lacks?) ->
+        {:error, %{code: "not_allowed", message: "caller lacks required capability"}}
+
+      grouped? and Enum.any?(active_req_selected, fn f -> f not in groups end) ->
         {:error, %{code: "no_group", message: "grouped query must group by required_selected"}}
 
-      groups == [] and
+      groups == [] and target == "" and
           Enum.any?(order_fields, fn field ->
             Check.many?(d, "source", field) and
                 not Enum.any?(selects, fn sel ->
@@ -342,7 +357,7 @@ defmodule Selecto.Domain.V3.Query do
     target = text(Map.get(ask, "retarget"))
     rollup? = Map.get(ask, "rollup") == true
     selects = to_list(Map.get(ask, "select"))
-    limit = Map.get(ask, "limit")
+    limit = Map.get(ask, "limit") || default_limit(v3)
 
     # Aggregates without a group are one row, which has no order.
     orders =
@@ -379,6 +394,12 @@ defmodule Selecto.Domain.V3.Query do
       {:error, reason} ->
         {:error, %{code: "query_failed", message: "query failed: #{inspect(reason)}"}}
     end
+  end
+
+  # A request that says no limit has that of the domain. QueryRequest refuses a larger one.
+  defp default_limit(v3) do
+    page = v3 |> Map.get("pagination") |> to_map()
+    Map.get(page, "default_limit") || Map.get(page, "max_limit")
   end
 
   defp build_effective_orders(d, v3, ask, groups, target, rollup?) do
@@ -460,10 +481,23 @@ defmodule Selecto.Domain.V3.Query do
 
     used_assocs = used_root_associations(selects, orders, src_assocs)
 
+    # Each row of an association with `cardinality` `many` is a row of the answer.
+    several = Enum.filter(used_assocs, &(src_assocs[&1]["cardinality"] == "many"))
+
     needs_sql_joins? =
-      Enum.any?(used_assocs, fn name ->
-        Map.get(to_map(Map.get(src_assocs, name)), "join", "left") in ["inner", "right", "full"]
-      end)
+      several != [] or
+        Enum.any?(used_assocs, fn name ->
+          Map.get(to_map(Map.get(src_assocs, name)), "join", "left") in ["inner", "right", "full"]
+        end)
+
+    keys =
+      for name <- several,
+          key <- Check.row_key(d, Check.leads_to(d, "source", name)),
+          field = name <> "." <> key,
+          not List.keymember?(orders, field, 0),
+          do: {field, "asc"}
+
+    orders = orders ++ keys
 
     if needs_sql_joins? do
       build_joined_flat_sql(
@@ -588,6 +622,21 @@ defmodule Selecto.Domain.V3.Query do
         {j_acc ++ ["#{join_kw} #{target_source} ON #{on_sql}"], p, s}
       end)
 
+    {met, params, seq} =
+      build_joined_where(
+        adapter,
+        d,
+        v3,
+        caller,
+        context,
+        ask,
+        root_alias,
+        join_aliases,
+        src_assocs,
+        params,
+        seq
+      )
+
     {sel_exprs, col_types, params, seq} =
       Enum.reduce(selects, {[], [], params, seq}, fn entry, {s_acc, t_acc, p, s} ->
         {expr_sql, ctype, p2, s2} =
@@ -631,10 +680,56 @@ defmodule Selecto.Domain.V3.Query do
         from_source <>
         " " <>
         Enum.join(join_clauses, " ") <>
+        if(met == [], do: "", else: " WHERE " <> Enum.join(met, " AND ")) <>
         if(order_exprs == [], do: "", else: " ORDER BY " <> Enum.join(order_exprs, ", ")) <>
         limit_clause(limit)
 
     {sql, params, col_types}
+  end
+
+  # The filters that hold for the joined rows, and not only for the row of the source:
+  # - What the query shows of an association with several rows meets the required filters. A
+  #   filter of the caller only chooses rows of the source, and leaves nothing out below them.
+  # - A `right` or `full` join adds rows without a source. Every filter holds for these too.
+  defp build_joined_where(
+         adapter,
+         d,
+         v3,
+         caller,
+         context,
+         ask,
+         root_alias,
+         join_aliases,
+         src_assocs,
+         params,
+         seq
+       ) do
+    kinds = Enum.map(join_aliases, fn {name, _alias} -> src_assocs[name] end)
+
+    several =
+      for {name, al} <- join_aliases, src_assocs[name]["cardinality"] == "many", do: {name, al}
+
+    alone? = Enum.any?(kinds, &(&1["join"] in ["right", "full"]))
+
+    rows =
+      Map.new(several, fn {name, al} -> {[name], {Check.leads_to(d, "source", name), al}} end)
+
+    way = %{column: "", path: "", where: []}
+
+    lists =
+      if(alone? or several != [],
+        do: [{Map.get(v3, "required_filters"), Map.put(way, :rows, rows)}],
+        else: []
+      ) ++ if(alone?, do: [{Map.get(ask, "filters"), way}], else: [])
+
+    Enum.reduce(lists, {[], params, seq}, fn {filters, way}, {acc, p, s} ->
+      opts = [way: way, context: context]
+
+      {conds, p, s} =
+        SQL.all_hold(adapter, d, caller, filters, "source", root_alias, opts, p, s)
+
+      {acc ++ conds, p, s}
+    end)
   end
 
   defp build_joined_target_where(
@@ -652,15 +747,20 @@ defmodule Selecto.Domain.V3.Query do
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 
-    assoc
-    |> Map.get("where")
-    |> to_list()
-    |> Enum.reduce({scope_conds, params, seq}, fn f, {w_acc, p, s} ->
-      {fsql, p2, s2} =
-        SQL.compile_filter(adapter, d, caller, f, target_id, t_alias, empty_opts, p, s)
+    {where, params, seq} =
+      SQL.all_hold(
+        adapter,
+        d,
+        caller,
+        Map.get(assoc, "where"),
+        target_id,
+        t_alias,
+        empty_opts,
+        params,
+        seq
+      )
 
-      {w_acc ++ [SQL.truth_sql(fsql)], p2, s2}
-    end)
+    {scope_conds ++ where, params, seq}
   end
 
   defp compile_joined_select_entry(
@@ -1107,16 +1207,13 @@ defmodule Selecto.Domain.V3.Query do
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
 
-    all_filters =
-      Check.apart(Map.get(v3, "required_filters")) ++
-        to_list(Map.get(ask, "filters"))
+    # In one list: a row below that the caller means meets the required filters too.
+    filters = to_list(Map.get(v3, "required_filters")) ++ to_list(Map.get(ask, "filters"))
 
-    Enum.reduce(all_filters, {scope_conds, params, seq}, fn f, {w_acc, p, s} ->
-      {fsql, p2, s2} =
-        SQL.compile_filter(adapter, d, caller, f, "source", alias_name, empty_opts, p, s)
+    {conds, params, seq} =
+      SQL.all_hold(adapter, d, caller, filters, "source", alias_name, empty_opts, params, seq)
 
-      {w_acc ++ [SQL.truth_sql(fsql)], p2, s2}
-    end)
+    {scope_conds ++ conds, params, seq}
   end
 
   defp compile_select_entry(adapter, d, caller, context, entry, table_id, alias_name, params, seq)
