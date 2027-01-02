@@ -408,7 +408,10 @@ Before shipping a domain contract:
 with optional `required: true`. For plain root detail selections,
 `Selecto.execute_with_metadata/2` returns `metadata.row_revisions` in row order;
 identity/revision storage columns come from the same statement and do not enter
-public projections. Pass a token with `SelectoUpdato.row_revision(operation, token)`
+public projections. A caller who may not read one of these columns, because it is
+hidden, not `selectable` or needs a capability that they lack, gets no
+`row_revisions`, and a write with a token is refused with `operation_forbidden`.
+Pass a token with `SelectoUpdato.row_revision(operation, token)`
 for an identity-bound update or delete. Tokens are opaque and local to the declared
 domain and backend. They do not represent a database snapshot. PostgreSQL and
 SQLite compare under their existing prepared-write transaction; adapters without

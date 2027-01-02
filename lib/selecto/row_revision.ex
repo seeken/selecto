@@ -3,6 +3,7 @@ defmodule Selecto.RowRevision do
   alias Selecto.Builder.Provenance
   alias Selecto.Builder.SetOperations
   alias Selecto.Domain.Contract.Shared.Core, as: M
+  alias Selecto.Domain.Redaction
   alias Selecto.Write.SharedContract
 
   def declaration(%Selecto{domain: domain}), do: declaration(domain)
@@ -15,10 +16,23 @@ defmodule Selecto.RowRevision do
     end
   end
 
+  # A revision tells its values to whoever tries them.
+  defp readable?(domain, spec) do
+    withheld = Redaction.root_fields(domain)
+    columns = domain |> M.map_value(:source) |> M.map_value(:columns)
+
+    Enum.all?(fields(spec), fn field ->
+      column = with {:ok, column} <- M.fetch_key(columns || %{}, field), do: column
+
+      not MapSet.member?(withheld, field) and
+        not (is_map(column) and M.map_value(column, :selectable) == false)
+    end)
+  end
+
   def read(query, opts, execute) do
     spec = declaration(query)
 
-    if is_map(spec) and query.set.group_by == [] and
+    if is_map(spec) and readable?(query.domain, spec) and query.set.group_by == [] and
          not SetOperations.has_set_operations?(query) and query.set.selected != [] and
          not Enum.any?(query.set.selected, &aggregate?/1) do
       if Keyword.get(opts, :format, :raw) != :raw do
@@ -126,6 +140,12 @@ defmodule Selecto.RowRevision do
 
       is_nil(revision) ->
         {:ok, predicate}
+
+      not readable?(operation.domain, spec) ->
+        SharedContract.error(
+          :operation_forbidden,
+          "the caller may not read what the revision is made of"
+        )
 
       not is_binary(revision) ->
         SharedContract.error(:stale_revision, "row revision is stale or invalid")

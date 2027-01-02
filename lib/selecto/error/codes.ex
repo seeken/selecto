@@ -198,6 +198,7 @@ defmodule Selecto.Error.Codes do
     invalid_action_capability
     invalid_action_cardinality
     invalid_action_changes
+    invalid_action_context_reference
     invalid_action_domain
     invalid_action_eligibility_field
     invalid_action_execution
@@ -616,6 +617,7 @@ defmodule Selecto.Error.Codes do
     offline_nested_controls_required
     opaque_planned_operation
     operation_disabled
+    operation_forbidden
     operation_not_found
     optimistic_lock_field_not_found
     outer_join_requires_direct_association
