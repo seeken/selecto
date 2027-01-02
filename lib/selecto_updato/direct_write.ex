@@ -557,6 +557,10 @@ defmodule SelectoUpdato.DirectWrite do
     end
   end
 
+  # The compiled v3 domain retains its original JSON document for revalidation.
+  # Converting vocabulary keys or column types here changes that input.
+  defp native_value(:v3_document, document) when is_map(document), do: document
+
   defp native_value(native_key, value) do
     cond do
       to_string(native_key) in ["rules", "normalize", "validators"] ->

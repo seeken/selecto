@@ -98,6 +98,22 @@ defmodule Selecto.JsonWriteCardinalityTest do
     assert command.metadata.declared_conflict_targets == [["id"]]
   end
 
+  test "direct write import preserves a loaded v3 document and still validates it" do
+    domain = load_domain("many", true)
+    assert {:ok, imported} = SelectoUpdato.DirectWrite.import_domain(domain)
+    assert imported.v3_document === domain.v3_document
+    assert {:ok, again} = SelectoUpdato.DirectWrite.import_domain(imported)
+    assert again.v3_document === domain.v3_document
+
+    for version <- [1, 2, "3", nil] do
+      invalid = put_in(domain, [:v3_document, "schema_version"], version)
+      assert {:error, %{type: :invalid_domain}} = SelectoUpdato.DirectWrite.import_domain(invalid)
+    end
+
+    duplicate = put_in(domain, [:v3_document, :schema_version], 3)
+    assert {:error, %{type: :invalid_write}} = SelectoUpdato.DirectWrite.import_domain(duplicate)
+  end
+
   defp load_domain(cardinality, bulk) do
     {:ok, domain} = Selecto.Domain.load_json(Jason.encode!(document(cardinality, bulk)))
     domain
