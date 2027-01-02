@@ -562,6 +562,7 @@ defmodule Selecto.Error.Codes do
     missing_collection_item_order
     missing_collection_operation
     missing_collection_patch_input
+    missing_context
     missing_contract
     missing_detail_action_module
     missing_detail_action_url_template
@@ -599,6 +600,7 @@ defmodule Selecto.Error.Codes do
     no_matching_action_execution_case
     no_matching_action_variant
     no_results
+    no_tenant
     normalizer_error
     normalizer_profile
     normalizer_type

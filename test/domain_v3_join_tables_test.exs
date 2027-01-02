@@ -124,7 +124,7 @@ defmodule Selecto.DomainV3JoinTablesTest do
       %{
         "schema_version" => 3,
         "name" => "tagged",
-        "retarget" => %{},
+        "retarget" => %{"targets" => %{"tags" => %{}}},
         "required_filters" => filters,
         "writes" => %{"update" => %{}},
         "source" =>

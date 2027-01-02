@@ -22,6 +22,10 @@ defmodule Selecto.Domain.V3.SQL do
   @doc "Quotes a SQL identifier using the adapter."
   @spec quote_ident(module(), String.t()) :: String.t()
   def quote_ident(adapter, name) do
+    # No database has such a name, and bind/3 marks the values with it.
+    if String.contains?(to_string(name), "\0"),
+      do: refuse!(:unsupported_feature, "a name has a NUL character")
+
     if function_exported?(adapter, :quote_identifier, 1) do
       adapter.quote_identifier(name)
     else
@@ -58,20 +62,29 @@ defmodule Selecto.Domain.V3.SQL do
           nil
       end
 
-    if reason,
-      do: raise(Selecto.Error.new(:configuration_error, reason, code: :unsupported_feature))
+    if reason, do: refuse!(:unsupported_feature, reason)
 
     quote_table(adapter, d.tables |> Map.fetch!(id) |> Map.fetch!("source_table"))
   end
 
-  @doc "Runs `fun`, and returns the `:unsupported_feature` that it raises, with `more` beside it."
+  @refusals [:unsupported_feature, :no_tenant, :missing_context]
+
+  # Stops a statement that cannot keep a limit, or cannot say what the domain or the caller asks.
+  @spec refuse!(atom(), String.t()) :: no_return()
+  defp refuse!(code, reason),
+    do: raise(Selecto.Error.new(:configuration_error, reason, code: code))
+
+  @doc """
+  Runs `fun`, and returns the refusal that building a statement raises, with `more` beside it.
+  It is `unsupported_feature`, `no_tenant` or `missing_context`.
+  """
   @spec refusing(map(), (-> result)) :: result | {:error, map()} when result: term()
   def refusing(more \\ %{}, fun) do
     fun.()
   rescue
     error in Selecto.Error ->
-      if error.code == :unsupported_feature,
-        do: {:error, Map.merge(more, %{code: "unsupported_feature", message: error.message})},
+      if error.code in @refusals,
+        do: {:error, Map.merge(more, %{code: to_string(error.code), message: error.message})},
         else: reraise(error, __STACKTRACE__)
   end
 
@@ -150,7 +163,9 @@ defmodule Selecto.Domain.V3.SQL do
   def order_direction_sql("desc"), do: "DESC NULLS LAST"
   def order_direction_sql("desc_nulls_first"), do: "DESC NULLS FIRST"
   def order_direction_sql("desc_nulls_last"), do: "DESC NULLS LAST"
-  def order_direction_sql(_), do: "ASC NULLS FIRST"
+
+  def order_direction_sql(other),
+    do: refuse!(:unsupported_feature, "there is no direction #{inspect(other)}")
 
   @doc "Wraps a SQL condition in strict 2-valued truth `(CASE WHEN (cond) THEN 1 ELSE 0 END = 1)`."
   @spec truth_sql(String.t()) :: String.t()
@@ -177,39 +192,56 @@ defmodule Selecto.Domain.V3.SQL do
   A value is compared by its bytes too, as in the ordinary engine: the collation of a column
   may find the tenants `a` and `A` equal. Without an alias the columns stand alone.
   A report over all tenants has the further scopes only.
+
+  A limit that the caller gives no value for is refused with `no_tenant`, for every table that a
+  statement reads: without it `not` of an `exists` would hold.
   """
   @spec limits(module(), map(), map(), String.t(), String.t() | nil, [term()]) ::
           {[String.t()], [term()]}
   def limits(adapter, d, caller, table_id, alias_name, params) do
+    if scope_missing?(d, caller, table_id),
+      do: refuse!(:no_tenant, "the rows of #{table_id} need a tenant or a further scope")
+
     d
     |> asked_scopes(table_id)
     |> Enum.sort_by(&elem(&1, 0))
     |> Enum.map_reduce(params, fn {scope, column}, params ->
-      column = to_string(column)
+      equal(adapter, d, table_id, alias_name, to_string(column), scope_val(caller, scope), params)
+    end)
+  end
 
-      name =
-        if alias_name,
-          do: qualified(adapter, alias_name, column),
-          else: quote_ident(adapter, column)
+  @doc """
+  The condition that `column` of `table_id` has `value`, as `{condition, params}`.
 
-      mode =
+  The tenant and the further scopes of the table compare by their bytes too. Any other column
+  compares as the database does it. Without an alias the column stands alone.
+  """
+  @spec equal(module(), map(), String.t(), String.t() | nil, String.t(), term(), [term()]) ::
+          {String.t(), [term()]}
+  def equal(adapter, d, table_id, alias_name, column, value, params) do
+    name =
+      if alias_name,
+        do: qualified(adapter, alias_name, column),
+        else: quote_ident(adapter, column)
+
+    scopes = d |> Check.scopes(table_id) |> Map.values() |> Enum.map(&to_string/1)
+
+    mode =
+      column in scopes and
         ExactCompare.field_mode(%{adapter: adapter}, Map.get(d.tables, table_id), column)
 
-      {sql, params} =
-        name
-        |> ExactCompare.eq({:param, scope_val(caller, scope)}, mode)
-        |> bind_all(adapter, params)
+    {sql, params} =
+      name |> ExactCompare.eq({:param, value}, mode) |> bind_all(adapter, params)
 
-      {IO.iodata_to_binary(sql), params}
-    end)
+    {IO.iodata_to_binary(sql), params}
   end
 
   @doc """
   The conditions that join the rows of an association to the row that they belong to.
 
-  A pair that leads to the tenant, or to a further scope, of the joined rows compares by its
-  bytes too. In a domain over all tenants the tenants of both are such a pair, whether or not
-  `on` names it. No other limit keeps the joined rows to one tenant there.
+  A pair with the tenant, or a further scope, of either side compares by its bytes too. In a
+  domain over all tenants the tenants of both are such a pair, whether or not `on` names it. No
+  other limit keeps the joined rows to one tenant there.
   """
   @spec on(module(), map(), map(), {String.t(), String.t()}, {String.t(), String.t()}) ::
           [String.t()]
@@ -225,7 +257,7 @@ defmodule Selecto.Domain.V3.SQL do
 
     for {here, there} <- Enum.uniq(Enum.sort(pairs) ++ tenants) do
       mode =
-        there in Map.values(to) and
+        (here in Map.values(from) or there in Map.values(to)) and
           ExactCompare.pair?(
             %{adapter: adapter},
             {Map.get(d.tables, from_id), here},
@@ -413,9 +445,8 @@ defmodule Selecto.Domain.V3.SQL do
     end
   end
 
-  def compile_filter(_adapter, _d, _caller, _node, _table_id, _alias_name, _opts, params, seq) do
-    {"1=1", params, seq}
-  end
+  def compile_filter(_adapter, _d, _caller, node, _table_id, _alias_name, _opts, _params, _seq),
+    do: refuse!(:unsupported_feature, "#{inspect(node)} is no filter")
 
   defp compile_predicate_op(
          _adapter,
@@ -464,16 +495,19 @@ defmodule Selecto.Domain.V3.SQL do
          _al,
          _way,
          _kc,
-         _ctx,
+         ctx,
          params,
          seq
        )
        when op in ["in", "not_in"] do
     vals =
       case Enum.at(node, 2) do
-        list when is_list(list) -> list
-        _ -> []
+        ["context", name] -> handed!(ctx, name)
+        list -> list
       end
+
+    if not is_list(vals) or Enum.any?(vals, &(is_list(&1) or (is_map(&1) and not is_struct(&1)))),
+      do: refuse!(:unsupported_feature, "#{op} takes a list of values")
 
     if vals == [] do
       {if(op == "in", do: "(1=0)", else: "(1=1)"), params, seq}
@@ -526,8 +560,11 @@ defmodule Selecto.Domain.V3.SQL do
           )
 
         ["context", cname] when is_binary(cname) ->
-          {ph, p2} = bind(adapter, Map.get(context, cname), params)
+          {ph, p2} = bind(adapter, handed!(context, cname), params)
           {ph, p2, seq}
+
+        [kind | _] ->
+          refuse!(:unsupported_feature, "this function does not build a comparison with #{kind}")
 
         val ->
           {ph, p2} = bind(adapter, val, params)
@@ -562,20 +599,13 @@ defmodule Selecto.Domain.V3.SQL do
               "ends_with_ci",
               "text_contains"
             ] do
-    raw = to_string(Enum.at(node, 2) || "")
+    # A comparison with an empty value never holds.
+    raw = Enum.at(node, 2)
 
-    {pattern, ci?} =
-      case op do
-        "text_contains_ci" -> {"%" <> escape_like(raw) <> "%", true}
-        "text_contains" -> {"%" <> escape_like(raw) <> "%", false}
-        "starts_with_ci" -> {escape_like(raw) <> "%", true}
-        "starts_with" -> {escape_like(raw) <> "%", false}
-        "ends_with_ci" -> {"%" <> escape_like(raw), true}
-        "ends_with" -> {"%" <> escape_like(raw), false}
-        "ilike" -> {raw, true}
-        "like" -> {raw, false}
-      end
+    if raw != nil and not is_binary(raw),
+      do: refuse!(:unsupported_feature, "#{op} takes a text")
 
+    {pattern, ci?} = if raw == nil, do: {nil, false}, else: pattern(op, raw)
     {ph, params} = bind(adapter, pattern, params)
 
     sql =
@@ -603,9 +633,24 @@ defmodule Selecto.Domain.V3.SQL do
          _params,
          _seq
        ) do
-    raise Selecto.Error.new(:configuration_error, "Unsupported v3 filter operator #{op}",
-            code: :unsupported_feature
-          )
+    refuse!(:unsupported_feature, "Unsupported v3 filter operator #{op}")
+  end
+
+  defp pattern("text_contains_ci", raw), do: {"%" <> escape_like(raw) <> "%", true}
+  defp pattern("text_contains", raw), do: {"%" <> escape_like(raw) <> "%", false}
+  defp pattern("starts_with_ci", raw), do: {escape_like(raw) <> "%", true}
+  defp pattern("starts_with", raw), do: {escape_like(raw) <> "%", false}
+  defp pattern("ends_with_ci", raw), do: {"%" <> escape_like(raw), true}
+  defp pattern("ends_with", raw), do: {"%" <> escape_like(raw), false}
+  defp pattern("ilike", raw), do: {raw, true}
+  defp pattern("like", raw), do: {raw, false}
+
+  # A value that the host gives for a limit of the domain. Without it nobody knows the limit.
+  defp handed!(context, name) do
+    case Map.fetch(context, name) do
+      {:ok, value} when value != nil -> value
+      _missing -> refuse!(:missing_context, "the host leaves out a value that the query needs")
+    end
   end
 
   defp compile_exists_node(
@@ -641,6 +686,8 @@ defmodule Selecto.Domain.V3.SQL do
       end
 
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]
+
+    if epath == "", do: refuse!(:unsupported_feature, "exists names no association")
 
     if rel == "" do
       {conds, params, seq} =
@@ -764,6 +811,57 @@ defmodule Selecto.Domain.V3.SQL do
     {sql, params, seq}
   end
 
+  @doc """
+  The conditions under which the row `from` leads by the associations `steps` to the row with
+  the alias `to_alias`. The limits of that last table are left to the caller. Every table between
+  has its own, and each association its `where`.
+  """
+  @spec leading(
+          module(),
+          map(),
+          map(),
+          [String.t()],
+          {String.t(), String.t()},
+          String.t(),
+          map(),
+          [term()],
+          non_neg_integer()
+        ) :: {[String.t()], [term()], non_neg_integer()}
+  def leading(adapter, d, caller, [step | rest], {from_id, _} = from, to_alias, ctx, params, seq) do
+    association =
+      d.tables |> Map.fetch!(from_id) |> Map.fetch!("associations") |> Map.fetch!(step)
+
+    next_id = Check.leads_to(d, from_id, step)
+    next_tbl = table(adapter, d, next_id, association)
+    next_alias = if rest == [], do: to_alias, else: "__lw#{seq + 1}"
+    opts = [context: ctx]
+
+    {where, params, seq} =
+      association
+      |> Map.get("where", [])
+      |> Enum.reduce({[], params, seq + 1}, fn filter, {acc, p, s} ->
+        {sql, p, s} = compile_filter(adapter, d, caller, filter, next_id, next_alias, opts, p, s)
+        {acc ++ [truth_sql(sql)], p, s}
+      end)
+
+    conds = on(adapter, d, association, from, {next_id, next_alias}) ++ where
+
+    if rest == [] do
+      {conds, params, seq}
+    else
+      {limits, params} = limits(adapter, d, caller, next_id, next_alias, params)
+
+      {further, params, seq} =
+        leading(adapter, d, caller, rest, {next_id, next_alias}, to_alias, ctx, params, seq)
+
+      sql =
+        "EXISTS (SELECT 1 FROM #{next_tbl} AS #{quote_ident(adapter, next_alias)} WHERE " <>
+          Enum.join(conds ++ limits ++ further, " AND ") <> ")"
+
+      {[sql], params, seq}
+    end
+  end
+
   @doc "Compiles a field reference (including dotted 1-to-1 paths, computed predicates, and lookup way guards)."
   @spec compile_field_ref(
           module(),
@@ -815,7 +913,7 @@ defmodule Selecto.Domain.V3.SQL do
         cmeta = d.tables |> Map.get(table_id, %{}) |> Map.get("columns", %{}) |> Map.get(rel)
 
         {col_sql, params, seq} =
-          if way_path == "" and is_map(cmeta) and is_map(Map.get(cmeta, "computed")) do
+          if is_map(cmeta) and is_map(Map.get(cmeta, "computed")) do
             compile_computed_column(
               adapter,
               d,
@@ -954,17 +1052,17 @@ defmodule Selecto.Domain.V3.SQL do
   end
 
   defp compile_computed_column(
-         adapter,
+         _adapter,
          _d,
          _caller,
-         _other,
+         computed,
          _table_id,
-         alias_name,
+         _alias_name,
          _context,
-         params,
-         seq
+         _params,
+         _seq
        ) do
-    {qualified(adapter, alias_name, "id"), params, seq}
+    refuse!(:unsupported_feature, "this function computes no #{computed["kind"]}")
   end
 
   defp compile_value_expr(
@@ -1151,9 +1249,8 @@ defmodule Selecto.Domain.V3.SQL do
     {"(CASE " <> Enum.join(parts, " ") <> " END)", params, seq}
   end
 
-  defp compile_value_expr(_adapter, _d, _caller, _other, _tid, _al, _ctx, params, seq) do
-    {"NULL", params, seq}
-  end
+  defp compile_value_expr(_adapter, _d, _caller, other, _tid, _al, _ctx, _params, _seq),
+    do: refuse!(:unsupported_feature, "this function does not compute #{inspect(other)}")
 
   defp compile_way_guards(adapter, d, caller, table_id, alias_name, way, context, params, seq) do
     empty_opts = [way: %{column: "", path: "", where: []}, key_col: "", context: context]

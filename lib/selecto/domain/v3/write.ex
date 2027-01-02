@@ -827,11 +827,9 @@ defmodule Selecto.Domain.V3.Write do
   # A row below has to meet the `where` of the association as the write leaves it, too.
   defp check_admitted!(below, row) do
     unless row_admitted_by_assoc?(
-             below.adapter,
-             below.conn,
-             below.d,
-             below.caller,
-             below.host,
+             below,
+             "source",
+             below.parent,
              below.a,
              row
            ),
@@ -881,7 +879,7 @@ defmodule Selecto.Domain.V3.Write do
   # ------------------------------------------------------------------ 2-Phase Owned Delete Guard
 
   defp remove_row_recursive(run, table_id, row) do
-    %{adapter: adapter, conn: conn, d: d, caller: caller, host: host_context} = run
+    %{adapter: adapter, conn: conn, d: d, caller: caller} = run
 
     assocs = to_map(Map.get(Map.get(d.tables, table_id, %{}), "associations"))
 
@@ -901,7 +899,7 @@ defmodule Selecto.Domain.V3.Write do
         blocked? =
           Enum.any?(held, fn child ->
             not can_delete? or
-              not row_admitted_by_assoc?(adapter, conn, d, caller, host_context, a, child)
+              not row_admitted_by_assoc?(run, table_id, row, a, child)
           end)
 
         if blocked? do
@@ -1065,8 +1063,8 @@ defmodule Selecto.Domain.V3.Write do
             {acc ++ ["1=0"], p}
 
           val ->
-            {ph, p2} = SQL.bind(adapter, val, p)
-            {acc ++ ["#{SQL.quote_ident(adapter, k)} = #{ph}"], p2}
+            {sql, p2} = SQL.equal(adapter, d, table_id, nil, k, val, p)
+            {acc ++ [sql], p2}
         end
       end)
 
@@ -1164,22 +1162,28 @@ defmodule Selecto.Domain.V3.Write do
   end
 
   defp fetch_shown_children(run, a, parent_row, like \\ %{}) do
-    %{adapter: adapter, conn: conn, d: d, caller: caller, host: host_context} = run
-
-    adapter
-    |> fetch_held_children(conn, d, a, parent_row, like)
-    |> Enum.filter(&row_admitted_by_assoc?(adapter, conn, d, caller, host_context, a, &1))
+    run.adapter
+    |> fetch_held_children(run.conn, run.d, a, parent_row, like)
+    |> Enum.filter(&row_admitted_by_assoc?(run, "source", parent_row, a, &1))
   end
 
-  defp row_admitted_by_assoc?(adapter, conn, d, caller, host_context, a, child_row) do
+  # fetch_held_children/6 finds what the database takes for a row below, under its collation. A
+  # row that names the tenant `A` is none of a row of the tenant `a`.
+  defp row_admitted_by_assoc?(run, from, parent_row, a, child_row) do
+    %{adapter: adapter, conn: conn, d: d, caller: caller, host: host_context} = run
     to = text(Map.get(a, "to"))
+    from_scopes = d |> Check.scopes(from) |> Map.values() |> Enum.map(&to_string/1)
 
     scopes_ok? =
       Enum.all?(Check.scopes(d, to), fn {sc, scol} ->
         val = Map.get(child_row, to_string(scol))
         expected = SQL.scope_val(caller, sc)
         val != nil and expected != nil and scalar_same?(val, expected)
-      end)
+      end) and
+        Enum.all?(to_map(Map.get(a, "on")), fn {here, there} ->
+          here not in from_scopes or
+            scalar_same?(Map.get(parent_row, here), Map.get(child_row, text(there)))
+        end)
 
     if not scopes_ok? do
       false

@@ -133,7 +133,7 @@ defmodule Selecto.DomainV3DerivedTablesTest do
       %{
         "schema_version" => 3,
         "name" => "derived",
-        "retarget" => %{},
+        "retarget" => %{"targets" => %{"latest" => %{}}},
         "writes" => %{"update" => %{}},
         "required_filters" => filters,
         "source" =>

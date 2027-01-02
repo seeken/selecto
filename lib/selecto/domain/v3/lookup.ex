@@ -1063,7 +1063,7 @@ defmodule Selecto.Domain.V3.Lookup do
 
     missing_target =
       Enum.any?(both_callers, fn one_caller ->
-        Enum.any?(Map.keys(tgt_scopes), fn sc -> is_nil(SQL.scope_val(one_caller, sc)) end)
+        Enum.any?(Map.keys(tgt_scopes), fn sc -> SQL.scope_val(one_caller, sc) in [nil, ""] end)
       end)
 
     if missing_target do
@@ -1078,7 +1078,7 @@ defmodule Selecto.Domain.V3.Lookup do
 
           Enum.any?(reads_tables(lim_d, from_id, lim.filter), fn rid ->
             Enum.any?(Map.keys(Check.scopes(lim_d, rid)), fn sc ->
-              is_nil(SQL.scope_val(lim_caller, sc))
+              SQL.scope_val(lim_caller, sc) in [nil, ""]
             end)
           end)
         end)
@@ -1158,7 +1158,7 @@ defmodule Selecto.Domain.V3.Lookup do
 
   defp run_lookup_sql(adapter, connection, fp, d, caller, ask, plan, req_keys) do
     alias_name = "__lkp"
-    tbl_sql = SQL.quote_table(adapter, Map.get(plan.tbl, "source_table"))
+    tbl_sql = SQL.table(adapter, plan.active_d, plan.active_tbl, %{})
     sel_cols = Enum.uniq([plan.key_col, plan.label_col | plan.show_cols])
 
     {where_parts, params} =

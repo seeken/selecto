@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Fixed, security, breaking: `Selecto.Domain.V3.Query` checks the whole request before any SQL.
+  - A caller names the columns that the domain declares and opens. Before, any column of the table
+    could be selected, filtered, sorted and grouped by, also one that the domain does not declare.
+    `selectable`, `filterable`, `sortable`, `groupable`, `aggregatable`, `comparators` and
+    `aggregate_functions` of a column hold too. The answer is `not_read`.
+  - A `retarget` goes only to a path in `retarget.targets` (`retarget_not_allowed`), and names the
+    fields at its target by their path. Before, a hidden column of the target was shown if it was
+    named without the path. It follows the whole path with the limits of every table on it, the
+    `where` of each association and the refusal of join tables. Before, a path of two or more
+    associations lost its joins, and unrelated rows of the same tenant were shown.
+  - A member, filter, direction, limit, view, ordering or projection that it does not know is
+    refused with `invalid_query`. Before, `filter` in place of `filters` gave all rows.
+  - It refuses what it does not build, in place of an answer without it: the `segments` of a view,
+    groups with a `retarget`, `this` in a `where`, and computed columns other than `expression` and
+    `predicate`.
+  - A retarget without `select` shows the `default_selected` of its target. A table whose key has
+    another name than `id` can be read without an order. Subtotals work on MySQL and MariaDB,
+    and an aggregate without groups on PostgreSQL. A field beside one is refused (`no_group`).
+- Fixed, security: `Selecto.Domain.V3.Query`, `Lookup` and `Write` refuse a statement that reads a
+  table with a further scope, such as a site, which the caller does not give or gives as an empty
+  text. Before, only the first table was asked, and `not` of an `exists` held for every row. A value
+  that a limit of the domain takes from the host is asked for in the same way (`missing_context`),
+  and `["in", "site_id", ["context", "sites"]]` takes the list. Before, it meant two texts.
+- Fixed, security: `Selecto.Domain.V3.Write` compares a tenant or site in a key, in a reference and
+  in rows below by its bytes. Before, a reference could name the tenant `A` for `a` where the column
+  ignores case. `Query` does so too where only the first table of a pair has the scope.
 - Fixed, security: `Selecto.Domain.V3.Query` binds each value at its own place on a database whose
   placeholders have no number (SQLite, MySQL, MariaDB). Before, a request with filters and a joined
   field, or a retarget with filters, could take the value of a filter for the tenant: a caller

@@ -7,12 +7,14 @@ defmodule Selecto.Domain.V3.Query do
     across `select`, `filters`, `group_by`, and `order_by`
   - `required_order_by` precedence (all 6 directions with explicit SQL NULLS
     ordering identical across SQLite and PostgreSQL)
+  - only columns that the domain declares and opens, by their full path
   - `query_library` orderings & views, `group_by`, `rollup` (SQL `UNION ALL`
     rollup levels with exact subtotal ordering), and `retarget`
   - Explorer `features.required_order_by` filtering
   """
 
   alias Selecto.Domain.V3.Check
+  alias Selecto.Domain.V3.QueryRequest
   alias Selecto.Domain.V3.SQL
 
   @type query_error :: %{code: String.t(), message: String.t()}
@@ -77,8 +79,9 @@ defmodule Selecto.Domain.V3.Query do
     context = Keyword.get(opts, :context, %{})
 
     with :ok <- check_readable(d, "source", ask),
-         :ok <- check_caller_fields(d, v3, caller, ask),
-         {:ok, ask} <- prepare_and_validate_ask(d, v3, caller, ask) do
+         :ok <- QueryRequest.check(d, v3, caller, ask),
+         {:ok, ask} <- prepare_and_validate_ask(d, v3, caller, ask),
+         :ok <- QueryRequest.check_shown(ask) do
       SQL.refusing(fn -> run_query_sql(adapter, connection, d, v3, caller, context, ask) end)
     end
   end
@@ -148,7 +151,7 @@ defmodule Selecto.Domain.V3.Query do
         end
 
       Map.get(ask, "select") == nil ->
-        case Map.get(v3, "default_selected") do
+        case default_selected(v3, text(Map.get(ask, "retarget"))) do
           nil ->
             {:error, %{code: "no_field", message: "query names no fields"}}
 
@@ -176,6 +179,22 @@ defmodule Selecto.Domain.V3.Query do
           {:ok, ask}
         end
     end
+  end
+
+  # A target names the fields of its own default from there.
+  defp default_selected(v3, ""), do: Map.get(v3, "default_selected")
+
+  defp default_selected(v3, target) do
+    with fields when is_list(fields) <-
+           v3
+           |> Map.get("retarget")
+           |> to_map()
+           |> Map.get("targets")
+           |> to_map()
+           |> Map.get(target)
+           |> to_map()
+           |> Map.get("default_selected"),
+         do: Enum.map(fields, &if(is_binary(&1), do: target <> "." <> &1, else: &1))
   end
 
   defp check_ask_groups_and_orders(d, v3, ask, lacks?) do
@@ -316,80 +335,6 @@ defmodule Selecto.Domain.V3.Query do
     end
   end
 
-  # Refuses a request whose filters or orders name a field that this caller may not read:
-  # either would tell its value. What the author of the domain wrote is not looked at.
-  # A named ordering is like a projection: the caller asks for what it names.
-  defp check_caller_fields(d, v3, caller, ask) do
-    caps = Check.str_list(Map.get(caller, "capabilities"))
-
-    filtered = ask |> Map.get("filters") |> to_list() |> Enum.flat_map(&filter_paths(&1, ""))
-
-    ordered =
-      ask |> Map.get("order_by") |> to_list() |> Enum.map(&text(Map.get(to_map(&1), "field")))
-
-    library = v3 |> Map.get("query_library") |> to_map()
-
-    view =
-      library |> Map.get("views") |> to_map() |> Map.get(text(Map.get(ask, "view"))) |> to_map()
-
-    named =
-      for name <- [text(Map.get(ask, "ordering")), text(Map.get(view, "ordering"))],
-          ordering = library |> Map.get("orderings") |> to_map() |> Map.get(name) |> to_map(),
-          entry <- to_list(Map.get(ordering, "order_by")),
-          [field | _] <- [Check.str_list(entry)],
-          do: field
-
-    Enum.find_value(filtered ++ ordered ++ named, :ok, &caller_field_error(d, caps, &1))
-  end
-
-  defp caller_field_error(d, caps, path) do
-    way = Check.way_to(path)
-    steps = if way == "", do: [], else: String.split(way, ".")
-    table = Enum.reduce(steps, "source", &Check.leads_to(d, &2, &1))
-    name = path |> String.split(".") |> List.last()
-
-    col =
-      d.tables |> Map.get(table) |> to_map() |> Map.get("columns") |> to_map() |> Map.get(name)
-
-    capability = if is_map(col), do: Map.get(col, "capability")
-
-    # A name without a path may be one that the request gives to an aggregate.
-    unknown? = if name == "", do: table == "", else: col == nil and way != ""
-
-    cond do
-      unknown? or Check.unread?(col) or Check.closed?(d, "source", way) or
-          Check.hidden_path?(d, "", path) ->
-        {:error, %{code: "not_read", message: "field is not readable"}}
-
-      capability != nil and capability not in caps ->
-        {:error, %{code: "not_allowed", message: "caller lacks required capability"}}
-
-      true ->
-        nil
-    end
-  end
-
-  # The fields that a filter names, each with its full path from the source. Inside an
-  # `exists` the names start at the table that it leads to. The associations that an
-  # `exists` follows are there too, with a dot at the end.
-  defp filter_paths([op, [first | _] = items], at) when op in ["and", "or"] and is_list(first),
-    do: Enum.flat_map(items, &filter_paths(&1, at))
-
-  defp filter_paths([op | items], at) when op in ["and", "or", "not"],
-    do: Enum.flat_map(items, &filter_paths(&1, at))
-
-  defp filter_paths(["exists", path | inner], at) do
-    way = at <> text(path) <> "."
-    [way | Enum.flat_map(Enum.take(inner, 1), &filter_paths(&1, way))]
-  end
-
-  defp filter_paths([op, path, ["field", other]], at)
-       when op not in ["in", "not_in"] and is_binary(other),
-       do: [at <> text(path), at <> other]
-
-  defp filter_paths([_op, path | _rest], at), do: [at <> text(path)]
-  defp filter_paths(_other, _at), do: []
-
   # ------------------------------------------------------------------ SQL Compilation & Execution
 
   defp run_query_sql(adapter, connection, d, v3, caller, context, ask) do
@@ -399,7 +344,11 @@ defmodule Selecto.Domain.V3.Query do
     selects = to_list(Map.get(ask, "select"))
     limit = Map.get(ask, "limit")
 
-    orders = build_effective_orders(v3, ask, groups, target, rollup?)
+    # Aggregates without a group are one row, which has no order.
+    orders =
+      if groups == [] and Enum.all?(selects, &is_map/1),
+        do: [],
+        else: build_effective_orders(d, v3, ask, groups, target, rollup?)
 
     {sql, params, col_types} =
       cond do
@@ -432,7 +381,7 @@ defmodule Selecto.Domain.V3.Query do
     end
   end
 
-  defp build_effective_orders(v3, ask, groups, target, rollup?) do
+  defp build_effective_orders(d, v3, ask, groups, target, rollup?) do
     req =
       v3
       |> Map.get("required_order_by")
@@ -466,7 +415,7 @@ defmodule Selecto.Domain.V3.Query do
         |> to_list()
         |> Enum.reduce(req, fn o, acc ->
           om = to_map(o)
-          add.(acc, text(Map.get(om, "field")), text(Map.get(om, "direction")))
+          add.(acc, text(Map.get(om, "field")), Map.get(om, "direction") || "asc")
         end)
 
       library = to_map(Map.get(v3, "query_library"))
@@ -494,8 +443,11 @@ defmodule Selecto.Domain.V3.Query do
         Enum.reduce(groups, orders, fn g, acc -> add.(acc, g, "asc") end)
 
       if groups == [] do
-        key = if target != "", do: target <> ".id", else: "id"
-        add.(orders, key, "asc")
+        way = if target == "", do: "", else: target <> "."
+
+        d
+        |> Check.row_key(Check.reach(d, "source", target))
+        |> Enum.reduce(orders, &add.(&2, way <> &1, "asc"))
       else
         orders
       end
@@ -847,24 +799,35 @@ defmodule Selecto.Domain.V3.Query do
   end
 
   defp build_retarget_sql(adapter, d, v3, caller, context, ask, target, selects, orders, limit) do
-    # Deduplicate target rows reached by matching source rows via EXISTS on source
+    # Each row of the target once, if a row of the source leads to it by the whole path.
     target_id = Check.reach(d, "source", target)
+    target_tbl = SQL.table(adapter, d, target_id, %{})
 
     t_alias = "__qt"
     s_alias = "__qs"
     src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
-    a = d.tables |> Map.get("source", %{}) |> Map.get("associations", %{}) |> Map.get(target, %{})
-    target_tbl = SQL.table(adapter, d, target_id, a)
 
     {src_where, params, seq} =
       build_source_where(adapter, d, v3, caller, context, ask, s_alias, [], 0)
 
-    on_conds = SQL.on(adapter, d, a, {"source", s_alias}, {target_id, t_alias})
+    {way_conds, params, seq} =
+      SQL.leading(
+        adapter,
+        d,
+        caller,
+        String.split(target, "."),
+        {"source", s_alias},
+        t_alias,
+        context,
+        params,
+        seq
+      )
+
     {tgt_scope_conds, params} = SQL.limits(adapter, d, caller, target_id, t_alias, params)
 
     exists_sql =
       "EXISTS (SELECT 1 FROM #{src_tbl} AS #{SQL.quote_ident(adapter, s_alias)} WHERE " <>
-        Enum.join(on_conds ++ src_where, " AND ") <> ")"
+        Enum.join(way_conds ++ src_where, " AND ") <> ")"
 
     where_parts = tgt_scope_conds ++ [exists_sql]
     strip = fn f -> String.replace_prefix(f, target <> ".", "") end
@@ -1015,6 +978,7 @@ defmodule Selecto.Domain.V3.Query do
     # ORDER BY (__sub_0 ASC, __g_0 <dir_0>, __sub_1 ASC, __g_1 <dir_1>, ...) places
     # every subtotal immediately after its own rows (even when a real row has NULL!).
     alias_name = "__q"
+    q = &SQL.quote_ident(adapter, &1)
     src_tbl = SQL.quote_table(adapter, Map.get(Map.get(d.tables, "source", %{}), "source_table"))
 
     {where_parts, params, seq} =
@@ -1041,11 +1005,11 @@ defmodule Selecto.Domain.V3.Query do
             s
           )
 
-        {acc ++ ["#{gsql} AS \"__g#{i}\""], p2, s2}
+        {acc ++ ["#{gsql} AS #{q.("__g#{i}")}"], p2, s2}
       end)
 
     cte_sql =
-      "WITH \"__base\" AS (SELECT " <>
+      "WITH #{q.("__base")} AS (SELECT " <>
         Enum.join(base_group_cols, ", ") <>
         " FROM #{src_tbl} AS #{SQL.quote_ident(adapter, alias_name)}" <>
         if(where_parts == [], do: "", else: " WHERE " <> Enum.join(where_parts, " AND ")) <>
@@ -1057,13 +1021,15 @@ defmodule Selecto.Domain.V3.Query do
       for level <- k..0//-1 do
         g_cols =
           for i <- 0..(k - 1) do
-            if i < level, do: "\"__g#{i}\" AS \"__g#{i}\"", else: "NULL AS \"__g#{i}\""
+            if i < level,
+              do: "#{q.("__g#{i}")} AS #{q.("__g#{i}")}",
+              else: "NULL AS #{q.("__g#{i}")}"
           end
 
         sub_flags =
           for i <- 0..(k - 1) do
             flag = if i < level, do: 0, else: 1
-            "#{flag} AS \"__sub#{i}\""
+            "#{flag} AS #{q.("__sub#{i}")}"
           end
 
         agg_cols =
@@ -1072,7 +1038,7 @@ defmodule Selecto.Domain.V3.Query do
           |> Enum.flat_map(fn
             {entry, idx} when is_map(entry) ->
               agg_sql = compile_rollup_agg(entry)
-              ["#{agg_sql} AS \"__a#{idx}\""]
+              ["#{agg_sql} AS #{q.("__a#{idx}")}"]
 
             _ ->
               []
@@ -1082,11 +1048,11 @@ defmodule Selecto.Domain.V3.Query do
           if level == 0 do
             ""
           else
-            " GROUP BY " <> Enum.map_join(0..(level - 1), ", ", &"\"__g#{&1}\"")
+            " GROUP BY " <> Enum.map_join(0..(level - 1), ", ", &"#{q.("__g#{&1}")}")
           end
 
         "SELECT " <>
-          Enum.join(g_cols ++ sub_flags ++ agg_cols, ", ") <> " FROM \"__base\"" <> grp_by
+          Enum.join(g_cols ++ sub_flags ++ agg_cols, ", ") <> " FROM #{q.("__base")}" <> grp_by
       end
 
     {outer_sels, col_types} =
@@ -1097,10 +1063,10 @@ defmodule Selecto.Domain.V3.Query do
           is_binary(entry) ->
             gi = Map.fetch!(group_idx, entry)
             ctype = field_type(d, "source", entry)
-            {s_acc ++ ["\"__r\".\"__g#{gi}\""], t_acc ++ [ctype]}
+            {s_acc ++ ["#{q.("__r")}.#{q.("__g#{gi}")}"], t_acc ++ [ctype]}
 
           is_map(entry) ->
-            {s_acc ++ ["\"__r\".\"__a#{idx}\""], t_acc ++ ["integer"]}
+            {s_acc ++ ["#{q.("__r")}.#{q.("__a#{idx}")}"], t_acc ++ ["integer"]}
         end
       end)
 
@@ -1108,7 +1074,10 @@ defmodule Selecto.Domain.V3.Query do
       orders
       |> Enum.with_index()
       |> Enum.flat_map(fn {{_field, dir}, i} ->
-        ["\"__r\".\"__sub#{i}\" ASC", "\"__r\".\"__g#{i}\" #{SQL.order_direction_sql(dir)}"]
+        [
+          "#{q.("__r")}.#{q.("__sub#{i}")} ASC",
+          "#{q.("__r")}.#{q.("__g#{i}")} #{SQL.order_direction_sql(dir)}"
+        ]
       end)
 
     sql =
@@ -1117,7 +1086,7 @@ defmodule Selecto.Domain.V3.Query do
         Enum.join(outer_sels, ", ") <>
         " FROM (" <>
         Enum.join(level_selects, " UNION ALL ") <>
-        ") AS \"__r\" ORDER BY " <>
+        ") AS #{q.("__r")} ORDER BY " <>
         Enum.join(order_terms, ", ") <>
         limit_clause(limit)
 
