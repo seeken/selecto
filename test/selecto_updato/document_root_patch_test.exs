@@ -207,7 +207,17 @@ defmodule SelectoUpdato.DocumentRootPatchTest do
     assert {:ok, _} = plan(domain(), intent(%{title: String.duplicate("x", 16_384)}))
     assert {:ok, _} = plan(domain(), intent(%{priority: "3", expedited: "false"}))
 
-    nil_domain = mutations(domain(), [%{op: :set, field: :due_at, value_from: :title}])
+    optional = fn domain ->
+      update_in(
+        domain,
+        [:actions, :revise_work_order, :inputs, :title],
+        &Map.delete(&1, :required)
+      )
+    end
+
+    nil_domain =
+      optional.(mutations(domain(), [%{op: :set, field: :due_at, value_from: :title}]))
+
     command = execute(nil_domain, intent(%{title: nil}))
 
     assert command.metadata.document.mutations == [
@@ -228,7 +238,7 @@ defmodule SelectoUpdato.DocumentRootPatchTest do
       assert {:error, _} = plan(object_domain, intent(%{title: value}))
     end
 
-    assert {:ok, _} = plan(object_domain, intent(%{title: nil}))
+    assert {:ok, _} = plan(optional.(object_domain), intent(%{title: nil}))
   end
 
   test "required, protected, duplicate, overlapping, mixed and over-count mutations reject" do

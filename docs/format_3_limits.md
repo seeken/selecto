@@ -36,28 +36,44 @@ works.
 | An association by several columns beside the tenant's | Refuses a write that sets one of them |
 | `through` | The same for the columns that name the row in between, and for those of the join table |
 | `refers_to` with a `where` | Refuses a write that sets the column |
-| Several associations with `this` on one column, such as a note on a customer or on a vendor | Refuses a write that sets the column, with `foreign_key_relation_ambiguous` |
+| Several associations with `this` on one column, such as a note on a customer or on a vendor | Refuses a write that sets the column, with `foreign_key_relation_ambiguous`, or with `unsupported_feature` if `this` is compared with a computed column. Refuses a write that sets the column that `this` names, with `foreign_key_condition_unsupported`: it says which table is meant, and so is part of the reference |
 | Rows below: `min_items`, `max_items`, `unique_by`, `where`, `write` | Keeps them |
 | `max_changes` | Keeps it, and takes explicit changes only |
 | `left_out` | Takes a full list if it is `keep`, or if it is `delete` and the rows of the list have no rows below themselves. Otherwise explicit changes only, and a list without a `mode` adds its rows |
 | A full list with an entry that has a key | Takes it for a change of a stored row. A new row comes without its key, or as an explicit `create` |
 | Rows below a table without a column that a caller may set | Refuses to write them, with `write_policy_missing` |
-| Any association to rows below | Refuses a delete of the row above |
+| Any association to rows below | Refuses a delete of the row above, by an action too |
 | An action with `update`, `insert` or `delete` | Carries it out for the one row that the caller names, with its `if`, `capability`, `inputs` and `confirmation`, and within the limits of this page |
+| `if` of an action | Asks it of the stored row, with `and`, `or`, `not`, comparisons, `in`, `not_in`, `between`, `is_null` and `not_null`. `["context", …]` is a value of the host, or its list for `in` and `not_in`. Without it the action is refused, with `missing_action_context_reference`, and with `invalid_action_context_reference` if it is a list where a value has to be, or the other way round. `["field", …]` is another column of the row |
+| `if` with `starts_with` or another pattern, `exists`, or a comparison of columns of different kinds | Refuses the action, in a preview too |
 | `cases` of an action | Refuses the action, in a preview too |
 | `targets` of an action | Refuses the action, in a preview too, and for one row as well |
 | `collection_patches` of an action | Refuses the action, in a preview too |
 | An action that sets a column without `write` | Refuses it, with `invalid_action_operation_intent` |
 | An action with `["now"]` or `["null"]` | Refuses it, with `invalid_value` |
-| An input of an action that is not sent and has no `default` | Refuses the action, with `missing_action_input_reference`, if the action sets a column from it |
+| `required` of an input | Refuses the action without it, and with null, with `missing_required_action_input` |
+| An input of an action that is not sent and has no `default` | Leaves its column alone: a stored row keeps its value, and a new row has the default. An update that then sets nothing is refused, with `missing_action_changes` |
+| `refers_to` of an input | Checks the row as for a column, if the action sets a column from the input. Refuses the action if no column takes it, if it is a field of a list, and, with `foreign_key_condition_unsupported`, if it has a `where` |
+| `lookup_source` of an input | Refuses the action, in a preview too: nobody asks the host for the row |
+| An action that sets a column with `value_from` from an input | Refuses the action, in a preview too |
+| An input that the action does not have, or another member that it does not know | Refuses the action, with `invalid_action_intent`. A `retry_key` is refused with `unsupported_feature` |
+| `row_revision` of an action | Compares it, whether it stands in the target or is given as the option `:row_revision` |
+| `row_revision` over a column that the caller may not read | Gives no revision, and refuses a write that brings one, with `operation_forbidden` |
 | `may_leave` of an action | Refuses a change after which the row no longer meets the required filters |
 | `host` or `events` of an action | Refuses the action, with `missing_action_execution` |
 
 The `where` of an association limits what is read by it, not which row a reference may name. To
 limit that as well, write `refers_to` with a `where`.
 
+A row that is not there, one that a limit withholds and one of another tenant get the same answer.
+
 `Selecto.Domain.V3.Query` and `Selecto.Domain.V3.Write` take the rest of the format. Use them for a domain
 that needs what the engine refuses.
+
+`Write` takes one of `insert`, `update`, `upsert` and `delete`, and `values`, `returning` and
+`context`. Another member, such as `row_revision`, `filters` or `expected_count`, is refused with
+`invalid_write`. A delete takes the owned rows below with it, at every level, or is refused with
+`rows_below` if one of them may not be deleted or is not the caller's.
 
 They build no derived tables (`query`, `values` or `entries`), nor does `Selecto.Domain.V3.Lookup`.
 Nor do they read a join table (`through`). `Query` builds no groups and no aggregates of a field

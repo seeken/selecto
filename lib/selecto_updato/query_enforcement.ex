@@ -750,6 +750,12 @@ defmodule SelectoUpdato.QueryEnforcement do
   defp compile_comparison(_field, operator, nil) when operator in [:gt, :gte, :lt, :lte],
     do: invalid_filter({operator, nil})
 
+  # Only the `if` of an action names one (`ActionCondition`), which compares stored rows.
+  defp compile_comparison(field, operator, {:column, other}) do
+    operator = if operator == :ne, do: :neq, else: operator
+    {:ok, {operator, {:field, Core.field_id(field)}, {:field, Core.field_id(other)}}}
+  end
+
   # A tuple is a reference or an expression, never a value to bind.
   defp compile_comparison(field, operator, value) when is_tuple(value),
     do: not_a_value({field, {operator, value}})
@@ -807,6 +813,10 @@ defmodule SelectoUpdato.QueryEnforcement do
 
   def predicate_fields({:not, predicate}), do: predicate_fields(predicate)
   def predicate_fields({:in, {:field, field}, _values}), do: [Core.field_id(field)]
+
+  def predicate_fields({operator, {:field, field}, {:field, other}})
+      when operator in @comparison_operators,
+      do: [Core.field_id(field), Core.field_id(other)]
 
   def predicate_fields({operator, {:field, field}, _value})
       when operator in @comparison_operators,

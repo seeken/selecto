@@ -14,7 +14,15 @@ defmodule SelectoUpdato.ActionPlanner do
   alias Selecto.Domain.ActionPreconditions
   alias Selecto.Domain.WriteContract.Cache, as: ContractCache
   alias Selecto.Rule.Contract, as: RuleContract
-  alias SelectoUpdato.{ActionInputCoercion, CollectionPatch, RuleValidation}
+
+  alias SelectoUpdato.{
+    ActionCondition,
+    ActionInputCoercion,
+    CollectionPatch,
+    Limits,
+    RuleValidation
+  }
+
   alias SelectoUpdato.{ActionPlan, ActionTemplate, DomainContract, Operation, PlannedOperation}
   alias SelectoUpdato.QueryEnforcement.Scalar
 
@@ -63,6 +71,7 @@ defmodule SelectoUpdato.ActionPlanner do
     with {:ok, contract, diagnostics, compiled_rules} <- contract_and_rules(input),
          :ok <- supported_action(contract, intent),
          {:ok, action} <- validate_and_fetch_action(contract, intent, opts),
+         :ok <- known_members(action, intent, primary_key(contract)),
          {:ok, runtime} <- action_runtime(contract, action, intent, compiled_rules) do
       plan_runtime(input, contract, action, runtime, intent, diagnostics, opts)
     end
@@ -141,14 +150,17 @@ defmodule SelectoUpdato.ActionPlanner do
 
     with {:ok, operation_id} <- execution_operation(execution),
          {:ok, operation_spec} <- operation_spec(contract, operation_id),
+         {:ok, revision} <- intent_revision(intent),
          {:ok, changes} <-
            execution_changes(
-             execution,
+             without_unsent(execution, action, runtime),
              operation_id,
              Map.fetch!(runtime, :inputs),
              trusted_context(opts)
            ),
+         :ok <- something_to_set(operation_id, changes, execution, runtime),
          {:ok, preconditions} <- action_preconditions(contract, action, changes),
+         {:ok, conditions} <- action_conditions(action, preconditions, trusted_context(opts)),
          :ok <- validate_precondition_fields(contract, preconditions),
          :ok <- validate_precondition_operation(operation_id, preconditions),
          {:ok, collection_operations} <-
@@ -174,7 +186,8 @@ defmodule SelectoUpdato.ActionPlanner do
              returning,
              runtime,
              preconditions,
-             collection_operations
+             collection_operations,
+             revision
            ),
          :ok <- validate_operation_intent(contract, operation_intent, opts),
          {:ok, operation_builder} <-
@@ -183,7 +196,7 @@ defmodule SelectoUpdato.ActionPlanner do
              action,
              operation_id,
              changes,
-             filters,
+             {filters, conditions, revision},
              returning,
              expected_cardinality,
              execution,
@@ -229,6 +242,7 @@ defmodule SelectoUpdato.ActionPlanner do
     execution = Map.fetch!(runtime, :execution)
 
     with {:ok, []} <- declared_action_preconditions(action),
+         {:revision, {:ok, nil}} <- {:revision, intent_revision(intent)},
          {:ok, target} <- event_stream_target(contract, action, intent) do
       plan = %ActionPlan{
         action: id(map_get(action, :id)),
@@ -269,6 +283,18 @@ defmodule SelectoUpdato.ActionPlanner do
 
       seal_planned_action(plan, opts)
     else
+      {:revision, {:ok, _revision}} ->
+        {:error,
+         error(
+           :unsupported_feature,
+           [:intent, :row_revision],
+           "An event-stream action compares no revision of a row.",
+           details: %{unsupported: "row_revision"}
+         )}
+
+      {:revision, error} ->
+        error
+
       {:ok, _preconditions} ->
         {:error,
          error(
@@ -409,6 +435,7 @@ defmodule SelectoUpdato.ActionPlanner do
          {:ok, selected_variant, variant_inputs} <-
            select_variant(action, base_inputs, submitted_inputs),
          input_specs = base_input_specs ++ list_value(selected_variant || %{}, :inputs),
+         :ok <- known_inputs(input_specs, submitted_inputs),
          inputs = Map.merge(base_inputs, variant_inputs),
          {:ok, execution} <- selected_execution(action, selected_variant),
          {:ok, rule_contract} <- resolve_action_rules(contract, compiled_rules),
@@ -486,6 +513,74 @@ defmodule SelectoUpdato.ActionPlanner do
     do: RuleContract.authored(rules)
 
   defp authored_rule_contract(rules), do: rules
+
+  # Nothing that is asked for is passed over.
+  defp known_members(action, intent, primary_key) do
+    members =
+      ~w(action target filters inputs row_revision retry_key) ++ declared_input_ids(action)
+
+    target = map_get(intent, :target)
+    inputs = map_get(intent, :inputs)
+    row = if is_map(target) and not is_struct(target), do: Map.keys(target), else: []
+    row_members = [primary_key, "id", "ids", "row_revision"]
+
+    cond do
+      not is_nil(map_get(intent, :retry_key)) ->
+        {:error,
+         error(
+           :unsupported_feature,
+           [:intent, :retry_key],
+           "An action is not kept to be sent again, so it takes no retry key.",
+           details: %{unsupported: "retry_key"}
+         )}
+
+      name = Enum.find(Map.keys(intent), &(id(&1) not in members)) ->
+        unknown_member([:intent, id(name)], "An action knows no #{inspect(id(name))}.")
+
+      not (is_nil(inputs) or is_map(inputs)) ->
+        unknown_member([:intent, :inputs], "The inputs of an action are a map.")
+
+      # A target that names no row at all is refused as such.
+      name =
+          Enum.any?(row, &(id(&1) in row_members)) && Enum.find(row, &(id(&1) not in row_members)) ->
+        unknown_member(
+          [:intent, :target, id(name)],
+          "A target names a row by its primary key, and has no #{inspect(id(name))}."
+        )
+
+      true ->
+        :ok
+    end
+  end
+
+  defp known_inputs(input_specs, submitted) do
+    case Map.keys(submitted) -- input_ids(input_specs) do
+      [] ->
+        :ok
+
+      [name | _] ->
+        unknown_member([:intent, :inputs, name], "The action has no input #{inspect(name)}.")
+    end
+  end
+
+  defp unknown_member(path, message), do: {:error, error(:invalid_action_intent, path, message)}
+
+  # The text that the caller got for the row, beside the target or in it.
+  defp intent_revision(intent) do
+    target = map_get(intent, :target)
+    own = if is_map(target) and not is_struct(target), do: map_get(target, :row_revision)
+
+    case Enum.uniq(Enum.reject([map_get(intent, :row_revision), own], &is_nil/1)) do
+      [] ->
+        {:ok, nil}
+
+      [revision] ->
+        {:ok, revision}
+
+      _two ->
+        unknown_member([:intent, :row_revision], "The action has two revisions for one row.")
+    end
+  end
 
   defp submitted_action_inputs(action, intent) do
     declared_ids =
@@ -763,6 +858,38 @@ defmodule SelectoUpdato.ActionPlanner do
     end
   end
 
+  # An input that is not sent leaves its column alone, so that a new row has the default.
+  defp without_unsent(execution, action, runtime) do
+    with %{} = set <- map_get(execution, :set),
+         unsent = declared_input_ids(action) -- Map.keys(Map.fetch!(runtime, :inputs)),
+         [_ | _] = columns <- for({column, value} <- set, input_of(value) in unsent, do: column) do
+      key = if Map.has_key?(execution, :set), do: :set, else: "set"
+      Map.put(execution, key, Map.drop(set, columns))
+    else
+      _all_sent -> execution
+    end
+  end
+
+  defp input_of([kind, name | _transforms]) when kind in ["input", :input], do: id(name)
+  defp input_of({:input, name}), do: id(name)
+  defp input_of({:input, name, _transforms}), do: id(name)
+  defp input_of(_value), do: nil
+
+  # An update that sets nothing looks for no row.
+  defp something_to_set("update", changes, execution, runtime) when changes == %{} do
+    if map_get(execution, :set, %{}) == %{} or Map.fetch!(runtime, :collection_patches) != %{},
+      do: :ok,
+      else:
+        {:error,
+         error(
+           :missing_action_changes,
+           [:intent, :inputs],
+           "No input is sent that the action sets a column from."
+         )}
+  end
+
+  defp something_to_set(_operation, _changes, _execution, _runtime), do: :ok
+
   defp execution_changes(execution, "delete", inputs, trusted_context) do
     changes = map_get(execution, :set, %{})
 
@@ -852,10 +979,34 @@ defmodule SelectoUpdato.ActionPlanner do
     end
   end
 
+  # What the `if` asks of the stored row, with the host's values in place.
+  defp action_conditions(action, preconditions, context) do
+    path = [:actions, id(map_get(action, :id)), :if]
+
+    Enum.reduce_while(preconditions, {:ok, []}, fn
+      %{filter: filter}, {:ok, conditions} ->
+        case ActionCondition.bind(filter, context, path) do
+          {:ok, condition} -> {:cont, {:ok, conditions ++ [condition]}}
+          error -> {:halt, error}
+        end
+
+      _precondition, conditions ->
+        {:cont, conditions}
+    end)
+  end
+
   defp validate_precondition_fields(contract, preconditions) do
     columns = contract |> map_get(:source, %{}) |> map_get(:columns, %{})
 
-    Enum.reduce_while(preconditions, :ok, fn
+    preconditions
+    |> Enum.flat_map(fn
+      %{filter: filter} ->
+        for field <- ActionCondition.fields(filter), do: %{type: :filter, field: field}
+
+      precondition ->
+        [precondition]
+    end)
+    |> Enum.reduce_while(:ok, fn
       %{type: :filter, field: field}, :ok ->
         if not String.contains?(field, ".") and has_key?(columns, field) do
           {:cont, :ok}
@@ -1561,7 +1712,8 @@ defmodule SelectoUpdato.ActionPlanner do
          returning,
          runtime,
          preconditions,
-         collection_operations
+         collection_operations,
+         revision
        ) do
     %{
       action: id(map_get(action, :id)),
@@ -1576,6 +1728,7 @@ defmodule SelectoUpdato.ActionPlanner do
     |> maybe_put(:collection_patches, Map.get(runtime, :collection_patches))
     |> maybe_put(:collection_operations, collection_operations)
     |> maybe_put(:target, map_get(intent, :target))
+    |> maybe_put(:row_revision, revision)
     |> maybe_put(:conflict_target, map_get(Map.fetch!(runtime, :execution), :conflict_target))
     |> put_changes(operation_id, changes)
     |> maybe_put(:returning, returning)
@@ -1622,7 +1775,7 @@ defmodule SelectoUpdato.ActionPlanner do
          action,
          operation_id,
          changes,
-         filters,
+         {filters, conditions, revision},
          returning,
          expected_cardinality,
          execution,
@@ -1637,6 +1790,7 @@ defmodule SelectoUpdato.ActionPlanner do
           domain
           |> SelectoUpdato.new()
           |> apply_filters(filters)
+          |> Map.update!(:limits, &Limits.ask(&1, conditions))
           |> enforce_input_query(input, Keyword.take(opts, [:host_scope]))
 
         with {:ok, operation} <- apply_operation(base_operation, operation_id, changes),
@@ -1647,6 +1801,8 @@ defmodule SelectoUpdato.ActionPlanner do
           {:ok,
            operation
            |> maybe_returning(returning)
+           |> Operation.row_revision(revision)
+           |> Map.put(:input_references, map_get(execution, :references, %{}))
            |> maybe_expected_cardinality(expected_cardinality)
            |> Operation.put_action_policy(%{
              action: id(map_get(action, :id)),

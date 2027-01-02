@@ -411,14 +411,17 @@ defmodule SelectoUpdato.ActionPlannerTest do
       check_in_domain()
       |> put_in([:actions, :check_in_camper, :preconditions], [{:waiver_received, true}])
 
-    assert {:ok, plan} =
-             SelectoUpdato.plan_domain_action(domain, %{
-               action: :check_in_camper,
-               target: 42,
-               inputs: %{documents_complete: true},
-               preconditions: [],
-               filters: [%{field: :waiver_received, value: false}]
-             })
+    intent = %{
+      action: :check_in_camper,
+      target: 42,
+      inputs: %{documents_complete: true},
+      filters: [%{field: :waiver_received, value: false}]
+    }
+
+    assert {:error, %{code: :invalid_action_intent}} =
+             SelectoUpdato.plan_domain_action(domain, Map.put(intent, :preconditions, []))
+
+    assert {:ok, plan} = SelectoUpdato.plan_domain_action(domain, intent)
 
     assert plan.filters == [
              {"waiver_received", false},
@@ -850,9 +853,7 @@ defmodule SelectoUpdato.ActionPlannerTest do
                domain,
                %{
                  action: :record_review,
-                 target: %{id: 42},
-                 inputs: %{actor_id: 999},
-                 context: %{actor_id: 999}
+                 target: %{id: 42}
                },
                trusted_context: %{actor_id: 17}
              )
@@ -888,14 +889,19 @@ defmodule SelectoUpdato.ActionPlannerTest do
     assert {:error, error} =
              SelectoUpdato.plan_domain_action(domain, %{
                action: :record_review,
-               target: %{id: 42},
-               inputs: %{actor_id: 999},
-               context: %{actor_id: 999}
+               target: %{id: 42}
              })
 
     assert error.code == :missing_action_context_reference
     assert error.path == [:execution, :set, "reviewed_by_id"]
     assert error.context == "actor_id"
+
+    for more <- [%{inputs: %{actor_id: 999}}, %{context: %{actor_id: 999}}] do
+      intent = Map.merge(%{action: :record_review, target: %{id: 42}}, more)
+
+      assert {:error, %{code: :invalid_action_intent}} =
+               SelectoUpdato.plan_domain_action(domain, intent, trusted_context: %{actor_id: 17})
+    end
   end
 
   test "resolves arithmetic and date transforms in execution templates" do

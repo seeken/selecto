@@ -538,7 +538,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
     assert [%{binding_id: "finish_after_start", stage: "candidate"}] = bindings
   end
 
-  test "inline action rules reject explicit null and non-text values" do
+  test "a required action input refuses null, and its rules refuse what is no text" do
     domain =
       put_in(action_domain(), [:actions, :choose_products, :inputs, :note], %{
         type: :string,
@@ -547,7 +547,11 @@ defmodule SelectoUpdato.DataRuleValidationTest do
         rules: [[type: :text]]
       })
 
-    for note <- [nil, 42, "   "] do
+    for {note, codes} <- [
+          {nil, [:missing_required_action_input]},
+          {42, [:invalid_action_input_value, :invalid_action_input_type]},
+          {"   ", [:invalid_action_input_value, :invalid_action_input_type]}
+        ] do
       assert {:error, %{code: code}} =
                SelectoUpdato.plan_domain_action(domain, %{
                  action: :choose_products,
@@ -555,7 +559,7 @@ defmodule SelectoUpdato.DataRuleValidationTest do
                  inputs: %{selected_products: [1, 2, 3], note: note}
                })
 
-      assert code in [:invalid_action_input_value, :invalid_action_input_type]
+      assert code in codes
     end
   end
 

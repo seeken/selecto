@@ -738,6 +738,392 @@ defmodule SelectoTest.OrdinaryEngineCases do
         end
       end
 
+      describe "an action" do
+        test "is done only for a row that meets its if, with the values of the host", %{
+          connection: connection
+        } do
+          done = %{"status" => "done"}
+          act = &perform(connection, %{"if" => [&1], "update" => done}, %{"id" => &2}, %{}, &3)
+
+          # Order 1 is open and has the amount 10 and the customer 1. Order 2 is closed and has
+          # 20 and 2.
+          for {condition, context, met} <- [
+                {["eq", "amount", ["context", "most"]], %{most: 10}, [1]},
+                {["ne", "amount", ["context", "most"]], %{most: 10}, [2]},
+                {["lt", "amount", ["context", "most"]], %{most: 20}, [1]},
+                {["gte", "amount", ["context", "most"]], %{most: 20}, [2]},
+                {["between", "amount", 1, ["context", "most"]], %{most: 10}, [1]},
+                {["in", "name", ["context", "names"]], %{names: ["a"]}, [1]},
+                {["in", "name", ["context", "names"]], %{names: []}, []},
+                {["not_in", "name", ["context", "names"]], %{names: ["a"]}, [2]},
+                {["not_in", "name", ["context", "names"]], %{names: []}, [1, 2]},
+                {["gt", "amount", ["field", "customer_id"]], %{}, [1, 2]},
+                {["eq", "amount", ["field", "customer_id"]], %{}, []},
+                {["lt", "amount", ["field", "customer_id"]], %{}, []},
+                {["or", [["eq", "status", "open"], ["eq", "amount", 20]]], %{}, [1, 2]},
+                {["and", [["eq", "status", "open"], ["eq", "amount", 20]]], %{}, []},
+                {["not", ["eq", "status", "open"]], %{}, [2]},
+                {["not_in", "status", ["open"]], %{}, [2]},
+                {["not_null", "note"], %{}, [1, 2]},
+                {["is_null", "note"], %{}, []}
+              ],
+              id <- [1, 2, 3] do
+            before = orders(connection)
+            right = if id in met, do: :ok, else: {:error, :cardinality_mismatch}
+
+            assert {condition, id, act.(condition, id, context: context)} ==
+                     {condition, id, right}
+
+            assert orders(connection) == before or id in met
+
+            stored(connection, "UPDATE orders SET status = 'open' WHERE id = 1")
+            stored(connection, "UPDATE orders SET status = 'closed' WHERE id = 2")
+            assert orders(connection) == before
+          end
+        end
+
+        test "is refused if nobody knows what its if compares with", %{connection: connection} do
+          before = orders(connection)
+
+          for {condition, context, code} <- [
+                {["ne", "name", ["context", "user"]], %{}, :missing_action_context_reference},
+                {["ne", "name", ["context", "user"]], %{user: nil},
+                 :missing_action_context_reference},
+                {["lt", "name", ["context", "user"]], %{user: ["x"]},
+                 :invalid_action_context_reference},
+                {["in", "name", ["context", "names"]], %{}, :missing_action_context_reference},
+                {["not_in", "name", ["context", "names"]], %{},
+                 :missing_action_context_reference},
+                {["not_in", "name", ["context", "names"]], %{names: "x"},
+                 :invalid_action_context_reference},
+                {["not_in", "name", ["x", ["context", "user"]]], %{},
+                 :missing_action_context_reference},
+                {["starts_with", "name", "a"], %{}, :unsupported_feature},
+                {["exists", "lines"], %{}, :unsupported_feature},
+                {["not", ["exists", "lines"]], %{}, :unsupported_feature}
+              ],
+              phase <- [:execute, :preview] do
+            action = %{"if" => [condition], "update" => %{"status" => "done"}}
+            opts = [context: context, phase: phase]
+
+            assert {condition, context, perform(connection, action, %{"id" => 1}, %{}, opts)} ==
+                     {condition, context, {:error, code}}
+
+            assert orders(connection) == before
+          end
+        end
+
+        test "names by an input only a row that a column could name", %{connection: connection} do
+          stored(connection, "CREATE TABLE kinds (id INTEGER PRIMARY KEY, word TEXT)")
+          stored(connection, "INSERT INTO kinds VALUES (5, 'both tenants use it')")
+
+          # The association of the column would check the customer as well.
+          change = [
+            {@customer, nil},
+            {["schemas", "kinds"],
+             %{
+               "source_table" => "kinds",
+               "primary_key" => "id",
+               "rows" => "shared",
+               "columns" => %{"id" => @integer, "word" => %{"type" => "string"}}
+             }}
+          ]
+
+          before = orders(connection)
+
+          for {to, right} <- [
+                {"kinds", %{5 => :ok, 6 => :cardinality_mismatch}},
+                # Customer 3 is another tenant's, and there is no customer 9.
+                {"customers", %{2 => :ok, 3 => :cardinality_mismatch, 9 => :cardinality_mismatch}}
+              ],
+              {id, right} <- right,
+              {write, target} <- [
+                {%{"update" => %{"customer_id" => ["input", "to"]}}, %{"id" => 1}},
+                {%{"insert" => %{"id" => 9, "name" => "x", "customer_id" => ["input", "to"]}},
+                 nil}
+              ] do
+            action = Map.put(write, "inputs", %{"to" => %{"refers_to" => to}})
+            answer = perform(connection, action, target, %{"to" => id}, change: change)
+            right = if right == :ok, do: :ok, else: {:error, right}
+            assert {to, id, write, answer} == {to, id, write, right}
+
+            assert orders(connection) == before or right == :ok
+            stored(connection, "DELETE FROM orders WHERE id = 9")
+            stored(connection, "UPDATE orders SET customer_id = 1 WHERE id = 1")
+          end
+        end
+
+        test "is refused if a word of an input cannot be kept", %{connection: connection} do
+          before = orders(connection)
+          live = %{"schema" => "customers", "where" => @active}
+          into = &%{"update" => %{&1 => ["input", "to"]}}
+          item = %{"id" => %{"type" => "integer", "refers_to" => "customers"}}
+          offered = %{"id" => %{"type" => "integer", "lookup_source" => "customers"}}
+          note = %{"update" => %{"name" => "x"}}
+
+          for {input, write, code} <- [
+                {%{"refers_to" => live}, into.("customer_id"),
+                 :foreign_key_condition_unsupported},
+                # Nothing looks for a row that no column names.
+                {Map.put(@integer, "refers_to", "customers"), note, :unsupported_feature},
+                {Map.put(@integer, "refers_to", "customers"), %{"delete" => true},
+                 :unsupported_feature},
+                {%{"type" => "collection", "item" => item}, note, :unsupported_feature},
+                # The host checks the rows that it offers, and is not asked here.
+                {%{"lookup_source" => "customers"}, into.("customer_id"), :unsupported_feature},
+                {%{"type" => "collection", "item" => offered}, note, :unsupported_feature}
+              ],
+              phase <- [:execute, :preview] do
+            action = Map.put(write, "inputs", %{"to" => input})
+            sent = if input["item"], do: [%{"id" => 1}], else: 1
+            opts = [phase: phase, change: [{@customer, nil}]]
+            answer = perform(connection, action, %{"id" => 1}, %{"to" => sent}, opts)
+            assert {input, write, answer} == {input, write, {:error, code}}
+            assert orders(connection) == before
+          end
+        end
+
+        test "takes no null for a required input, and an input that is not sent leaves its column",
+             %{connection: connection} do
+          inputs = %{"name" => %{"required" => true}, "amount" => %{}}
+          set = %{"name" => ["input", "name"], "amount" => ["input", "amount"]}
+          change = [{["source", "columns", "amount", "default"], 4}]
+          update = %{"inputs" => inputs, "update" => set}
+          insert = %{"inputs" => inputs, "insert" => Map.put(set, "id", 9)}
+          before = orders(connection)
+
+          for {action, target} <- [{update, %{"id" => 1}}, {insert, nil}],
+              sent <- [%{}, %{"name" => nil}, %{"name" => nil, "amount" => 1}] do
+            assert perform(connection, action, target, sent, change: change) ==
+                     {:error, :missing_required_action_input}
+
+            assert orders(connection) == before
+          end
+
+          amounts = fn -> stored(connection, "SELECT amount FROM orders WHERE id IN (1, 9)") end
+
+          assert perform(connection, update, %{"id" => 1}, %{"name" => "z"}, change: change) ==
+                   :ok
+
+          assert perform(connection, insert, nil, %{"name" => "z"}, change: change) == :ok
+          assert amounts.() == [[10], [4]]
+
+          null = %{"name" => "z", "amount" => nil}
+          assert perform(connection, update, %{"id" => 1}, null, change: change) == :ok
+          assert amounts.() == [[nil], [4]]
+
+          # An update without anything to set looks for no row.
+          optional = %{"inputs" => %{"amount" => %{}}, "update" => Map.take(set, ["amount"])}
+
+          for id <- [1, 3, 99] do
+            assert perform(connection, optional, %{"id" => id}, %{}, []) ==
+                     {:error, :missing_action_changes}
+          end
+        end
+
+        test "says so if it does not know what is asked for", %{connection: connection} do
+          action = %{"inputs" => %{"name" => %{}}, "update" => %{"name" => ["input", "name"]}}
+          before = orders(connection)
+
+          for {target, inputs, opts, code} <- [
+                {%{"id" => 1}, %{"name" => "z", "status" => "closed"}, [],
+                 :invalid_action_intent},
+                {%{"id" => 1, "site_id" => 99}, %{"name" => "z"}, [], :invalid_action_intent},
+                {%{"id" => 1}, %{"name" => "z"}, [retry_key: "k"], :unsupported_feature},
+                # The table has no revisions.
+                {%{"id" => 1}, %{"name" => "z"}, [row_revision: "sr1_x"], :invalid_row_revision}
+              ],
+              phase <- [:execute, :preview] do
+            answer = perform(connection, action, target, inputs, [phase: phase] ++ opts)
+            assert {target, inputs, opts, answer} == {target, inputs, opts, {:error, code}}
+            assert orders(connection) == before
+          end
+
+          engine = action |> acting() |> engine(connection, [])
+
+          for {member, value, code} <- [
+                {:context, %{user: 1}, :invalid_action_intent},
+                {:confirmed, true, :invalid_action_intent},
+                {:retry_key, "k", :unsupported_feature}
+              ] do
+            intent = %{:action => "act", :target => %{"id" => 1}, member => value}
+            assert {:error, %{code: ^code}} = SelectoUpdato.plan_domain_action(engine, intent)
+          end
+        end
+
+        test "compares the revision of its row", %{connection: connection} do
+          action = %{"inputs" => %{"name" => %{}}, "update" => %{"name" => ["input", "name"]}}
+          change = [{["source", "row_revision"], %{"columns" => ["amount"], "required" => true}}]
+
+          # A revision is one of the domain, which says what the actions are.
+          domain = acting(action, change)
+          now = &Selecto.RowRevision.token(domain, @adapter, %{"id" => 1, "amount" => &1})
+          before = orders(connection)
+
+          for phase <- [:execute, :preview],
+              {target, opts, code} <- [
+                {%{"id" => 1}, [], :row_revision_required},
+                {%{"id" => 1, "row_revision" => now.(9)}, [], :stale_revision},
+                {%{"id" => 1}, [row_revision: now.(9)], :stale_revision},
+                {%{"id" => 1, "row_revision" => now.(10)}, [row_revision: now.(9)],
+                 :invalid_action_intent}
+              ] do
+            opts = [change: change, phase: phase] ++ opts
+
+            assert {target, perform(connection, action, target, %{"name" => "z"}, opts)} ==
+                     {target, {:error, code}}
+
+            assert orders(connection) == before
+          end
+
+          for {target, opts} <- [
+                {%{"id" => 1, "row_revision" => now.(10)}, []},
+                {%{"id" => 1}, [row_revision: now.(10)]}
+              ] do
+            opts = [change: change] ++ opts
+            assert perform(connection, action, target, %{"name" => "z"}, opts) == :ok
+          end
+        end
+
+        test "deletes no row that may have rows below", %{connection: connection} do
+          for owned <- [[], lines(%{}, %{})], id <- [1, 2], phase <- [:execute, :preview] do
+            opts = [change: owned, phase: phase]
+
+            assert perform(connection, %{"delete" => true}, %{"id" => id}, %{}, opts) ==
+                     {:error, :unsupported_feature}
+          end
+
+          assert stored(connection, "SELECT id FROM orders ORDER BY id") == [[1], [2], [3]]
+          assert stored(connection, "SELECT id FROM lines ORDER BY id") == [[1], [2], [3]]
+
+          none = [change: [{@lines, nil}]]
+          assert perform(connection, %{"delete" => true}, %{"id" => 2}, %{}, none) == :ok
+          assert stored(connection, "SELECT id FROM orders ORDER BY id") == [[1], [3]]
+        end
+
+        test "gives one answer for a row that is not there, withheld or another tenant's", %{
+          connection: connection
+        } do
+          change = [
+            {["required_filters"], [["eq", "status", "open"]]},
+            {@lines, nil}
+          ]
+
+          confirmed = %{"confirmation" => %{"required" => true}}
+
+          for {action, phase} <- [
+                {%{"update" => %{"name" => "x"}}, :execute},
+                {%{"delete" => true}, :execute},
+                {Map.put(confirmed, "update", %{"name" => "x"}), :execute},
+                {Map.put(confirmed, "update", %{"name" => "x"}), :preview}
+              ] do
+            # Order 2 is closed, 3 is another tenant's, and there is no order 9.
+            answers =
+              for id <- [2, 3, 9] do
+                engine = action |> acting(change) |> engine(connection, [])
+                act = engine |> Selecto.action("act") |> SelectoUpdato.target(%{"id" => id})
+                allowed = [capability_resolver: fn _request, _context -> :enabled end]
+                assert {:error, error} = apply(SelectoUpdato, phase, [act, allowed])
+                {error.code, error.message, error.details}
+              end
+
+            assert {action, length(Enum.uniq(answers))} == {action, 1}
+          end
+        end
+      end
+
+      describe "a column that says which table another one refers to" do
+        test "is part of the reference", %{connection: connection} do
+          to = fn table ->
+            %{
+              "to" => table,
+              "on" => %{"amount" => "id"},
+              "join" => "left",
+              "cardinality" => "one",
+              "where" => [["eq", "kind", ["this", "name"]]]
+            }
+          end
+
+          kind = fn word ->
+            %{
+              "type" => "string",
+              "computed" => %{"kind" => "expression", "expression" => ["literal", word]}
+            }
+          end
+
+          tags = %{
+            "source_table" => "tags",
+            "primary_key" => "id",
+            "rows" => %{"tenant" => "tenant_id"},
+            "columns" => %{"id" => @integer, "tenant_id" => @integer, "kind" => kind.("tag")}
+          }
+
+          change = [
+            {["schemas", "tags"], tags},
+            {["schemas", "customers", "columns", "kind"], kind.("customer")},
+            {["source", "associations", "about_tag"], to.("tags")},
+            {["source", "associations", "about_customer"], to.("customers")}
+          ]
+
+          before = orders(connection)
+
+          for row <- [%{"name" => "tag"}, %{"name" => nil}, %{"name" => "tag", "amount" => 1}] do
+            assert write(connection, change, &update(&1, 1, row)) ==
+                     :foreign_key_condition_unsupported
+
+            assert orders(connection) == before
+          end
+
+          assert write(connection, change, &update(&1, 1, %{"status" => "x"})) == :ok
+
+          # One association names one table, whatever its where says.
+          one = Enum.drop(change, -1)
+          assert write(connection, one, &update(&1, 1, %{"name" => "tag"})) == :ok
+        end
+      end
+
+      describe "a revision over a column that the caller may not read" do
+        test "is not given, and not taken", %{connection: connection} do
+          amount = ["source", "columns", "amount"]
+          revision = {["source", "row_revision"], %{"columns" => ["amount"]}}
+          money = {["capabilities"], %{"money" => %{"operations" => ["select", "update"]}}}
+
+          ask = fn change, opts ->
+            engine = change |> domain() |> engine(connection, opts)
+
+            {:ok, _rows, metadata} =
+              engine |> Selecto.select(["id"]) |> Selecto.execute_with_metadata()
+
+            token =
+              Selecto.RowRevision.token(engine.domain, @adapter, %{"id" => 1, "amount" => 10})
+
+            answer =
+              engine.domain
+              |> SelectoUpdato.new()
+              |> update(1, %{"name" => "z"})
+              |> SelectoUpdato.row_revision(token)
+              |> SelectoUpdato.execute(engine, context: %{tenant_id: 7})
+
+            {metadata[:row_revisions] != nil,
+             with({:error, error} <- answer, do: error.code, else: (_ok -> :ok))}
+          end
+
+          assert ask.([revision], []) == {true, :ok}
+          before = orders(connection)
+
+          for change <- [
+                [{amount, %{"type" => "integer", "hidden" => true}}],
+                [{amount, Map.put(@integer, "selectable", false)}],
+                [{amount, Map.put(@integer, "capability", "money")}, money]
+              ] do
+            assert {change, ask.([revision | change], [])} ==
+                     {change, {false, :operation_forbidden}}
+
+            assert orders(connection) == before
+          end
+        end
+      end
+
       describe "rows below" do
         test "are inserted with the row above and within its limits", %{connection: connection} do
           with_lines = fn lines -> &insert(&1, %{"id" => 9, "name" => "x", "lines" => lines}) end
@@ -912,21 +1298,31 @@ defmodule SelectoTest.OrdinaryEngineCases do
       end
 
       defp act(connection, action, id, inputs, phase \\ :execute, more \\ []) do
+        target = id && %{"id" => id}
+        perform(connection, action, target, inputs, phase: phase, change: more)
+      end
+
+      defp perform(connection, action, target, inputs, opts) do
+        {phase, opts} = Keyword.pop(opts, :phase, :execute)
+        {change, opts} = Keyword.pop(opts, :change, [])
+
         operation =
           action
-          |> acting(more)
+          |> acting(change)
           |> engine(connection, [])
           |> SelectoUpdato.action("act")
-          |> SelectoUpdato.target(id && %{"id" => id})
+          |> SelectoUpdato.target(target)
           |> SelectoUpdato.inputs(inputs)
 
         allowed = [capability_resolver: fn _request, _context -> :enabled end]
 
-        case apply(SelectoUpdato, phase, [operation, allowed]) do
+        case apply(SelectoUpdato, phase, [operation, allowed ++ opts]) do
           {:ok, _result} -> :ok
           {:error, error} -> {:error, error.code}
         end
       end
+
+      defp orders(connection), do: stored(connection, "SELECT * FROM orders ORDER BY id")
 
       defp stored(connection, sql) do
         {:ok, result} = @adapter.execute(connection, sql, [], [])

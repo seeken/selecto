@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Fixed, security: the `if` of a format 3 action asks for the value of the host in
+  `["context", …]` and for the other column in `["field", …]`. Before, it compared with these two
+  words, so a condition such as "not by whoever created it" held for everybody. A value that the
+  host does not give refuses the action (`missing_action_context_reference`). An `if` may also use
+  `and`, `or`, `not`, `not_in`, `between`, `is_null` and `not_null`, and an unknown one is refused.
+- Fixed, security: `refers_to` of an input of an action is checked as that of a column. Where it
+  cannot be, and for a `lookup_source`, the action is refused.
+- Fixed, breaking: `required` of an input of an action refuses null too.
+- Changed: an input of an action that is not sent leaves its column alone. Before, the action was
+  refused.
+- Fixed, breaking: an action refuses inputs, and members of its intent and target, that it does not
+  know, and a `retry_key`. It compares a `row_revision` in the target or in the options. Before, all
+  of these were passed over.
+- Fixed, security, breaking: a row revision over a column that the caller may not read is not given,
+  and refused in a write (`operation_forbidden`). Before, trying values against it told the value.
+- Fixed, breaking: `Selecto.Domain.V3.Write` refuses a member that it does not know, such as
+  `row_revision`, `filters` or `expected_count`, with `invalid_write`.
+- Fixed, security: where a column names a row of one of several tables and another column says of
+  which, a write that changes only the other one is checked by `Selecto.Domain.V3.Write`, which also
+  takes such references now. `SelectoUpdato.execute/3` refuses it.
+- Added: `Selecto.Domain.V3.Query` and `Write` take `between` in the filters of the domain, and
+  `Write` takes `this` in the `where` of rows below.
+- Fixed: `not_in` with an empty list of the host holds only for a row with a value.
+- Changed: the token of a confirmation stands for the site too, where a domain has one beside the
+  tenant. `docs/confirmation.md` shows how a host takes each yes once.
 - Fixed, breaking: `Selecto.Domain.V3.Query` adds what the domain says for every query.
   - `pagination`: a request without `limit` has the `default_limit`, or else the `max_limit`. A
     `limit` above `max_limit` is `invalid_query`. Before, neither had an effect.

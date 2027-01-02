@@ -107,6 +107,36 @@ defmodule Selecto.Domain.V3.Ordinary do
 
   defp known?(_filter), do: false
 
+  @doc "Whether the engine can hold an action to a condition of its `if`."
+  @spec action_condition?(term(), map()) :: boolean()
+  def action_condition?([op, filters], table) when op in ["and", "or"] and is_list(filters),
+    do: filters != [] and Enum.all?(filters, &action_condition?(&1, table))
+
+  def action_condition?(["not", filter], table), do: action_condition?(filter, table)
+  def action_condition?(["exists" | _], _table), do: false
+
+  def action_condition?([op, field, ["field", other]], table) when op in @compared,
+    do: comparable?(op, family(table, field), family(table, other))
+
+  def action_condition?([op, field, ["context", name]], _table)
+      when op in @compared or op in ["in", "not_in"],
+      do: is_binary(field) and is_binary(name)
+
+  def action_condition?([op, field, values], _table)
+      when op in ["in", "not_in"] and is_list(values),
+      do: is_binary(field) and values != [] and Enum.all?(values, &given?/1)
+
+  def action_condition?(["between", field, low, high], _table),
+    do: is_binary(field) and given?(low) and given?(high)
+
+  def action_condition?(filter, _table), do: known?(filter)
+
+  defp given?(["context", name]), do: is_binary(name)
+  defp given?(value), do: scalar?(value)
+
+  defp comparable?(op, left, right),
+    do: left != nil and left == right and (op not in @ordering or left in @ordered)
+
   defp scalar?(value), do: value in @scalars or is_binary(value) or is_number(value)
 
   @doc """
@@ -149,12 +179,9 @@ defmodule Selecto.Domain.V3.Ordinary do
 
   defp condition([op, right, ["this", left]], owner, target)
        when op in @compared and is_binary(right) do
-    family = family(owner, left)
-
-    if family != nil and family == family(target, right) and
-         (op not in @ordering or family in @ordered),
-       do: %{left: left, op: @turned[op], right: right},
-       else: :error
+    if comparable?(op, family(owner, left), family(target, right)),
+      do: %{left: left, op: @turned[op], right: right},
+      else: :error
   end
 
   defp condition(["or", [["is_null", right], [op, right, ["this", _left]] = compared]], o, t)

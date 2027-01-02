@@ -565,6 +565,7 @@ defmodule SelectoUpdato.DomainContract do
       kind: map_value(spec, :kind),
       operation: map_value(spec, :operation),
       set: map_value(spec, :set),
+      references: map_value(spec, :references),
       document: map_value(spec, :document),
       aggregate: map_value(spec, :aggregate),
       stream_id: map_value(spec, :stream_id),

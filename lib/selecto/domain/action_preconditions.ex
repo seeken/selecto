@@ -5,11 +5,15 @@ defmodule Selecto.Domain.ActionPreconditions do
   Preconditions are an AND-list of `{field, value}` equality filters,
   `{comparator, field, value}` filters, or maps with `field`, `comparator`, and
   `value` keys. JSON-safe arrays and string keys are accepted. The supported
-  comparators are `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, and non-empty `in`.
+  comparators are `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, and non-empty `in`. The values
+  are fixed: `["context", name]` and `["field", name]` are refused.
+  The compiler of format 3 gives each filter of an `if` as it stands in the domain, in a
+  map with `filter`.
   These declarations never grant write authority or replace caller target scope.
   """
 
-  @type predicate :: %{field: String.t(), comparator: atom(), value: term()}
+  @type predicate ::
+          %{field: String.t(), comparator: atom(), value: term()} | %{filter: list()}
 
   @spec normalize(term()) :: {:ok, [predicate()]} | {:error, map()}
   def normalize(nil), do: {:ok, []}
@@ -36,6 +40,11 @@ defmodule Selecto.Domain.ActionPreconditions do
   defp normalize_predicate({comparator, field, value}), do: predicate(field, comparator, value)
   defp normalize_predicate([field, value]), do: predicate(field, :eq, value)
   defp normalize_predicate([comparator, field, value]), do: predicate(field, comparator, value)
+
+  defp normalize_predicate(%{"filter" => filter}) when is_list(filter),
+    do: {:ok, %{filter: filter}}
+
+  defp normalize_predicate(%{filter: filter}) when is_list(filter), do: {:ok, %{filter: filter}}
 
   defp normalize_predicate(spec) when is_map(spec) and not is_struct(spec) do
     comparator =
@@ -94,6 +103,12 @@ defmodule Selecto.Domain.ActionPreconditions do
         "Action preconditions support eq, neq, gt, gte, lt, lte, and in comparators."
       )
 
+  # A reference compared as if it were the value would let through what it should hold.
+  defp value(_comparator, [kind, _name]) when kind in ["context", "field", :context, :field],
+    do: reference()
+
+  defp value(_comparator, {kind, _name}) when kind in [:context, :field], do: reference()
+
   defp value(:in, values) when not is_list(values) or values == [],
     do:
       error(
@@ -103,6 +118,14 @@ defmodule Selecto.Domain.ActionPreconditions do
       )
 
   defp value(_comparator, _value), do: :ok
+
+  defp reference,
+    do:
+      error(
+        :invalid_action_precondition_value,
+        [:value],
+        "Action preconditions compare with fixed values."
+      )
 
   defp get(map, key), do: Map.get(map, key, Map.get(map, Atom.to_string(key)))
   defp error(code, path, message), do: {:error, %{code: code, path: path, message: message}}

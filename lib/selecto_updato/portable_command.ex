@@ -3462,16 +3462,29 @@ defmodule SelectoUpdato.PortableCommand do
   # references to other rows.
   defp foreign_key_guards(%Operation{} = operation, contract, assignments, context, opts) do
     declared = WriteContract.foreign_keys(contract)
+    given = assignments
     # A NULL reference points at no row, so it needs no parent (as in Perl).
     assignments =
       bound_assignments(operation, opts) ++ Enum.reject(assignments, &null_assignment?/1)
 
-    with {:ok, declared_guards} <-
+    with :ok <- keeps_named_relation(operation, declared, given),
+         {:ok, declared_guards} <-
            declared_foreign_key_guards(declared, operation, contract, assignments, context),
          {:ok, association_guards} <-
            association_reference_guards(declared, operation, contract, assignments, context) do
       {:ok, Enum.uniq(declared_guards ++ association_guards)}
     end
+  end
+
+  # NULL in the column that says which table another one refers to leaves that one without a table.
+  defp keeps_named_relation(%Operation{type: :insert}, _declared, _given), do: :ok
+
+  defp keeps_named_relation(_operation, declared, given) do
+    Enum.find_value(declared, :ok, fn {field, spec} ->
+      if match?([["names_relation" | _]], spec_value(spec, :where)) and
+           assignment_for(given, field),
+         do: unchecked_condition(field)
+    end)
   end
 
   defp bound_assignments(%Operation{type: type}, opts) when type in [:insert, :upsert] do
@@ -3491,7 +3504,7 @@ defmodule SelectoUpdato.PortableCommand do
   defp guardable?(_value), do: false
 
   defp declared_foreign_key_guards(declared, operation, contract, assignments, context) do
-    declared
+    (Enum.to_list(declared) ++ Enum.to_list(operation.input_references))
     |> Enum.sort_by(fn {field, _spec} -> field end)
     |> Enum.reduce_while({:ok, []}, fn {field, spec}, {:ok, guards} ->
       case {assignment_for(assignments, field), spec_value(spec, :references)} do

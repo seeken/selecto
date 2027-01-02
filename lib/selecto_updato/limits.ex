@@ -16,6 +16,7 @@ defmodule SelectoUpdato.Limits do
   #     nested write, the domain of a write above it
   #   * `:host_required`, `:host_filter` - `require_tenant_filter/2`, `host_filter/2`
   #   * `:command` - what a query of the host's own adds, for this write alone
+  #   * `:action` - the `if` of an action
   #   * `:context` - the required filters of the execution's context and options
   #   * `:owner` - the owner that the context pins
   #   * `:caller` - an ordinary filter of a guarding query. It limits which rows the
@@ -65,6 +66,7 @@ defmodule SelectoUpdato.Limits do
           | :host_required
           | :host_filter
           | :command
+          | :action
           | :context
           | :owner
           | :caller
@@ -167,6 +169,16 @@ defmodule SelectoUpdato.Limits do
     }
 
     %{limits | entries: limits.entries ++ [entry]}
+  end
+
+  @doc "Limits which rows an action reaches by what it asks of them before it runs."
+  @spec ask(t(), [Selecto.Types.filter()]) :: t()
+  def ask(%__MODULE__{} = limits, conditions) do
+    entries =
+      for condition <- conditions,
+          do: %Limit{condition: condition, origin: :action, places: [:match]}
+
+    %{limits | entries: limits.entries ++ entries}
   end
 
   @doc """

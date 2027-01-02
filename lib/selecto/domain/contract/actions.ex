@@ -917,6 +917,7 @@ defmodule Selecto.Domain.Contract.Actions do
   defp validate_action_precondition_fields(preconditions, errors, field_index, path, action_id) do
     preconditions
     |> Enum.with_index()
+    |> Enum.reject(fn {precondition, _index} -> Map.has_key?(precondition, :filter) end)
     |> Enum.reduce(errors, fn {precondition, index}, acc ->
       if Core.known_field?(field_index, precondition.field) do
         acc

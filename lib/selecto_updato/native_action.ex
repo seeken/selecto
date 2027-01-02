@@ -33,11 +33,10 @@ defmodule SelectoUpdato.NativeAction do
          {:ok, plan} <-
            SelectoUpdato.plan_domain_action(
              required_scope(action.engine),
-             %{
-               action: action.name,
-               target: action.target,
-               inputs: action.inputs
-             },
+             opts
+             |> Keyword.take([:row_revision, :retry_key])
+             |> Map.new()
+             |> Map.merge(%{action: action.name, target: action.target, inputs: action.inputs}),
              trusted_context: context,
              host_scope: :engine
            ) do

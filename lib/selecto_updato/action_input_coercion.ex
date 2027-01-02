@@ -42,7 +42,12 @@ defmodule SelectoUpdato.ActionInputCoercion do
   defp input_value(input_spec, submitted_inputs, path, opts) do
     input_id = id(map_get(input_spec, :id))
 
+    required? = Keyword.get(opts, :required?, false) and truthy?(map_get(input_spec, :required))
+
     case fetch_value(submitted_inputs, input_id) do
+      {:ok, nil} when required? ->
+        missing_input(input_id, path)
+
       {:ok, value} ->
         normalize_input_value(input_spec, value, path, opts)
 
@@ -51,18 +56,22 @@ defmodule SelectoUpdato.ActionInputCoercion do
           Keyword.get(opts, :defaults?, false) and has_key?(input_spec, :default) ->
             normalize_input_value(input_spec, map_get(input_spec, :default), path, opts)
 
-          Keyword.get(opts, :required?, false) and truthy?(map_get(input_spec, :required)) ->
-            {:error,
-             error(
-               :missing_required_action_input,
-               path,
-               "Action input #{inspect(input_id)} is required."
-             )}
+          required? ->
+            missing_input(input_id, path)
 
           true ->
             {:ok, :skip}
         end
     end
+  end
+
+  defp missing_input(input_id, path) do
+    {:error,
+     error(
+       :missing_required_action_input,
+       path,
+       "Action input #{inspect(input_id)} is required."
+     )}
   end
 
   defp normalize_input_value(input_spec, value, path, opts) do

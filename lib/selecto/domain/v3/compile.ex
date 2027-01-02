@@ -264,7 +264,7 @@ defmodule Selecto.Domain.V3.Compile do
     domain = if Map.has_key?(domain, :writes), do: lower_rules(domain), else: domain
 
     if is_map(Map.get(v3, "actions")) do
-      Map.put(domain, :actions, compile_actions(Map.get(v3, "actions"), root))
+      Map.put(domain, :actions, compile_actions(Map.get(v3, "actions"), root, tables))
     else
       domain
     end
@@ -893,7 +893,11 @@ defmodule Selecto.Domain.V3.Compile do
       end)
 
     own_references = own_references(tbl, tables)
-    fks = tbl |> join_table_references(tables) |> Map.merge(own_references) |> Map.merge(fks)
+
+    fks =
+      for references <- [own_references, kind_references(tbl, tables), fks],
+          reduce: join_table_references(tbl, tables),
+          do: (known -> Map.merge(known, references))
 
     # A new row without its key would get one from the database, which names nobody.
     fields =
@@ -1015,6 +1019,29 @@ defmodule Selecto.Domain.V3.Compile do
       limit = if length(columns) > 1 or a["conditions"] not in [nil, []], do: %{"where" => [on]}
       {column, reference(target, on[column], limit)}
     end
+  end
+
+  # Columns named by `this` that say from which of several tables another column takes its row.
+  # They are part of that reference, and the guard compares no such thing.
+  defp kind_references(tbl, tables) do
+    by_kind =
+      for {_name, %{"on" => %{} = on} = a} <- tbl.associations,
+          a["owned"] != true and not is_map(a["through"]),
+          %{} = target <- [tables[a["to_schema"]]],
+          names_key?(on, target),
+          columns = for(["eq", _, ["this", column]] <- to_list(a["where"]), do: column),
+          columns != [],
+          do: {named_by(on, tbl), target, columns}
+
+    for {_on, [_, _ | _] = several} <- Enum.group_by(by_kind, &elem(&1, 0)),
+        {_on, target, columns} <- several,
+        column <- columns,
+        into: %{},
+        do:
+          {column,
+           reference(target, primary_key_without_scopes(target), %{
+             "where" => [["names_relation" | columns]]
+           })}
   end
 
   # Whether `on` compares the whole primary key of the other table. Its scopes may stand beside.
@@ -1151,7 +1178,7 @@ defmodule Selecto.Domain.V3.Compile do
     |> List.first()
   end
 
-  defp compile_actions(v3_actions, root) do
+  defp compile_actions(v3_actions, root, tables) do
     transitions =
       root.columns
       |> sorted_keys()
@@ -1164,9 +1191,13 @@ defmodule Selecto.Domain.V3.Compile do
 
     Map.new(v3_actions, fn {id, raw_action} ->
       action = to_map(raw_action)
-      unsupported = unsupported_action_word(action)
+      unsupported = unsupported_action_word(action, root)
       {execution, scope} = compile_action_execution(action, unsupported)
       {transition, preconditions} = compile_action_guards(action, execution, transitions)
+      references = if execution, do: input_references(action, execution["set"], tables), else: %{}
+
+      execution =
+        if references == %{}, do: execution, else: Map.put(execution, "references", references)
 
       compiled =
         action
@@ -1191,8 +1222,72 @@ defmodule Selecto.Domain.V3.Compile do
 
   # What the ordinary engine cannot keep of an action. It would do the rest of the action
   # without it, so such an action gets no execution and the planner refuses it.
-  defp unsupported_action_word(action),
-    do: Enum.find(["cases", "targets", "collection_patches"], &Map.has_key?(action, &1))
+  defp unsupported_action_word(action, root) do
+    inputs = to_map(action["inputs"])
+    conditions = to_list(action["if"])
+
+    cond do
+      word = Enum.find(["cases", "targets", "collection_patches"], &Map.has_key?(action, &1)) ->
+        word
+
+      not Enum.all?(conditions, &Ordinary.action_condition?(&1, root)) ->
+        "if"
+
+      # Nothing here asks the host whether the caller may use the row.
+      input_says?(inputs, "lookup_source") ->
+        "lookup_source"
+
+      unguarded_input?(inputs, action) ->
+        "refers_to"
+
+      # Without the input the column keeps its value, and a write here puts that of the host.
+      host_value?(action_set(action), root) ->
+        "value_from"
+
+      true ->
+        nil
+    end
+  end
+
+  # A write checks the references of the columns that it sets, and of nothing else.
+  defp unguarded_input?(inputs, action) do
+    set = action_set(action)
+
+    Enum.any?(inputs, fn {name, input} ->
+      input = to_map(input)
+
+      input_says?(to_map(input["item"]), "refers_to") or
+        (Map.has_key?(input, "refers_to") and columns_of_input(set, name) == [])
+    end)
+  end
+
+  defp action_set(action), do: to_map(action["update"] || action["insert"] || action["upsert"])
+
+  defp host_value?(set, root) do
+    Enum.any?(set, fn {column, value} ->
+      match?(["input" | _], value) and is_map_key(to_map(root.columns[column]), "value_from")
+    end)
+  end
+
+  defp input_says?(inputs, word) do
+    Enum.any?(inputs, fn {_name, input} ->
+      input = to_map(input)
+      Map.has_key?(input, word) or input_says?(to_map(input["item"]), word)
+    end)
+  end
+
+  defp columns_of_input(set, name),
+    do: for({column, ["input", ^name]} <- to_map(set), do: column)
+
+  # What an input says of the row that it names holds for the column that takes it.
+  defp input_references(action, set, tables) do
+    for {name, %{"refers_to" => refers_to}} <- to_map(action["inputs"]),
+        {target, limited} = Check.referred(refers_to),
+        %{} = table <- [tables[target]],
+        column <- columns_of_input(set, name),
+        into: %{},
+        do: {column, reference(table, primary_key_without_scopes(table), limited)}
+  end
 
   defp compile_action_execution(_action, unsupported) when unsupported != nil, do: {nil, nil}
 
@@ -1246,32 +1341,8 @@ defmodule Selecto.Domain.V3.Compile do
         end
       end)
 
-    preconditions =
-      remaining
-      |> Enum.reverse()
-      |> Enum.map(&compile_action_precondition/1)
-
-    {transition, preconditions}
+    {transition, remaining |> Enum.reverse() |> Enum.map(&%{"filter" => &1})}
   end
-
-  defp compile_action_precondition(["eq", field, value]), do: [field, value]
-  defp compile_action_precondition(["ne", field, value]), do: ["!=", field, value]
-  defp compile_action_precondition(["neq", field, value]), do: ["!=", field, value]
-  defp compile_action_precondition(["lt", field, value]), do: ["<", field, value]
-  defp compile_action_precondition(["lte", field, value]), do: ["<=", field, value]
-  defp compile_action_precondition(["gt", field, value]), do: [">", field, value]
-  defp compile_action_precondition(["gte", field, value]), do: [">=", field, value]
-
-  defp compile_action_precondition(["in", field, values]),
-    do: %{"field" => field, "op" => "in", "value" => values}
-
-  defp compile_action_precondition(["is_null", field]),
-    do: %{"field" => field, "op" => "is_null"}
-
-  defp compile_action_precondition(["not_null", field]),
-    do: %{"field" => field, "op" => "not_null"}
-
-  defp compile_action_precondition(other), do: other
 
   # The source is refused for a filter that the engine cannot keep. In its place stands one
   # that no row meets.
