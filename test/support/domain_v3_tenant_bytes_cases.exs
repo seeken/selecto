@@ -68,6 +68,11 @@ defmodule SelectoTest.DomainV3TenantBytesCases do
     assert read(inner, me, %{"select" => ["id", "customer.name"]}) == [[1, "first"]]
     if scope == "tenant", do: check_all_tenants(db, declared)
 
+    for other <- ["b", "c"] do
+      check_named_places(db, column["type"], scope, declared, tenants, other)
+      fill(db, column["type"], tenants)
+    end
+
     for {name, request, code} <- refused() do
       before = rows(db)
       assert {^name, {:error, %{code: ^code}}} = {name, Write.execute(engine, request, me)}
@@ -130,6 +135,63 @@ defmodule SelectoTest.DomainV3TenantBytesCases do
 
       assert read(engine, [], %{"filters" => [["eq", "buyer.name", "second"]]}) == [[2]]
       assert read(engine, [], exists("buyer", ["eq", "name", "third"])) == [[3]]
+    end
+  end
+
+  # Orders that name the place of their customer in a column of their own. Order 1 names
+  # customer 11 by the place of another tenant, order 4 by its right one, and order 5
+  # names customer 13, of the third, by the place of the first.
+  defp check_named_places(db, type, scope, declared, tenants, other) do
+    [right, wrong] = Enum.map(["a", other], &literal(tenants[&1]))
+
+    for statement <- [
+          "ALTER TABLE vb_orders ADD COLUMN buyer_place #{type}",
+          "UPDATE vb_orders SET buyer_place = #{right}",
+          "UPDATE vb_orders SET buyer_place = #{wrong} WHERE id = 1",
+          "UPDATE vb_orders SET customer_id = 11 WHERE id = 4"
+        ],
+        do: sql!(db, statement)
+
+    for join <- ~w(left inner right full) do
+      buyer = %{
+        "to" => "customers",
+        "on" => %{"customer_id" => "id", "buyer_place" => "place"},
+        "cardinality" => "one",
+        "join" => join
+      }
+
+      engine =
+        scope
+        |> domain(declared)
+        |> Map.delete("writes")
+        |> put_in(["source", "columns", "buyer_place"], %{"type" => declared})
+        |> put_in(["source", "associations"], %{"buyer" => buyer})
+        |> Map.put("retarget", %{"targets" => %{"buyer" => %{}}})
+        |> Selecto.configure!(db.connection, adapter: db.adapter)
+
+      me = caller(scope, tenants["a"])
+      found = read(engine, me, %{"select" => ["id", "buyer.name"]})
+
+      assert {join, found} ==
+               {join,
+                if(join in ["left", "full"],
+                  do: [[1, nil], [4, "first"], [5, nil]],
+                  else: [[4, "first"]]
+                )}
+
+      assert read(engine, me, %{"filters" => [["eq", "buyer.name", "first"]]}) == [[4]]
+      assert read(engine, me, exists("buyer", ["eq", "name", "first"])) == [[4]]
+
+      for {order, customers} <- [{1, []}, {4, [[11]]}, {5, []}] do
+        retarget = %{
+          "retarget" => "buyer",
+          "select" => ["buyer.id"],
+          "filters" => [["eq", "id", order]]
+        }
+
+        assert {:ok, %{rows: rows}} = Query.execute(engine, retarget, me)
+        assert {order, rows} == {order, customers}
+      end
     end
   end
 

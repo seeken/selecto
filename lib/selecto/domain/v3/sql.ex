@@ -207,41 +207,35 @@ defmodule Selecto.Domain.V3.SQL do
   @doc """
   The conditions that join the rows of an association to the row that they belong to.
 
-  In a domain over all tenants they include the tenant of both, compared by its bytes,
-  whether or not `on` names it. No other limit keeps the joined rows to one tenant there.
+  A pair that leads to the tenant, or to a further scope, of the joined rows compares by its
+  bytes too. In a domain over all tenants the tenants of both are such a pair, whether or not
+  `on` names it. No other limit keeps the joined rows to one tenant there.
   """
   @spec on(module(), map(), map(), {String.t(), String.t()}, {String.t(), String.t()}) ::
           [String.t()]
   def on(adapter, d, association, {from_id, from_alias}, {to_id, to_alias}) do
-    from_tenant = all_tenants?(d) && Map.get(Check.scopes(d, from_id), "tenant")
-    to_tenant = all_tenants?(d) && Map.get(Check.scopes(d, to_id), "tenant")
+    from = Check.scopes(d, from_id)
+    to = Check.scopes(d, to_id)
+    pairs = association |> Map.get("on", %{}) |> Enum.map(fn {a, b} -> {a, to_string(b)} end)
 
-    pairs =
-      association
-      |> Map.get("on", %{})
-      |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.map(fn {here, there} ->
-        qualified(adapter, from_alias, here) <>
-          " = " <> qualified(adapter, to_alias, to_string(there))
-      end)
+    tenants =
+      if all_tenants?(d) && from["tenant"] && to["tenant"],
+        do: [{from["tenant"], to["tenant"]}],
+        else: []
 
-    if from_tenant && to_tenant do
+    for {here, there} <- Enum.uniq(Enum.sort(pairs) ++ tenants) do
       mode =
-        ExactCompare.pair?(
-          %{adapter: adapter},
-          {Map.get(d.tables, from_id), from_tenant},
-          {Map.get(d.tables, to_id), to_tenant}
-        )
+        there in Map.values(to) and
+          ExactCompare.pair?(
+            %{adapter: adapter},
+            {Map.get(d.tables, from_id), here},
+            {Map.get(d.tables, to_id), there}
+          )
 
-      tenant =
-        adapter
-        |> qualified(from_alias, from_tenant)
-        |> ExactCompare.eq(qualified(adapter, to_alias, to_tenant), mode)
-        |> IO.iodata_to_binary()
-
-      pairs ++ [tenant]
-    else
-      pairs
+      adapter
+      |> qualified(from_alias, here)
+      |> ExactCompare.eq(qualified(adapter, to_alias, there), mode)
+      |> IO.iodata_to_binary()
     end
   end
 

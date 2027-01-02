@@ -100,6 +100,49 @@ defmodule Selecto.DomainV3AllTenantsTest do
     end
   end
 
+  # Order 5 names a customer, and customer 4 a region, of the same tenant at the other site.
+  # So does line 3 of order 1.
+  test "a further scope limits what a row of the same tenant names", %{db: db} do
+    for statement <- [
+          "INSERT INTO orders VALUES (5,7,10,3),(6,7,10,4)",
+          "INSERT INTO customers VALUES (3,7,20,'elsewhere',1),(4,7,10,'near',3)",
+          "INSERT INTO regions VALUES (3,7,20,'abroad')",
+          "INSERT INTO lines VALUES (3,7,20,1,9)"
+        ],
+        do: :ok = Exqlite.Sqlite3.execute(db, statement)
+
+    here = [scopes: %{"site" => 10}]
+
+    for join <- @joins do
+      engine = engine(db, join, %{"customer_id" => "id"}, ["tenant", "site"])
+      none = if join in ["left", "full"], do: [[4, nil], [5, nil]], else: []
+
+      assert sorted(engine, ["id", "customer.name"], here) ==
+               [[1, "seven"], [2, "eight"]] ++ none ++ [[6, "near"]]
+
+      assert [6, nil] in sorted(engine, ["id", "customer.region.name"], here)
+
+      for {filter, ids} <- [
+            {["eq", "customer.name", "near"], [6]},
+            {["eq", "customer.name", "elsewhere"], []},
+            {["eq", "customer.region.name", "north"], [1]},
+            {["eq", "customer.region.name", "abroad"], []},
+            {["exists", "customer", ["eq", "name", "near"]], [6]},
+            {["exists", "customer", ["eq", "name", "elsewhere"]], []},
+            {["exists", "customer.region", ["eq", "name", "north"]], [1]},
+            {["exists", "customer.region", ["eq", "name", "abroad"]], []},
+            {["exists", "lines", ["eq", "qty", 5]], [1]},
+            {["exists", "lines", ["eq", "qty", 9]], []}
+          ] do
+        assert {filter, ids(engine, filter, here)} == {filter, ids}
+      end
+
+      retarget = %{"retarget" => "customer", "select" => ["customer.name"]}
+      assert {:ok, %{rows: rows}} = Query.execute(engine, retarget, here)
+      assert Enum.sort(rows) == [["eight"], ["near"], ["seven"]]
+    end
+  end
+
   test "who is bound to one tenant is refused, and so is every write", %{db: db} do
     engine = engine(db, "left", %{"customer_id" => "id"}, ["tenant"])
 
@@ -182,9 +225,9 @@ defmodule Selecto.DomainV3AllTenantsTest do
     )
   end
 
-  defp ids(engine, filter) do
+  defp ids(engine, filter, options \\ []) do
     request = %{"select" => ["id"], "filters" => [filter]}
-    assert {:ok, %{rows: rows}} = Query.execute(engine, request, [])
+    assert {:ok, %{rows: rows}} = Query.execute(engine, request, options)
     rows |> List.flatten() |> Enum.sort()
   end
 
