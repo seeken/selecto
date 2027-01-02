@@ -160,7 +160,8 @@ defmodule Selecto.DomainV3WriteLimitsTest do
             "cardinality" => "many",
             "join" => "left",
             "owned" => true,
-            "write" => ["insert", "update", "delete"]
+            "write" => ["insert", "update", "delete"],
+            "left_out" => "delete"
           }
         }
       },

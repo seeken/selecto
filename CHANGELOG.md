@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Fixed, security, breaking: `Selecto.Domain.V3.Write` keeps the limits that the domain sets for a
+  write, and checks the whole request before any SQL. `SelectoUpdato.execute/3` kept them already.
+  - A name that the domain does not declare is refused with `not_writable`. Before, it reached the
+    database, which may ignore case, or was passed over.
+  - An operation that `writes` does not open is refused, and so is one for which
+    `expected_cardinality` wants another number of rows, or whose table requires a row revision.
+  - A row is named by its primary key alone, and an upsert needs that key among its
+    `conflict_targets`.
+  - Rules are asked by the engine that other writes use. Before, this function knew only some of
+    them and took the others, such as `length` and `between`, as met.
+  - A column with a `capability` is written and returned only for a caller who has it. The new
+    option `:capabilities` names what the caller has.
+  - Rows below are held to `write` of the association and of their columns, `rules`, `required`,
+    `transitions`, `fill`, `value_from`, the `where` of the association, `min_items`, `max_changes`
+    and `unique_by`. A new row below is refused if it needs rows below itself.
+  - A full list (`all`) is refused unless the association has `left_out`, and `"keep"` keeps the
+    other rows. Before, both deleted the rows that the list left out. A delete below takes the rows
+    further below with it, or is refused.
+  - Rows below that are there can be changed with `update`, beside `insert` and `delete`.
+  - An insert may leave its key to the database. Columns without a value are left to their default
+    there, and are not written as NULL.
+  - A question that the database does not answer stops the write. Before, it counted as "no rows",
+    so a row could be deleted without a look at the rows below it.
 - Fixed, security: `Selecto.Domain.V3.Query`, `Lookup` and `Write` refuse an association with a join
   table (`through`) with `unsupported_feature`. They do not read the join table. Before, they passed
   over it: a query showed rows of the same tenant that were not linked, and `exists` held for every
